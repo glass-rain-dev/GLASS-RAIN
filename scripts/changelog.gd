@@ -11,6 +11,8 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["29 NOV 2026", "SUBOPERATIVES, THE CITY", [
+		"Shotgun: pellets lose damage past 12 m, down to half at 30 m and beyond (full damage up close as before).",
+		"SMG: aimed spread tightened (0.024 to 0.020).",
 		"Story: the Bad Man and Wynard each have a scene after their defeat, then Magdelaine on the line. The cleared card and the pod wait for it.",
 		"THE HOST: with no dead in reach it takes living soldiers too, holding each 3 s on its spine (the dead take 1 s). Cut the spine to save him.",
 		"THE HOST's raised: pitch black with bright green eyes, 7x the health (a rifleman 1225), and melee only: whatever they were (all but brutes), they drop their guns and rush you like runners.",

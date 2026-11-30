@@ -31,11 +31,14 @@ var _heavy_checked := false    # a scaled-up round (a brute's shell, a boss bolt
 # light of its own (the muzzle flash lights the room), and a smaller, mostly
 # silent strike, because a dozen of them land together.
 var pellet := false
+var falloff := Vector3.ZERO    # (the shotgun's pellets) x: full damage out to here, y: down to z of it by here and beyond; none while y is 0
+var _from := Vector3.ZERO      # where it was fired from
 
 func setup(from: Vector3, dir: Vector3, shooter: Node, dmg := DAMAGE, spd := SPEED,
 		targets := PackedStringArray(["player"]), color := Color(1.0, 0.6, 0.25),
 		burn := false) -> void:
 	global_position = from
+	_from = from
 	_dmg = dmg
 	_speed = spd
 	_targets = targets
@@ -141,6 +144,11 @@ func _physics_process(delta: float) -> void:
 
 func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO) -> void:
 	var dealt := false
+	if falloff.y > 0.0:
+		# spent with the distance it has come (asked for 2026-11-29: the shotgun's
+		# pellets hit as hard at 30 m as at 3, and it out-fought every gun to 20)
+		_dmg *= lerpf(1.0, falloff.z, clampf((pos.distance_to(_from) - falloff.x) / (falloff.y - falloff.x), 0.0, 1.0))
+		falloff = Vector3.ZERO
 	if col != null and col is Node and col.has_method("take_damage"):
 		var node := col as Node
 		if node.is_in_group("shield") and _targets.has("bots"):

@@ -24,7 +24,8 @@ const Projectile = preload("res://scripts/projectile.gd")
 
 const FIRE_RATE := 0.22        # one barrel, then the other: two shells almost together
 const PELLETS := 12            # 1 + 4 + 7: see _pattern
-const PELLET_DAMAGE := 37.4    # x12 = 449 per shell: deletes riflemen, 2 shells ~ a brute
+const PELLET_DAMAGE := 37.4    # x12 = 449 per shell: deletes riflemen, 2 shells ~ a brute (up close: FALLOFF)
+const FALLOFF := Vector3(12.0, 30.0, 0.5)   # a pellet's damage: whole to 12 m, down to half by 30 m and on (2026-11-29, asked for: it out-fought every gun to 20 m)
 const PELLET_SPEED := 185.0    # effectively instant inside 25 m
 const SPREAD := 0.05           # tight combat pattern: most pellets connect to ~15 m
 const ADS_SPREAD := 0.022      # aimed: near-slug cluster for mid-range picks
@@ -855,6 +856,7 @@ func _fire() -> void:
 			var from := muzzle if clear and aim_pt.distance_to(origin) > 1.5 else origin
 			var pellet := Projectile.new()
 			pellet.pellet = true
+			pellet.falloff = FALLOFF
 			get_tree().current_scene.add_child(pellet)
 			pellet.setup(from, aim_pt - from, _player, pdmg, PELLET_SPEED, _pellet_targets, pcol, dragon)
 	# the blast, at the barrel that fired
