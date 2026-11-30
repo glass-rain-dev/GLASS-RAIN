@@ -1,0 +1,11 @@
+# Godot's import cache and editor state: rebuilt when the project opens
+.godot/
+# the probes' pictures, sounds and logs (over a gigabyte, all regenerated)
+tools/probes/out/
+# builds
+*.exe
+*.pck
+export/
+# Windows clutter
+Thumbs.db
+desktop.ini

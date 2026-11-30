@@ -1,0 +1,182 @@
+extends SceneTree
+# The end of the story's first run, start to finish (ending.gd, voidend.gd):
+# THE RAIN's fight on the Shoreline, his second bar taken at once (rain.gd
+# _die), then every state of his and of the ending as it changes, with the
+# time, where you are and how far from him; a key pressed while the ending has
+# you (it must bring up the corner line, not do anything); the void (the
+# rain's speed, the lines in the box); and the title after it, with what its
+# story buttons say. Headless, or windowed (--resolution 1280x720) for SHOTS.
+# NEAR=1 stands you 9 m from where he falls (no blink); otherwise you start at
+# the surf, too far off, and it blinks you to the walk's start.
+# SHOTS=state@sec,... pictures as the ending reaches a state (watch, blink,
+# turn, walk, stand, arm, blade, draw, thrust, bleed, white) that many seconds
+# in; void@sec and menu@sec for the void and the title.
+# Files: out/end_<state>_<sec>.png. Settings' act_two is put back as it was.
+var _t0 := 0
+var _m: Node
+var _r: Node3D
+var _p: Node3D
+var _e: Node
+var _phase := 0
+var _killed_at := 0.0
+var _last := ""
+var _shots: Array = []
+var _was_act2 := false
+var _pressed := false
+var _void_t0 := -1.0
+var _menu_t0 := -1.0
+var _vlog := 0.0
+var _done_menu := false
+var _track_t := 0.0
+
+func _init() -> void:
+	var st: Script = load("res://scripts/settings.gd")
+	st.call("load_and_apply")
+	_was_act2 = bool(st.get("act_two"))
+	var ms: Script = load("res://scripts/main.gd")
+	ms.set("_level", 8)
+	ms.set("_stage", 24)
+	ms.set("_dbg_boss", "rain")
+	ms.set("_debug_run", true)
+	_m = load("res://main.tscn").instantiate()
+	get_root().add_child(_m); current_scene = _m
+	_t0 = Time.get_ticks_msec()
+	var sh := OS.get_environment("SHOTS")
+	if sh != "":
+		for v in sh.split(","):
+			var a := v.split("@")
+			_shots.append([a[0], float(a[1]) if a.size() > 1 else 0.0, false])
+
+func _now() -> float:
+	return float(Time.get_ticks_msec() - _t0) / 1000.0
+
+func _shot(state: String, at: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var path := "res://tools/probes/out/end_%s_%s.png" % [state, str(at)]
+	get_root().get_texture().get_image().save_png(path)
+	print("END shot ", path)
+
+func _check_shots(state: String, secs: float) -> void:
+	for s in _shots:
+		if not s[2] and s[0] == state and secs >= float(s[1]):
+			s[2] = true
+			_shot(state, float(s[1]))
+
+func _process(_d: float) -> bool:
+	var t := _now()
+	var scene := current_scene
+	match _phase:
+		0:
+			if t < 10.0:
+				return false
+			for b in get_nodes_in_group("bots"):
+				if b.get("is_boss") == true and b.has_method("impale"):
+					_r = b
+			_p = get_first_node_in_group("player") as Node3D
+			if _r == null or _p == null:
+				if t > 30.0:
+					print("END no RAIN on the map")
+					return _finish()
+				return false
+			_p.set("_hp", 99999.0)
+			var at: Vector3 = _m.call("ending_spot", _r.global_position)
+			if OS.get_environment("NEAR") != "":
+				_p.global_position = at + Vector3(0.0, 1.0, -9.0)
+			print("END RAIN will fall at %s; you at %s (%.1f m)" % [str(at), str(_p.global_position), Vector2(at.x - _p.global_position.x, at.z - _p.global_position.z).length()])
+			_r.set("_ph", 1)
+			_r.call("_die")
+			_killed_at = t
+			_phase = 1
+		1:
+			if not is_instance_valid(_r) or not _r.is_inside_tree() or not _p.is_inside_tree():
+				if scene != _m:
+					_phase = 2
+					_void_t0 = t
+					print("END to the void")
+				return false
+			_p.set("_hp", 99999.0)
+			var u := t - _killed_at
+			for c in _m.get_children():
+				if c.has_method("refused"):
+					_e = c
+			var es := str(_e.get("_st")) if _e != null else "-"
+			var line := "rain %s/%s  ending %s" % [str(_r.get("_st")), str(_r.get("_pose")), es]
+			if line != _last:
+				_last = line
+				var me := _p.global_position
+				print("END %6.2f s  %-40s you %.1f m off him, puppet %s" % [u, line, Vector2(me.x - _r.global_position.x, me.z - _r.global_position.z).length(), str(_p.get("puppet"))])
+			if _e != null:
+				_check_shots(es, float(_e.get("_t")))
+				if OS.get_environment("TRACK") != "" and es in ["stand", "arm", "blade", "draw", "thrust", "bleed"] and t - _track_t >= 0.2:
+					_track_t = t
+					var cam := get_root().get_camera_3d()
+					var hp: Vector3 = _r.call("heart_at")
+					var sp := cam.unproject_position(hp) / Vector2(get_root().get_visible_rect().size)
+					var loc := _r.global_transform.affine_inverse() * hp
+					var off := -1.0
+					var bl: Node3D = _e.get("_blade")
+					if bl != null and is_instance_valid(bl) and es == "bleed":
+						var a := bl.global_transform * Vector3.ZERO
+						var b := bl.global_transform * Vector3(0.0, 0.0, -float(_e.get("BLADE_LEN")))
+						off = Geometry3D.get_closest_point_to_segment(hp, a, b).distance_to(hp)
+					loc.y = off                  # (y: in the bleed, how far the blade passes from his heart)
+					print("TRACK %-6s %.2f  heart on screen x %.2f y %.2f  his yaw %.2f  your yaw %.2f  heart in his space (y: blade off it) %s  eye to heart %.2f" % [es, float(_e.get("_t")), sp.x, sp.y, _r.rotation.y, _p.rotation.y, str(loc.snapped(Vector3.ONE * 0.01)), cam.global_position.distance_to(hp)])
+				if es == "walk" and not _pressed and float(_e.get("_t")) > 1.0:
+					_pressed = true
+					var k := InputEventKey.new()
+					k.physical_keycode = KEY_W
+					k.keycode = KEY_W
+					k.pressed = true
+					Input.parse_input_event(k)
+					print("END pressed W while walked: the line's timer %.2f (should be > 0 next frame)" % float(_e.get("_msg_t")))
+				if es == "walk" and _pressed and float(_e.get("_t")) > 1.1 and float(_e.get("_t")) < 1.2:
+					print("END ...and the line: %.2f s left, alpha %.2f" % [float(_e.get("_msg_t")), float((_e.get("_msg") as Control).modulate.a)])
+			if scene != _m:
+				_phase = 2
+				_void_t0 = t
+				print("END %6.2f s  to the void (level %d)" % [u, int(load("res://scripts/main.gd").get("_level"))])
+			if u > 90.0:
+				print("END timed out in %s" % line)
+				return _finish()
+		2:
+			if scene == null:
+				return false
+			var vu := t - _void_t0
+			var vn: Node = null
+			for c in scene.get_children():
+				if c.has_method("_type"):
+					vn = c
+			if vn != null:
+				_check_shots("void", float(vn.get("_t")))
+				if float(vn.get("_t")) - _vlog >= 2.0:
+					_vlog = float(vn.get("_t"))
+					print("VOID %5.1f s  rain %7.1f m/s  lines %d  typed %d" % [float(vn.get("_t")), float(vn.call("speed", float(vn.get("_t")))), int(vn.get("_rep")), int(vn.get("_typed"))])
+			if int(load("res://scripts/main.gd").get("_level")) == -1:
+				_phase = 3
+				_menu_t0 = t
+				print("END %6.1f s in the void, then the title" % vu)
+			if vu > 60.0:
+				print("END stuck in the void")
+				return _finish()
+		3:
+			var mu := t - _menu_t0
+			_check_shots("menu", mu)
+			if not _done_menu and mu > 2.0:
+				_done_menu = true
+				var names: Array = []
+				for b in scene.find_children("*", "Button", true, false):
+					if str((b as Button).text).begins_with("STORY"):
+						names.append("%s (%d)" % [(b as Button).text, (b as Button).get_theme_font_size("font_size")])
+				print("END title: ", ", ".join(names))
+			if mu > 4.0:
+				return _finish()
+	return false
+
+func _finish() -> bool:
+	var st: Script = load("res://scripts/settings.gd")
+	st.set("act_two", _was_act2)
+	st.call("save")
+	print("END act_two put back to %s" % str(_was_act2))
+	quit()
+	return true

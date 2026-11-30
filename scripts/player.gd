@@ -1,0 +1,1426 @@
+extends CharacterBody3D
+# First-person controller: walk / sprint / crouch / coyote-buffered jump +
+# double jump / variable jump height, plus health, damage flash, respawn.
+# Roguelike: spawns only the weapons owned this run (pistol always; the rest are
+# bought in the shop), carries hp/ammo between maps via the run state statics on
+# main.gd, and applies combat perks (AEGIS / ADRENALINE / DEATH WISH /
+# DEATH FROM ABOVE) in take_damage and damage_mult, and the kill perks
+# (SKYHOOK III, LAST RESORT) in on_kill.
+
+const Sfx = preload("res://scripts/sfx.gd")
+const Hud = preload("res://scripts/hud.gd")     # the HUD's type, colour and pieces
+const Main = preload("res://scripts/main.gd")
+const Creep = preload("res://scripts/creep.gd")
+const Build = preload("res://scripts/build.gd")
+const Hands = preload("res://scripts/hands.gd")
+const Loot = preload("res://scripts/loot.gd")
+
+# slot order: number keys 1..7, in this order; Q cycles
+const WEAPON_KEYS := ["pistol", "smg", "rifle", "shotgun", "launcher", "lmg", "atrifle"]
+const WEAPON_SCRIPTS := {
+	"pistol": "res://scripts/pistol.gd",
+	"smg": "res://scripts/smg.gd",
+	"rifle": "res://scripts/weapon.gd",
+	"shotgun": "res://scripts/shotgun.gd",
+	"launcher": "res://scripts/grenadelauncher.gd",
+	"lmg": "res://scripts/lmg.gd",
+	"atrifle": "res://scripts/atrifle.gd",
+}
+
+const MOVE_SPEED := 9.9792    # 9.072 +10% (2026-11-29; 8.4 +8% on 2026-11-03, that +10% over the original 7.6)
+const SPRINT_SPEED := 18.0576   # 16.416 +10% with the walk (2026-11-29; the same walk:sprint ratio since the original 13.8)
+const CROUCH_SPEED_MULT := 0.5
+const GROUND_ACCEL := 19.0
+const AIR_ACCEL := 11.0
+const GRAVITY := 26.0
+const MAX_FALL := 62.0
+const JUMP_VEL := 9.4
+const JUMP_CUT := 0.42
+const AIR_JUMP_MULT := 1.0
+const MAX_JUMPS := 2
+const COYOTE_TIME := 0.12
+const JUMP_BUFFER := 0.12
+const STEP_HEIGHT := 0.55   # ledges up to this are walked up, no jump needed
+const STEP_HOLD := 0.12     # after a step up, held at the tread's height this long while the foot crosses its edge
+const STAND_HEIGHT := 1.8
+const CROUCH_HEIGHT := 1.1
+const STAND_EYE := 1.7
+const CROUCH_EYE := 0.95
+const CROUCH_LERP := 13.0
+const RADIUS := 0.4
+const LOOK_SENS := 0.0022
+const ADS_SENS_MULT := 0.45
+const FOV := 76.0
+const MAX_HP := 150.0       # keep in sync with PLAYER_MAX_HP in main.gd
+const MAX_MEDKITS := 5
+# The pile-up limit: damage landing on top of other damage within a moment
+# hurts less past a threshold. A lone heavy hit always lands whole; it is the
+# dozen rounds arriving on the same frame that get softened, so a crowd's
+# volley leaves you a moment to get out of it. It heals nothing.
+const PILE_LIMIT := 22.0     # what lands in full within a moment
+const PILE_KEEP := 0.3       # what is left of everything past it
+const PILE_TAU := 0.7        # how long a moment is (its decay time)
+const PILE_HEAVY := 30.0     # a hit this big (a brute's shell, a sniper's round) lands whole, unless you are already taking a pile
+const BOB_AMP := 0.05       # view-bob amplitude
+const LAND_DIP := 0.13      # camera dip depth on landing
+const LAND_TIME := 0.22
+const DDIR_COUNT := 8       # pool size for directional-damage arcs
+const DDIR_DUR := 1.15      # seconds an indicator lingers after a hit
+# slide: crouch while sprinting to drop into a fast, low, friction-decayed slide
+const SLIDE_BOOST := 1.35   # entry speed multiplier
+const SLIDE_MIN := 8.0      # slide ends once you slow to this
+const SLIDE_FRICTION := 3.2
+
+var _cam: Camera3D
+var _shape: CollisionShape3D
+var _capsule: CapsuleShape3D
+var _pitch_limit := deg_to_rad(89.0)
+
+var _jumps_left := MAX_JUMPS
+var _coyote := 0.0
+var _jump_buf := 0.0
+var _crouch_t := 0.0
+var _was_on_floor := true
+var _hp := MAX_HP
+var _spawn_pos := Vector3.ZERO
+var _dmg_t := 0.0
+var _pile := 0.0             # damage taken just now (see PILE_LIMIT)
+var _aim_amt := 0.0
+var _bob_t := 0.0
+var _land_t := 0.0
+var _hit_kick := 0.0
+var _shake := 0.0
+var _step_smooth := 0.0   # camera lag after a step-up, decays to 0 (smooth stairs)
+var _step_hold := 0.0     # just stepped up: no gravity until the foot is over the tread
+var _weapons: Array = []
+var _weapon_keys: Array = []   # run-owned weapon key per slot (parallel to _weapons)
+var _weapon_idx := 0
+var _hp_num: RichTextLabel     # the health in figures, out of the run's maximum
+var _hp_cap: Label
+var _kits_ui                   # Hud.Kits: the medkit pouch
+var _c4 := 0                   # C4 carried (c4.gd)
+var _c4_ui                     # Hud.Charges
+var _c4_hold := -1.0           # how long G has been held (-1: it isn't)
+var _c4_fired := false         # ...and whether this hold has fired them
+const C4 = preload("res://scripts/c4.gd")
+const C4_HOLD := 0.4           # held this long, G fires every charge down; let go sooner, it throws one
+const C4_THROW := 10.0         # how hard a charge is thrown (m/s), and a little up
+const BLAST_HOLD := 0.7        # thrown by a blast (blast_push): this long the flight is the blast's (no steering, no friction, no jump cut)
+var _blast_t := 0.0
+var _adren_ui: Label           # ADRENALINE: the stack count and the time left on them
+var _adren_bar: ColorRect      # ...and that time as a bar running down under it
+var _adren_shown := -1
+var _adren_secs := -1
+var _wish_ui: Label            # DEATH WISH: the boost it gives now (over ADRENALINE's line when both show)
+var _wish_bar: ColorRect       # ...and that boost as a bar, full at the most it can give
+var _sky_ui: Label             # DEATH FROM ABOVE: the boost while you are off the ground, a number (_update_sky)
+var _sky_shown := ""
+var _wish_shown := ""
+var _perk_list: Label          # the perks held, down the right side
+var _dmg_flash: ColorRect
+var _vignette: TextureRect             # low-health / hit danger vignette (edge glow)
+var _dmg_dir_center: Control           # anchor for the directional-damage indicators
+var _ddir_pivots: Array = []           # pooled arc indicators (Node2D pivots at screen centre)
+var _ddir_life: Array = []             # remaining life 0..1 per indicator
+var _player_hud: CanvasLayer
+var _dying := false
+var _medkits := 0
+var _max_jumps := MAX_JUMPS   # 3 with the SKYHOOK perk
+var _spd_mult := 1.0          # STRIDER
+var _hp_max := MAX_HP         # (Main.player_max_hp)
+var _weapon_spd := 1.0        # per-weapon move bonus (SMG: POINT BLANK)
+var _adren_t := 0.0           # ADRENALINE: time left on the stacks (every hit resets it)
+var _adren_n := 0             # ADRENALINE: stacks, one per hit taken: faster hands, a thicker skin (ADREN_RUSH, ADREN_GUARD)
+const VOID_FALL_DMG := 20.0  # off the rooftops into the street: dragged back up, this much the worse
+const ADREN_MAX := 10         # ADRENALINE: stacks top out here
+const ADREN_RUSH := [0.0, 0.056, 0.084, 0.1]     # per stack, by tier: fire rate and reload speed (I and II 40% up, 2026-11-13)
+const ADREN_GUARD := [0.0, 0.021, 0.028, 0.04]   # per stack, by tier: off every blow taken
+const ADREN_TIME := [0.0, 30.0, 45.0, 90.0]   # how long the stacks last after the last hit
+const ADREN_BAR := 190.0      # the countdown bar's length, full
+const AEGIS_CHANCE := [0.0, 0.11, 0.16, 0.2]   # (III's first hit after 6 s unhurt, always shrugged, cut 2026-11-06: too good)
+# LAST RESORT, by tier: what a kill gives back, and the most it will ever bring
+# you up to. The one exception to medkits-only healing, kept to the bottom of
+# the bar on purpose: never good, only enough that a stray round doesn't end you.
+const LAST_RESORT_GAIN := [0.0, 1.0, 1.0, 2.0]
+const LAST_RESORT_CAP := [0.0, 30.0, 45.0, 50.0]
+var _air_t := 0.0             # seconds off the ground (DEATH FROM ABOVE III)
+var _k_tap_ms := -100000      # last K tap (double-tap = end the run)
+var _sliding := false         # mid crouch-slide
+var _heart_t := 0.0           # low-health heartbeat interval timer
+
+func _ready() -> void:
+	# held to the ground going down stairs and slopes (a step's depth of snap, so
+	# you walk down a flight instead of dropping off every tread), and the same
+	# speed up a slope as down it
+	floor_snap_length = STEP_HEIGHT + 0.05
+	floor_constant_speed = true
+	_capsule = CapsuleShape3D.new()
+	_capsule.radius = RADIUS
+	_capsule.height = STAND_HEIGHT
+	_shape = CollisionShape3D.new()
+	_shape.shape = _capsule
+	_shape.position.y = STAND_HEIGHT * 0.5
+	add_child(_shape)
+	_cam = Camera3D.new()
+	_cam.position.y = STAND_EYE
+	_cam.fov = FOV
+	add_child(_cam)
+	_hand = Node3D.new()   # everything held: the melee swing animates this
+	_cam.add_child(_hand)
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	set_process_unhandled_input(true)
+	_cam.current = true
+	_spawn_weapon()
+	_spawn_dust()
+	add_to_group("player")
+	_spawn_pos = global_position
+	apply_upgrades()   # sets _hp_max before the clamp below
+	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
+	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
+	_c4 = clampi(Main._saved_c4, 0, C4.MAX)
+	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX)   # ADRENALINE's stacks come with you (since 2026-11-14)
+	_adren_t = Main._saved_adren.y if _adren_n > 0 else 0.0
+	_build_player_hud()
+	_update_hp()
+	_update_kits()
+	_update_c4()
+
+func _spawn_dust() -> void:
+	var mat := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.72, 0.76, 0.88, 0.22), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
+		billboard_keep_scale = true,   # without this the quad ignores scale_amount and renders a full 1 m square
+	})
+	var mesh := QuadMesh.new()
+	mesh.size = Vector2(1.0, 1.0)
+	mesh.material = mat
+	var p := CPUParticles3D.new()
+	Build.props(p, {
+		mesh = mesh, amount = 48, lifetime = 7.0, preprocess = 4.0, local_coords = false,
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(9.0, 6.0, 9.0),
+		direction = Vector3(0.2, -1.0, 0.0), gravity = Vector3(0.0, -0.04, 0.0), initial_velocity_min = 0.05,
+		initial_velocity_max = 0.22, scale_amount_min = 0.012, scale_amount_max = 0.03,
+	})
+	_cam.add_child(p)
+
+func _spawn_weapon() -> void:
+	_weapons = []
+	_weapon_keys = []
+	for k in WEAPON_KEYS:
+		if not Main._owned.get(k, false):
+			continue
+		var w := Node3D.new()
+		w.set_script(load(WEAPON_SCRIPTS[k]))
+		_hand.add_child(w)
+		# restore ammo carried over from the previous map / bought in the shop
+		if Main._saved_ammo.has(k):
+			var st: Dictionary = Main._saved_ammo[k]
+			w.set("_mag", int(st.get("mag", w.get("_mag"))))
+			w.set("_reserve", int(st.get("reserve", w.get("_reserve"))))
+			w.call("_update_ammo")
+		_weapons.append(w)
+		_weapon_keys.append(k)
+	# re-equip the gun you had out on the last map (fall back to the first owned)
+	_weapon_idx = maxi(0, _weapon_keys.find(Main._saved_weapon))
+	for i in _weapons.size():
+		_weapons[i].set_active(i == _weapon_idx)
+
+# Re-read the run's permanent perks (called on spawn and after shop buys).
+func apply_upgrades() -> void:
+	_max_jumps = 3 if Main._upgrades.get("triplejump", false) else MAX_JUMPS
+	_spd_mult = Main.speed_mult()
+	_hp_max = Main.player_max_hp()
+	_update_perk_list()
+
+# The perks held, each by its name and tier ("STRIDER II"), one a line.
+func _update_perk_list() -> void:
+	if _perk_list == null:
+		return
+	var names := PackedStringArray()
+	for k in Main.PRICE_UPGRADE:
+		if Main._upgrades.get(k, false):
+			names.append(Main.perk_label(k).get_slice("
+", 0))
+	_perk_list.text = "
+".join(names)
+
+# The ADRENALINE count, bottom left over the health: the stacks and a clock
+# counting down the seconds left on them, a bar under it running out with the
+# clock, and both dimming as it does.
+func _update_adren() -> void:
+	if _adren_ui == null:
+		return
+	var secs := ceili(_adren_t)
+	if _adren_n != _adren_shown or secs != _adren_secs:
+		_adren_shown = _adren_n
+		_adren_secs = secs
+		_adren_ui.visible = _adren_n > 0
+		_adren_bar.get_parent().visible = _adren_n > 0
+		_adren_ui.text = "ADRENALINE  ×%d    %d:%02d" % [_adren_n, secs / 60, secs % 60]
+	if _adren_n > 0:
+		var left := clampf(_adren_t / maxf(float(ADREN_TIME[Main.tier("adrenaline")]), 0.1), 0.0, 1.0)
+		_adren_bar.size.x = ADREN_BAR * left
+		_adren_ui.modulate.a = 0.45 + 0.55 * left
+		_adren_bar.color.a = 0.5 + 0.5 * left
+
+# The DEATH WISH count, over the health (and over ADRENALINE's line when that is
+# up): the damage it adds now, "x3" while III triples it, and a bar filling
+# toward the most it can give (+30%, +60% at II, +180% at III with no medkits).
+# Shown while the perk is held, dim over half health (where it gives nothing).
+func _update_wish() -> void:
+	if _wish_ui == null:
+		return
+	var t := Main.tier("berserker")
+	var wtrack := _wish_bar.get_parent() as Control
+	if t == 0:
+		_wish_ui.visible = false
+		wtrack.visible = false
+		return
+	var b := _wish()
+	var pct := roundi(b * 100.0)
+	var tripled := t >= 3 and _medkits == 0
+	var txt := "DEATH WISH  +%d%%  DAMAGE%s" % [pct, "   ×3" if tripled else ""]
+	# stacked over ADRENALINE's line and bar when they are up
+	var y := -52.0 if _adren_ui != null and _adren_ui.visible else -30.0
+	if txt != _wish_shown or _wish_ui.position.y != y:
+		_wish_shown = txt
+		_wish_ui.text = txt
+		_wish_ui.position.y = y
+		wtrack.position.y = y + 21.0
+	_wish_ui.visible = true
+	wtrack.visible = true
+	var most := (WISH_II if t >= 2 else WISH_MOST) * (3.0 if tripled else 1.0)
+	_wish_bar.size.x = ADREN_BAR * clampf(b / most, 0.0, 1.0)
+	_wish_ui.modulate.a = 0.7 + 0.3 * clampf(b / WISH_MOST, 0.0, 1.0)
+
+# The DEATH FROM ABOVE line (asked for 2026-11-29: a number, then named like
+# DEATH WISH's, with no bar), over the health and over ADRENALINE's and DEATH
+# WISH's lines when they are up: while you are off the ground, the damage it adds now (+25% at I, +40% at II; at III
+# climbing ten a second you stay up), and nothing on the ground.
+const SKY_COL := Color(0.62, 0.82, 1.0)
+func _update_sky() -> void:
+	if _sky_ui == null:
+		return
+	var b := _sky()
+	if b <= 0.0:
+		_sky_ui.visible = false
+		return
+	var y := -30.0
+	if _adren_ui != null and _adren_ui.visible:
+		y -= 22.0
+	if _wish_ui != null and _wish_ui.visible:
+		y -= 22.0
+	var txt := "DEATH FROM ABOVE  +%d%%  DAMAGE" % roundi(b * 100.0)
+	if txt != _sky_shown or _sky_ui.position.y != y:
+		_sky_shown = txt
+		_sky_ui.text = txt
+		_sky_ui.position.y = y
+	_sky_ui.visible = true
+
+# Outgoing damage multiplier, read by every weapon per shot: DEATH WISH scales
+# with missing health; DEATH FROM ABOVE rewards fighting off the ground (+25%,
+# +40% at II, and at III another 10% for every second you have been up).
+func damage_mult() -> float:
+	return (1.0 + _wish()) * (1.0 + _sky())
+
+# DEATH FROM ABOVE's boost now: none on the ground; off it +25% (I), +40% (II),
+# and at III another 10% for every second you have been up.
+func _sky() -> float:
+	var sky := Main.tier("skyfall")
+	if sky == 0 or is_on_floor():
+		return 0.0
+	return (0.25 if sky == 1 else 0.4) + (0.1 * _air_t if sky >= 3 else 0.0)   # (+40% and +50% until 2026-11-29)
+
+# DEATH WISH: nothing above WISH_FROM of your health, then up to WISH_MOST
+# (+45%) at death's door, scaling with how far under it you are; II makes the
+# most WISH_II (+90%); III triples it while the medkit pouch is empty. (Asked
+# for 2026-11-17: it ran from full health to +60% at I and spent the same on
+# fire rate and reload at II, and was far too strong; I and II were +30% and
+# +60% until 2026-11-29.)
+const WISH_FROM := 0.5
+const WISH_MOST := 0.45
+const WISH_II := 0.9
+func _wish() -> float:
+	var t := Main.tier("berserker")
+	if t == 0:
+		return 0.0
+	var b := clampf((WISH_FROM - _hp / _hp_max) / WISH_FROM, 0.0, 1.0) * (WISH_II if t >= 2 else WISH_MOST)
+	return b * 3.0 if t >= 3 and _medkits == 0 else b
+
+func _exit_tree() -> void:
+	Main._rush = 1.0     # ADRENALINE's speed goes with the player who earned it
+
+# A kill (each soldier reports his own death): SKYHOOK III gives a jump back
+# while you are in the air, never past the most you can hold; LAST RESORT gives
+# back a little blood, but only while you are down under its cap, and never past
+# it. (ADRENALINE III used to start its clock over on a kill: since 2026-11-13
+# III is bigger stacks instead.)
+func on_kill() -> void:
+	if Main.tier("triplejump") >= 3 and not is_on_floor():
+		_jumps_left = mini(_jumps_left + 1, _max_jumps)
+	var lr := Main.tier("lastresort")
+	if lr > 0 and not _dying and _hp < float(LAST_RESORT_CAP[lr]):
+		_hp = minf(_hp + float(LAST_RESORT_GAIN[lr]), float(LAST_RESORT_CAP[lr]))
+		_update_hp()
+
+# Stash a picked-up healthkit; false when the pouch is full (kit stays put).
+func add_medkit() -> bool:
+	if _medkits >= MAX_MEDKITS:
+		return false
+	_medkits += 1
+	Main._saved_kits = _medkits   # persist now, so pickups after HOSTILES PACIFIED aren't lost
+	_update_kits()
+	return true
+
+func _update_kits() -> void:
+	if _kits_ui != null:
+		_kits_ui.set_count(_medkits)
+
+# ---- C4 (c4.gd) ----
+# A brick picked up: false when you have no room (it stays where it is).
+func add_c4() -> bool:
+	if _c4 >= C4.MAX:
+		return false
+	_c4 += 1
+	Main._saved_c4 = _c4
+	_update_c4()
+	return true
+
+func _c4_down() -> Array:
+	return get_tree().get_nodes_in_group("c4").filter(func(c): return is_instance_valid(c) and not bool(c.get("_done")))
+
+func _update_c4() -> void:
+	if _c4_ui != null:
+		_c4_ui.set_count(_c4, _c4_down().size())
+
+# G: a tap throws a charge (one in hand, fewer than C4.MAX down); held for
+# C4_HOLD, every charge down goes off, a beat apart, nearest you last.
+func _c4_update(delta: float) -> void:
+	if unarmed:
+		return
+	if Input.is_action_just_pressed("c4") and not _dying:
+		_c4_hold = 0.0
+		_c4_fired = false
+	if _c4_hold < 0.0:
+		return
+	if Input.is_action_pressed("c4"):
+		_c4_hold += delta
+		if not _c4_fired and _c4_hold >= C4_HOLD:
+			_c4_fired = true
+			var down := _c4_down()
+			Sfx.play_2d(self, "c4_clacker", -1.0, 1.0)
+			down.sort_custom(func(a, b): return (a as Node3D).global_position.distance_to(global_position) > (b as Node3D).global_position.distance_to(global_position))
+			for i in down.size():
+				down[i].call("detonate", 0.12 + 0.09 * float(i))
+			get_tree().create_timer(0.6, false).timeout.connect(_update_c4)
+		return
+	# let go: a tap throws one (the hand comes up with it and lobs it: _c4_anim_update)
+	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.MAX and _c4_anim < 0.0:
+		_c4 -= 1
+		Main._saved_c4 = _c4
+		_c4_anim = 0.0
+		_c4_thrown = false
+		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
+	_c4_hold = -1.0
+
+# ---- the throw, seen (2026-11-17, asked for: "add an animation for throwing
+# down c4"): the gun dips out of the way, the left hand comes up from low on the
+# left with a brick lying across its palm, the fingers curled over its edge,
+# draws back and lobs it underhand; the charge leaves the hand where the brick
+# is at C4_RELEASE, and the hand drops away as the gun comes back up. ----
+var _c4_vm: Node3D                     # the hand and its brick, in the camera's space
+var _c4_vm_brick: Node3D
+var _c4_anim := -1.0                   # time into the throw (-1: none)
+var _c4_thrown := false
+const C4_ANIM := 0.62
+const C4_RELEASE := 0.37
+# the hand's keys: time, where (camera space), how it is turned (radians)
+const C4_KEYS := [
+	[0.0, Vector3(-0.3, -0.62, -0.3), Vector3(0.7, 0.0, 0.0)],
+	[0.16, Vector3(-0.2, -0.24, -0.42), Vector3(0.0, 0.0, 0.0)],
+	[0.28, Vector3(-0.23, -0.33, -0.32), Vector3(0.45, 0.12, 0.05)],
+	[0.37, Vector3(-0.11, -0.17, -0.6), Vector3(-0.55, -0.1, 0.0)],
+	[0.62, Vector3(-0.26, -0.72, -0.45), Vector3(-0.3, 0.0, 0.0)],
+]
+const C4_DIP_P := Vector3(0.06, -0.24, 0.08)    # the gun lowered out of the way
+const C4_DIP_R := Vector3(-0.55, 0.35, 0.45)
+
+func _c4_build_vm() -> void:
+	_c4_vm = Node3D.new()
+	_c4_vm.visible = false
+	_cam.add_child(_c4_vm)
+	# the grip's frame: Y along the brick, the palm on its -X face, the fingers
+	# round its -Z edge (hands.gd wrap_finger), set so the brick lies across the
+	# palm turned up, pointing a little right and up
+	var y := Vector3(0.35, 0.15, -0.92).normalized()
+	var x := Vector3(0.15, 1.0, 0.1)
+	x = (x - y * x.dot(y)).normalized()
+	var gb := Basis(x, y, x.cross(y))
+	var gf := Node3D.new()
+	gf.transform = Transform3D(gb, Vector3.ZERO)
+	_c4_vm.add_child(gf)
+	# the brick, at half the dropped one's size, centred on the grip
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = Loot.c4(), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		transform = Transform3D(Basis(Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(0, 0, -1)).scaled(Vector3.ONE * 0.5), Vector3(-0.026, 0.0, 0.0))})
+	gf.add_child(mi)
+	_c4_vm_brick = mi
+	var hd := Vector2(0.026, 0.068)
+	var hk := 0.006
+	var h := Hands.new("c4")
+	var mcp: Array = []
+	var sk := Vector3.ZERO
+	for f in [[0.042, 0.0128, 0.03, [0.058, 0.038, 0.03]], [0.017, 0.0134, 0.03, [0.062, 0.04, 0.032]],
+			[-0.008, 0.0128, 0.032, [0.058, 0.038, 0.03]], [-0.031, 0.0112, 0.036, [0.048, 0.032, 0.026]]]:
+		mcp.append(h.wrap_finger(gf, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, hd, hk))
+		sk += mcp[mcp.size() - 1] / 4.0
+	var fore := gb.inverse() * Vector3(-0.55, -0.55, 0.62)
+	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore)
+	var tx := -hd.x - 0.013
+	h.thumb(gf, [sk.lerp(wrist, 0.5) + Vector3(-0.004, 0.03, 0.01), Vector3(tx, 0.065, 0.03),
+		Vector3(tx, 0.088, 0.016), Vector3(tx + 0.002, 0.108, 0.004), Vector3(tx + 0.004, 0.124, -0.004)],
+		0.0136, Vector3(-1.0, 0.0, 0.0))
+
+func _c4_anim_update(delta: float) -> void:
+	if _c4_anim < 0.0:
+		return
+	if _c4_vm == null:
+		_c4_build_vm()
+	_c4_anim += delta
+	var t := minf(_c4_anim, C4_ANIM)
+	var i := 0
+	while i < C4_KEYS.size() - 2 and t > float(C4_KEYS[i + 1][0]):
+		i += 1
+	var a: Array = C4_KEYS[i]
+	var b: Array = C4_KEYS[i + 1]
+	var k := smoothstep(float(a[0]), float(b[0]), t)
+	_c4_vm.visible = true
+	_c4_vm.position = (a[1] as Vector3).lerp(b[1], k)
+	_c4_vm.rotation = (a[2] as Vector3).lerp(b[2], k)
+	_c4_vm_brick.visible = not _c4_thrown
+	# the gun dips out of the way and comes back (unless a swing has it)
+	if _melee_t < 0.0:
+		var w := smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.42, C4_ANIM, t))
+		_hand.position = C4_DIP_P * w
+		_hand.rotation = C4_DIP_R * w
+	if not _c4_thrown and t >= C4_RELEASE:
+		_c4_thrown = true
+		var fwd := -_cam.global_basis.z
+		var c := C4.new()
+		get_tree().current_scene.add_child(c)
+		c.throw(_c4_vm_brick.global_position + fwd * 0.1,
+			fwd * C4_THROW + Vector3.UP * 2.5 + Vector3(velocity.x, 0.0, velocity.z) * 0.4, self)
+		_c4_vm_brick.visible = false
+		Sfx.play_2d(self, "swing", -8.0, 1.25)
+		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
+	if _c4_anim >= C4_ANIM:
+		_c4_anim = -1.0
+		_c4_vm.visible = false
+		if _melee_t < 0.0:
+			_hand.position = Vector3.ZERO
+			_hand.rotation = Vector3.ZERO
+
+# Falling off the map (rooftops void): dragged back to the spawn roof at half HP.
+func void_fall() -> void:
+	if Main._noclip:
+		return                 # (flying: below the roofs is where you meant to be)
+	_hp = maxf(1.0, _hp - VOID_FALL_DMG)
+	global_position = _spawn_pos
+	velocity = Vector3.ZERO
+	_dmg_t = 0.4
+	_hit_kick = 0.09
+	_update_hp()
+	Sfx.play_2d(self, "hit", -2.0, 0.75)
+
+# Snapshot hp + per-weapon ammo into the run state (called on map clear).
+func save_run_state() -> void:
+	Main._saved_hp = _hp
+	Main._saved_kits = _medkits
+	Main._saved_c4 = _c4
+	if _weapon_idx >= 0 and _weapon_idx < _weapon_keys.size():
+		Main._saved_weapon = _weapon_keys[_weapon_idx]   # carry the equipped gun over
+	for i in _weapons.size():
+		Main._saved_ammo[_weapon_keys[i]] = {
+			"mag": _weapons[i].get("_mag"),
+			"reserve": _weapons[i].get("_reserve"),
+		}
+
+func _set_weapon_key(k: String) -> void:
+	var idx := _weapon_keys.find(k)
+	if idx >= 0:
+		_set_weapon(idx)
+
+# Rebuild the weapon rack after a shop purchase; `equip` is a gun to bring up
+# in hand (one taken in trade for the gun that was there).
+func refresh_weapons(equip := "") -> void:
+	save_run_state()
+	if equip != "":
+		Main._saved_weapon = equip
+	for w in _weapons:
+		w.queue_free()
+	_spawn_weapon()
+
+func add_shake(a: float) -> void:
+	_shake = maxf(_shake, a)
+
+# ---- recoil: the gun moves your aim. Every shot kicks the view up and a little
+# to the side; most of that springs back over the next fraction of a second,
+# the rest stays until you pull it down yourself. Heat builds under sustained
+# fire and scales the kick (and, through recoil_heat(), the guns' spread), so
+# long bursts climb and wander; it cools when you let off. Aiming, crouching
+# and standing still steady the gun; sprinting and being airborne do not. ----
+const RECOIL_RECOVER := 11.0   # spring-back rate of the recovering part
+const RECOIL_COOL := 0.75      # heat lost per second off the trigger
+var _rc_pitch := 0.0           # view punch still to spring back (radians, +up)
+var _rc_yaw := 0.0
+var _rc_heat := 0.0
+var _rc_dir := 1.0             # which way this burst wanders
+var _rc_roll := 0.0            # camera cant from the sideways kick
+
+func add_recoil(pitch_deg: float, yaw_deg: float, permanent: float, heat_gain: float, shake := 0.0, steady_moving := false) -> void:
+	var steady := lerpf(1.0, 0.62, _aim_amt) * lerpf(1.0, 0.8, _crouch_t)
+	if not steady_moving:              # (the SMG kicks the same on the move as standing)
+		if not is_on_floor():
+			steady *= 1.35
+		steady *= 1.0 + clampf(Vector2(velocity.x, velocity.z).length() / SPRINT_SPEED, 0.0, 1.0) * 0.25
+	var heat_k := 1.0 + _rc_heat * 0.7
+	var k := deg_to_rad(pitch_deg) * steady * heat_k * randf_range(0.85, 1.15)
+	if _rc_heat < 0.05:
+		_rc_dir = 1.0 if randf() < 0.5 else -1.0     # a fresh burst picks its drift
+	elif randf() < 0.12:
+		_rc_dir = -_rc_dir                          # and occasionally reverses it
+	var ky := deg_to_rad(yaw_deg) * steady * (1.0 + _rc_heat * 0.5) * randf_range(0.3, 1.0) * _rc_dir
+	_cam.rotation.x = clampf(_cam.rotation.x + k, -_pitch_limit, _pitch_limit)
+	rotate_y(ky)
+	_rc_pitch += k * (1.0 - permanent)
+	_rc_yaw += ky * (1.0 - permanent * 0.5)
+	_rc_roll += ky * 1.6
+	_rc_heat = minf(_rc_heat + heat_gain, 1.0)
+	if shake > 0.0:
+		add_shake(shake)
+
+func recoil_heat() -> float:
+	return _rc_heat
+
+# ---- melee: one swing for every gun. The hand (everything held, under the
+# camera) winds back and across to the right, whips forward and down in a
+# butt-stroke that sweeps across the view, and settles. The hit lands at the
+# end of the whip, not on the key press, and the gun in hand decides what the
+# hit does (melee_strike). Timed in seconds, a part at a time: the windup and
+# the whip were halved 2026-11-05 (the hit lands 0.078 s after the press, from
+# 0.156, itself a quarter off 2026-11-03), the settle kept as it was. ----
+const MELEE_WIND := 0.0375            # the snap back
+const MELEE_WHIP := 0.051             # the whip across
+const MELEE_SETTLE := 0.163           # back to rest
+const MELEE_HIT := 0.078              # into the swing, the strike connects (four-fifths into the whip)
+const MELEE_CD := 0.45
+const MELEE_WIND_P := Vector3(0.06, 0.03, 0.06)
+const MELEE_WIND_R := Vector3(0.16, -0.50, 0.38)     # muzzle up, swung right, canted
+const MELEE_STRIKE_P := Vector3(-0.07, -0.07, -0.30)
+const MELEE_STRIKE_R := Vector3(-0.38, 0.58, -0.32)  # muzzle down, swept left, forward
+var _hand: Node3D
+var _melee_t := -1.0                  # time into the swing, or -1 when idle
+var _melee_cd := 0.0
+var _melee_hit := false
+
+func _melee_update(delta: float) -> void:
+	if unarmed:
+		return
+	_melee_cd = maxf(0.0, _melee_cd - delta)
+	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and _melee_t < 0.0 and not _dying:
+		_melee_cd = MELEE_CD
+		_melee_t = 0.0
+		_melee_hit = false
+		Sfx.play_2d(self, "swing", -4.0, randf_range(0.95, 1.08))
+	if _melee_t < 0.0:
+		return
+	_melee_t += delta
+	var t := _melee_t
+	var p: Vector3
+	var r: Vector3
+	if t < MELEE_WIND:
+		var k := 1.0 - pow(1.0 - t / MELEE_WIND, 2.0)                 # snap back fast
+		p = MELEE_WIND_P * k
+		r = MELEE_WIND_R * k
+	elif t < MELEE_WIND + MELEE_WHIP:
+		var k := smoothstep(0.0, 1.0, (t - MELEE_WIND) / MELEE_WHIP)  # the whip
+		p = MELEE_WIND_P.lerp(MELEE_STRIKE_P, k)
+		r = MELEE_WIND_R.lerp(MELEE_STRIKE_R, k)
+	else:
+		var k := smoothstep(0.0, 1.0, (t - MELEE_WIND - MELEE_WHIP) / MELEE_SETTLE)   # settle
+		p = MELEE_STRIKE_P.lerp(Vector3.ZERO, k)
+		r = MELEE_STRIKE_R.lerp(Vector3.ZERO, k)
+	_hand.position = p
+	_hand.rotation = r
+	if not _melee_hit and t >= MELEE_HIT:
+		_melee_hit = true
+		add_recoil(-1.3, 0.9, 0.0, 0.0, 0.03)                         # the body follows the swing
+		if _weapon_idx < _weapons.size() and _weapons[_weapon_idx].has_method("melee_strike"):
+			if _weapons[_weapon_idx].melee_strike():
+				add_shake(0.05)                                        # it connected
+	if t >= MELEE_WIND + MELEE_WHIP + MELEE_SETTLE:
+		_melee_t = -1.0
+		_hand.position = Vector3.ZERO
+		_hand.rotation = Vector3.ZERO
+
+# Spring the view back through the recovering part of the last kicks.
+func _recoil_settle(delta: float) -> void:
+	var rec := 1.0 - exp(-RECOIL_RECOVER * delta)
+	var dp := _rc_pitch * rec
+	_cam.rotation.x = clampf(_cam.rotation.x - dp, -_pitch_limit, _pitch_limit)
+	_rc_pitch -= dp
+	var dy := _rc_yaw * rec
+	rotate_y(-dy)
+	_rc_yaw -= dy
+	_rc_roll = lerpf(_rc_roll, 0.0, 1.0 - exp(-12.0 * delta))
+	_rc_heat = maxf(0.0, _rc_heat - delta * RECOIL_COOL)
+
+# Flung (a warden's bash, a mangler's throw, a boss's blow): take the velocity and
+# refresh air jumps so you can catch yourself with a double-jump.
+func launch(vel: Vector3) -> void:
+	if absf(vel.x) > 0.01 or absf(vel.z) > 0.01:
+		velocity.x = vel.x
+		velocity.z = vel.z
+	velocity.y = vel.y
+	_jumps_left = _max_jumps
+	_coyote = 0.0
+	_was_on_floor = false
+	add_shake(0.04)
+
+# Thrown by a blast (c4.gd): `v` added to how you were going (a fall is
+# stopped first, if it throws you up), your air jumps back, and for BLAST_HOLD
+# the flight is the blast's: no steering or friction eats it, and letting go of
+# jump does not cut it.
+func blast_push(v: Vector3) -> void:
+	if v.y > 0.0 and velocity.y < 0.0:
+		velocity.y = 0.0
+	velocity += v                 # (uncapped, asked for 2026-11-17: chained charges stack)
+	_blast_t = BLAST_HOLD
+	_jumps_left = _max_jumps
+	_coyote = 0.0
+	_was_on_floor = false
+	add_shake(0.06)
+
+func add_health(amount: float) -> void:
+	_hp = minf(_hp + amount, _hp_max)
+	_update_hp()
+
+func _set_weapon(idx: int) -> void:
+	if unarmed:
+		return
+	if idx < 0 or idx >= _weapons.size() or idx == _weapon_idx:
+		return
+	_weapon_idx = idx
+	for i in _weapons.size():
+		_weapons[i].set_active(i == idx)
+
+# `whole`: a blow that lands in full whatever else is landing on you (THE
+# RAIN's hail: long marked, and dodged by being somewhere, not softened)
+func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := false) -> void:
+	if puppet:
+		return                 # (the ending has you: nothing else does)
+	# AEGIS: a chance the shot glances off (11%, 16% at II, 20% at III)
+	var aegis := Main.tier("aegis")
+	if aegis > 0 and randf() < float(AEGIS_CHANCE[aegis]):
+		Sfx.play_2d(self, "marker", -6.0, 1.45)
+		Sfx.play_2d(self, "aegis", -4.0, randf_range(0.97, 1.03))   # (a bell over it)
+		_dmg_dir_from(attacker, point, true)              # light, where the hit would have shown
+		return
+	# ADRENALINE: each stack takes a little off every blow
+	if _adren_n > 0:
+		amount *= 1.0 - float(ADREN_GUARD[Main.tier("adrenaline")]) * float(_adren_n)
+	if _emplaced():
+		amount *= 0.6                      # EMPLACEMENT: planted, 40% off every blow
+	if _pile > 0.5 and not whole and (amount < PILE_HEAVY or _pile > PILE_LIMIT):
+		var room := maxf(PILE_LIMIT - _pile, 0.0)
+		if amount > room:
+			amount = room + (amount - room) * PILE_KEEP
+	_pile += amount
+	_hp -= amount
+	_dmg_t = 0.25
+	_hit_kick = 0.07
+	# flare a directional indicator at whoever hit us (the attacker is the true
+	# source; the impact point is a fallback for sourceless damage)
+	_dmg_dir_from(attacker, point)
+	if Main.tier("adrenaline") > 0:
+		# ADRENALINE: pain is fuel. Every hit adds a stack (up to ten) and starts
+		# the clock over (30 s, 45 at II, 90 at III), so the stacks only fall
+		# away once you stop being hit.
+		_adren_n = mini(_adren_n + 1, ADREN_MAX)
+		_adren_t = ADREN_TIME[Main.tier("adrenaline")]
+	_update_hp()
+	Sfx.play_2d(self, "hit", -4.0, randf_range(0.9, 1.0))
+	if _hp <= 0.0:
+		_die()
+
+# A held-weapon move-speed multiplier (the SMG sets it on equip/holster).
+# Moving in the sense the LMG cares about: sprinting, sliding, or off the ground.
+func is_mobile() -> bool:
+	return not is_on_floor() or _sliding or Vector2(velocity.x, velocity.z).length() > MOVE_SPEED * 1.15
+
+# Braced, in the sense the LMG's DUG IN cares about: crouched, on the ground,
+# and all but still (a crouch-walk picks the bipod back up).
+func is_braced() -> bool:
+	return _crouch_t > 0.85 and is_on_floor() and not _sliding and Vector2(velocity.x, velocity.z).length() < 1.0
+
+# EMPLACEMENT (the LMG's second mod): behind a planted bipod, everything lands
+# 40% lighter, from whatever side it comes.
+func _emplaced() -> bool:
+	if not Main._upgrades.get("wu_lmg_emplace", false):
+		return false
+	return _weapon_idx >= 0 and _weapon_idx < _weapons.size() and _weapons[_weapon_idx].has_method("is_planted") \
+			and bool(_weapons[_weapon_idx].is_planted())
+
+func set_weapon_speed(m: float) -> void:
+	_weapon_spd = m
+
+# The Bad Man's strikes wrench your view: the camera snaps instantly to a
+# point in the world. You will look at him.
+func force_look(at: Vector3) -> void:
+	if _dying:
+		return
+	var d := at - _cam.global_position
+	if d.length() < 0.05:
+		return
+	rotation.y = atan2(-d.x, -d.z)
+	_cam.rotation.x = clampf(atan2(d.y, Vector2(d.x, d.z).length()), -_pitch_limit, _pitch_limit)
+
+func _die() -> void:
+	if _dying:
+		return
+	_dying = true
+	_hp = 0.0
+	Sfx.play_2d(self, "gore", 3.0, randf_range(0.95, 1.05))
+	# your gun and ammo vanish
+	for w in _weapons:
+		if is_instance_valid(w):
+			w.set_active(false)
+	# drop the combat HUD (hp bar, medkit counter, damage vignette)
+	if _player_hud != null:
+		_player_hud.visible = false
+	# first-person collapse: the view crumples down to the floor and lolls over
+	var tw := create_tween()
+	tw.set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	tw.parallel().tween_property(_cam, "position:y", 0.3, 0.75)
+	tw.parallel().tween_property(_cam, "position:z", 0.22, 0.75)
+	tw.parallel().tween_property(_cam, "rotation:z", deg_to_rad(82.0), 0.85)
+	tw.parallel().tween_property(_cam, "rotation:x", deg_to_rad(-16.0), 0.85)
+	# permadeath: hand off to the game manager (records score, fades out, menu)
+	get_tree().call_group("game", "on_player_died")
+	set_physics_process(false)
+	set_process_unhandled_input(false)
+
+func _build_player_hud() -> void:
+	var layer := CanvasLayer.new()
+	_player_hud = layer
+	add_child(layer)
+	_dmg_flash = ColorRect.new()
+	Build.props(_dmg_flash, {
+		color = Color(0.8, 0.0, 0.0, 0.0), mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0,
+		anchor_bottom = 1.0,
+	})
+	layer.add_child(_dmg_flash)
+	# danger vignette: red glow that creeps in from the screen edges (low health /
+	# hit sting) — reads as urgency without whiting out the centre of the view
+	_vignette = TextureRect.new()
+	Build.props(_vignette, {
+		texture = _make_vignette_tex(), mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0,
+		anchor_bottom = 1.0, expand_mode = TextureRect.EXPAND_IGNORE_SIZE,
+		stretch_mode = TextureRect.STRETCH_SCALE, modulate = Color(1.0, 1.0, 1.0, 0.0),
+	})
+	layer.add_child(_vignette)
+	# directional damage indicators: red arcs that flare on the side a hit came
+	# from, so you can tell where you're being shot from in the round-arena chaos
+	_dmg_dir_center = Control.new()
+	Build.props(_dmg_dir_center, {
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_left = 0.5, anchor_right = 0.5, anchor_top = 0.5,
+		anchor_bottom = 0.5,
+	})
+	layer.add_child(_dmg_dir_center)
+	for i in DDIR_COUNT:
+		var piv := Node2D.new()
+		_dmg_dir_center.add_child(piv)
+		var poly := Polygon2D.new()
+		poly.polygon = _dmg_arc_points()
+		poly.color = Color(0.98, 0.12, 0.08)
+		piv.add_child(poly)
+		# AEGIS: the same arc in light, a soft glow either side of it (shown
+		# instead of the red when a blow glances off)
+		var add := CanvasItemMaterial.new()
+		add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		for band in [[46.0, 73.0, 0.0, 0.55], [73.0, 118.0, 0.55, 0.0]]:
+			var glow := Polygon2D.new()
+			glow.polygon = _dmg_arc_points(band[0], band[1], 0.62)
+			var cols := PackedColorArray()
+			for k in glow.polygon.size():   # (the outer edge first, then the inner)
+				cols.append(Color(1.0, 0.9, 0.58, band[3] if k < glow.polygon.size() / 2 else band[2]))
+			Build.props(glow, {vertex_colors = cols, material = add, visible = false})
+			piv.add_child(glow)
+		var lit := Polygon2D.new()
+		Build.props(lit, {
+			polygon = _dmg_arc_points(66.0, 80.0, 0.42), color = Color(1.0, 0.97, 0.84), visible = false,
+		})
+		piv.add_child(lit)
+		piv.visible = false
+		_ddir_pivots.append(piv)
+		_ddir_life.append(0.0)
+	# --- vitals, bottom left: the health in figures, and the medkits carried
+	#     under them ---
+	var vit := Control.new()
+	Build.props(vit, {
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_top = 1.0, anchor_bottom = 1.0, offset_left = 34.0,
+		offset_right = 34.0 + 300.0, offset_top = -126.0, offset_bottom = -26.0,
+	})
+	layer.add_child(vit)
+	_hp_cap = Hud.label("HEALTH", 14, Hud.DIM, Hud.caption(4))
+	vit.add_child(_hp_cap)
+	_hp_num = Hud.rich(Hud.display(1))
+	_hp_num.position = Vector2(-2.0, 10.0)
+	_hp_num.size = Vector2(300.0, 72.0)
+	vit.add_child(_hp_num)
+	_kits_ui = Hud.Kits.new()
+	_kits_ui.most = MAX_MEDKITS
+	_kits_ui.position = Vector2(0.0, 86.0)
+	_kits_ui.size = Vector2(160.0, 16.0)
+	vit.add_child(_kits_ui)
+	_c4_ui = Hud.Charges.new()
+	_c4_ui.most = C4.MAX
+	_c4_ui.position = Vector2(140.0, 86.0)
+	_c4_ui.size = Vector2(260.0, 16.0)
+	vit.add_child(_c4_ui)
+	# ADRENALINE: the stacks and their countdown, over the health, and the time
+	# left as a bar running down under them
+	_adren_ui = Hud.label("", 14, Hud.AMBER, Hud.caption(4))
+	_adren_ui.position = Vector2(0.0, -30.0)
+	_adren_ui.visible = false
+	vit.add_child(_adren_ui)
+	var track := ColorRect.new()
+	Build.props(track, {
+		color = Color(Hud.AMBER, 0.16), position = Vector2(0.0, -9.0), size = Vector2(ADREN_BAR, 3.0),
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, visible = false,
+	})
+	vit.add_child(track)
+	_adren_bar = ColorRect.new()
+	Build.props(_adren_bar, {color = Hud.AMBER, size = Vector2(ADREN_BAR, 3.0), mouse_filter = Control.MOUSE_FILTER_IGNORE})
+	track.add_child(_adren_bar)
+	# DEATH WISH: the boost it gives at this health, in blood, the same way, with
+	# a bar filling toward the most it can give
+	_wish_ui = Hud.label("", 14, Color(1.0, 0.45, 0.38), Hud.caption(4))   # (a lighter blood: BLOOD is lost over anything warm)
+	_wish_ui.position = Vector2(0.0, -30.0)
+	_wish_ui.visible = false
+	vit.add_child(_wish_ui)
+	var wtrack := ColorRect.new()
+	Build.props(wtrack, {
+		color = Color(Hud.BLOOD, 0.16), position = Vector2(0.0, -9.0), size = Vector2(ADREN_BAR, 3.0),
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, visible = false,
+	})
+	vit.add_child(wtrack)
+	_wish_bar = ColorRect.new()
+	Build.props(_wish_bar, {color = Hud.BLOOD, size = Vector2(0.0, 3.0), mouse_filter = Control.MOUSE_FILTER_IGNORE})
+	wtrack.add_child(_wish_bar)
+	# DEATH FROM ABOVE: while you are in the air, its number, in a pale sky blue
+	_sky_ui = Hud.label("", 14, SKY_COL, Hud.caption(4))
+	_sky_ui.position = Vector2(0.0, -30.0)
+	_sky_ui.visible = false
+	vit.add_child(_sky_ui)
+	# the perks held, quietly, down the right-hand side
+	_perk_list = Hud.label("", 12, Hud.DIM, Hud.caption(3))
+	_perk_list.anchor_left = 1.0
+	_perk_list.anchor_right = 1.0
+	_perk_list.anchor_top = 0.36
+	_perk_list.anchor_bottom = 0.36
+	_perk_list.offset_left = -260.0
+	_perk_list.offset_right = -34.0
+	_perk_list.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_perk_list.add_theme_constant_override("line_spacing", 3)
+	_perk_list.modulate.a = 0.55
+	layer.add_child(_perk_list)
+	_update_perk_list()
+
+# A radial red vignette texture: transparent in the middle, opaque at the edges.
+func _make_vignette_tex() -> ImageTexture:
+	var s := 128
+	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
+	var c := Vector2(s - 1, s - 1) * 0.5
+	var maxd := c.length()
+	for y in s:
+		for x in s:
+			var d := Vector2(x, y).distance_to(c) / maxd
+			var a := smoothstep(0.5, 1.0, d)
+			img.set_pixel(x, y, Color(0.92, 0.06, 0.04, a))
+	return ImageTexture.create_from_image(img)
+
+# A curved arc-band polygon centred on "up" (local -Y); the pivot's rotation
+# swings it to the screen bearing of the damage source.
+func _dmg_arc_points(ri := 64.0, ro := 82.0, half := 0.36) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var steps := 8
+	for i in steps + 1:
+		var t := lerpf(-half, half, float(i) / float(steps))
+		pts.append(Vector2(sin(t) * ro, -cos(t) * ro))
+	for i in steps + 1:
+		var t := lerpf(half, -half, float(i) / float(steps))
+		pts.append(Vector2(sin(t) * ri, -cos(t) * ri))
+	return pts
+
+# At whoever it was (the attacker is the true source; the impact point is a
+# fallback for sourceless damage).
+func _dmg_dir_from(attacker: Node, point: Vector3, aegis := false) -> void:
+	if attacker != null and is_instance_valid(attacker) and attacker is Node3D:
+		_dmg_dir_hit((attacker as Node3D).global_position, aegis)
+	elif point != Vector3.ZERO:
+		_dmg_dir_hit(point, aegis)
+
+# Flare a directional indicator toward a world-space damage source. Bearing is
+# measured against the camera facing: 0 = dead ahead (top), +90 = right, 180 = behind.
+func _dmg_dir_hit(src: Vector3, aegis := false) -> void:
+	if _dmg_dir_center == null or _cam == null:
+		return
+	var to := src - _cam.global_position
+	to.y = 0.0
+	if to.length() < 0.5:
+		return
+	to = to.normalized()
+	var fwd := -_cam.global_transform.basis.z
+	fwd.y = 0.0
+	var right := _cam.global_transform.basis.x
+	right.y = 0.0
+	if fwd.length() < 0.01 or right.length() < 0.01:
+		return
+	var phi := atan2(to.dot(right.normalized()), to.dot(fwd.normalized()))
+	# reuse an indicator already near this bearing (so repeated fire from one spot
+	# just refreshes one arc), otherwise grab the most-faded slot
+	var pick := 0
+	var faded := -1.0
+	for i in _ddir_pivots.size():
+		var life_i: float = _ddir_life[i]
+		if life_i > 0.05 and absf(wrapf((_ddir_pivots[i] as Node2D).rotation - phi, -PI, PI)) < 0.3:
+			pick = i
+			break
+		var f := 1.0 - life_i
+		if f > faded:
+			faded = f
+			pick = i
+	var piv := _ddir_pivots[pick] as Node2D
+	piv.rotation = phi
+	piv.visible = true
+	for k in piv.get_child_count():
+		(piv.get_child(k) as CanvasItem).visible = (k > 0) == aegis   # the red arc, or the light
+	piv.scale = Vector2.ONE
+	if aegis:
+		piv.scale = Vector2.ONE * 1.3
+		piv.create_tween().tween_property(piv, "scale", Vector2.ONE, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_ddir_life[pick] = 1.0
+
+func _update_hp() -> void:
+	if _hp_num == null:
+		return
+	# off-white while you're standing, blood red once it is getting serious
+	var hurt := _hp / _hp_max < 0.35
+	_hp_num.text = "[color=#%s][font_size=58]%d[/font_size][/color][color=#%s][font_size=22]   / %d[/font_size][/color]" % [
+		(Hud.BLOOD if hurt else Hud.INK).to_html(false), int(ceil(_hp)), Hud.DIM.to_html(false), int(round(_hp_max))]
+
+func _unhandled_input(event: InputEvent) -> void:
+	if puppet:
+		# not yours: anything pressed, or the mouse moved, says so, and does nothing
+		if (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton) and event.is_pressed() and not event.is_echo():
+			get_tree().call_group("ending", "refused")
+		elif event is InputEventMouseMotion:
+			_refuse_motion += (event as InputEventMouseMotion).relative.length()
+			if _refuse_motion > 60.0:
+				_refuse_motion = 0.0
+				get_tree().call_group("ending", "refused")
+		get_viewport().set_input_as_handled()
+		return
+	# double-tap K within a second: end the run on your own terms
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).physical_keycode == KEY_K:
+		var now := Time.get_ticks_msec()
+		if now - _k_tap_ms <= 1000 and not _dying:
+			_hp = 0.0
+			_update_hp()
+			_die()
+		_k_tap_ms = now
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var mm := event as InputEventMouseMotion
+		var sens := LOOK_SENS * lerpf(1.0, ADS_SENS_MULT, _aim_amt)
+		rotate_y(-mm.relative.x * sens)
+		_cam.rotation.x = clampf(_cam.rotation.x - mm.relative.y * sens, -_pitch_limit, _pitch_limit)
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		get_tree().call_group("game", "open_pause")   # (main.gd: everything stops; RESUME or MAIN MENU)
+
+func _physics_process(delta: float) -> void:
+	if puppet:
+		_puppet_tick(delta)
+		return
+	_pile *= exp(-delta / PILE_TAU)
+	if Input.is_action_just_pressed("weapon_pistol"):
+		_set_weapon_key("pistol")
+	if Input.is_action_just_pressed("weapon_smg"):
+		_set_weapon_key("smg")
+	if Input.is_action_just_pressed("weapon_rifle"):
+		_set_weapon_key("rifle")
+	if Input.is_action_just_pressed("weapon_shotgun"):
+		_set_weapon_key("shotgun")
+	if Input.is_action_just_pressed("weapon_grenade"):
+		_set_weapon_key("launcher")
+	if Input.is_action_just_pressed("weapon_lmg"):
+		_set_weapon_key("lmg")
+	if Input.is_action_just_pressed("weapon_atrifle"):
+		_set_weapon_key("atrifle")
+	_melee_update(delta)
+	if Input.is_action_just_pressed("weapon_swap") and _weapons.size() > 1:
+		_set_weapon((_weapon_idx + 1) % _weapons.size())
+	_c4_update(delta)
+	_c4_anim_update(delta)
+	if Input.is_action_just_pressed("heal") and _medkits > 0 and _hp < _hp_max - 0.1:
+		_medkits -= 1
+		Main._saved_kits = _medkits   # keep the run state authoritative at all times
+		add_health(_hp_max * 0.25)
+		_update_kits()
+		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))
+	var want_crouch := Input.is_action_pressed("crouch") and not Main._noclip   # (flying, CROUCH is down)
+	_crouch_t = move_toward(_crouch_t, 1.0 if want_crouch else 0.0, CROUCH_LERP * delta)
+	var h := lerpf(STAND_HEIGHT, CROUCH_HEIGHT, _crouch_t)
+	_capsule.height = h
+	_shape.position.y = h * 0.5
+	_cam.position.y = lerpf(STAND_EYE, CROUCH_EYE, _crouch_t)
+	_aim_amt = lerpf(_aim_amt, 1.0 if Input.is_action_pressed("aim") else 0.0, 1.0 - exp(-14.0 * delta))
+
+	var input_dir := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
+	var wish := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
+	wish.y = 0.0
+	if wish.length() > 1.0:
+		wish = wish.normalized()
+	var moving := input_dir.length() > 0.01
+	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else MOVE_SPEED
+	speed *= _spd_mult
+	if Creep.player_on:
+		speed *= 1.0 - Creep.SLOW   # wading in the Host's creep
+	speed *= _weapon_spd   # the SMG while equipped
+	# (held in orbit: the stacks wait out the pod and the shop, and carry on
+	# from map to map, so only a fight spends them)
+	if Main._level != Main.MAP_SHOP:
+		_adren_t = maxf(0.0, _adren_t - delta)
+	if _adren_t <= 0.0:
+		_adren_n = 0
+	Main._saved_adren = Vector2(_adren_n, _adren_t)
+	# ADRENALINE: the guns read this as fire rate and reload speed
+	Main._rush = 1.0 + float(ADREN_RUSH[Main.tier("adrenaline")]) * float(_adren_n)
+	_update_adren()
+	_update_wish()
+	_update_sky()
+	if Main._noclip:
+		_fly(delta)
+		_after_move(delta, false)
+		return
+	var sky_hook := Main.tier("triplejump")
+	var jump_v := JUMP_VEL * (sqrt(1.3) if sky_hook >= 2 else 1.0)   # SKYHOOK II: 30% higher
+	speed *= lerpf(1.0, CROUCH_SPEED_MULT, _crouch_t)
+
+	if Input.is_action_just_pressed("jump"):
+		_jump_buf = JUMP_BUFFER
+	_jump_buf = maxf(0.0, _jump_buf - delta)
+	_coyote = maxf(0.0, _coyote - delta)
+
+	var grounded := is_on_floor()
+	_blast_t = maxf(0.0, _blast_t - delta)
+	if _blast_t > BLAST_HOLD - 0.12:
+		grounded = false                  # (the frame a blast throws you, you have left the ground)
+	if _jump_buf > 0.0:
+		if grounded or _coyote > 0.0:
+			velocity.y = maxf(velocity.y, jump_v) if _blast_t > 0.0 else jump_v
+			_coyote = 0.0
+			_jump_buf = 0.0
+			_jumps_left = _max_jumps - 1
+		elif _jumps_left > 0:
+			velocity.y = jump_v * AIR_JUMP_MULT
+			_jumps_left -= 1
+			_jump_buf = 0.0
+
+	# variable jump height: releasing jump early cuts the rise for a short hop
+	if Input.is_action_just_released("jump") and velocity.y > 0.0 and _blast_t <= 0.0:
+		velocity.y *= JUMP_CUT
+
+	# crouch-slide: from a sprint, tapping crouch drops you into a fast low glide
+	if Input.is_action_just_pressed("crouch") and grounded and not _sliding:
+		var hs0 := Vector2(velocity.x, velocity.z).length()
+		if Input.is_action_pressed("sprint") and hs0 > MOVE_SPEED * 0.9:
+			_sliding = true
+			var flat := Vector3(velocity.x, 0.0, velocity.z).normalized()
+			velocity.x = flat.x * hs0 * SLIDE_BOOST
+			velocity.z = flat.z * hs0 * SLIDE_BOOST
+			add_shake(0.045)
+			Sfx.play_2d(self, "step", -5.0, 0.65)
+	if _sliding and (not want_crouch or not grounded or Vector2(velocity.x, velocity.z).length() < SLIDE_MIN):
+		_sliding = false
+
+	if _sliding:
+		var sd := 1.0 - exp(-SLIDE_FRICTION * delta)   # committed glide: friction only, no steering
+		velocity.x = lerpf(velocity.x, 0.0, sd)
+		velocity.z = lerpf(velocity.z, 0.0, sd)
+	else:
+		var air := AIR_ACCEL * (2.0 if sky_hook >= 2 else 1.0)   # SKYHOOK II: twice the steering in the air
+		var accel := GROUND_ACCEL if grounded else (air if moving else 0.0)
+		if _blast_t > 0.0 and not grounded:
+			accel = 0.0                   # (a blast's flight: yours again after BLAST_HOLD)
+		if accel > 0.0:
+			var a := 1.0 - exp(-accel * delta)
+			velocity.x = lerpf(velocity.x, wish.x * speed, a)
+			velocity.z = lerpf(velocity.z, wish.z * speed, a)
+	# DEATH FROM ABOVE II: on the way down you fall 30% slower (the rise is untouched)
+	var slow_fall := 0.7 if Main.tier("skyfall") >= 2 and velocity.y < 0.0 else 1.0
+	velocity.y -= GRAVITY * delta * slow_fall
+	if velocity.y < -MAX_FALL * slow_fall:
+		velocity.y = -MAX_FALL * slow_fall
+
+	var fall_v := velocity.y
+	# THE STORM: out in a downpour or a typhoon the wind leans on you (a wall
+	# at your back against it shelters you: weather.gd)
+	var wind := Main._wind_push
+	velocity.x += wind.x
+	velocity.z += wind.z
+	var now_floor := _move_and_step(get_physics_process_delta_time())
+	velocity.x -= wind.x
+	velocity.z -= wind.z
+	_air_t = 0.0 if now_floor else _air_t + delta
+	if now_floor and not _was_on_floor:
+		_jumps_left = _max_jumps
+		_land_t = LAND_TIME * clampf(-fall_v / 22.0, 0.25, 1.0)   # bigger dip on harder landings
+		if fall_v < -5.0:                                        # (not a stair stepped down)
+			var hard := clampf((-fall_v - 5.0) / 17.0, 0.0, 1.0)
+			Sfx.play_2d(self, "pc_wet" if Creep.player_on else "pc_land", lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
+			_bob_t = 0.0                                         # (the next step falls a stride after landing)
+	elif _was_on_floor and not now_floor:
+		_coyote = COYOTE_TIME
+	_was_on_floor = now_floor
+	_after_move(delta, now_floor)
+
+# NOCLIP (the debug console): no weight and nothing solid. You fly where you
+# look (WASD on the view, JUMP up, CROUCH down, SPRINT three times as fast),
+# straight through the walls; the map's kill floors let you be.
+const NOCLIP_SPEED := 9.0
+
+func _fly(delta: float) -> void:
+	var input_dir := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
+	var dir := _cam.global_transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
+	if Input.is_action_pressed("jump"):
+		dir += Vector3.UP
+	if Input.is_action_pressed("crouch"):
+		dir += Vector3.DOWN
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	var spd := NOCLIP_SPEED * (3.0 if Input.is_action_pressed("sprint") else 1.0)
+	velocity = velocity.lerp(dir * spd, 1.0 - exp(-10.0 * delta))
+	global_position += velocity * delta
+	_jumps_left = _max_jumps
+	_was_on_floor = false
+	_air_t = 0.0
+
+# After the move: the view's feel, the hit flash, the heartbeat, the vignette,
+# the damage arcs.
+func _after_move(delta: float, now_floor: bool) -> void:
+	_update_view_feel(delta, now_floor)
+
+	# brief red hit flash (full-screen sting on the moment of impact)
+	var flash_a := 0.0
+	if _dmg_t > 0.0:
+		_dmg_t -= delta
+		flash_a = clampf(_dmg_t / 0.25, 0.0, 1.0) * 0.34
+	if _dmg_flash != null:
+		_dmg_flash.color = Color(0.85, 0.0, 0.0, flash_a)
+	# low-health heartbeat: a quiet lub-dub that quickens the closer you are to death
+	var hpfrac := _hp / _hp_max
+	if not _dying and hpfrac < 0.28:
+		_heart_t -= delta
+		if _heart_t <= 0.0:
+			_heart_t = lerpf(0.52, 1.15, clampf(hpfrac / 0.28, 0.0, 1.0))
+			Sfx.play_2d(self, "heartbeat", -9.0, 1.0)
+	else:
+		_heart_t = 0.0
+
+	# low-health danger vignette (edge glow, pulsing) — uses the run's real max HP
+	var low := clampf(1.0 - _hp / (_hp_max * 0.4), 0.0, 1.0)
+	var t := float(Time.get_ticks_msec()) * 0.001
+	var pulse := (0.5 + 0.5 * sin(t * 6.0)) * 0.62 * low
+	if _vignette != null:
+		_vignette.modulate.a = maxf(pulse, flash_a * 0.9)
+	# fade the directional damage arcs
+	for i in _ddir_pivots.size():
+		if _ddir_life[i] > 0.0:
+			_ddir_life[i] = maxf(0.0, _ddir_life[i] - delta / DDIR_DUR)
+			var piv := _ddir_pivots[i] as Node2D
+			if _ddir_life[i] <= 0.0:
+				piv.visible = false
+			else:
+				piv.modulate.a = clampf(_ddir_life[i] * 1.4, 0.0, 1.0)
+
+# Walking up steps. move_and_slide climbs anything it can stand on by itself
+# (slopes up to the floor angle); what it can't is a ledge: a riser, a kerb, a
+# low block. Blocked by something steep, we look a step's height up and far
+# enough across for the whole foot to be over the tread, and drop onto it: if
+# that's floor, the body is lifted to the tread's height and moved on by only
+# this frame's motion, then held at that height a moment (no gravity) while it
+# carries on over the edge. So a flight is climbed at exactly walking pace (the
+# old assist added a fixed shove forward at every step, and fired on any
+# upslope at all, which is what made stairs and smooth ground surge), and the
+# rounded foot never catches on a tread's edge. The lift itself is hidden by
+# holding the camera back and gliding it up (_step_smooth).
+func _move_and_step(delta: float) -> bool:
+	_step_hold = maxf(0.0, _step_hold - delta)
+	if _step_hold > 0.0:
+		velocity.y = maxf(velocity.y, 0.0)
+	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
+	var was_floor := is_on_floor() or _step_hold > 0.0
+	if was_floor and motion.length() > 0.002 and _ledge_ahead(motion):
+		var up := Vector3.UP * STEP_HEIGHT
+		if not test_move(global_transform, up):
+			var raised := global_transform.translated(up)
+			var reach := motion.normalized() * maxf(motion.length(), RADIUS + 0.06)
+			if not test_move(raised, reach):
+				var params := PhysicsTestMotionParameters3D.new()
+				params.from = raised.translated(reach)
+				params.motion = Vector3.DOWN * (STEP_HEIGHT + 0.05)
+				var res := PhysicsTestMotionResult3D.new()
+				if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
+					var rise := STEP_HEIGHT + res.get_travel().y
+					if rise > 0.02:
+						global_position += Vector3(motion.x, rise, motion.z)
+						velocity.y = 0.0
+						_step_hold = STEP_HOLD
+						_step_smooth = minf(_step_smooth + rise, STEP_HEIGHT * 1.6)
+						return true
+	move_and_slide()
+	if is_on_floor():
+		return true
+	if was_floor and velocity.y <= 0.0:
+		return _settle_down(motion)
+	return false
+
+# Walking off a step. The floor snap won't take it: as the rounded foot rolls
+# over a tread's edge, all that's under it is the edge, a steep contact, so the
+# body would drop off every tread with a jolt and a landing dip. Instead: if a
+# tread lies within a step's depth under the body, it's set down on it (the
+# camera easing the drop); if all that's under the foot so far is the edge, and
+# there's a tread beyond it, the body is held at this height a moment (no
+# gravity) while it clears the edge. A real drop, deeper than a step, falls.
+func _settle_down(motion: Vector3) -> bool:
+	var params := PhysicsTestMotionParameters3D.new()
+	params.from = global_transform
+	params.motion = Vector3.DOWN * (STEP_HEIGHT + 0.05)
+	var res := PhysicsTestMotionResult3D.new()
+	if not PhysicsServer3D.body_test_motion(get_rid(), params, res):
+		return false
+	if res.get_collision_normal().y >= 0.7:
+		var drop := res.get_travel()
+		global_position += drop
+		velocity.y = 0.0
+		_step_hold = 0.0
+		_step_smooth = maxf(_step_smooth + drop.y, -STEP_HEIGHT * 1.6)
+		return true
+	var dir := motion.normalized() if motion.length() > 0.001 else -global_transform.basis.z
+	params.from = global_transform.translated(dir * (RADIUS + 0.05))
+	if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
+		velocity.y = 0.0
+		_step_hold = STEP_HOLD
+		return true
+	return false
+
+# Is this frame's move blocked by something steep (a riser, a kerb, a wall)?
+# Tested from a few centimetres up, so the floor underfoot doesn't count; every
+# contact is looked at, so a riser behind a scrape of floor still does.
+func _ledge_ahead(motion: Vector3) -> bool:
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform.translated(Vector3.UP * 0.05), motion, hit, 0.001, false, 4):
+		return false
+	for c in hit.get_collision_count():
+		if hit.get_normal(c).y < 0.7:
+			return true
+	return false
+
+# Your footfall: one of four takes of a boot coming down (never the same one
+# twice running), harder the faster you go and soft crouched; in the Host's
+# creep it is wet.
+var _last_step := -1
+func _footstep(hspeed: float) -> void:
+	if mute_steps:
+		return
+	var k := clampf((hspeed - 2.0) / (SPRINT_SPEED - 2.0), 0.0, 1.0)
+	var vol := lerpf(-12.0, -5.0, k) - 7.0 * clampf(_crouch_t, 0.0, 1.0)
+	if Creep.player_on:
+		Sfx.play_2d(self, "pc_wet", vol - 1.0, randf_range(0.9, 1.1))
+		return
+	var v := randi() % 3
+	if v >= _last_step:
+		v += 1                                  # (skips the last one)
+	_last_step = v
+	Sfx.play_2d(self, "pc_step%d" % v, vol, randf_range(0.93, 1.05) + 0.05 * k)
+
+func _update_view_feel(delta: float, grounded: bool) -> void:
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if grounded and hspeed > 0.6:
+		var prev := _bob_t
+		_bob_t += delta * (4.0 + hspeed * 0.7)
+		if int(prev / PI) != int(_bob_t / PI) and not _sliding:   # footstep at each bob extreme
+			_footstep(hspeed)
+	else:
+		_bob_t = move_toward(_bob_t, 0.0, delta * 8.0)
+	var amp := clampf(hspeed / SPRINT_SPEED, 0.0, 1.0) * BOB_AMP * lerpf(1.0, 0.3, _aim_amt)
+	var bob_x := cos(_bob_t) * amp
+	var bob_y := sin(_bob_t * 2.0) * amp * 0.6
+	_land_t = maxf(0.0, _land_t - delta)
+	var dip := -sin((_land_t / LAND_TIME) * PI) * LAND_DIP if _land_t > 0.0 else 0.0
+	_hit_kick = move_toward(_hit_kick, 0.0, delta * 0.45)
+	_shake = move_toward(_shake, 0.0, delta * 0.7)
+	_recoil_settle(delta)
+	_step_smooth = lerpf(_step_smooth, 0.0, 1.0 - exp(-16.0 * delta))   # glide the step out
+	var eye_y := lerpf(STAND_EYE, CROUCH_EYE, _crouch_t)
+	_cam.position.x = bob_x + randf_range(-_shake, _shake)
+	_cam.position.y = eye_y + bob_y + dip - _hit_kick - _step_smooth + randf_range(-_shake, _shake)
+	_cam.rotation.z = _rc_roll + puppet_roll
+
+# ---- the ending (ending.gd, 2026-11-17) and the void after it ----
+# Daybreak walked by the game, not by you: whatever you press only brings up,
+# in the corner, "your body is no longer yours." (ending.gd refused). The game
+# sets the walk (`puppet_go`) and turns your head (look_toward).
+var puppet := false
+var puppet_go := Vector3.ZERO        # the walk it has you on: a level velocity
+var puppet_roll := 0.0               # the head tipped over for you (the ending)
+var unarmed := false                 # (nothing in your hands, and nothing can be drawn: disarm)
+var mute_steps := false              # (the void: there is nothing to walk on)
+var _refuse_motion := 0.0
+
+func _puppet_tick(delta: float) -> void:
+	var a := 1.0 - exp(-8.0 * delta)
+	velocity.x = lerpf(velocity.x, puppet_go.x, a)
+	velocity.z = lerpf(velocity.z, puppet_go.z, a)
+	velocity.y -= GRAVITY * delta
+	var now_floor := _move_and_step(delta)
+	_was_on_floor = now_floor
+	_update_view_feel(delta, now_floor)
+
+# Your head turned for you: toward `at`, eased at `rate`.
+func look_toward(at: Vector3, rate: float, delta: float) -> void:
+	var d := at - _cam.global_position
+	if d.length() < 0.05:
+		return
+	var a := 1.0 - exp(-rate * delta)
+	rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), a)
+	_cam.rotation.x = lerpf(_cam.rotation.x, clampf(atan2(d.y, Vector2(d.x, d.z).length()), -_pitch_limit, _pitch_limit), a)
+
+# Nothing in your hands: every gun put away with its HUD, and the player's HUD
+# with them, and none of them can be drawn again.
+func disarm() -> void:
+	unarmed = true
+	for w in _weapons:
+		if is_instance_valid(w):
+			w.set_active(false)
+	if _player_hud != null:
+		_player_hud.visible = false
+	_hand.position = Vector3.ZERO
+	_hand.rotation = Vector3.ZERO

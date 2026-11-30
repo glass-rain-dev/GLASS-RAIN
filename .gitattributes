@@ -1,0 +1,11 @@
+# text as Godot writes it (LF), whatever the machine
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.res binary
+*.wav binary
+*.ogg binary
+*.lnk binary
+# Windows batch files want CRLF
+*.bat text eol=crlf

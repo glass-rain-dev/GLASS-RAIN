@@ -1,0 +1,111 @@
+extends SceneTree
+# The debug console (headless; env LVL, default 0): ~ opens it (the game
+# held), commands typed and run, ~ shuts it (the game back); then NOCLIP flown
+# (JUMP held: you rise, nothing under you), and WALLHACKS: a ray from your eye
+# at a soldier behind cover is stopped by the stone without, and finds him with.
+const Main = preload("res://scripts/main.gd")
+var _t0 := 0
+var _step := 0
+var _at := 0.0
+var _y0 := 0.0
+func _init() -> void:
+	var ms: Script = load("res://scripts/main.gd")
+	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 0)
+	ms.set("_stage", 3)
+	ms.set("_dbg_boss", "none")
+	ms.set("_debug_run", true)
+	var m: Node = load("res://main.tscn").instantiate()
+	get_root().add_child(m); current_scene = m
+func _key(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	Build_key(e, code, down)
+	Input.parse_input_event(e)
+func Build_key(e: InputEventKey, code: Key, down: bool) -> void:
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+func _console() -> Node:
+	for n in get_root().find_children("*", "CanvasLayer", true, false):
+		var s: Script = n.get_script()
+		if s != null and s.resource_path.ends_with("console.gd"):
+			return n
+	return null
+func _type(c: Node, text: String) -> void:
+	var le: LineEdit = c.get("_line")
+	le.text = text
+	le.text_submitted.emit(text)
+func _process(_d: float) -> bool:
+	var p := get_first_node_in_group("player") as Node3D
+	if p == null:
+		return false
+	if _t0 == 0:
+		_t0 = Time.get_ticks_msec()
+	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	p.set("_hp", 99999.0)
+	var c := _console()
+	match _step:
+		0:
+			if t > 2.0:
+				print("CON console present %s, paused %s" % [str(c != null), str(paused)])
+				_key(KEY_QUOTELEFT, true)
+				_step = 1
+		1:
+			_key(KEY_QUOTELEFT, false)
+			print("CON after ~: open %s, paused %s, mouse %d" % [str(c.get("_open")), str(paused), Input.mouse_mode])
+			_type(c, "help")
+			_type(c, "noclip 1")
+			_type(c, "wallhacks")
+			_type(c, "jump 3")
+			print("CON log:\n" + str((c.get("_out") as Label).text))
+			print("CON switches: noclip %s, wallhack %s" % [str(Main._noclip), str(Main._wallhack)])
+			_key(KEY_QUOTELEFT, true)
+			_step = 2
+			_at = t
+		2:
+			_key(KEY_QUOTELEFT, false)
+			if t > _at + 0.3:
+				print("CON after ~ again: open %s, paused %s" % [str(c.get("_open")), str(paused)])
+				_y0 = p.global_position.y
+				Input.action_press("jump")
+				Input.action_press("move_fwd")
+				_at = t
+				_step = 3
+		3:
+			if t > _at + 2.0:
+				Input.action_release("jump")
+				Input.action_release("move_fwd")
+				print("CON noclip: rose %.1f m in 2 s with JUMP held (from y %.1f to %.1f)" % [p.global_position.y - _y0, _y0, p.global_position.y])
+				_at = t
+				_step = 4
+		4:
+			if t > _at + 1.0:
+				print("CON noclip: a second after letting go, y %.1f (held, no fall)" % p.global_position.y)
+				# wallhacks: a soldier the stone hides from your eye
+				var eye: Vector3 = (p.get("_cam") as Node3D).global_position
+				var space := (p as Node3D).get_world_3d().direct_space_state
+				var tried := 0
+				for b in get_nodes_in_group("bots"):
+					if b.get("_dead") or b.get("is_gargoyle"):
+						continue
+					var at := (b as Node3D).global_position + Vector3(0.0, 1.2, 0.0)
+					var q := PhysicsRayQueryParameters3D.create(eye, at)
+					var ex: Array[RID] = [(p as CollisionObject3D).get_rid()]
+					q.exclude = ex
+					Main._wallhack = false
+					var plain := space.intersect_ray(q)
+					if plain.is_empty() or (plain.collider as Node).is_in_group("bots") or (plain.collider as Node).is_in_group("bot_part"):
+						continue
+					tried += 1
+					Main._wallhack = true
+					var q2 := PhysicsRayQueryParameters3D.create(eye, at)
+					q2.exclude = ex
+					var through := Main.shot_ray(space, q2)
+					print("CON wallhack: soldier at (%.0f, %.0f, %.0f), %.0f m: without, the ray stops on %s; with, it finds %s" % [at.x, at.y, at.z, eye.distance_to(at),
+						(plain.collider as Node).name, ("him" if not through.is_empty() and through.collider == b else (str(through.collider) if not through.is_empty() else "nothing"))])
+					if tried >= 3:
+						break
+				Main._noclip = false
+				Main._wallhack = false
+				quit()
+				return true
+	return false

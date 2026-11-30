@@ -1,0 +1,725 @@
+extends Node3D
+# The base every gun extends: the rifle (weapon.gd), pistol, smg, shotgun, lmg
+# and grenadelauncher. It keeps the state they all share (camera, rig, wrist
+# and the recoil springs, magazine and reserve, the reload's clock, the muzzle
+# flash, tracers and spent brass) and does what they all do the same way:
+# finding the camera and the player and building the gun (_ready), drawing it
+# and putting it away (set_active), aiming down the sights (_aim_toward), the
+# gun moving with you (_carry, shaped by the gun's FEEL), the melee swing
+# (melee_strike), and the part and material helpers the viewmodels are built
+# from. Each gun is its own model, its own firing and its own reload.
+#
+# A gun hooks in with:
+#   _init (calling super() first: Godot does not chain _init on its own) to
+#     set its starting load (_mag, _reserve, _reload_time);
+#   _prepare (run perks, read before it is built), _built (anything built after
+#     the viewmodel and effects), _holster / _drawn (what it drops or takes up
+#     as it is put away or drawn), _melee_scrap, _melee_spark;
+#   and the builders every gun has: _build_viewmodel, _build_fx, _build_hud,
+#     _textures, _set_flash, _update_ammo, _scrap_refill.
+#
+# The base reads these of the gun's constants by name as it is made (it cannot
+# name a subclass's constants when it is compiled): DRAW_TIME, ADS_HIP_POS,
+# ADS_AIM_POS, ADS_FOV, ADS_SPEED, RK_STIFF, RK_DAMP, FEEL, DRAW_SFX,
+# MELEE_RANGE, MELEE_DAMAGE; and where the gun has them, MELEE_SCRAP,
+# TRACER_LIFE, IMPACT_SIZE, BRASS (only what differs from the rifle's) and
+# CYL_SEGS.
+
+const Sfx = preload("res://scripts/sfx.gd")
+const Fx = preload("res://scripts/fx.gd")       # shared meaty impact burst
+const Tex = preload("res://scripts/tex.gd")
+const Hands = preload("res://scripts/hands.gd")
+const Main = preload("res://scripts/main.gd")
+const Hud = preload("res://scripts/hud.gd")
+const Build = preload("res://scripts/build.gd")
+
+# how spent brass flies and lands (the rifle's); a gun's BRASS overrides any of it
+const BRASS_DEFAULT := {
+	"fall": 14.0,                # gravity on a case, m/s²
+	"skip": 0.006,               # lifted off what it hit by this
+	"bounce": 0.32,              # speed kept off a bounce
+	"spin": 0.45,                # tumble kept off a bounce
+	"sound": "brass", "db": -8.0, "pitch": Vector2(0.78, 0.98),
+	"rings": 2,                  # bounces that ring (each 5 dB quieter)
+	"chance": 1.0,               # of a ring sounding at all (a burst lays a carpet)
+	"settle": 4,                 # bounces before it lies still regardless
+}
+
+# ---- the gun's own numbers, read from its constants in _init ----
+var _draw_time := 0.5
+var _hip := Vector3.ZERO           # where it sits at the hip ...
+var _ads_pos := Vector3.ZERO       # ... and aimed
+var _ads_fov := 60.0
+var _ads_speed := 12.0
+var _rk := Vector2(200.0, 20.0)    # the recoil spring: stiffness, damping
+var _feel: Dictionary = {}
+var _draw_sfx := Vector3(-7.0, 0.9, 1.0)   # the draw's sound: dB, pitch from, to
+var _melee_range := 3.0
+var _melee_damage := 50.0
+var _melee_scrap_n := 0            # rounds a melee kill gives back (SCRAP HARVEST)
+var _tracer_time := 0.04
+var _impact_size := 1.1
+var _brass: Dictionary = {}
+var _cyl_seg := 16                 # a cylinder's sides when a part does not say
+# the support hand's closed grip at rest and its forearm (CUP_O, CUP_AXIS, SUP_FORE: _grip_at)
+var _cup_o := Vector3.ZERO
+var _cup_axis := Vector3.UP
+var _sup_fore := Vector3(-0.55, -0.55, 0.63)
+
+# effective timings (run upgrades can shorten these; set in _prepare / the reload)
+var _fire_rate := 0.1
+var _reload_time := 1.0
+
+var _cam: Camera3D
+var _player: Node
+var _fx: Node3D                # the gun's effects, parented in the world (tracers, brass)
+var _rig: Node3D               # sway, bob, sprint carry, draw and the reload cant
+var _wrist: Node3D             # the recoil spring turns this, about the shoulder or the wrist
+var _gun: Node3D
+var _grip_piv: Node3D
+var _afg: Node3D               # an angled foregrip's frame (Y up its length)
+var _magazine: Node3D          # its own node: stripped, swapped and seated by the support hand
+var _trigger: Node3D
+var _support: Node3D           # the support hand: on the gun, leaves to reload
+var _flash_root: Node3D
+var _flash_star: MeshInstance3D
+var _tongues: Array[MeshInstance3D] = []
+var _tongue_mat: StandardMaterial3D
+var _flash_light: OmniLight3D
+var _smoke: GPUParticles3D
+var _flash_t := 0.0
+var _cooldown := 0.0
+var _buffer := 0.0
+var _draw_t := 0.0
+var _since_shot := 1.0
+var _cycle_t := 1.0            # seconds since the last shot (drives the action)
+var _burst := 0                # rounds in the current burst
+var _smoked := true            # this burst's curl of smoke has been let go
+var _dry_t := -1.0             # counting to a self-reload after running dry; < 0 when idle
+var _mag := 0                  # rounds in the gun (a chambered one included)
+var _reserve := 0
+var _reloading := false
+var _reload_empty := false
+var _reload_t := 0.0           # seconds into the reload
+var _reload_sfx := 0           # which of the reload's sounds have played (bit flags)
+var _tracers: Array[MeshInstance3D] = []
+var _tracer_life: Array[float] = []
+var _tracer_idx := 0
+var _cases: Array[MeshInstance3D] = []
+var _case_v: Array[Vector3] = []
+var _case_w: Array[Vector3] = []
+var _case_life: Array[float] = []
+var _case_bounce: Array[int] = []
+var _case_idx := 0
+# the recoil spring: pitch, push back into the shoulder, roll, yaw
+var _rp := 0.0
+var _rpv := 0.0
+var _rb := 0.0
+var _rbv := 0.0
+var _rr := 0.0
+var _rrv := 0.0
+var _ry := 0.0
+var _ryv := 0.0
+var _sway := Vector2.ZERO
+var _prev_look := Vector2.ZERO
+var _look_init := false
+var _bob_t := 0.0
+var _sprint_k := 0.0
+var _was_floor := true
+var _just_landed := false      # _carry saw the feet touch down this frame
+var _ammo_label               # Hud.Ammo: reads the strings written to its text
+var _cam_base_fov := 76.0
+var _aim := 0.0
+var _crosshair: Control
+var active := true
+var _hud_layer: CanvasLayer
+
+func _init() -> void:
+	_draw_time = get("DRAW_TIME")
+	_draw_t = _draw_time
+	_hip = get("ADS_HIP_POS")
+	_ads_pos = get("ADS_AIM_POS")
+	_ads_fov = get("ADS_FOV")
+	_ads_speed = get("ADS_SPEED")
+	_rk = Vector2(get("RK_STIFF"), get("RK_DAMP"))
+	_feel = get("FEEL")
+	_draw_sfx = get("DRAW_SFX")
+	_melee_range = get("MELEE_RANGE")
+	_melee_damage = get("MELEE_DAMAGE")
+	_melee_scrap_n = _tune("MELEE_SCRAP", 0)
+	_tracer_time = _tune("TRACER_LIFE", 0.04)
+	_impact_size = _tune("IMPACT_SIZE", 1.1)
+	_brass = BRASS_DEFAULT.merged(_tune("BRASS", {}), true)
+	_cyl_seg = _tune("CYL_SEGS", 16)
+	_cup_o = _tune("CUP_O", _cup_o)
+	_cup_axis = _tune("CUP_AXIS", _cup_axis)
+	_sup_fore = _tune("SUP_FORE", _sup_fore)
+
+# One of the gun's optional constants, or `fallback` when it has none.
+func _tune(name: StringName, fallback: Variant) -> Variant:
+	var v: Variant = get(name)
+	return fallback if v == null else v
+
+func _ready() -> void:
+	var cn := get_parent()
+	while cn != null and not (cn is Camera3D):
+		cn = cn.get_parent()   # the player's hand sits between the gun and the camera
+	_cam = cn as Camera3D
+	if _cam != null:
+		_cam_base_fov = _cam.fov
+	position = _hip
+	var p := get_parent()
+	while p != null and not (p is CharacterBody3D):
+		p = p.get_parent()
+	_player = p
+	_prepare()
+	_fx = Node3D.new()
+	var root := _player.get_parent() if _player != null else get_tree().root
+	root.add_child(_fx)
+	_build_viewmodel()
+	_build_fx()
+	_built()
+	_build_hud()
+	_update_ammo()
+	add_to_group("weapon")
+
+# ---- the hooks and builders a gun fills in ----
+func _prepare() -> void:
+	pass
+
+func _built() -> void:
+	pass
+
+func _holster() -> void:
+	pass
+
+func _drawn() -> void:
+	pass
+
+func _build_viewmodel() -> void:
+	pass
+
+func _build_fx() -> void:
+	pass
+
+func _build_hud() -> void:
+	pass
+
+# The gun's surfaces by kind, made once a session (each gun keeps its own set).
+func _textures() -> Dictionary:
+	return {}
+
+# The muzzle flash shown or put out (the star and its tongues; the light goes dark).
+func _set_flash(on: bool) -> void:
+	_flash_star.visible = on
+	for tq in _tongues:
+		tq.visible = on
+	if not on:
+		_flash_light.light_energy = 0.0
+
+func _update_ammo() -> void:
+	pass
+
+func _scrap_refill() -> void:
+	pass
+
+func add_reserve(n: int) -> void:
+	_reserve += n
+	_update_ammo()
+
+func set_active(a: bool) -> void:
+	var was := active
+	active = a
+	visible = a
+	if _hud_layer != null:
+		_hud_layer.visible = a
+	if not a:
+		_aim = 0.0
+		if _cam != null:
+			_cam.fov = _cam_base_fov
+		if _crosshair != null:
+			_crosshair.modulate.a = 1.0
+		_flash_t = 0.0
+		if _flash_root != null:
+			_set_flash(false)
+		_holster()
+	else:
+		if not was or _draw_t >= _draw_time:
+			_draw_t = 0.0              # bring it up into view
+			_look_init = false
+			if is_inside_tree():
+				Sfx.play_2d(self, "draw", _draw_sfx.x, randf_range(_draw_sfx.y, _draw_sfx.z))
+		_update_ammo()
+		_drawn()
+
+# ------------------------------------------------------------------ model ----
+
+func _part_on(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = sz
+	bm.material = mat
+	Build.props(m, {
+		mesh = bm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
+	})
+	parent.add_child(m)
+	return m
+
+func _gpart(mat: Material, sz: Vector3, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
+	return _part_on(_gun, mat, sz, pos, rot)
+
+# A cylinder part (a cone when r_top is given); seg 0 is the gun's CYL_SEGS.
+func _cyl_on(parent: Node3D, mat: Material, r: float, h: float, pos: Vector3, rot := Vector3.ZERO, seg := 0, r_top := -1.0) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	Build.props(cm, {
+		top_radius = r if r_top < 0.0 else r_top, bottom_radius = r, height = h,
+		radial_segments = seg if seg > 0 else _cyl_seg, rings = 1, material = mat,
+	})
+	Build.props(m, {
+		mesh = cm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
+	})
+	parent.add_child(m)
+	return m
+
+func _gcyl(mat: Material, r: float, h: float, pos: Vector3, rot := Vector3.ZERO, seg := 0) -> MeshInstance3D:
+	return _cyl_on(_gun, mat, r, h, pos, rot, seg)
+
+# A long block with its top edges chamfered off at 45°: most of what stops a
+# receiver reading as a brick.
+func _chamfered(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, c: float) -> void:
+	_part_on(parent, mat, Vector3(sz.x - c * 2.0, sz.y, sz.z), pos)
+	_part_on(parent, mat, Vector3(sz.x, sz.y - c * 2.0, sz.z), pos)
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			_part_on(parent, mat, Vector3(c * 1.414, c * 1.414, sz.z),
+				pos + Vector3(sx * (sz.x * 0.5 - c), sy * (sz.y * 0.5 - c), 0.0), Vector3(0.0, 0.0, 45.0))
+
+# A textured material, triplanar in object space so the texture rides with the part.
+func _tmat(kind: String, tint: Color, uv: float, rough: float, metal := 0.0, nscale := 1.0) -> StandardMaterial3D:
+	var t: Dictionary = _textures()[kind]
+	return Build.mat({
+		albedo_color = tint, albedo_texture = t["albedo"], roughness = rough, roughness_texture = t["rough"],
+		roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED, metallic = metal, normal_enabled = true,
+		normal_texture = t["normal"], normal_scale = nscale, uv1_triplanar = true,
+		uv1_scale = Vector3(uv, uv, uv),
+		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
+	})
+
+func _plain(col: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
+	return Build.mat({albedo_color = col, roughness = rough, metallic = metal})
+
+func _glow(col: Color, e: float) -> StandardMaterial3D:
+	return Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
+		emission_energy_multiplier = e, albedo_color = col,
+	})
+
+# The muzzle flash, under `parent` at `at`: a billboarded additive star `star`
+# across, tinted `tint`; tongues of flame, each [rotation in degrees, position,
+# size], a card whose flame runs along its +x (crossed pairs read from any
+# angle); and the light it throws on the wall, dark until a shot.
+func _make_flash(parent: Node3D, at: Vector3, tint: Color, star: float, tongues: Array, light_col: Color, reach: float) -> void:
+	var t := _textures()
+	_flash_root = Node3D.new()
+	_flash_root.position = at
+	parent.add_child(_flash_root)
+	var q := QuadMesh.new()
+	q.size = Vector2(star, star)
+	q.material = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_texture = t["flash"], albedo_color = tint,
+		billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, cull_mode = BaseMaterial3D.CULL_DISABLED,
+	})
+	_flash_star = MeshInstance3D.new()
+	Build.props(_flash_star, {mesh = q, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	_flash_root.add_child(_flash_star)
+	_tongue_mat = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_texture = t["tongue"],
+		cull_mode = BaseMaterial3D.CULL_DISABLED,
+	})
+	for spec in tongues:
+		var tm := QuadMesh.new()
+		tm.size = spec[2]
+		tm.material = _tongue_mat
+		var tq := MeshInstance3D.new()
+		Build.props(tq, {
+			mesh = tm, position = spec[1], rotation = (spec[0] as Vector3) * (PI / 180.0),
+			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+		_flash_root.add_child(tq)
+		_tongues.append(tq)
+	_flash_light = OmniLight3D.new()
+	Build.props(_flash_light, {light_color = light_col, omni_range = reach, light_energy = 0.0})
+	_flash_root.add_child(_flash_light)
+
+# The pool of tracer streaks, under the world (_fx).
+func _make_tracers(count: int, size: Vector3, mat: Material) -> void:
+	var bm := BoxMesh.new()
+	bm.size = size
+	bm.material = mat
+	for i in count:
+		var tr := MeshInstance3D.new()
+		Build.props(tr, {mesh = bm, visible = false, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		_fx.add_child(tr)
+		_tracers.append(tr)
+		_tracer_life.append(0.0)
+
+# The pool of spent cases, under the world (_fx).
+func _make_cases(count: int, mesh: Mesh) -> void:
+	for i in count:
+		var c := MeshInstance3D.new()
+		Build.props(c, {mesh = mesh, visible = false, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		_fx.add_child(c)
+		_cases.append(c)
+		_case_v.append(Vector3.ZERO)
+		_case_w.append(Vector3.ZERO)
+		_case_life.append(0.0)
+		_case_bounce.append(0)
+
+# The curl of smoke a burst leaves hanging at the muzzle: the rifle's, with
+# `emit` (GPUParticles3D) and `motion` (ParticleProcessMaterial) overriding any
+# of it, growing from `grow` of its size, `tint` as it starts.
+func _smoke_emitter(tex: Texture2D, emit := {}, motion := {}, grow := 0.4, tint := Color(0.74, 0.72, 0.70, 0.3)) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	Build.props(p, {amount = 8, lifetime = 1.0, one_shot = true, explosiveness = 0.85, emitting = false, local_coords = false})
+	Build.props(p, emit)
+	var pm := ParticleProcessMaterial.new()
+	Build.props(pm, {
+		direction = Vector3(0.0, 0.5, -1.0), spread = 35.0, initial_velocity_min = 0.3,
+		initial_velocity_max = 1.0, gravity = Vector3(0.0, 0.45, 0.0), damping_min = 1.5, damping_max = 3.0,
+		scale_min = 0.04, scale_max = 0.09,
+	})
+	Build.props(pm, motion)
+	var sc := Curve.new()
+	sc.add_point(Vector2(0.0, grow))
+	sc.add_point(Vector2(1.0, 1.0))
+	var sct := CurveTexture.new()
+	sct.curve = sc
+	pm.scale_curve = sct
+	pm.angle_max = 360.0
+	var g := Gradient.new()
+	g.set_color(0, tint)
+	g.set_color(1, Color(0.6, 0.6, 0.62, 0.0))
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	p.process_material = pm
+	var qm := QuadMesh.new()
+	qm.material = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_texture = tex, vertex_color_use_as_albedo = true,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
+	})
+	p.draw_pass_1 = qm
+	return p
+
+# The support hand closed on something other than its rest: the middle of its
+# grip at `at`, the hand turned so its grip runs along `axis`, and rolled about
+# that so the forearm hangs as near `fore` as it can.
+func _grip_at(at: Vector3, axis: Vector3, fore: Vector3) -> Transform3D:
+	var ax := axis.normalized()
+	var rest := _cup_axis.normalized()
+	var r1 := Basis.IDENTITY
+	if ax.dot(rest) < 0.999:
+		r1 = Basis(Quaternion(rest, ax))
+	var f0 := r1 * _sup_fore
+	var fa := (f0 - ax * f0.dot(ax)).normalized()
+	var fb := (fore - ax * fore.dot(ax)).normalized()
+	var b := Basis(ax, fa.signed_angle_to(fb, ax)) * r1
+	return Transform3D(b, at - b * _cup_o)
+
+# ------------------------------------------------------------------- tick ----
+
+# Aiming down the sights, eased in or out: the gun slides from the hip to the
+# eye, the view narrows, the crosshair fades.
+func _aim_toward(want_aim: bool, delta: float) -> void:
+	_aim = lerpf(_aim, 1.0 if want_aim else 0.0, 1.0 - exp(-_ads_speed * delta))
+	position = _hip.lerp(_ads_pos, _aim)
+	if _cam != null:
+		_cam.fov = lerpf(_cam_base_fov, _ads_fov, _aim)
+	if _crosshair == null:
+		_crosshair = get_tree().get_first_node_in_group("crosshair")
+	if _crosshair != null:
+		_crosshair.modulate.a = 1.0 - _aim
+
+# One integration step of the recoil spring for one channel.
+func _spring(x: float, v: float, delta: float) -> Vector2:
+	v += (-_rk.x * x - _rk.y * v) * delta
+	return Vector2(x + v * delta, v)
+
+# The gun moving with you, one frame, by its FEEL: the recoil springs settle
+# and turn the wrist; a landing dips it; it lags your aim, rides your stride
+# and your breathing, drops into the sprint carry and comes up from the draw.
+# Returns the rig's offsets in two parts, [sway pos, sway rot, carry pos, carry
+# rot]: most guns add them, the SMG mirrors the first for its left gun.
+func _carry(delta: float) -> Array:
+	var s := _spring(_rp, _rpv, delta); _rp = s.x; _rpv = s.y
+	s = _spring(_rb, _rbv, delta); _rb = s.x; _rbv = s.y
+	s = _spring(_rr, _rrv, delta); _rr = s.x; _rrv = s.y
+	s = _spring(_ry, _ryv, delta); _ry = s.x; _ryv = s.y
+	_wrist.rotation = Vector3(_rp, _ry, _rr)
+	_wrist.position = (_feel["wrist"] as Vector3) + Vector3(0.0, 0.0, _rb)
+	# what the body is doing
+	var pv := Vector3.ZERO
+	var grounded := true
+	if _player is CharacterBody3D:
+		pv = (_player as CharacterBody3D).velocity
+		grounded = (_player as CharacterBody3D).is_on_floor()
+	_just_landed = grounded and not _was_floor
+	if _just_landed:
+		var land: Vector2 = _feel["land"]
+		_rpv -= land.x                      # the gun dips and comes back
+		_rbv += land.y
+	_was_floor = grounded
+	var hs := Vector2(pv.x, pv.z).length()
+	# it lags your aim
+	var look := Vector2(_cam.global_rotation.y, _cam.global_rotation.x) if _cam != null else Vector2.ZERO
+	if not _look_init:
+		_prev_look = look
+		_look_init = true
+	var dl := Vector2(wrapf(look.x - _prev_look.x, -PI, PI), look.y - _prev_look.y)
+	_prev_look = look
+	var sw: Vector3 = _feel["sway"]
+	var tgt := (-dl / maxf(delta, 0.001) * sw.x).limit_length(sw.y) * lerpf(1.0, _feel["sway_aim"], _aim)
+	_sway = _sway.lerp(tgt, 1.0 - exp(-sw.z * delta))
+	# stride and breathing
+	var amp := clampf(hs / 15.0, 0.0, 1.0) * (1.0 if grounded else 0.0) * lerpf(1.0, _feel["bob_aim"], _aim)
+	var stride: Vector2 = _feel["stride"]
+	_bob_t += delta * (stride.x + hs * stride.y)
+	var breath := sin(Time.get_ticks_msec() * float(_feel["breath_rate"])) * (1.0 - _aim * 0.7)
+	# the sprint carry: muzzle down and across the body
+	var sprinting := grounded and Input.is_action_pressed("sprint") and hs > 10.0 \
+		and _aim < 0.2 and not _reloading and _since_shot > 0.35
+	var sr_rate: Vector2 = _feel["sprint_rate"]
+	_sprint_k = lerpf(_sprint_k, 1.0 if sprinting else 0.0, 1.0 - exp(-(sr_rate.x if sprinting else sr_rate.y) * delta))
+	# the draw: up from below, rolling in
+	var undrawn := pow(1.0 - _draw_t / _draw_time, 3.0)
+	var bob: Vector3 = _feel["bob"]
+	var bre: Vector2 = _feel["breath"]
+	var sp := Vector3(sin(_bob_t) * bob.x, -absf(cos(_bob_t)) * bob.y, 0.0) * amp
+	var sr := Vector3(0.0, 0.0, sin(_bob_t) * bob.z * amp)
+	sp.y += breath * bre.x
+	sr.x += breath * bre.y
+	sr.y += _sway.x
+	sr.x += _sway.y
+	sp.x += _sway.x * 0.05
+	var cp: Vector3 = (_feel["sprint_pos"] as Vector3) * _sprint_k + (_feel["draw_pos"] as Vector3) * undrawn
+	var cr: Vector3 = (_feel["sprint_rot"] as Vector3) * _sprint_k + (_feel["draw_rot"] as Vector3) * undrawn
+	return [sp, sr, cp, cr]
+
+# Tracers burn out.
+func _fade_tracers(delta: float) -> void:
+	for i in range(_tracers.size()):
+		if _tracer_life[i] > 0.0:
+			_tracer_life[i] -= delta
+			if _tracer_life[i] <= 0.0:
+				_tracers[i].visible = false
+
+# Spent cases fly, tumble, bounce off whatever they hit with a ring, and come to
+# rest lying on their side (the gun's BRASS says how).
+func _update_cases(delta: float) -> void:
+	var space: PhysicsDirectSpaceState3D = null
+	for i in _cases.size():
+		if _case_life[i] <= 0.0:
+			continue
+		_case_life[i] -= delta
+		var c := _cases[i]
+		if _case_life[i] <= 0.0:
+			c.visible = false
+			continue
+		var v := _case_v[i]
+		if v == Vector3.ZERO:
+			continue                            # at rest
+		if space == null:
+			space = get_world_3d().direct_space_state
+		v.y -= float(_brass["fall"]) * delta
+		var from := c.global_position
+		var to := from + v * delta
+		var q := PhysicsRayQueryParameters3D.create(from, to)
+		if _player is CollisionObject3D:
+			q.exclude = [(_player as CollisionObject3D).get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			c.global_position = to
+			c.global_basis = (Basis.from_euler(_case_w[i] * delta) * c.global_basis).orthonormalized()
+		else:
+			var nrm: Vector3 = hit.normal
+			var speed := v.length()
+			c.global_position = (hit.position as Vector3) + nrm * float(_brass["skip"])
+			v = v.bounce(nrm) * float(_brass["bounce"])
+			_case_w[i] *= float(_brass["spin"])
+			var chance := float(_brass["chance"])
+			if _case_bounce[i] < int(_brass["rings"]) and speed > 0.6 and (chance >= 1.0 or randf() < chance):
+				var pitch: Vector2 = _brass["pitch"]
+				Sfx.play_3d(self, hit.position, _brass["sound"], float(_brass["db"]) - float(_case_bounce[i]) * 5.0, randf_range(pitch.x, pitch.y))
+			_case_bounce[i] += 1
+			if v.length() < 0.3 or _case_bounce[i] >= int(_brass["settle"]):
+				v = Vector3.ZERO
+				c.global_basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5)   # on its side
+		_case_v[i] = v
+
+# ------------------------------------------------------------------ firing --
+
+func melee_strike() -> bool:
+	if _player != null:
+		get_tree().call_group("bots", "melee_swung", _player.global_position)   # the Bad Man can be swatted mid-rush
+	var origin := _cam.global_position
+	var fwd := -_cam.global_transform.basis.z
+	var to := origin + fwd * _melee_range
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(origin, to)
+	q.collide_with_areas = false
+	if _player != null:
+		q.exclude = [_player.get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return false
+	var col = hit.collider
+	var is_char: bool = col != null and (col.is_in_group("bots") or col.is_in_group("bot_part"))
+	if col != null and col.has_method("take_damage"):
+		var mdmg := _melee_damage * (2.5 if Main.tier("scrap") >= 3 and _mag == 0 else 1.0)   # SCRAP HARVEST III: swung empty
+		col.take_damage(mdmg, hit.position)
+		if col.has_method("melee_struck"):
+			col.melee_struck()   # lets the Bad Man distinguish a parry from gunfire
+		if is_char and bool(col.get("_dead")):
+			_melee_scrap()
+	if is_char:
+		Sfx.play_3d(self, hit.position, "hit", 2.0, randf_range(0.9, 1.0))
+		get_tree().call_group("game", "flash_hitmarker", false)
+	else:
+		_melee_spark(hit)
+		Sfx.play_3d(self, hit.position, "impact", -2.0, randf_range(0.9, 1.05))
+	return true
+
+# SCRAP HARVEST on a melee kill: a little ammo back for this gun, and from II
+# the magazine comes back full, free.
+func _melee_scrap() -> void:
+	if Main.tier("scrap") >= 1:
+		add_reserve(_melee_scrap_n)
+		if Main.tier("scrap") >= 2:
+			_scrap_refill()
+
+# A melee blow landing on the world.
+func _melee_spark(hit: Dictionary) -> void:
+	_spawn_impact(hit.position)
+
+# Outgoing damage scale from the player's perks (DEATH WISH / DEATH FROM ABOVE).
+func _dmg_mult() -> float:
+	return _player.damage_mult() if _player != null and _player.has_method("damage_mult") else 1.0
+
+func _spawn_tracer(a: Vector3, b: Vector3) -> void:
+	var dist := a.distance_to(b)
+	if dist < 0.05:
+		return
+	var t := _tracers[_tracer_idx]
+	_tracer_life[_tracer_idx] = _tracer_time
+	_tracer_idx = (_tracer_idx + 1) % _tracers.size()
+	t.visible = true
+	t.global_position = (a + b) * 0.5
+	var up := Vector3.UP
+	if absf((b - a).normalized().dot(up)) > 0.99:
+		up = Vector3.FORWARD
+	t.look_at(b, up)
+	t.scale = Vector3(1.0, 1.0, dist)
+
+func _spawn_impact(point: Vector3) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var nrm := (_cam.global_position - point).normalized() if _cam != null else Vector3.UP
+	Fx.impact(scene, point, nrm, Color(1.0, 0.7, 0.32), _impact_size)
+
+# ---- recoil hooks: the view kick itself lives in the player (one model for
+# every gun); each gun reports its shot with its own weight, and reads the
+# shared heat back to open its cone under sustained fire ----
+func _kick(pitch: float, yaw: float, permanent: float, heat: float, shake: float) -> void:
+	if _player != null and _player.has_method("add_recoil"):
+		_player.add_recoil(pitch, yaw, permanent, heat, shake)
+
+func _heat() -> float:
+	return float(_player.recoil_heat()) if _player != null and _player.has_method("recoil_heat") else 0.0
+
+# ---- the support hand at work (the LMG's and the pistol's reloads) ----
+# A gun whose support hand leaves its grip to reload builds it jointed
+# (hands.gd jointed_finger, hand_body(..., true)) and fills these in:
+# Its fingers are jointed (hands.gd jointed_finger), so the hand opens as it
+# lets go and closes on what it takes. A pose is, for every finger, how much
+# more closed than built it is at the knuckle and the bend at its two joints
+# (a negative bend leaves the joint as built: its grip on the gun). The
+# knuckle at -0.72 lays the finger out flat with the palm.
+const P_GRIP := Vector3(0.0, -1.0, -1.0)
+const P_OPEN := Vector3(-0.5, 0.5, 0.3)        # let go, reaching: a loose curve
+const P_FLAT := Vector3(-0.68, 0.12, 0.08)     # the palm pressed on something
+const P_HOOK := Vector3(-0.68, 1.35, 0.45)     # laid over an edge and hooked down it
+const P_CUP := Vector3(-0.68, 0.2, 0.95)       # flat under the pouch, the tips up its far side
+const P_PINCH := Vector3(-0.35, 1.0, 0.55)     # the belt's end in the fingertips
+# The forearm comes from your elbow (in the eye's space, down by your left
+# side) whatever the gun is doing: the wrist bends up to WRIST_MAX for it.
+const ELBOW := Vector3(-0.26, -0.55, 0.04)
+const WRIST_MAX := 1.2
+var _fingers: Array = []        # the support hand's four fingers, jointed (hands.gd jointed_finger)
+var _forearm: Node3D            # its cuff and sleeve, hung from the wrist
+var _ap0 := Transform3D.IDENTITY     # its frame as built, in gun space (Y up what it grips)
+var _grip0 := Transform3D.IDENTITY   # ...and the middle of its grip there
+var _wrist_ap := Vector3.ZERO   # its wrist, and the way its forearm was built to hang, in that frame
+var _fore_ap := Vector3.BACK
+var _hand_live := false         # the hand is off its grip (or its joints are not as built)
+
+# The hand somewhere other than on its grip, as a motion in gun space: the
+# middle of its grip at `at`, the palm facing along `palm`, the fingers (laid
+# out flat) pointing along `fingers`. The thumb is then on the palm x fingers
+# side. The palm's skin lies 0.016 back from `at`.
+func _hand_xf(at: Vector3, palm: Vector3, fingers: Vector3) -> Transform3D:
+	var x := palm.normalized()
+	var z := -fingers
+	z = (z - x * z.dot(x)).normalized()
+	return Transform3D(Basis(x, z.cross(x), z), at) * _grip0.affine_inverse()
+
+# Between two holds ([at, palm, fingers]), `t` of the way, swung out by `bulge`
+# in the middle so the hand goes round the gun and not through it.
+func _mix(a: Array, b: Array, t: float, bulge := Vector3.ZERO) -> Array:
+	return [(a[0] as Vector3).lerp(b[0], t) + bulge * sin(PI * t),
+		(a[1] as Vector3).normalized().lerp((b[1] as Vector3).normalized(), t),
+		(a[2] as Vector3).normalized().lerp((b[2] as Vector3).normalized(), t)]
+
+# The fingers' pose between two poses, each finger's own: [knuckle, joint,
+# joint] for the four of them, the little fingers a shade more closed.
+func _fingers_at(a: Vector3, b: Vector3, t: float) -> Array:
+	var out: Array = []
+	for i in _fingers.size():
+		var bend: Array = (_fingers[i] as Dictionary)["bend"]
+		var pa := Vector3(a.x, float(bend[0]) if a.y < 0.0 else a.y + 0.05 * float(i), float(bend[1]) if a.z < 0.0 else a.z)
+		var pb := Vector3(b.x, float(bend[0]) if b.y < 0.0 else b.y + 0.05 * float(i), float(bend[1]) if b.z < 0.0 else b.z)
+		out.append(pa.lerp(pb, t))
+	return out
+
+func _set_fingers(pose: Array) -> void:
+	for i in _fingers.size():
+		var f: Dictionary = _fingers[i]
+		var p: Vector3 = pose[i]
+		var s: float = f["sign"]
+		var bend: Array = f["bend"]
+		(f["piv"][0] as Node3D).rotation.y = s * p.x
+		(f["piv"][1] as Node3D).rotation.y = s * (p.y - float(bend[0]))
+		(f["piv"][2] as Node3D).rotation.y = s * (p.z - float(bend[1]))
+
+# Swing the forearm about the wrist to come from the elbow, `k` of the way
+# from how it was built to hang (on its grip, 0).
+func _aim_forearm(hand: Transform3D, k: float) -> void:
+	if k <= 0.001:
+		_forearm.quaternion = Quaternion.IDENTITY
+		return
+	var holder := get_parent() as Node3D
+	var e: Vector3 = _gun.global_transform.affine_inverse() * (holder.global_transform * ELBOW)
+	var a := hand * _ap0
+	var d := (a.basis.inverse() * (e - a * _wrist_ap)).normalized()
+	var q := Quaternion(_fore_ap, d)
+	if q.get_angle() > WRIST_MAX:
+		q = Quaternion(q.get_axis(), WRIST_MAX)
+	_forearm.quaternion = Quaternion.IDENTITY.slerp(q, k)
+
+static func _ease(t: float) -> float:
+	return smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))
+

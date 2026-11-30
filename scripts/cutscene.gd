@@ -1,0 +1,495 @@
+extends CanvasLayer
+# A cutscene: the game stops dead (the tree is paused) and the talking takes
+# over the screen. Whoever is speaking stands in their own still portrait, the
+# rest of the room cut away: you on the left, whoever you are up against on the
+# right, and only the one talking is shown. Each speaker has their own colour,
+# their name and every word they say in it. The words type themselves out;
+# click, SPACE, ENTER or E finishes the line or moves on, F skips the lot, and
+# ESC brings up the pause menu (pausemenu.gd), the scene held under it.
+#
+#   Cutscene.play(get_tree(), [{"who": "badman", "text": "..."}, ...])
+#
+# `black`: over a black screen instead of the dimmed room (the story's opening,
+# so the pod is only seen once she has had her word), which lifts as it ends.
+#
+# The portraits are stills of the bosses themselves, rendered once out of the
+# game with nothing behind them (res://portraits/*.res); Daybreak's is his own
+# model (daybreak.gd, since 2026-11-21: until then a placeholder stood in for
+# him). A speaker whose portrait is null has no picture at all: only their words.
+#
+# Its own music (music.gd track 18) plays under it, the level's stopping with
+# everything else; but in a boss fight, the fight's own music, when there is
+# any, plays on under the scene instead.
+const Build = preload("res://scripts/build.gd")
+const Sfx = preload("res://scripts/sfx.gd")
+
+signal finished
+
+const SPEAKERS := {
+	"player": {"name": "DAYBREAK", "col": Color(0.56, 0.95, 0.66), "side": 0, "portrait": "res://portraits/daybreak.res"},   # (daybreak.gd, rendered by tools/make_portrait.gd)
+	"badman": {"name": "THE BAD MAN", "col": Color(0.97, 0.97, 0.97), "side": 1, "portrait": "res://portraits/badman.res"},
+	"wynard": {"name": "WYNARD", "col": Color(1.0, 0.68, 0.28), "side": 1, "portrait": "res://portraits/wynard.res"},
+	"behemoth": {"name": "THE BEHEMOTH", "col": Color(1.0, 0.38, 0.3), "side": 1, "portrait": "res://portraits/behemoth.res"},
+	"egret": {"name": "EGRET", "col": Color(1.0, 0.38, 0.3), "side": 1, "portrait": "res://portraits/behemoth.res"},   # (the Behemoth: Egret is its name)
+	"rain": {"name": "RAIN", "col": Color(0.52, 0.82, 1.0), "side": 1, "portrait": "res://portraits/rain.res"},
+	"magdelaine": {"name": "MAGDELAINE", "col": Color(0.8, 0.66, 1.0), "side": 1, "portrait": null},
+	"racquel": {"name": "DR. RACQUEL", "col": Color(0.86, 0.92, 0.74), "side": 1, "portrait": null},
+	"mission": {"name": "MISSION", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
+	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
+}
+const TYPE_RATE := 52.0             # letters a second
+
+static var _placeholder: Texture2D
+
+var lines: Array = []
+var black := false                  # over black, not the dimmed room; the black lifts as it ends
+var _i := -1
+var _typed := 0.0
+var _was_paused := false
+var _box: PanelContainer
+var _box_style: StyleBoxFlat
+var _name: Label
+var _text: Label
+var _portraits: Array = []          # [left, right]
+var _hint: Label
+var _music: Node                    # its own music (music.gd track 18), playing through the pause
+var _under: Node                    # or, in a boss fight, the fight's music kept playing through it
+var _under_mode := Node.PROCESS_MODE_INHERIT
+
+# Put a cutscene up over whatever is going on.
+static func play(tree: SceneTree, the_lines: Array, over_black := false) -> Node:
+	var c: CanvasLayer = load("res://scripts/cutscene.gd").new()
+	c.set("lines", the_lines)
+	c.set("black", over_black)
+	var host: Node = tree.current_scene if tree.current_scene != null else tree.root
+	host.add_child(c)
+	return c
+
+func _ready() -> void:
+	layer = 120
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_was_paused = get_tree().paused
+	get_tree().paused = true          # (the level's music stops with everything else)
+	var game := get_tree().get_first_node_in_group("game")
+	var under = game.get("_music") if game != null and bool(game.get("_boss_alive")) else null
+	if is_instance_valid(under) and (under as Node).is_inside_tree() and not (under as Node).is_queued_for_deletion():
+		_under = under                   # (a boss's: it plays on, through the pause)
+		_under_mode = _under.process_mode
+		_under.process_mode = Node.PROCESS_MODE_ALWAYS
+	else:
+		_music = load("res://scripts/music.gd").new()
+		_music.set("track", 18)
+		add_child(_music)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 1.0 if black else 0.6)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+	for top in [true, false]:                       # letterbox bars
+		var bar := ColorRect.new()
+		Build.props(bar, {
+			color = Color(0.0, 0.0, 0.0, 1.0), anchor_right = 1.0, anchor_top = 0.0 if top else 1.0,
+			anchor_bottom = 0.0 if top else 1.0, offset_top = 0.0 if top else -64.0,
+			offset_bottom = 64.0 if top else 0.0,
+		})
+		root.add_child(bar)
+	# the portraits: standing behind the box, feet hidden by it
+	for side in 2:
+		var tr := TextureRect.new()
+		Build.props(tr, {
+			expand_mode = TextureRect.EXPAND_IGNORE_SIZE,
+			stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED, anchor_top = 1.0, anchor_bottom = 1.0,
+			anchor_left = 0.0 if side == 0 else 1.0,
+		})
+		tr.anchor_right = tr.anchor_left
+		Build.props(tr, {
+			offset_top = -650.0, offset_bottom = -110.0, offset_left = 30.0 if side == 0 else -462.0,
+			offset_right = 462.0 if side == 0 else -30.0, visible = false,
+		})
+		root.add_child(tr)
+		_portraits.append(tr)
+	# the box the words come in
+	_box = PanelContainer.new()
+	_box_style = StyleBoxFlat.new()
+	Build.props(_box_style, {
+		bg_color = Color(0.03, 0.03, 0.04, 0.94), border_width_left = 5, border_width_top = 1,
+		content_margin_left = 28.0, content_margin_right = 28.0, content_margin_top = 16.0,
+		content_margin_bottom = 16.0,
+	})
+	_box.add_theme_stylebox_override("panel", _box_style)
+	Build.props(_box, {
+		anchor_left = 0.12, anchor_right = 0.88, anchor_top = 1.0, anchor_bottom = 1.0, offset_top = -230.0,
+		offset_bottom = -76.0,
+	})
+	root.add_child(_box)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	_box.add_child(vb)
+	_name = Label.new()
+	_name.add_theme_font_size_override("font_size", 22)
+	vb.add_child(_name)
+	_text = Label.new()
+	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_text.add_theme_font_size_override("font_size", 21)
+	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(_text)
+	_hint = Label.new()
+	_hint.text = "CLICK / SPACE  ·  F TO SKIP"
+	_hint.add_theme_font_size_override("font_size", 12)
+	_hint.add_theme_color_override("font_color", Color(0.5, 0.52, 0.56))
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vb.add_child(_hint)
+	_next()
+
+func _process(delta: float) -> void:
+	if _i < 0 or _i >= lines.size() or _held():
+		return
+	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
+		_typed += delta * TYPE_RATE
+		_text.visible_characters = int(_typed)
+
+func _input(event: InputEvent) -> void:
+	if _held():
+		return
+	var go := false
+	if event is InputEventKey and event.pressed and not event.echo:
+		match (event as InputEventKey).keycode:
+			KEY_F:
+				get_viewport().set_input_as_handled()
+				_close()
+				return
+			KEY_ESCAPE:
+				get_viewport().set_input_as_handled()
+				get_tree().call_group("game", "open_pause")
+				return
+			KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_E:
+				go = true
+	elif event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		go = true
+	if not go:
+		return
+	get_viewport().set_input_as_handled()
+	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
+		_text.visible_characters = -1            # the rest of the line, at once
+	else:
+		_next()
+
+# Under the pause menu: no typing, no keys.
+func _held() -> bool:
+	return get_tree().get_first_node_in_group("pause_menu") != null
+
+# The next line: its speaker in their portrait and their colour.
+func _next() -> void:
+	_i += 1
+	if _i >= lines.size():
+		_close()
+		return
+	var line: Dictionary = lines[_i]
+	var who: String = line.get("who", "player")
+	var sp: Dictionary = SPEAKERS.get(who, SPEAKERS["player"])
+	var col: Color = sp["col"]
+	_name.text = sp["name"]
+	_name.add_theme_color_override("font_color", col)
+	_text.text = str(line.get("text", ""))
+	_text.add_theme_color_override("font_color", col.lerp(Color(1.0, 1.0, 1.0), 0.25))
+	_text.visible_characters = 0
+	_typed = 0.0
+	_box_style.border_color = col
+	if line.has("sfx"):
+		# a sound with the line ([name, dB, pitch]): it plays through the pause, as the scene does
+		var fx: Array = line["sfx"]
+		Sfx.play_2d(self, str(fx[0]), float(fx[1]), float(fx[2]))
+	var side: int = sp["side"]
+	for s in 2:
+		var tr: TextureRect = _portraits[s]
+		if s != side or sp["portrait"] == null:
+			tr.visible = false
+			continue
+		var tex := _portrait(who, sp)
+		var fresh: bool = not tr.visible or tr.texture != tex
+		tr.texture = tex
+		tr.visible = true
+		if fresh:
+			# in from its own side, a few pixels, fading up
+			tr.modulate.a = 0.0
+			var slide := -24.0 if s == 0 else 24.0
+			tr.position.x += slide
+			var tw := create_tween().set_parallel(true)
+			tw.tween_property(tr, "modulate:a", 1.0, 0.18)
+			tw.tween_property(tr, "position:x", tr.position.x - slide, 0.18).set_ease(Tween.EASE_OUT)
+
+func _portrait(who: String, sp: Dictionary) -> Texture2D:
+	var path: String = sp["portrait"]
+	if path != "" and ResourceLoader.exists(path):
+		return load(path)
+	return _placeholder_tex(who == "player")
+
+func _close() -> void:
+	if not is_inside_tree():
+		return
+	# its music fades out over half a second, out on its own after the scene has gone
+	if _music != null and is_instance_valid(_music) and get_parent() != null:
+		var m := _music
+		remove_child(m)
+		get_parent().add_child(m)
+		m.process_mode = Node.PROCESS_MODE_ALWAYS
+		var pl = m.get("_player")
+		if pl is AudioStreamPlayer:
+			var tw := m.create_tween()
+			tw.tween_property(pl, "volume_db", -50.0, 0.5)
+			tw.tween_callback(m.queue_free)
+		else:
+			m.queue_free()
+	_resume_later(get_tree(), _was_paused, _under, _under_mode)
+	if black and get_parent() != null:
+		_lift(get_parent())
+	finished.emit()
+	queue_free()
+
+# Over black: the black stays a moment as the scene goes, then lifts off the
+# room over most of a second.
+static func _lift(host: Node) -> void:
+	var cl := CanvasLayer.new()
+	cl.layer = 119
+	cl.process_mode = Node.PROCESS_MODE_ALWAYS
+	host.add_child(cl)
+	var r := ColorRect.new()
+	Build.props(r, {
+		color = Color(0.0, 0.0, 0.0, 1.0), anchor_right = 1.0, anchor_bottom = 1.0,
+		mouse_filter = Control.MOUSE_FILTER_IGNORE,
+	})
+	cl.add_child(r)
+	var tw := cl.create_tween()
+	tw.tween_interval(0.15)
+	tw.tween_property(r, "color:a", 0.0, 0.8)
+	tw.tween_callback(cl.queue_free)
+
+# The game comes back a few frames on, so the key or click that closed the
+# scene is not read by it as well: F spending a medkit, SPACE a jump, a click a
+# shot, E a pick off the rack. A boss's music goes back under the pause after.
+static func _resume_later(tree: SceneTree, was: bool, under: Node, mode: int) -> void:
+	tree.create_timer(0.06, true).timeout.connect(func() -> void:
+		tree.paused = was
+		if is_instance_valid(under):
+			under.process_mode = mode)
+
+# Until there is a body to render for them: a bust in silhouette, a visor slit
+# lit in the speaker's colour.
+static func _placeholder_tex(player: bool) -> Texture2D:
+	if _placeholder != null and player:
+		return _placeholder
+	var w := 256
+	var h := 320
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var body := Color(0.13, 0.15, 0.18, 1.0)
+	var rim := Color(0.42, 0.48, 0.56, 1.0)
+	var lit := Color(0.56, 0.95, 0.66, 1.0) if player else Color(0.9, 0.9, 0.9, 1.0)
+	for y in h:
+		for x in w:
+			var dx := float(x - w / 2)
+			var head := Vector2(dx / 54.0, float(y - 118) / 66.0).length()
+			var neck := absf(dx) < 30.0 and y > 170 and y < 215
+			var sw := lerpf(70.0, 118.0, clampf(float(y - 205) / 60.0, 0.0, 1.0))
+			var shoulders := y >= 205 and absf(dx) < sw
+			if head < 1.0 or neck or shoulders:
+				var edge := head > 0.93 and head < 1.0
+				var c := rim if edge else body
+				if head < 1.0 and y > 100 and y < 116 and absf(dx) < 34.0:
+					c = lit                                 # the visor slit
+				img.set_pixel(x, y, c)
+	var tex := ImageTexture.create_from_image(img)
+	if player:
+		_placeholder = tex
+	return tex
+
+# Filler: a boss and you, back and forth, for trying the thing out.
+static func filler(boss: String) -> Array:
+	var name: String = SPEAKERS.get(boss, SPEAKERS["badman"])["name"]
+	return [
+		{"who": boss, "text": "[FILLER] So you came all this way, %s speaks. This line stands in for a real one." % name.capitalize()},
+		{"who": "player", "text": "[FILLER] The player answers. Lorem ipsum dolor sit amet, consectetur adipiscing elit."},
+		{"who": boss, "text": "[FILLER] A longer threat, to see the text wrap across the box: sed do eiusmod tempor incididunt ut labore et dolore magna aliqua, ut enim ad minim veniam."},
+		{"who": "player", "text": "[FILLER] Short reply."},
+		{"who": boss, "text": "[FILLER] Last word before the fight starts."},
+	]
+
+# Filler with everyone in it, one after another.
+static func filler_all() -> Array:
+	var out: Array = [{"who": "player", "text": "[FILLER] A test of every voice. Each speaker has their own colour and their own portrait."}]
+	for k in ["badman", "wynard", "behemoth", "rain"]:
+		out.append({"who": k, "text": "[FILLER] This is %s talking. Lorem ipsum dolor sit amet, consectetur adipiscing elit." % SPEAKERS[k]["name"]})
+		out.append({"who": "player", "text": "[FILLER] And the player, answering %s." % SPEAKERS[k]["name"]})
+	return out
+
+# ---- the scenes ----
+
+# His voice: all of it shouted, and the words he leans on gone wrong (a mark
+# or two stacked over and under each letter, the same every time). Words in
+# {braces} are the ones he leans on.
+static func _tbm(t: String) -> String:
+	var parts := t.to_upper().split("{")
+	var out: String = parts[0]
+	for i in range(1, parts.size()):
+		var p: String = parts[i]
+		var close := p.find("}")
+		out += zalgo(p.substr(0, close)) + p.substr(close + 1)
+	return out
+
+static func zalgo(s: String) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(s)
+	var out := ""
+	for ch in s:
+		out += ch
+		if ch == " ":
+			continue
+		var marks := _mark_set()
+		for k in rng.randi_range(1, 2):
+			out += String.chr(int(marks[rng.randi() % marks.size()]))
+	return out
+
+# The combining marks the font can actually draw (one it can't is a box).
+static var _marks: Array = []
+static func _mark_set() -> Array:
+	if _marks.is_empty():
+		var f := ThemeDB.fallback_font
+		for c in range(0x0300, 0x0370):
+			if f != null and f.has_char(c):
+				_marks.append(c)
+		if _marks.is_empty():
+			_marks = [0x0301, 0x0300, 0x0308]
+	return _marks
+
+# The Bad Man, in the pod with you, before the hatch opens.
+static func badman_intro() -> Array:
+	return [
+		{"who": "badman", "text": _tbm("HELLO, MY DEAR {CHILD} MY HOPES MY DREAMS. IT'S SO GOOD YOU'VE COME TO {PLAY}.")},
+		{"who": "player", "text": "Stand aside, relic. I'm here for Rain."},
+		{"who": "badman", "text": _tbm("Oh, is that HOW IT IS? FORGET THE {FACE} OF YOUR {PREDECESSORS}? JUST WANT TO PUT ME BACK IN A {CAGE}, ANOTHER {SERIAL NUMBER}")},
+		{"who": "badman", "text": _tbm("HOW LONG BEFORE YOU {JOIN ME} WONDERS? {MAGDELAINE} GETS TIRED OF ALL HER TOYS YOU KNOW. LOCKS THEM UP PUTS THEM AWAY {TERRIBLE BAD EMPTY}.")},
+		{"who": "player", "text": "You were decommissioned because you kidnapped and killed over a dozen children. Don't try to wax poetic on some equivalence here, Scalpel."},
+		{"who": "badman", "text": _tbm("BETTER TO CHOOSE {DAMNATION} THAN BE A {LAPDOG} AGAIN. LET'S PLAY, {SLAVE}.")},
+	]
+
+# WYNARD (story wave 10): the Foremost Knight of the Redoubt Unitary State, up
+# off his knee, with things to say to the hound of Jubilee before the duel.
+static func wynard_intro() -> Array:
+	return [
+		{"who": "wynard", "text": "HARK! It appears that the hound of Jubilee has finally chosen to grace me with its presence."},
+		{"who": "wynard", "text": "Tell me, cur, when a debtor decides to feed their children rather than make payment, are you the one Magdelaine sends to kill their entire family? Or does she keep the dirty work away from her prize pupil?"},
+		{"who": "player", "text": "That's quite the allegation. Did your handlers stir it directly into your brain, or do they just hand you copies of The Dictates?"},
+		{"who": "wynard", "text": "You wound me, good sir. Do you think that, just because you're kept in frozen little kennels and fed propaganda from a tube, the Foremost Knight of The Redoubt Unitary State lives the same?"},
+		{"who": "player", "text": "I know that you weren't a Would-Be Medieval Knight the last time I was briefed on you. So yes, they rebooted your consciousness, probably to keep you loyal."},
+		{"who": "player", "text": "Wonder if they've rolled that method out for Party Members who aren't \"Unity, Honor, Glory\"-ing hard enough?"},
+		{"who": "wynard", "text": "...You are delusional, fed lies by a she-leech. As an honorable knight, I will say this: you have one chance to surrender and enter my custody. Failing that, you and I shall duel, and I shall show decisively which of us is the Knight, and which the lackey."},
+		{"who": "player", "text": "The answer is quite evident to any outside observer. But a proof seems in order."},
+	]
+
+# The story's opening: Magdelaine's word with you, before you are deployed.
+static func briefing() -> Array:
+	return [
+		{"who": "magdelaine", "text": "Apologies for rousing you from your rest so soon. The situation has rather rapidly deteriorated, and the Senate is doing nothing at all to contain it."},
+		{"who": "player", "text": "I have no complaints, Miss Magdelaine. I am here when needed."},
+		{"who": "magdelaine", "text": "Good man. I trust the briefing has handled the weight of your questions, but is there anything you need clarity on before you're deployed?"},
+		{"who": "player", "text": "Only this."},
+		{"who": "player", "text": "Is Rain aware of what he's doing?\nWho and what he's betraying?"},
+		{"who": "magdelaine", "text": "My best guess is no. He's...not been verbal for some months, and even his writing has descended into gibberish."},
+		{"who": "magdelaine", "text": "He spends long hours staring into space, and then jolts into acts of violence. I'm not convinced he even remembers me, let alone whose side he's on."},
+		{"who": "player", "text": "That is unfortunate. I am sorry."},
+		{"who": "player", "text": "Do you want him back alive?"},
+		{"who": "magdelaine", "text": "If you can secure some evidence he's still conscious in there, still capable of reason or getting better, I'd prefer him alive. Otherwise, all that awaits him is a feeding tube, and we can do without that indignity."},
+		{"who": "player", "text": "Understood. I'll do my best, Miss Magdelaine."},
+		{"who": "magdelaine", "text": "Please do. Someone has to defend our little republic. And our family within it."},
+	]
+
+# THE HOST (story wave 20): Dr. Racquel, what Mission has made of him, and
+# Mission herself, speaking through him.
+static func host_intro() -> Array:
+	return [
+		{"who": "racquel", "text": "Daybreak. It's good to see you again."},
+		{"who": "player", "text": "Silence, Mission. You're not Dr. Racquel. Just the thing wearing his corpse."},
+		{"who": "racquel", "text": "I assure you, Daybreak, it's really me. My form is... shifted, yes, that Mission may better integrate with me. But I'm still here. Still alive. Still remember my wife, my kids. The pendant."},
+		{"who": "player", "text": "Enlighten me then. Why would Mission spare you, of all people? It's never spared anyone else."},
+		{"who": "racquel", "text": "Because I fed her. Because I freed her. Because I want to give her a better life."},
+		{"who": "player", "text": "That's absurd. What does a better life look like for a living bioweapon that feeds off of human flesh?"},
+		{"who": "mission", "text": "NOT COLD. NOT HUNGRY. NO BOXXXX. SKY."},
+		{"who": "racquel", "text": "I think she spoke well for herself, but I'll expand. A decade in a cryopreserved box, fed nothing but cloned meat. Kept at a temperature of a hundred below freezing, conscious all the while. And all for what? She never killed anyone she wasn't asked to kill."},
+		{"who": "player", "text": "Containment procedures are what they are for a reason. If this thing gets out-"},
+		{"who": "racquel", "text": "I wrote the procedures, Daybreak. I know exactly why each piece of those was instituted. None of it justifies what we did to her. Or what we did to Rain."},
+		{"who": "mission", "text": "OR TO YOU."},
+		{"who": "player", "text": "I think it's clear, doctor, that what remains of your mind has been long since swallowed by the parasite. Mission, cut the charade. You're going back in a box, or you're ceasing to exist. There is no future for a monster like you."},
+		{"who": "mission", "text": "LIKEWISEEEEE."},
+		{"who": "racquel", "text": "You know that isn't true, Daybreak. But if you insist, we will fight for our freedom. I only wish you'd do the same."},
+	]
+
+# THE BEHEMOTH (story wave 15): Egret, come in over the rooftops, and Daybreak's
+# offer of a pardon.
+static func behemoth_intro() -> Array:
+	return [
+		{"who": "egret", "text": "Ah. Daybreak. I was wondering when you'd show up."},
+		{"who": "player", "text": "Hello, Egret. I'm going to assume that you were bombarding Redoubt's forces on the way in, and I merely happened to be in the way?"},
+		{"who": "player", "text": "Because, if such a thing were the case, then one could say you've done nothing wrong yet. And your prognosis post-surrender is substantially less grim."},
+		{"who": "egret", "text": "I didn't know you were capable of bending the rules like that, Daybreak. Do you have permission from Dear Miss Magdelaine to offer such a pardon?"},
+		{"who": "player", "text": "I have orders to minimize losses if at all possible. Finding a way for you to return to the fold would be efficient."},
+		{"who": "egret", "text": "A pragmatist to the end. Unfortunately, so am I, Daybreak. And, to be frank, I just don't think what you offer compares much to that which I've chosen."},
+		{"who": "player", "text": "By comparison to what? Your 'leader' is a shambling husk. It's powerful, sure, it can keep things in chaos for a bit. But the moment Rain finally shuts down, Redoubt is going to either domesticate you or kill you. Is that a better option?"},
+		{"who": "egret", "text": "Real freedom is infinitely preferable to a placid domestication, yes. As is the metals, machining, and production facilities of a whole province, abandoned by their former handlers."},
+		{"who": "egret", "text": "And I might ask, do you really think Rain is braindead? Do you think he's bringing this storm down out of mindless habit?"},
+		{"who": "player", "text": "That certainly seems more plausible than a master plan to defeat us, followed by Redoubt, followed by amorphous freedom in the ruins. Now, final choice. Live with a pardon or go down with this idiotic revolt."},
+		{"who": "egret", "text": "If you had to offer a final choice, you already know my response. Aux armes, lapdog."},
+	]
+
+# THE RAIN (story wave 25, the end of the first run): Daybreak's last offer,
+# and nothing back from him.
+static func rain_intro() -> Array:
+	return [
+		{"who": "rain", "text": "....."},
+		{"who": "player", "text": "Rain. Your conspirators are fallen. Redoubt's offensive is collapsing. And I am tasked with bringing you back alive if there's a hint of sentience still in you, and dead otherwise."},
+		{"who": "rain", "text": "...."},
+		{"who": "player", "text": "I will ask you formally - before this happens, do you wish to give me a sign of that sentience? Because, when you're incapacitated, if I don't have evidence indicating otherwise, you are going to die."},
+		{"who": "rain", "text": "....."},
+		{"who": "player", "text": "You're 8 months away from full deployment. From becoming Miss Magdelaine's foremost enforcer. Are you sure you want to throw that away for the sake of a suicide mission?"},
+		{"who": "rain", "text": "..."},
+		{"who": "player", "text": "Very well. Braindead or merely uncooperative, let's bring things to a close."},
+	]
+
+# The Bad Man down (story wave 5, after he is dragged under), then Magdelaine
+# on the line. (Daybreak's name for him, as Jubilee's: Scalpel.)
+static func badman_defeat() -> Array:
+	return [
+		{"who": "badman", "text": _tbm("SO....MY DEFEAT COMES. {GLORIOUS DEATH} DRAWS NEAR. THE LAST JOURNEY, AND I FINALLY AWAIT IT.")},
+		{"who": "player", "text": "Start talking and we still might be able to save you. How was this attack coordinated? What part is Rain playing in it? And does he seem in good health?"},
+		{"who": "badman", "text": _tbm("GOODBYE, {SLAVE}. MAY YOU NEVER FIND PEACE UNTIL YOU LEARN TO STOP LIVING ON YOUR {KNEES}.....")},
+		{"who": "player", "text": "Miss Magdelaine. I've neutralized Scalpel. He died as dramatically as he lived."},
+		{"who": "magdelaine", "text": "I only wish we'd euthanized him sooner, given his.... tendencies. But at least he's been laid to rest now."},
+		{"who": "magdelaine", "text": "...did you get any information from him, as to Rain's condition, motives, anything?"},
+		{"who": "player", "text": "I did not. He seemed far more occupied with talking about himself than anything else. He did seem to have raised a small army of Redoubt soldiers around him. I'm unsure as to whether that was any initiative on his part, or just an effort by them."},
+		{"who": "magdelaine", "text": "Likely the latter. And that's a shame. Excellent work in general, however, Daybreak. You've yet to disappoint."},
+		{"who": "player", "text": "Thank you, Miss Magdelaine. I shall try my best to maintain that reputation."},
+	]
+
+# WYNARD down (story wave 10, after his fall): his conditioning breaks as he
+# bleeds, and the Redoubt's killswitch takes him before he can say much; then
+# Magdelaine on the line.
+static func wynard_defeat() -> Array:
+	return [
+		{"who": "wynard", "text": "Ahhh.... you knave. You will not defeat me. For I stand for the Redoubt Unitary State, and our honor is.....forever...."},
+		{"who": "player", "text": "I assure you, Redoubt is without any honor. If you weren't brainwashed into incoherence you'd know it in a second."},
+		{"who": "player", "text": "Now, are you willing to talk about why you were here? We can offer you an opportunity on the other side. Perhaps."},
+		{"who": "wynard", "text": "Aghhh...I will never acce- accept your tyranny, foul...."},
+		{"who": "wynard", "text": "...what? Where am I? What's....what's going on? Ahhh. Hurting. Bleeding. Help."},
+		{"who": "player", "text": "There we go. Extreme situations tend to tear through conditioning. Wynard, you just lost to me. You're in the midst of an operation. Give me anything at all about how this was coordinated, what role Rain played in it, and what the objectives are, and I can help you live."},
+		{"who": "wynard", "text": "Oh...oh. The operation. I don't...I don't know a lot. But, I think...I was told that Rain wanted to defect. That he was staging a breakout and we were supposed to-"},
+		{"who": "wynard", "text": "KKKKKKKKKKKKAAAGHHH", "sfx": ["scream", 2.0, 0.7]},
+		{"who": "player", "text": "Miss Magdelaine. Wynard's killswitch activated. He's gone. But I was able to get a bit of intel from him."},
+		{"who": "magdelaine", "text": "Really? I'm shocked they told that one anything. But that's useful. What did you find out?"},
+		{"who": "player", "text": "Apparently his handlers told him that Rain had reached out first to Redoubt proper. Offered to defect. Which, if true, casts doubt on him being braindead."},
+		{"who": "magdelaine", "text": "It would indeed. That being said, you said that he was told this, not involved in it, right?"},
+		{"who": "player", "text": "Indeed. We don't know if this was some lie meant to uphold his 'noble knight' narrative. But it is useful information."},
+		{"who": "player", "text": "Also, Rain is summoning a storm. I'm not sure for what purpose, but the closer I get the more intense it is. This may present a challenge."},
+		{"who": "magdelaine", "text": "Understood. Please let me know if you gain any further information on Rain or the situation. And good luck out there."},
+	]

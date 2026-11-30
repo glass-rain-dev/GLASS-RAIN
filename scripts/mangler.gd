@@ -1,0 +1,985 @@
+extends CharacterBody3D
+# THE MANGLER. It was one of the garrison. The parasite in him has drawn his
+# body out to twice a brute's height and starved it thin: grey dead skin pulled
+# taut over bones too long for it, split where the wet red cords of the thing
+# show through, the rags of his uniform still on him. His chest is opened down
+# the front, the ribs spread like a cage round the parasite's knot, glowing a
+# sick green where his heart was. His arms hang to the ground, the long fingers
+# trailing; his neck is drawn out and craned forward, and on the end of it is
+# his face, whole and calm, the eyes open, looking at you. (Until 2026-11-06 it
+# was all bare fibre, eyeless and mandibled, on backward knees.)
+#
+# It walks, at a man's walking pace, and it does not stop. It takes an enormous amount of killing
+# (MAX_HP); a round into the knot in its chest hurts it most (CORE), its head
+# takes headshots. Get within reach and it rakes one arm through most of a
+# circle in front of it (SWEEP: a long reach, a short warning); further off and
+# it rears up both arms, marks the ground round where you stand, and brings
+# them down into it (SLAM: a ground-pound wide enough that the answer is to get
+# out of there, not to step aside or jump). Either throws you. Where the way is low (a door, a
+# crypt) it folds itself down to fit.
+#
+# It is one body, a member of the garrison ("bots"): weapons, perks and the
+# level's count treat it as one of them.
+
+const Sfx = preload("res://scripts/sfx.gd")
+const Main = preload("res://scripts/main.gd")
+const Fx = preload("res://scripts/fx.gd")
+const FortKit = preload("res://scripts/fortkit.gd")
+const Bot = preload("res://scripts/bot.gd")
+const Pickup = preload("res://scripts/pickup.gd")
+const Healthkit = preload("res://scripts/healthkit.gd")
+const Build = preload("res://scripts/build.gd")
+
+const MAX_HP := 3200.0
+const HEADSHOT := 1.5
+const CORE := 1.75                 # the parasite's knot in his opened chest
+const SPEED := 4.2                 # a walk (yours is 8.4): it keeps coming, and it closes
+const TURN := 2.2                  # rad/s it can turn while walking
+const STRIDE := 1.3                # a foot's swing either side of the hip, walking (its gait is matched to it)
+const STEP_UP := 1.0               # legs that long step over a log, a kerb, a low rock (its feet would stop dead at them)
+const GRAVITY := 22.0
+const SWEEP_REACH := 7.6           # from its feet: the arm's arc
+const SWEEP_ARC := 1.7             # rad either side of where it faces: most of a circle
+const SWEEP_WIND := 0.3             # (halved 2026-11-03: in its reach is where you must not be)
+const SWEEP_HIGH := 4.5            # an arm that long reaches up over a jump
+const SWEEP_TIME := 0.4
+const SWEEP_DMG := 34.0
+const SLAM_MIN := 4.0
+const SLAM_MAX := 11.0
+const SLAM_WIND := 0.55            # (halved 2026-11-03: out of a 6.5 m ring from its middle takes 0.8 s walking, 0.45 sprinting; the answer is to stay out of its range)
+const SLAM_TIME := 0.35
+const SLAM_RADIUS := 6.5           # the ground-pound: get out of the area
+const SLAM_HIGH := 4.0             # and up off the ground: no jumping it
+const SLAM_DMG := 55.0
+const RECOVER := 1.0
+const ATTACK_CD := 1.1
+const THROW := 9.0                 # how hard a blow sends you (m/s), and up
+const AMMO_DROPS := 2
+const KIT_CHANCE := 0.35
+# its frame (standing; STOOP folds it down to about 2.8 m)
+const HIP_H := 2.9
+const THIGH := 1.75
+const SHIN := 1.8
+const ANKLE_H := 0.32
+const SPINE := 2.2
+const LEAN := 22.0                 # degrees forward, standing: stooped, as a tall man stoops (40, a gorilla's hunch, until 2026-11-06)
+const SHOULDER_X := 0.72
+const UARM := 2.7
+const FARM := 3.0
+const NECK := Vector3(0.0, 0.9, 1.25)      # shoulders' centre to the head, in its chest's space: drawn out long, craned forward (his head no higher than its old one: STAND_TOP)
+const STAND_TOP := 6.1
+const FOLD_TOP := 2.8
+
+var _dead := false
+var _hp := MAX_HP
+var _hp_max := MAX_HP
+var _player: Node3D
+var _state := "hunt"
+var _st := 0.0                     # time in the state
+var _did := false
+var _cd := 2.0
+var _side := 0                     # the arm that sweeps
+var _slam_at := Vector3.ZERO
+var _slam_mark: MeshInstance3D
+var _los := false
+var _lane := false
+var _sight_t := 0.0
+var _path := PackedVector3Array()
+var _path_t := 0.0
+var _path_i := 0
+var _stuck_t := 0.0               # hunting and getting nowhere
+var _force_nav := 0.0             # (stuck) follow the navmesh even where the way looks clear
+var _side_t := 0.0                # (stuck longer) step aside
+var _side_dir := Vector3.ZERO
+var _nav_check := 6.5             # once the navmesh is baked: can it get to you at all from here?
+var _gait := 0.0
+var _spd := 0.0
+var _stoop := 0.0
+var _ceil_t := 0.0
+var _ceil_want := 0.0
+var _t := 0.0
+var _groan_t := 3.0
+var _twitch := Vector3.ZERO
+var _twitch_t := 1.0
+var _burn_t := 0.0
+var _burn_tick := 0.0
+var _die_t := 0.0
+var _hit_flash := 0.0
+var _rng := RandomNumberGenerator.new()
+# the model
+var _kit := {}
+var _root: Node3D
+var _torso: Node3D
+var _head: Node3D
+var _uarm: Array[Node3D] = []
+var _farm: Array[Node3D] = []
+var _hand: Array[Node3D] = []
+var _thigh: Array[Node3D] = []
+var _shin: Array[Node3D] = []
+var _foot: Array[Node3D] = []
+var _hand_at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]   # where each hand is, in its own space
+var _foot_at: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _glow: StandardMaterial3D
+var _fibre_mats: Array[StandardMaterial3D] = []
+var _tendon: StandardMaterial3D
+# collision: the legs (moves it), the leaning torso, the head
+var _legs_shape: CollisionShape3D
+var _torso_shape: CollisionShape3D
+var _head_shape: CollisionShape3D
+var _hitbox: Hitbox               # the torso and head, to shoot at: nothing walks into them
+const HITBOX_LAYER := 1 << 9      # a layer nobody's movement looks for (every round's ray does)
+var _prog_pos := Vector3.ZERO
+var _prog_t := 2.0
+
+func _ready() -> void:
+	add_to_group("bots")
+	_rng.randomize()
+	_player = get_tree().get_first_node_in_group("player")
+	floor_snap_length = STEP_UP + 0.05   # (and down off them again without a hop)
+	_build_model()
+	_legs_shape = _shape(CapsuleShape3D.new(), 0.62, 3.2)
+	_legs_shape.position.y = 1.6
+	_hitbox = Hitbox.new()
+	Build.props(_hitbox, {body = self, collision_layer = HITBOX_LAYER, collision_mask = 0})
+	_hitbox.add_to_group("bot_part")
+	add_child(_hitbox)
+	_torso_shape = _shape(CapsuleShape3D.new(), 0.75, 2.6, _hitbox)
+	_head_shape = _shape(SphereShape3D.new(), 1.1, 0.0, _hitbox)
+	_prog_pos = global_position
+	for i in 2:
+		_hand_at[i] = Vector3((1.0 if i == 0 else -1.0) * 1.4, 0.3, 1.2)
+		_foot_at[i] = Vector3((1.0 if i == 0 else -1.0) * 0.45, ANKLE_H, 0.0)
+	_groan_t = _rng.randf_range(1.0, 5.0)
+	_animate(0.016)
+
+func _shape(s: Shape3D, r: float, h: float, on: Node = null) -> CollisionShape3D:
+	if s is CapsuleShape3D:
+		(s as CapsuleShape3D).radius = r
+		(s as CapsuleShape3D).height = h
+	elif s is SphereShape3D:
+		(s as SphereShape3D).radius = r
+	var cs := CollisionShape3D.new()
+	cs.shape = s
+	(on if on != null else self).add_child(cs)
+	return cs
+
+# The garrison's interface (it hears nothing of theirs, and nobody buffs it).
+func alert(_pos: Vector3) -> void:
+	pass
+
+func melee_swung(_pos: Vector3) -> void:
+	pass
+
+# ============================== THE MODEL ==============================
+
+func _put(node: Node3D, mat: Material) -> SurfaceTool:
+	if not _kit.has(node):
+		_kit[node] = {}
+	var d: Dictionary = _kit[node]
+	if not d.has(mat):
+		var t := SurfaceTool.new()
+		t.begin(Mesh.PRIMITIVE_TRIANGLES)
+		d[mat] = t
+	return d[mat]
+
+static func _xf(pos: Vector3, rot: Vector3) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z))), pos)
+
+func _box(node: Node3D, mat: Material, size: Vector3, pos: Vector3, rot := Vector3.ZERO) -> void:
+	var b := minf(0.05, minf(size.x, minf(size.y, size.z)) * 0.22)
+	FortKit._chamfer(_put(node, mat), size * 0.5, b, _xf(pos, rot))
+
+func _rod(node: Node3D, mat: Material, a: Vector3, b: Vector3, r0: float, r1 := -1.0, seg := 6) -> void:
+	if a.distance_to(b) < 0.001:
+		return
+	var y := (b - a).normalized()
+	var x := y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).normalized()
+	FortKit._frustum(_put(node, mat), r0, r1 if r1 >= 0.0 else r0, a.distance_to(b), seg, Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5), true, true)
+
+# A cord of muscle: `n` strands round a line from a to b, each wound partway
+# round it and bellying out in the middle, in the parasite's reds.
+func _fibres(node: Node3D, a: Vector3, b: Vector3, r: float, n: int, twist := 0.9, belly := 0.45) -> void:
+	var axis := b - a
+	if axis.length() < 0.001:
+		return
+	var dir := axis.normalized()
+	var x := dir.cross(Vector3.UP if absf(dir.y) < 0.9 else Vector3.RIGHT).normalized()
+	var y := dir.cross(x)
+	for i in n:
+		var a0 := TAU * float(i) / float(n) + _rng.randf_range(-0.4, 0.4)
+		var sr := r * _rng.randf_range(0.3, 0.5)
+		# mostly the reds; now and then a pale tendon among them
+		var mat: Material = _tendon if _rng.randf() < 0.14 else _fibre_mats[_rng.randi_range(0, _fibre_mats.size() - 1)]
+		var tw := twist * _rng.randf_range(0.6, 1.4)
+		var prev := Vector3.ZERO
+		var prev_r := 0.0
+		for k in 6:
+			var t := float(k) / 5.0
+			var swell := sin(PI * t)
+			var rr := r * (0.35 + belly * swell) * _rng.randf_range(0.85, 1.15)
+			var ang := a0 + tw * t
+			var wob := (x * _rng.randf_range(-1.0, 1.0) + y * _rng.randf_range(-1.0, 1.0)) * r * 0.12 * swell
+			var p := a + axis * t + (x * cos(ang) + y * sin(ang)) * rr + wob
+			var pr := sr * (0.5 + 0.9 * swell)                    # a muscle's belly, thin at its ends
+			if k > 0:
+				_rod(node, mat, prev, p, prev_r, pr)
+			prev = p
+			prev_r = pr
+
+func _bake() -> void:
+	for node: Node3D in _kit:
+		var d: Dictionary = _kit[node]
+		for mat: Material in d:
+			var am: ArrayMesh = (d[mat] as SurfaceTool).commit()
+			if am.get_surface_count() == 0:
+				continue
+			am.surface_set_material(0, mat)
+			var mi := MeshInstance3D.new()
+			mi.mesh = am
+			node.add_child(mi)
+	_kit.clear()
+
+func _node(parent: Node3D) -> Node3D:
+	var n := Node3D.new()
+	parent.add_child(n)
+	return n
+
+func _wet(col: Color, rough: float) -> StandardMaterial3D:
+	var m := Build.mat({albedo_color = col, roughness = rough, metallic_specular = 0.42})
+	return m
+
+func _build_model() -> void:
+	_fibre_mats = [_wet(Color(0.22, 0.05, 0.05), 0.44), _wet(Color(0.32, 0.08, 0.07), 0.4), _wet(Color(0.19, 0.045, 0.05), 0.5), _wet(Color(0.43, 0.17, 0.15), 0.46)]
+	_tendon = _wet(Color(0.74, 0.64, 0.56), 0.35)
+	var skin := _wet(Color(0.5, 0.51, 0.47), 0.8)             # a dead man's: grey, a little green under it
+	var livid := _wet(Color(0.36, 0.3, 0.32), 0.8)            # where the blood has settled in him: hands, feet
+	var cloth := _wet(Color(0.2, 0.215, 0.18), 0.95)           # what is left of his uniform
+	var leather := _wet(Color(0.08, 0.07, 0.06), 0.8)
+	var nail := _wet(Color(0.55, 0.5, 0.42), 0.4)
+	var maw := _wet(Color(0.06, 0.01, 0.01), 0.5)
+	_glow = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
+		emission = Color(0.72, 1.0, 0.3), emission_energy_multiplier = 2.4,
+		albedo_color = Color(0.72, 1.0, 0.3),
+	})
+	_root = _node(self)
+
+	# ---- the torso: its own +Y up the spine, +Z forward ----
+	_torso = _node(_root)
+	# his hips in the rags of his trousers and his belt; a starved waist
+	_rod(_torso, cloth, Vector3(-0.44, 0.02, 0.0), Vector3(0.44, 0.02, 0.0), 0.27, 0.27, 10)
+	_box(_torso, leather, Vector3(0.94, 0.12, 0.6), Vector3(0.0, 0.26, -0.02))
+	_box(_torso, _tendon, Vector3(0.12, 0.09, 0.03), Vector3(0.0, 0.26, 0.29))                          # the buckle
+	_rod(_torso, skin, Vector3(0.0, 0.25, -0.06), Vector3(0.0, 0.9, -0.12), 0.27, 0.24, 10)
+	# his back: the spine standing out of it, the shoulder blades
+	_rod(_torso, skin, Vector3(0.0, 0.6, -0.2), Vector3(0.0, SPINE - 0.05, -0.24), 0.24, 0.3, 10)
+	for k in 10:
+		_box(_torso, skin, Vector3(0.11, 0.08, 0.1), Vector3(0.0, 0.35 + float(k) * 0.19, -0.46 - 0.02 * sin(float(k) * 0.4)))
+	for sx in [-1.0, 1.0]:
+		_rod(_torso, skin, Vector3(sx * 0.2, SPINE - 0.1, -0.36), Vector3(sx * 0.48, SPINE - 0.75, -0.34), 0.16, 0.07, 8)
+	# his ribs, every one showing, and his chest split open down the front: they
+	# spread like a cage round what is in him now
+	for i in 7:
+		var ry := 0.95 + float(i) * 0.16
+		var out := 0.6 - absf(float(i) - 3.5) * 0.03
+		for sx in [-1.0, 1.0]:
+			var a := Vector3(sx * 0.14, ry, -0.32)
+			var b := Vector3(sx * out, ry - 0.08, 0.02)
+			var c := Vector3(sx * (out - 0.24), ry - 0.2, 0.44)
+			_rod(_torso, skin, a, b, 0.05, 0.045, 6)
+			_rod(_torso, skin, b, c, 0.045, 0.03, 6)
+	_rod(_torso, maw, Vector3(0.0, 0.85, -0.12), Vector3(0.0, 1.95, -0.12), 0.36, 0.38, 10)          # the hollow of him
+	# the parasite's knot where his heart was (CORE), glowing, and its cords
+	# running out of him into the shoulders, the neck, the hips
+	_fibres(_torso, Vector3(0.0, 0.62, 0.05), Vector3(0.0, 1.62, 0.22), 0.36, 10, 1.6, 0.7)
+	_rod(_torso, _glow, Vector3(0.0, 0.96, 0.24), Vector3(0.0, 1.16, 0.28), 0.1, 0.08, 8)
+	for sx in [-1.0, 1.0]:
+		_fibres(_torso, Vector3(sx * 0.15, 1.45, 0.1), Vector3(sx * (SHOULDER_X - 0.05), SPINE - 0.05, 0.0), 0.13, 4, 0.9, 0.5)
+		_fibres(_torso, Vector3(sx * 0.12, 0.7, 0.05), Vector3(sx * 0.35, 0.1, 0.0), 0.11, 3, 0.7, 0.5)
+		_rod(_torso, _glow, Vector3(sx * 0.1, 1.2, 0.3), Vector3(sx * 0.4, 1.7, 0.2), 0.016)                # its veins
+	# his collarbones and the round of each shoulder, over the stretched joint
+	for sx in [-1.0, 1.0]:
+		_rod(_torso, skin, Vector3(sx * 0.06, SPINE - 0.02, 0.12), Vector3(sx * SHOULDER_X, SPINE + 0.04, -0.02), 0.07, 0.06, 6)
+		_rod(_torso, skin, Vector3(sx * (SHOULDER_X - 0.16), SPINE - 0.08, -0.04), Vector3(sx * (SHOULDER_X + 0.08), SPINE - 0.12, -0.02), 0.2, 0.17, 8)
+	var inner := OmniLight3D.new()
+	Build.props(inner, {
+		light_color = Color(0.85, 1.0, 0.7), light_energy = 0.35, omni_range = 1.8,
+		position = Vector3(0.0, 1.1, 0.65), shadow_enabled = false,
+	})
+	_torso.add_child(inner)
+	# the neck, drawn out long: his own skin over it, split down one side where
+	# the cords show
+	var nt := Vector3(0.0, SPINE, 0.0) + NECK
+	_rod(_torso, skin, Vector3(0.0, SPINE - 0.1, -0.08), nt, 0.22, 0.19, 10)         # (its end inside his skull, as thick as the neck under his jaw)
+	_fibres(_torso, Vector3(0.1, SPINE + 0.1, 0.02), Vector3(0.0, SPINE, 0.0) + NECK * 0.7 + Vector3(0.12, 0.0, 0.0), 0.1, 3, 0.6, 0.6)
+
+	# ---- his head: a man's, the face whole and calm (_face) ----
+	_head = _node(_root)
+	_head.scale = Vector3.ONE * 1.5        # (its headshot reach: is_head_point)
+	_build_face(_head, skin)
+	_box(_head, _glow, Vector3(0.07, 0.012, 0.01), Vector3(0.0, -0.084, 0.128))                       # behind his lips, faintly
+
+	# ---- the arms: each bone along its own -Y, from shoulder to wrist ----
+	for side in 2:
+		var ua := _node(_root)
+		_rod(ua, skin, Vector3(0.0, 0.05, 0.0), Vector3(0.0, -UARM, 0.0), 0.15, 0.1, 8)
+		_rod(ua, cloth, Vector3(0.0, 0.08, 0.0), Vector3(0.0, -0.55, 0.0), 0.2, 0.18, 8)                  # a rag of his sleeve
+		_fibres(ua, Vector3(0.07, -0.7, 0.04), Vector3(0.06, -2.0, 0.05), 0.1, 3, 0.6, 0.6)             # split, the cords through it
+		var fa := _node(_root)
+		_rod(fa, skin, Vector3.ZERO, Vector3(0.0, -FARM, 0.0), 0.11, 0.075, 8)
+		_rod(fa, _tendon, Vector3(0.05, -0.3, 0.06), Vector3(0.03, -FARM + 0.2, 0.05), 0.02)
+		_fibres(fa, Vector3(-0.05, -0.9, 0.02), Vector3(-0.04, -2.4, 0.0), 0.085, 3, 0.8, 0.6)
+		# his hand, drawn out like the rest of him: long fingers, the nails on them
+		var hd := _node(_root)
+		_box(hd, skin, Vector3(0.12, 0.42, 0.26), Vector3(0.0, -0.22, 0.0))
+		for f in 4:
+			var fz := (float(f) - 1.5) * 0.065
+			var k1 := Vector3(0.0, -0.42, fz)
+			var k2 := Vector3(0.02, -0.82, fz * 1.15)
+			var k3 := Vector3(0.05, -1.14 + absf(float(f) - 1.5) * 0.06, fz * 1.25)
+			_rod(hd, livid, k1, k2, 0.04, 0.034, 6)
+			_rod(hd, livid, k2, k3, 0.034, 0.026, 6)
+			_box(hd, nail, Vector3(0.016, 0.06, 0.04), k3 + Vector3(-0.02, 0.02, 0.0))
+		_rod(hd, skin, Vector3(0.02, -0.1, 0.12), Vector3(0.06, -0.48, 0.22), 0.045, 0.03, 6)              # the thumb
+		_uarm.append(ua)
+		_farm.append(fa)
+		_hand.append(hd)
+
+	# ---- the legs: thigh, shin, a long bare foot; a man's knees ----
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var th := _node(_root)
+		_rod(th, skin, Vector3.ZERO, Vector3(0.0, -THIGH, 0.0), 0.18, 0.13, 8)
+		_rod(th, cloth, Vector3(0.0, 0.1, 0.0), Vector3(0.0, -THIGH * 0.55, 0.0), 0.24, 0.22, 8)        # his trousers, burst
+		for k in 3:
+			var ang := float(k) * 2.1 + sx
+			_box(th, cloth, Vector3(0.09, 0.42, 0.02), Vector3(cos(ang) * 0.21, -THIGH * 0.55 - 0.18, sin(ang) * 0.21), Vector3(0.0, rad_to_deg(-ang), 4.0))   # its tatters
+		_fibres(th, Vector3(0.0, -THIGH * 0.6, 0.12), Vector3(0.0, -THIGH + 0.15, 0.1), 0.1, 3, 0.6, 0.6)
+		var sh := _node(_root)
+		_rod(sh, skin, Vector3.ZERO, Vector3(0.0, -SHIN, 0.0), 0.12, 0.08, 8)
+		_rod(sh, skin, Vector3(0.0, -0.02, 0.05), Vector3(0.0, -0.18, 0.08), 0.13, 0.1, 8)                # the knee
+		_fibres(sh, Vector3(0.0, -0.3, 0.08), Vector3(0.0, -1.2, 0.07), 0.08, 3, 0.6, 0.6)
+		var ft := _node(_root)
+		_rod(ft, livid, Vector3(0.0, 0.02, -0.04), Vector3(0.0, -0.1, -0.16), 0.11, 0.1, 8)                   # the ankle, the heel
+		_rod(ft, livid, Vector3(0.0, -0.12, -0.14), Vector3(0.0, -ANKLE_H + 0.1, 0.52), 0.11, 0.08, 8)      # the foot, long
+		for k in 5:
+			var tx := (float(k) - 2.0) * 0.045 * (1.0 if side == 0 else -1.0)
+			var reach := 0.62 + (0.06 if k == 0 or k == 4 else 0.1) - absf(float(k) - 1.0) * 0.02
+			_rod(ft, livid, Vector3(tx * 0.8, -ANKLE_H + 0.1, 0.5), Vector3(tx, -ANKLE_H + 0.05, reach), 0.035, 0.025, 5)
+		_thigh.append(th)
+		_shin.append(sh)
+		_foot.append(ft)
+	_bake()
+
+# His face (_build_face): a man's head off the garrison's own builder (soldier.gd, bare,
+# cropped hair), turned to face its way and made big, and left whole. Its
+# eyes are dull, its mouth just open; nothing on it moves when the rest does.
+const FACE_AT := Vector3(0.0, 1.66, -0.01)     # the middle of a soldier's head, in his body space
+const FACE_SCALE := 2.0                       # (and the head node's 1.5 over that: a head near 0.7 m)
+static var _face_mesh: ArrayMesh
+
+func _build_face(parent: Node3D, skin: Material) -> void:
+	if _face_mesh == null:
+		var h = load("res://scripts/soldier.gd").new()
+		h._head({"headgear": 6, "masked": false, "beard": false, "goggles": false, "ears": false, "cap": 0})
+		var parts: Dictionary = h.finish()
+		_face_mesh = ArrayMesh.new()
+		for slot: String in parts:
+			var arr: Array = parts[slot]
+			arr[Mesh.ARRAY_BONES] = null           # (a plain mesh: it rides the head node, not a skeleton)
+			arr[Mesh.ARRAY_WEIGHTS] = null
+			_face_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			_face_mesh.surface_set_name(_face_mesh.get_surface_count() - 1, slot)
+	var mats := {
+		"skin": skin,
+		"dark": _wet(Color(0.16, 0.12, 0.12), 0.85),     # the hollows of his eyes, his lips parted
+		"ember": _wet(Color(0.34, 0.36, 0.35), 0.12),    # his eyes: open, wet, dull
+		"hair": _wet(Color(0.035, 0.03, 0.028), 0.9),
+	}
+	var mi := MeshInstance3D.new()
+	mi.mesh = _face_mesh
+	mi.transform = Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * FACE_SCALE), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -FACE_AT)
+	for i in _face_mesh.get_surface_count():
+		mi.set_surface_override_material(i, mats.get(_face_mesh.surface_get_name(i), skin))
+	parent.add_child(mi)
+
+# ============================== THE CREATURE ==============================
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player")
+		return
+	if _dead:
+		_dying(delta)
+		return
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	else:
+		velocity.y = -1.0
+	_burn(delta)
+	if _dead:
+		return
+	_hit_flash = maxf(0.0, _hit_flash - delta)
+	_cd -= delta
+	_st += delta
+	_headroom(delta)
+	var to := _player.global_position - global_position
+	to.y = 0.0
+	var dist := to.length()
+	var want := Vector3.ZERO
+	if Main.enemies_held():
+		_state = "hunt"
+	else:
+		_sight(delta)
+		match _state:
+			"hunt":
+				want = _route(to.normalized() if dist > 0.1 else Vector3.ZERO, delta) * SPEED * (1.0 - 0.45 * _stoop)
+				if _side_t > 0.0:
+					_side_t -= delta
+					want = _side_dir * SPEED
+				_face(want if want.length() > 0.1 else to, TURN, delta)
+				if _cd <= 0.0 and _los:
+					var ahead := _facing().angle_to(to.normalized()) if dist > 0.1 else 0.0
+					if dist < SWEEP_REACH - 0.3 and ahead < 0.9:
+						_go("wind_sweep")
+						_side = 0 if _facing().cross(to).y < 0.0 else 1
+						Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_screech", 2.0, _rng.randf_range(0.9, 1.05))
+					elif dist > SLAM_MIN and dist < SLAM_MAX and ahead < 0.7:
+						_go("wind_slam")
+						_mark_slam(_player.global_position)
+						Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_screech", 4.0, _rng.randf_range(0.7, 0.8))
+			"wind_sweep":
+				_face(to, 3.5, delta)
+				if _st >= SWEEP_WIND:
+					_go("sweep")
+					Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "wyn_whoosh", 4.0, 0.6)
+			"sweep":
+				if not _did and _st >= SWEEP_TIME * 0.45:
+					_did = true
+					_sweep_hit()
+				if _st >= SWEEP_TIME:
+					_go("recover")
+			"wind_slam":
+				_face(_slam_at - global_position, 2.5, delta)
+				var step := _slam_at - global_position
+				step.y = 0.0
+				if step.length() > SLAM_MIN - 0.5:
+					want = step.normalized() * SPEED * 0.6   # lurching toward the mark
+			"slam":
+				if not _did and _st >= SLAM_TIME * 0.6:
+					_did = true
+					_slam_hit()
+				if _st >= SLAM_TIME:
+					_go("recover")
+			"recover":
+				if _st >= RECOVER:
+					_go("hunt")
+					_cd = ATTACK_CD
+		if _state == "wind_slam" and _st >= SLAM_WIND:
+			_go("slam")
+	velocity.x = want.x
+	velocity.z = want.z
+	if not _step_over(Vector3(want.x, 0.0, want.z) * delta):
+		move_and_slide()
+	_spd = Vector2(velocity.x, velocity.z).length()
+	_unstick(want, delta)
+	_groan_t -= delta
+	if _groan_t <= 0.0:
+		_groan_t = _rng.randf_range(4.5, 9.0)
+		Sfx.play_3d(self, global_position + Vector3(0.0, 4.5, 0.0), "mangler_groan", 3.0, _rng.randf_range(0.85, 1.1))
+	_animate(delta)
+
+# Something low in its stride (a log, a rock, a kerb: what a thin ray at its
+# knees does not see) that its feet would stop dead at: if there is room to
+# lift it over and floor on the far side, it is set down there, moved on by
+# this tick's stride. True if it stepped (as the Bad Man does).
+func _step_over(motion: Vector3) -> bool:
+	if not is_on_floor() or motion.length() < 0.01 or not test_move(global_transform, motion):
+		return false
+	for h: float in [0.35, 0.7, STEP_UP]:   # the least lift that clears it (under a porch roof there is no room for more)
+		var up := Vector3.UP * h
+		if test_move(global_transform, up):
+			return false
+		var raised := global_transform.translated(up)
+		# set down far enough on that its round foot lands on the top, not on the
+		# edge (a tick's stride is a hand's width: the edge again)
+		var fwd := motion.normalized() * maxf(motion.length(), 0.65)
+		if test_move(raised, fwd):
+			continue                       # not clear yet at this height
+		var params := PhysicsTestMotionParameters3D.new()
+		params.from = raised.translated(fwd)
+		params.motion = Vector3.DOWN * (h + 0.05)
+		var res := PhysicsTestMotionResult3D.new()
+		if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
+			global_position += fwd + Vector3.UP * (h + res.get_travel().y)
+			velocity.y = 0.0
+			return true
+		return false
+	return false                           # a wall, not a ledge
+
+func _go(s: String) -> void:
+	_state = s
+	_st = 0.0
+	_did = false
+
+func _facing() -> Vector3:
+	return Vector3(sin(rotation.y), 0.0, cos(rotation.y))
+
+func _face(dir: Vector3, rate: float, delta: float) -> void:
+	if Vector2(dir.x, dir.z).length() < 0.05:
+		return
+	var want := atan2(dir.x, dir.z)
+	rotation.y += clampf(angle_difference(rotation.y, want), -rate * delta, rate * delta)
+
+# Can it see you (from its head, to your chest), and is the way between you
+# clear at its knees (it walks straight at you, not round)?
+func _sight(delta: float) -> void:
+	_sight_t -= delta
+	if _sight_t > 0.0:
+		return
+	_sight_t = 0.2
+	var ex: Array[RID] = [get_rid(), _hitbox.get_rid()]
+	if _player is CollisionObject3D:
+		ex.append((_player as CollisionObject3D).get_rid())
+	var space := get_world_3d().direct_space_state
+	var eye := global_position + Vector3(0.0, lerpf(4.6, 2.2, _stoop), 0.0)
+	var q := PhysicsRayQueryParameters3D.create(eye, _player.global_position + Vector3(0.0, 1.2, 0.0))
+	q.exclude = ex
+	_los = space.intersect_ray(q).is_empty()
+	var k := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), _player.global_position + Vector3(0.0, 0.8, 0.0))
+	k.exclude = ex
+	_lane = _los and space.intersect_ray(k).is_empty()
+
+# Straight at you when the way is clear, otherwise along the soldiers' navmesh.
+func _route(dir: Vector3, delta: float) -> Vector3:
+	if _lane and _force_nav <= 0.0:
+		_path = PackedVector3Array()
+		return dir
+	_path_t -= delta
+	if _path_t <= 0.0 or _path.is_empty():
+		_path_t = 0.5
+		var map := get_world_3d().navigation_map
+		if NavigationServer3D.map_get_iteration_id(map) == 0:
+			return dir                # the navmesh hasn't synced yet (its first frames): straight on
+		var from := NavigationServer3D.map_get_closest_point(map, global_position)
+		var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
+		_path = NavigationServer3D.map_get_path(map, from, goal, true)
+		_path_i = 1
+	while _path_i < _path.size():
+		var d := _path[_path_i] - global_position
+		d.y = 0.0
+		if d.length() > 0.8:
+			return d.normalized()
+		_path_i += 1
+	return dir
+
+# Getting nowhere while it hunts (a rock it will not clear, a dead end, a roof
+# with no way down): first it follows the navmesh even where the way looks
+# open, then it steps aside, and after ten seconds of it, it is simply
+# somewhere else, out of sight, on ground that does reach you.
+func _unstick(want: Vector3, delta: float) -> void:
+	_force_nav = maxf(0.0, _force_nav - delta)
+	# once the navmesh is up: can it reach you from where it stands? If not, it
+	# goes somewhere it can (and asks again until there is a navmesh to ask)
+	if _nav_check > 0.0:
+		_nav_check -= delta
+		if _nav_check <= 0.0:
+			var map := get_world_3d().navigation_map
+			var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
+			var here := NavigationServer3D.map_get_closest_point(map, global_position)
+			if goal == Vector3.ZERO or here == Vector3.ZERO:
+				_nav_check = 2.0                       # not baked yet
+			else:
+				var path := NavigationServer3D.map_get_path(map, here, goal, true)
+				if path.size() < 2 or path[path.size() - 1].distance_to(goal) > 3.0:
+					if not _relocate():
+						_nav_check = 3.0
+	# progress, judged every two seconds by how far it really got (scraping
+	# along a wall is not getting anywhere)
+	_prog_t -= delta
+	if _prog_t > 0.0:
+		return
+	_prog_t = 2.0
+	var moved := Vector2(global_position.x - _prog_pos.x, global_position.z - _prog_pos.z).length()
+	_prog_pos = global_position
+	var to := _player.global_position - global_position
+	to.y = 0.0
+	if _state != "hunt" or to.length() < SWEEP_REACH or moved > SPEED * 0.6:
+		_stuck_t = maxf(0.0, _stuck_t - 2.0)
+		return
+	_stuck_t += 2.0
+	if _stuck_t >= 2.0 and _force_nav <= 0.0:
+		_force_nav = 5.0
+		_path = PackedVector3Array()
+	if _stuck_t >= 4.0 and _side_t <= 0.0:
+		_side_dir = Vector3.UP.cross(to.normalized()) * (1.0 if _rng.randf() < 0.5 else -1.0)
+		_side_t = 1.5
+	if _stuck_t >= 10.0:
+		_stuck_t = 0.0
+		_relocate()
+
+func _relocate() -> bool:
+	var map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return false
+	var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
+	for i in 40:
+		var p := NavigationServer3D.map_get_random_point(map, 1, false)
+		if p == Vector3.ZERO:
+			continue
+		var d := p.distance_to(_player.global_position)
+		if d < 25.0 or d > 70.0:
+			continue
+		var path := NavigationServer3D.map_get_path(map, p, goal, true)
+		if path.size() > 1 and path[path.size() - 1].distance_to(goal) < 2.0:
+			global_position = p + Vector3(0.0, 0.3, 0.0)
+			velocity = Vector3.ZERO
+			_path = PackedVector3Array()
+			_force_nav = 0.0
+			_prog_pos = global_position
+			return true
+	return false
+
+# How much room over it (here and a step ahead): fold down to fit.
+func _headroom(delta: float) -> void:
+	_ceil_t -= delta
+	if _ceil_t <= 0.0:
+		_ceil_t = 0.15
+		var space := get_world_3d().direct_space_state
+		var room := STAND_TOP + 0.3
+		var fwd := _facing()
+		for at in [global_position, global_position + fwd * 1.6, global_position + fwd * 3.0]:
+			var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 0.6, 0.0), at + Vector3(0.0, STAND_TOP + 0.4, 0.0))
+			q.exclude = [get_rid(), _hitbox.get_rid()]
+			var h := space.intersect_ray(q)
+			if not h.is_empty():
+				room = minf(room, (h.position as Vector3).y - global_position.y)
+		_ceil_want = clampf((STAND_TOP + 0.25 - room) / (STAND_TOP - FOLD_TOP), 0.0, 1.0)
+	_stoop = move_toward(_stoop, _ceil_want, delta * (1.6 if _ceil_want > _stoop else 0.6))
+
+# ---- the blows ----
+func _sweep_hit() -> void:
+	var to := _player.global_position - global_position
+	var dy := to.y
+	to.y = 0.0
+	if to.length() > SWEEP_REACH + 0.4 or dy < -2.0 or dy > SWEEP_HIGH:
+		return
+	if to.length() > 0.5 and _facing().angle_to(to.normalized()) > SWEEP_ARC:
+		return
+	_strike_player(SWEEP_DMG, to)
+
+func _slam_hit() -> void:
+	if _slam_mark != null and is_instance_valid(_slam_mark):
+		_slam_mark.queue_free()
+	_slam_mark = null
+	var scene := get_tree().current_scene
+	Fx.impact(scene, _slam_at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.45, 0.4, 0.35), 3.6)
+	Fx.impact(scene, _slam_at + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.6, 0.12, 0.1), 2.2)
+	_shockwave(_slam_at + Vector3(0.0, 0.12, 0.0))
+	Sfx.play_3d(self, _slam_at, "wyn_slam", 5.0, 0.75)
+	var d := _player.global_position - _slam_at
+	if Vector2(d.x, d.z).length() < SLAM_RADIUS and d.y > -2.0 and d.y < SLAM_HIGH:
+		d.y = 0.0
+		_strike_player(SLAM_DMG, d if d.length() > 0.1 else _facing())
+	if _player.has_method("add_shake"):
+		_player.call("add_shake", clampf(1.0 - _player.global_position.distance_to(_slam_at) / 25.0, 0.0, 1.0) * 0.3)
+
+# The blow going out through the ground: a ring thrown out to the edge of the
+# mark, so you see how far it reached.
+func _shockwave(at: Vector3) -> void:
+	var mat := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.85, 1.0, 0.55, 0.85),
+	})
+	var tm := TorusMesh.new()
+	Build.props(tm, {inner_radius = 0.86, outer_radius = 1.0, rings = 48, ring_segments = 6, material = mat})
+	var m := MeshInstance3D.new()
+	m.mesh = tm
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_tree().current_scene.add_child(m)
+	m.global_position = at
+	m.scale = Vector3(0.5, 0.4, 0.5)
+	var tw := m.create_tween().set_parallel(true)
+	tw.tween_property(m, "scale", Vector3(SLAM_RADIUS, 0.8, SLAM_RADIUS), 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45)
+	tw.chain().tween_callback(m.queue_free)
+
+func _strike_player(dmg: float, away: Vector3) -> void:
+	if not _player.has_method("take_damage"):
+		return
+	_player.call("take_damage", dmg, global_position + Vector3(0.0, 2.0, 0.0), self)
+	if _player.has_method("launch"):
+		var push := away.normalized() * THROW
+		_player.call("launch", Vector3(push.x, THROW * 0.55, push.z))
+	Sfx.play_3d(self, _player.global_position, "flesh", 2.0, 0.7)
+
+func _mark_slam(at: Vector3) -> void:
+	_slam_at = at
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 2.0, 0.0), at + Vector3(0.0, -6.0, 0.0))
+	q.exclude = [get_rid(), _hitbox.get_rid()]
+	var h := get_world_3d().direct_space_state.intersect_ray(q)
+	if not h.is_empty():
+		_slam_at = h.position
+	var mm := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.72, 1.0, 0.3, 0.25),
+	})
+	var cm := CylinderMesh.new()
+	Build.props(cm, {
+		top_radius = SLAM_RADIUS, bottom_radius = SLAM_RADIUS, height = 0.05, radial_segments = 28,
+		material = mm,
+	})
+	_slam_mark = MeshInstance3D.new()
+	_slam_mark.mesh = cm
+	_slam_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	get_tree().current_scene.add_child(_slam_mark)
+	_slam_mark.global_position = _slam_at + Vector3(0.0, 0.08, 0.0)
+	_slam_mark.create_tween().tween_property(mm, "albedo_color:a", 0.55, SLAM_WIND)
+
+# ---- the pose ----
+func _animate(delta: float) -> void:
+	var k := _stoop
+	var moving := _spd > 0.2
+	_gait += delta * (_spd / (STRIDE * 2.0)) * PI        # (a step a stride across: the planted foot keeps pace with the ground)
+	# twitches: the parasite jerks the body round at odd moments
+	_twitch_t -= delta
+	if _twitch_t <= 0.0:
+		_twitch_t = _rng.randf_range(0.6, 2.4)
+		_twitch = Vector3(_rng.randf_range(-0.25, 0.25), _rng.randf_range(-0.35, 0.35), _rng.randf_range(-0.2, 0.2))
+	_twitch = _twitch.lerp(Vector3.ZERO, 1.0 - exp(-6.0 * delta))
+	var bob := absf(sin(_gait)) * 0.12 * (1.0 if moving else 0.0)
+	var hip := Vector3(sin(_gait) * 0.12 * (1.0 if moving else 0.0), lerpf(HIP_H, 1.55, k) - bob, -0.2)
+	var lean := deg_to_rad(lerpf(LEAN, 68.0, k))
+	var rear := 0.0
+	var turn := 0.0
+	match _state:
+		"wind_sweep":
+			rear = -0.15 * clampf(_st / SWEEP_WIND, 0.0, 1.0)
+			turn = (0.5 if _side == 0 else -0.5) * clampf(_st / SWEEP_WIND, 0.0, 1.0)
+		"sweep":
+			turn = lerpf(0.5, -0.6, clampf(_st / SWEEP_TIME, 0.0, 1.0)) * (1.0 if _side == 0 else -1.0)
+		"wind_slam":
+			rear = -0.45 * clampf(_st / SLAM_WIND, 0.0, 1.0)
+		"slam":
+			rear = lerpf(-0.45, 0.35, clampf(_st / SLAM_TIME, 0.0, 1.0))
+	_torso.position = hip
+	_torso.rotation = Vector3(lean + rear + _twitch.x * 0.3, turn + _twitch.y * 0.4, sin(_gait) * 0.06 + _twitch.z * 0.3)
+	var shoulder_c := _torso.transform * Vector3(0.0, SPINE, 0.0)
+	# the head, on its neck, turning to you with a jerk
+	var neck_top := _torso.transform * (Vector3(0.0, SPINE, 0.0) + NECK)
+	_head.position = neck_top
+	var look := (to_local(_player.global_position + Vector3(0.0, 1.4, 0.0)) - neck_top) if _player != null else Vector3(0.0, 0.0, 1.0)
+	var hy := clampf(atan2(look.x, look.z), -1.2, 1.2)
+	var hp := clampf(atan2(-look.y, Vector2(look.x, look.z).length()), -0.3, 0.75)
+	var open := 0.0
+	if _state == "wind_sweep" or _state == "wind_slam":
+		open = 1.0
+	elif _state == "sweep" or _state == "slam":
+		open = 0.6
+	_head.rotation = Vector3(hp * 0.6 + _twitch.x, hy * 0.8 + _twitch.y, _twitch.z * 1.5)
+	# the arms: hanging at its sides, too long, the fingers trailing on the ground
+	# beside its feet as it walks; or in the blow
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var sh := _torso.transform * Vector3(sx * SHOULDER_X, SPINE - 0.05, 0.0)
+		var swing := sin(_gait + (0.0 if side == 0 else PI)) * 0.6 * (1.0 if moving else 0.0)
+		var rest := Vector3(sx * 1.55, 0.45, -0.2 + swing * 0.7)   # (out in front on its knuckles, a gorilla's, until 2026-11-06)
+		var tgt := rest
+		match _state:
+			"wind_sweep":
+				if side == _side:
+					tgt = Vector3(sx * 3.4, 2.4, -1.2)
+			"sweep":
+				if side == _side:
+					var u := clampf(_st / SWEEP_TIME, 0.0, 1.0)
+					var ang := lerpf(1.5, -1.3, u) * sx
+					tgt = Vector3(sin(ang) * 4.6, 1.3, cos(ang) * 4.6)
+			"wind_slam":
+				var u := clampf(_st / SLAM_WIND, 0.0, 1.0)
+				tgt = rest.lerp(Vector3(sx * 0.9, 8.0, 0.4), smoothstep(0.0, 1.0, u))
+			"slam":
+				var u := clampf(_st / SLAM_TIME, 0.0, 1.0)
+				var hit := to_local(_slam_at) + Vector3(sx * 0.6, 0.15, 0.0)
+				tgt = Vector3(sx * 0.9, 8.0, 0.4).lerp(hit, smoothstep(0.0, 1.0, u * 1.4))
+		_hand_at[side] = _hand_at[side].lerp(tgt, 1.0 - exp(-(14.0 if _state == "sweep" or _state == "slam" else 4.0) * delta))
+		var r: Array = Bot._two_bone(sh, _hand_at[side], UARM, FARM, Vector3(sx * 0.55, -0.2, -1.0), false)   # elbows back and out, a man's
+		_uarm[side].transform = Transform3D(r[0] as Basis, sh)
+		_farm[side].transform = Transform3D(r[1] as Basis, r[2] as Vector3)
+		var wrist := (r[2] as Vector3) + (r[1] as Basis) * Vector3(0.0, -FARM, 0.0)
+		_hand[side].transform = Transform3D((r[1] as Basis).rotated((r[1] as Basis).x, -0.35), wrist)
+	# the legs: long strides on a man's knees, feet planted
+	var stride := STRIDE * (1.0 if moving else 0.0)
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var ph := _gait + (0.0 if side == 0 else PI)
+		var ft := Vector3(sx * 0.48, ANKLE_H, sin(ph) * stride) + Vector3(0.0, maxf(0.0, cos(ph)) * 0.35 * (1.0 if moving else 0.0), 0.0)
+		if _state == "slam" or _state == "wind_slam":
+			ft.z += 0.4 if side == 0 else -0.4
+		_foot_at[side] = ft
+		var hp3 := hip + Vector3(sx * 0.32, 0.0, 0.0)
+		var r: Array = Bot._two_bone(hp3, ft, THIGH, SHIN, Vector3(0.0, 0.0, 1.0), true)
+		_thigh[side].transform = Transform3D(r[0] as Basis, hp3)
+		_shin[side].transform = Transform3D(r[1] as Basis, r[2] as Vector3)
+		_foot[side].transform = Transform3D(Basis.IDENTITY, ft)
+		if moving and absf(sin(ph)) < 0.08 and cos(ph) < 0.0 and fmod(_t, 0.25) < delta * 1.5:
+			Sfx.play_3d(self, to_global(ft), "mangler_step", -2.0, _rng.randf_range(0.85, 1.0))
+	_glow.emission_energy_multiplier = 2.0 + 1.2 * absf(sin(_t * 2.3)) + (2.0 if open > 0.5 else 0.0)
+	# the collision follows the body
+	(_legs_shape.shape as CapsuleShape3D).height = clampf(hip.y + 0.4, 1.4, 3.3)
+	_legs_shape.position.y = (_legs_shape.shape as CapsuleShape3D).height * 0.5
+	var mid := _torso.transform * Vector3(0.0, SPINE * 0.5, 0.15)
+	_torso_shape.transform = Transform3D(_torso.transform.basis.orthonormalized(), mid)
+	_head_shape.transform = Transform3D(Basis.IDENTITY, _head.position + Vector3(0.0, 0.1, 0.0))
+
+# ============================ DAMAGE AND DEATH ============================
+
+func is_head_point(point: Vector3) -> bool:
+	if _dead or point == Vector3.ZERO:
+		return false
+	return _head.to_local(point).length() < 0.8           # (in its own scaled space: about 1.2 m)
+
+func _in_core(point: Vector3) -> bool:
+	return point != Vector3.ZERO and _torso.to_local(point).distance_to(Vector3(0.0, 1.05, 0.2)) < 0.85
+
+func take_damage(amount: float, point: Vector3) -> void:
+	if _dead:
+		return
+	var head := is_head_point(point)
+	if head:
+		amount *= HEADSHOT
+		get_tree().call_group("game", "note_headshot")
+	elif _in_core(point):
+		amount *= CORE                     # the man in it: what it is built round
+	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
+	amount = Main.execute(amount, _hp, _hp_max, false, head)
+	_hp -= amount
+	_hit_flash = 0.1
+	if point != Vector3.ZERO and randf() < 0.35:
+		var ex: Array[RID] = [get_rid()]
+		Fx.blood(get_tree().current_scene, point, (point - _player.global_position).normalized() if _player != null else Vector3.UP, 0.8, ex, false)
+	if _hp <= 0.0:
+		_die()
+
+# DRAGON'S BREATH: it burns like anything else
+func ignite(t: float) -> void:
+	if _dead:
+		return
+	_burn_t = maxf(_burn_t, t)
+
+func _burn(delta: float) -> void:
+	if _burn_t <= 0.0:
+		return
+	_burn_t -= delta
+	_burn_tick -= delta
+	if _burn_tick <= 0.0:
+		_burn_tick = 0.5
+		_hp -= 5.0 * Main.mark_mult(self)   # (and SUNDER's mark)
+		if _hp <= 0.0:
+			_die()
+
+func _die() -> void:
+	if _dead:
+		return
+	_dead = true
+	_die_t = 0.0
+	if _slam_mark != null and is_instance_valid(_slam_mark):
+		_slam_mark.queue_free()
+	for cs: CollisionShape3D in [_legs_shape, _torso_shape, _head_shape]:
+		cs.set_deferred("disabled", true)
+	get_tree().call_group("game", "on_bot_killed")
+	get_tree().call_group("game", "flash_hitmarker", true)
+	get_tree().call_group("player", "on_kill")    # SKYHOOK III, LAST RESORT
+	Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_death", 6.0, 1.0)
+	# WILDFIRE: burning, it passes the fire on like a man would
+	if _burn_t > 0.0 and Main._upgrades.get("wu_shotgun_wildfire", false):
+		for b in get_tree().get_nodes_in_group("bots"):
+			if b != self and b is Node3D and is_instance_valid(b) and b.has_method("ignite") and not bool(b.get("_dead")):
+				if global_position.distance_to((b as Node3D).global_position) < Bot.WILDFIRE_REACH:
+					b.ignite(Bot.WILDFIRE_BURN)
+	# DEAD MAN'S FUSE III: it goes up, and takes everything round it with it
+	if Main.tier("fuse") >= 3:
+		_nuke()
+	# its leavings: ammunition, and often a medkit
+	var scene := get_tree().current_scene
+	for i in AMMO_DROPS:
+		var pk := Pickup.new()
+		scene.add_child(pk)
+		pk.global_position = global_position + Vector3(_rng.randf_range(-1.5, 1.5), 0.1, _rng.randf_range(-1.5, 1.5))
+	if randf() < KIT_CHANCE:
+		var hk := Healthkit.new()
+		scene.add_child(hk)
+		hk.global_position = global_position + Vector3(0.6, 0.1, 0.6)
+
+# DEAD MAN'S FUSE III: what is in it goes up as it dies. Everything of the
+# garrison within NUKE_REACH takes enough to level it (a brute, a warden's
+# plate and all, near the heart; still most of a rifleman at the edge); walls
+# round it come down. You are not hurt by it, as by no fuse.
+const NUKE_REACH := 16.0
+const NUKE_DMG := Vector2(2400.0, 500.0)    # at the heart, at the edge
+func _nuke() -> void:
+	var pos := _torso.global_transform * Vector3(0.0, 1.1, 0.3)
+	var outer := Main._blast_depth
+	var outer_at := Main._blast_at
+	Main._blast_at = pos              # (the dead are thrown away from it)
+	Main._blast_depth = 1
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b != self and b is Node3D and is_instance_valid(b) and b.has_method("take_damage") and not bool(b.get("_dead")):
+			var d: float = pos.distance_to((b as Node3D).global_position)
+			if d < NUKE_REACH:
+				b.take_damage(lerpf(NUKE_DMG.x, NUKE_DMG.y, d / NUKE_REACH), (b as Node3D).global_position)
+	for s in get_tree().get_nodes_in_group("shield"):
+		if s is Node3D and is_instance_valid(s) and s.has_method("take_damage") and pos.distance_to((s as Node3D).global_position) < NUKE_REACH:
+			s.take_damage(NUKE_DMG.x, (s as Node3D).global_position)
+	Main._blast_depth = outer
+	Main._blast_at = outer_at
+	var scene := get_tree().current_scene
+	Fx.explosion(scene, pos, 4.2, Color(1.0, 0.5, 0.15), Vector3.ZERO, NUKE_REACH, NUKE_DMG.y / NUKE_DMG.x)
+	Fx.explosion(scene, pos + Vector3(0.0, 2.5, 0.0), 2.6, Color(1.0, 0.85, 0.5))
+	Sfx.play_3d(self, pos, "explosion", 9.0, 0.55)
+	Sfx.play_3d(self, pos, "wyn_quake", 6.0, 0.7)
+	if _player != null and _player.has_method("add_shake"):
+		_player.call("add_shake", clampf(1.0 - pos.distance_to(_player.global_position) / 60.0, 0.15, 1.0) * 0.45)
+
+# It folds: the legs give, it pitches onto its face, the arms go loose, it
+# lies a while and then the ground has it.
+func _dying(delta: float) -> void:
+	_die_t += delta
+	var u := clampf(_die_t / 1.6, 0.0, 1.0)
+	_root.rotation.x = smoothstep(0.0, 1.0, u) * 1.35
+	_root.position.y = -0.4 * smoothstep(0.0, 1.0, u)
+	_stoop = minf(1.0, _stoop + delta * 1.2)
+	_state = "dead"
+	_spd = 0.0
+	_animate_limp(delta)
+	if _die_t > 9.0:
+		_root.position.y -= delta * 0.8
+	if _die_t > 12.0:
+		queue_free()
+
+func _animate_limp(delta: float) -> void:
+	for side in 2:
+		_hand_at[side] = _hand_at[side].lerp(Vector3((1.0 if side == 0 else -1.0) * 2.2, 0.0, 2.5), 1.0 - exp(-3.0 * delta))
+	_animate(delta)
+
+# The torso and the head, as something to shoot: a body of their own on a
+# layer nothing walks into (so the lean of it and its great head never catch on
+# a pillar or a lintel), that every round's ray still finds, and that hands
+# the blow on to the Mangler. Weapons count it as one of the garrison
+# ("bot_part").
+class Hitbox extends StaticBody3D:
+	var body: Node
+	var _dead: bool:
+		get:
+			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
+
+	func take_damage(amount: float, point: Vector3) -> void:
+		if body != null and is_instance_valid(body):
+			body.take_damage(amount, point)
+
+	func is_head_point(point: Vector3) -> bool:
+		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
+
+	func ignite(t: float) -> void:
+		if body != null and is_instance_valid(body):
+			body.ignite(t)

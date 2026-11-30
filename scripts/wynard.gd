@@ -1,0 +1,1949 @@
+extends CharacterBody3D
+# BOSS: WYNARD, BLADE OF VICTORY — the program's one success: a soldier grown
+# for close quarters, two metres of grafted muscle in a plate carrier, a stim
+# rig plumbed into his spine, and a thermal greatsword whose edge runs hot. He
+# fights like a Souls boss: every state is a stance you can read from across
+# the arena, every attack is paid for with a tell before it and a window after
+# it, and nothing he does is fast except the moment the blade comes down.
+#
+# The visor and the blade's edge say what he is doing:
+#
+#   KNEEL    on one knee, blade planted, head bowed. He gets up when you come
+#            close, when you shoot him, or when you keep him waiting.
+#   STALK    dull ember. A heavy walk at you (round walls, not into them), the
+#            blade dragging and sparking behind him. Shoot him from range and
+#            he stops and raises his guard.
+#   GUARD    COLD BLUE. His left gauntlet throws a ward up in front of him and
+#            anything you put into it comes straight back, faster. He turns
+#            slowly: the flanks are the answer, but not for long (SPIN).
+#   WIND     the edge climbing to white heat, the blade drawn back over his
+#            shoulder with a rising whine. This is your warning.
+#   RUSH     white-hot. A straight lunge that steers only a little once it is
+#            close, with a slab of black steel slamming up behind you. Sidestep
+#            late and he overshoots; overshoot him into a wall (his own slab
+#            counts) and he STAGGERS.
+#   SWING    white-hot. Two cuts (three once he is stimmed, the last a heavier
+#            overhead), each a slow raise, an instant slam, a heavy follow-through.
+#   SPIN     stay behind him and he plants, coils, and cuts a full circle. The
+#            coil is the tell: get out of reach.
+#   CLEAVE   keep away from him and he raises the blade straight up and drives
+#            it into the floor: a fissure of fire runs along the ground at you.
+#            Jump it, or step off its line.
+#   LEAP     (stimmed) he crouches and jumps to where you are going; a ring on
+#            the floor marks where he comes down.
+#   RECOVER  OPEN. After a combo, a whiffed lunge, a cleave or a landing: the
+#            blade planted, the vents on his chest rig and his back thrown open
+#            on red-hot heat sinks, steaming. He cannot turn and takes more than
+#            double. The opening the fight is built around.
+#   STAGGER  OPEN, and for longer: he ran into a wall.
+#   RALLY    at half health he plants the blade, drives a stim into his neck and
+#            roars: a blast that throws you back, his veins lit, the edge on fire
+#            for good. Faster, longer combos, the leap, three fissures at once.
+
+const Sfx = preload("res://scripts/sfx.gd")
+const Main = preload("res://scripts/main.gd")
+const Cutscene = preload("res://scripts/cutscene.gd")
+const Fx = preload("res://scripts/fx.gd")
+const Projectile = preload("res://scripts/projectile.gd")
+const Tex = preload("res://scripts/tex.gd")
+const FortKit = preload("res://scripts/fortkit.gd")   # chamfered blocks, for his gear
+const Bot = preload("res://scripts/bot.gd")            # the soldiers' textures and their limb solver
+const Build = preload("res://scripts/build.gd")
+
+const MAX_HP := 12600.0        # (tripled 2026-11-03 from 4200: he died far too fast)
+const GRAVITY := 26.0
+const THEME := 12              # his score (music.gd)...
+const THEME_HOT := 13          # ...and the harder one he rallies to
+
+# ---- the body: the pelvis and the limbs the solver bends ----
+const SIZE := 1.3              # 30% over a man's size: the model is built at 1 and scaled
+const HIP_Y := 0.98
+const THIGH := 0.48
+const SHIN := 0.46
+const ANKLE_Y := 0.085
+const UARM := 0.33
+const FARM := 0.35             # elbow to the grip in his fist
+const SHOULDER := Vector3(0.29, 0.66, 0.02)    # off the pelvis; x mirrored for the left
+const GRIP2 := 0.16            # the off hand, this far down the grip from the lead hand
+
+# ---- timing: slow in, fast out, long after ----
+const STALK_SPEED := 2.6       # a heavy, deliberate walk (2.3 until 2026-11-14). Never a strafe, never a backpedal.
+const GUARD_MIN := 1.6
+const GUARD_MAX := 2.6
+const ENGAGE := 20.0           # inside this (and in sight) he winds up: the lunge covers ~22 m
+const PRESSURE_GUARD := 140.0  # damage taken mid-stalk before he stops and raises his guard
+const WIND_TIME := 0.9         # the tell: long, loud, unmissable
+const RUSH_SPEED := 21.5       # (19 until 2026-11-14, when he was made faster and surer)
+const RUSH_TURN_FAR := 4.2     # rad/s: on the way in he follows you...
+const RUSH_COMMIT := 7.0       # ...until he is this close, when the line is set...
+const RUSH_TURN := 0.6         # ...and bends only a little. Dodge inside this, not before.
+const RUSH_MAX := 1.25         # (about the run it was: he covers it faster)
+const LEAD_MAX := 0.8          # seconds ahead he aims: steady movement gets read, a juke does not
+const REACH := 3.1 * SIZE
+const SWING_RAISE := 0.34      # the blade goes up: this is the tell for each cut
+const SWING_SLAM := 0.09       # and comes down, all at once
+const SWING_FOLLOW := 0.28     # the weight carrying through
+const SWING_DMG := 24.0
+const SWING_ARC := 0.0         # dot(facing, toward you) needed to be hit: his whole front half
+const SWING_REACH := 1.4       # past REACH the blade still finds you (a greatsword on a 2.6 m man)
+const OVERHEAD_RAISE := 0.5    # the stimmed third cut: a bigger raise...
+const OVERHEAD_DMG := 32.0     # ...for a heavier blow that reaches further and wider
+const STEP_IN := 8.0           # the lunging step he takes into each cut: backing off at a walk does not get you clear
+const LUNGE_CUT := 0.12        # out of a lunge the first cut comes at once: sidestep the lunge, do not wait it out
+const RECOVER := 1.6           # the opening after a combo
+const WHIFF_RECOVER := 2.05    # a missed lunge leaves him further out of position
+const STAGGER := 3.0           # a lunge into a wall: the longest opening he gives
+# the spin: what he does about you standing behind him
+const SPIN_RANGE := 4.6 * SIZE        # inside this and out of his front...
+const SPIN_AFTER := 0.9        # ...for this long while he walks...
+const GUARD_FLANK := 1.3       # ...or this long while he guards, and he spins
+const SPIN_TELL := 0.55
+const SPIN_TIME := 0.38
+const SPIN_HOLD := 0.75
+const SPIN_REACH := 5.5
+const SPIN_DMG := 22.0
+# the cleave: what he does about you keeping away
+const CLEAVE_AFTER := 3.0      # seconds kept beyond ENGAGE before he answers it
+const CLEAVE_CD := 7.0
+const CLEAVE_TELL := 0.85
+const CLEAVE_HOLD := 0.9       # the blade in the floor afterwards: open
+const FISSURE_SPEED := 21.0
+const FISSURE_LEN := 38.0
+const FISSURE_DMG := 20.0
+const FISSURE_HALF := 1.7      # how close to its line the fissure burns you
+# the leap (stimmed)
+const LEAP_MIN := 12.0
+const LEAP_MAX := 28.0
+const LEAP_CD := 8.0
+const LEAP_TELL := 0.6
+const LEAP_FLIGHT := 0.78
+const LEAP_APEX := 4.5         # flattened under a roof; with no headroom he lunges instead
+const LEAP_RADIUS := 5.0
+const LEAP_DMG := 26.0
+const LEAP_RECOVER := 1.25
+# the rally
+const RALLY_TIME := 2.6
+const RALLY_PUSH := 9.0
+# waking
+const WAKE_RANGE := 26.0
+const WAKE_WAIT := 9.0         # seconds after the hatch opens before he stops waiting for you
+const RISE_TIME := 1.9
+# stimmed: everything a little sooner
+const HOT_SPEED := 1.3
+const HOT_WIND := 0.72
+const HOT_RECOVER := 1.3
+const HOT_CLEAVE_TELL := 0.7
+
+# ---- what each state costs him when you hit it ----
+const COMMIT_MULT := 1.35      # winding, lunging, swinging: hittable, not helpless
+const OPEN_MULT := 2.2         # recovering: punish him
+const RALLY_MULT := 0.25       # the stim going in: he shrugs most of it off
+const HEADSHOT := 1.5          # a round in the helmet, as the soldiers take one
+const PARRY_ARC := 0.22        # dot(facing, toward attacker) the ward covers
+const PARRY_CD := 0.17         # sustained fire leaks between parries...
+const BLOCK_SOAK := 0.35       # ...and lands on plate for a third
+const REFLECT_FRAC := 0.60
+const REFLECT_MIN := 9.0
+const REFLECT_MAX := 34.0
+const REFLECT_SPEED := 72.0
+
+const ADD_CD := 9.0            # a thin trickle, so the duel still reads
+const ADD_WAVE := 2
+const ADD_CAP := 5
+
+const WALL_LIFE := 3.1
+const WALL_W := 8.0
+const WALL_H := 4.4
+const WALL_BACK := 3.7         # how far behind you the slab comes up
+
+# the colour language, one per stance
+const COL_EMBER := Color(1.0, 0.36, 0.10)
+const COL_BLAZE := Color(1.0, 0.66, 0.34)
+const COL_GUARD := Color(0.40, 0.72, 1.0)
+const COL_SPENT := Color(0.40, 0.05, 0.03)
+const COL_CORE := Color(1.0, 0.16, 0.05)     # exposed: hit it
+const COL_STIM := Color(1.0, 0.42, 0.06)     # his veins, once the stim is in
+const COL_FLUID := Color(1.0, 0.64, 0.16)    # the stim in its canisters
+
+var is_boss := true
+var _hp := MAX_HP
+var _dead := false
+var _player: Node3D
+var _shape: CollisionShape3D
+var _hitbox: StaticBody3D            # the whole of him, for the rounds (he walks on a narrower capsule)
+const HITBOX_LAYER := 1 << 9         # rays find it, nothing walks into it
+const WALK_RADIUS := 0.42            # through any way the navmesh leaves (his height already clears the doors)
+var _state := "kneel"
+var _in := 0.0                 # time in the current state
+var _dur := 0.0                # how long this guard or opening lasts
+var _did := false              # the one moment of the current state (a slam, a cut, the roar) has happened
+var _hot := false              # stimmed: the second half of the fight
+var _rally_due := false
+var _rallied := false           # the rally has begun: it only ever happens once
+var _woken := false
+var _intro_done := false        # the story: his say, once, as he stands (Cutscene.wynard_intro)
+var _parry_cd := 0.0
+var _pressure := 0.0           # damage taken during the current stalk
+var _rush_dir := Vector3.FORWARD
+var _chain := 0                # lunges thrown back to back (stimmed)
+var _pvel := Vector3.ZERO      # your ground velocity, as he reads it
+var _pprev := Vector3.ZERO
+var _swing_n := 0
+var _swing_t := 0.0
+var _swing_hit := false
+var _behind_t := 0.0
+var _far_t := 0.0
+var _cleave_cd := 2.0
+var _leap_cd := 0.0
+var _leap_from := Vector3.ZERO
+var _leap_to := Vector3.ZERO
+var _leap_apex := LEAP_APEX
+var _leap_air := false
+var _marker: MeshInstance3D
+var _add_t := 6.0
+var _t := 0.0
+var _home := Vector3.ZERO
+var _los := false
+var _lane := false             # a clear run along the floor to you: what a lunge needs (and you not up a ledge over him: he would only run into its face)
+var _wind_cd := 0.0            # a lunge stopped dead at its start: he walks a moment before trying again
+var _los_t := 0.0
+var _path := PackedVector3Array()
+var _path_i := 0
+var _path_t := 0.0
+var _walk_dir := Vector3.FORWARD
+var _flinch := 0.0
+var _ward_flash := 0.0
+
+# ---- the model ----
+var _lean: Node3D              # everything, pivoting at the feet: the lunge
+var _torso: Node3D             # everything above the pelvis: hunch, twist, sway
+var _head: Node3D
+var _pack: Node3D              # the stim and cooling rig on his back
+var _coat: Node3D
+var _sword: Node3D             # its origin is the lead hand on the grip
+var _uarm: Array[Node3D] = []  # [right, left]
+var _farm: Array[Node3D] = []
+var _thigh: Array[Node3D] = []
+var _shin: Array[Node3D] = []
+var _foot: Array[Node3D] = []
+var _flaps: Array[Node3D] = [] # vent covers: the chest pair, then the pack's
+var _kit := {}                 # node -> {material -> SurfaceTool}, until baked
+var _visor: StandardMaterial3D
+var _edge: StandardMaterial3D
+var _heat: StandardMaterial3D
+var _veins: StandardMaterial3D
+var _fluid: StandardMaterial3D
+var _emitter: StandardMaterial3D
+var _edge_light: OmniLight3D
+var _core_light: OmniLight3D
+var _ward: MeshInstance3D
+var _ward_mat: StandardMaterial3D
+var _steam: CPUParticles3D
+var _sparks: CPUParticles3D
+var _embers: CPUParticles3D
+var _col := COL_EMBER          # current glow colour, eased toward the stance's
+var _glow_k := 0.1
+var _guard_k := 0.0
+var _core_k := 0.0
+var _vein_k := 0.0
+# the pose, eased toward each stance's
+var _sw_pos := Vector3(0.02, 1.12, -0.52)
+var _sw_q := Quaternion.IDENTITY
+var _two_k := 1.0
+var _hunch := 0.3
+var _drop := 0.42
+var _lean_a := 0.0
+var _twist := 0.0
+var _kneel_k := 1.0
+var _tuck := 0.0
+var _gait := 0.0
+var _stance := Vector2(0.15, 0.0)
+var _free_l := Vector3(-0.36, 1.0, 0.02)
+var _head_rot := Vector2(-0.55, 0.0)
+var _coat_x := 0.0
+
+static var _mats := {}
+static var _dot_tex: ImageTexture
+
+static func _dot() -> ImageTexture:
+	if _dot_tex == null:
+		_dot_tex = Tex.blob()
+	return _dot_tex
+
+func _ready() -> void:
+	add_to_group("bots")
+	_player = get_tree().get_first_node_in_group("player")
+	_home = global_position
+	_build_model()
+	_shape = CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.45 * SIZE
+	cap.height = 2.05 * SIZE
+	_shape.shape = cap
+	_shape.position.y = 1.025 * SIZE
+	add_child(_shape)
+	# He is wider than the ways the navmesh leaves (made for a 0.5 m man), and
+	# wedged in doorways: he walks on a narrower capsule, and the rounds find all
+	# of him on a hitbox his size (as the Bad Man's, the Mangler's, a brute's).
+	_hitbox = Hitbox.new()
+	Build.props(_hitbox, {body = self, collision_layer = HITBOX_LAYER, collision_mask = 0})
+	_hitbox.add_to_group("bot_part")
+	var hs := CollisionShape3D.new()
+	var hc := CapsuleShape3D.new()
+	hc.radius = cap.radius
+	hc.height = cap.height
+	hs.shape = hc
+	hs.position.y = _shape.position.y
+	_hitbox.add_child(hs)
+	add_child(_hitbox)
+	cap.radius = WALK_RADIUS
+	get_tree().call_group("game", "boss_bar_init", "WYNARD, BLADE OF VICTORY")
+	get_tree().call_group("game", "claim_music", THEME)
+	_set_state("kneel")
+	_sw_q = Quaternion(_blade(Vector3.DOWN, 0.0))
+	for i in 4:
+		_animate(0.5)              # settle into the kneel before the first frame shows him
+
+# The Bad Man listens for swings on the whole group; Wynard does not care.
+func melee_swung(_pos: Vector3) -> void:
+	pass
+
+# ------------------------------------------------------------------ model ----
+
+static func _gear(key: String) -> StandardMaterial3D:
+	if _mats.is_empty():
+		var tx := Bot._rig_textures()
+		_mats["fatigue"] = _surf(tx["cloth"], Color(0.15, 0.155, 0.15), 3.0, 0.95, 0.0)
+		_mats["coat"] = _surf(tx["cloth"], Color(0.075, 0.075, 0.08), 2.2, 0.9, 0.0)
+		_mats["armor"] = _surf(tx["gunmetal"], Color(0.17, 0.175, 0.18), 2.4, 0.62, 0.35)
+		_mats["steel"] = _surf(tx["plate"], Color(0.34, 0.34, 0.36), 1.6, 0.3, 0.9)
+		_mats["skin"] = _surf(tx["skin"], Color(0.5, 0.46, 0.45), 3.0, 0.6, 0.0)   # drained, grey-pale
+		_mats["leather"] = _surf(tx["leather"], Color(0.14, 0.13, 0.12), 3.0, 0.7, 0.0)
+		var k := Build.mat({albedo_color = Color(0.035, 0.035, 0.04), roughness = 0.55, metallic = 0.3})
+		_mats["black"] = k
+	return _mats[key]
+
+# Textured in each part's own space, so the weave and the plate move with him.
+static func _surf(t: Dictionary, tint: Color, uv: float, rough: float, metal: float) -> StandardMaterial3D:
+	var m := Build.mat({
+		albedo_texture = t["albedo"], albedo_color = tint, roughness = rough, metallic = metal,
+		normal_enabled = true, normal_texture = t["normal"], normal_scale = 0.8, uv1_triplanar = true,
+		uv1_scale = Vector3.ONE * uv,
+		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
+	})
+	return m
+
+func _glow_mat(col: Color, e: float) -> StandardMaterial3D:
+	var m := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
+		emission_energy_multiplier = e, albedo_color = col,
+	})
+	return m
+
+func _put(node: Node3D, mat: Material) -> SurfaceTool:
+	if not _kit.has(node):
+		_kit[node] = {}
+	var d: Dictionary = _kit[node]
+	if not d.has(mat):
+		var t := SurfaceTool.new()
+		t.begin(Mesh.PRIMITIVE_TRIANGLES)
+		d[mat] = t
+	return d[mat]
+
+static func _xf(pos: Vector3, rot: Vector3) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z))), pos)
+
+# A block with chamfered edges (bevel -1: a share of its thinnest side).
+func _box(node: Node3D, mat: Material, size: Vector3, pos: Vector3, rot := Vector3.ZERO, bevel := -1.0) -> void:
+	var b := bevel if bevel >= 0.0 else minf(0.03, minf(size.x, minf(size.y, size.z)) * 0.2)
+	FortKit._chamfer(_put(node, mat), size * 0.5, b, _xf(pos, rot))
+
+# A capped cylinder, or a cone (r1 at the top), along its own Y.
+func _cyl(node: Node3D, mat: Material, r0: float, r1: float, h: float, pos: Vector3, rot := Vector3.ZERO, seg := 10) -> void:
+	FortKit._frustum(_put(node, mat), r0, r1, h, seg, _xf(pos, rot), true, r1 > 0.001)
+
+# A rod from a to b: hoses, an antenna, a glowing line.
+func _rod(node: Node3D, mat: Material, a: Vector3, b: Vector3, r: float, seg := 6) -> void:
+	var y := (b - a).normalized()
+	var x := y.cross(Vector3.UP if absf(y.y) < 0.9 else Vector3.RIGHT).normalized()
+	FortKit._frustum(_put(node, mat), r, r, a.distance_to(b), seg, Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5), true, true)
+
+func _face(node: Node3D, mat: Material, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
+	var n := (b - a).cross(c - a).normalized()
+	if n.dot(out) < 0.0:
+		n = -n
+	FortKit._tri(_put(node, mat), a, b, c, n, n, n, n)
+
+func _bake() -> void:
+	for node: Node3D in _kit:
+		var d: Dictionary = _kit[node]
+		for mat: Material in d:
+			var am: ArrayMesh = (d[mat] as SurfaceTool).commit()
+			if am.get_surface_count() == 0:
+				continue
+			am.surface_set_material(0, mat)
+			var mi := MeshInstance3D.new()
+			mi.mesh = am
+			node.add_child(mi)
+	_kit.clear()
+
+func _node(parent: Node3D, pos := Vector3.ZERO) -> Node3D:
+	var n := Node3D.new()
+	n.position = pos
+	parent.add_child(n)
+	return n
+
+func _build_model() -> void:
+	var fat := _gear("fatigue")
+	var arm := _gear("armor")
+	var steel := _gear("steel")
+	var skin := _gear("skin")
+	var lea := _gear("leather")
+	var blk := _gear("black")
+	var coat := _gear("coat")
+	_visor = _glow_mat(COL_EMBER, 1.0)
+	_edge = _glow_mat(COL_EMBER, 1.0)
+	_heat = _glow_mat(COL_CORE, 0.0)
+	_heat.albedo_color = Color(0.05, 0.02, 0.015)
+	_veins = _glow_mat(COL_STIM, 0.0)
+	_veins.albedo_color = Color(0.22, 0.16, 0.17)
+	_fluid = _glow_mat(COL_FLUID, 1.4)
+	_emitter = _glow_mat(COL_GUARD, 0.4)
+	var amber := _glow_mat(Color(1.0, 0.55, 0.15), 2.5)
+
+	_lean = _node(self)
+	_lean.scale = Vector3.ONE * SIZE   # (everything posed inside it is posed at 1)
+	_torso = _node(_lean, Vector3(0.0, HIP_Y, 0.0))
+
+	# ---- pelvis and belt: a battle belt with pouches, the coat hung off it ----
+	_box(_torso, fat, Vector3(0.40, 0.22, 0.27), Vector3(0.0, 0.0, 0.0), Vector3.ZERO, 0.05)
+	_box(_torso, lea, Vector3(0.44, 0.07, 0.30), Vector3(0.0, 0.10, 0.0))
+	_box(_torso, steel, Vector3(0.08, 0.05, 0.02), Vector3(0.0, 0.10, -0.155))
+	for sx in [1.0, -1.0]:
+		_box(_torso, lea, Vector3(0.09, 0.12, 0.12), Vector3(sx * 0.235, 0.03, -0.03))
+	_box(_torso, fat, Vector3(0.16, 0.12, 0.08), Vector3(0.09, 0.03, 0.17))
+
+	# ---- the trunk: grafted mass under fatigues, a plate carrier over it ----
+	_box(_torso, fat, Vector3(0.36, 0.26, 0.25), Vector3(0.0, 0.27, 0.0), Vector3.ZERO, 0.05)
+	_box(_torso, fat, Vector3(0.52, 0.32, 0.31), Vector3(0.0, 0.53, 0.0), Vector3.ZERO, 0.07)
+	for sx in [1.0, -1.0]:
+		_box(_torso, fat, Vector3(0.17, 0.19, 0.25), Vector3(sx * 0.25, 0.63, 0.0), Vector3(0, 0, sx * -15), 0.05)
+		_box(_torso, arm, Vector3(0.05, 0.22, 0.30), Vector3(sx * 0.26, 0.40, 0.0))        # cummerbund
+		_box(_torso, arm, Vector3(0.09, 0.05, 0.38), Vector3(sx * 0.15, 0.72, 0.0))        # shoulder straps
+		# ballistic shoulder plates, two lames
+		_box(_torso, arm, Vector3(0.20, 0.075, 0.25), Vector3(sx * 0.34, 0.735, 0.0), Vector3(0, 0, sx * -20))
+		_box(_torso, arm, Vector3(0.16, 0.06, 0.22), Vector3(sx * 0.39, 0.655, 0.0), Vector3(0, 0, sx * -38))
+	_box(_torso, arm, Vector3(0.41, 0.40, 0.07), Vector3(0.0, 0.49, -0.18))              # front plate
+	_box(_torso, arm, Vector3(0.41, 0.42, 0.07), Vector3(0.0, 0.50, 0.18))               # back plate
+	for k in 3:
+		_box(_torso, lea, Vector3(0.10, 0.13, 0.055), Vector3((float(k) - 1.0) * 0.12, 0.36, -0.235))
+	_box(_torso, lea, Vector3(0.07, 0.12, 0.06), Vector3(-0.16, 0.60, -0.235))           # radio
+	_rod(_torso, blk, Vector3(-0.17, 0.66, -0.22), Vector3(-0.21, 1.02, -0.14), 0.006, 4)
+	_box(_torso, amber, Vector3(0.02, 0.012, 0.01), Vector3(0.16, 0.66, -0.217))         # a status light
+	# the chest vents: two heat sinks behind hinged covers
+	for sx in [1.0, -1.0]:
+		_box(_torso, _heat, Vector3(0.12, 0.075, 0.016), Vector3(sx * 0.09, 0.60, -0.212))
+		var flap := _node(_torso, Vector3(sx * 0.09, 0.64, -0.219))
+		_box(flap, arm, Vector3(0.135, 0.085, 0.02), Vector3(0.0, -0.0425, 0.0))
+		_flaps.append(flap)
+	# neck and collar
+	_cyl(_torso, fat, 0.088, 0.08, 0.15, Vector3(0.0, 0.80, 0.01))      # a gaiter over a neck like a bull's
+	_box(_torso, arm, Vector3(0.29, 0.07, 0.25), Vector3(0.0, 0.745, 0.02))
+
+	# ---- the rig on his back: stim canisters, a heat sink, hoses into his neck ----
+	_pack = _node(_torso, Vector3(0.0, 0.48, 0.245))
+	_box(_pack, arm, Vector3(0.34, 0.40, 0.10), Vector3.ZERO)
+	for sx in [1.0, -1.0]:
+		_cyl(_pack, _fluid, 0.048, 0.048, 0.26, Vector3(sx * 0.10, 0.03, 0.075), Vector3.ZERO, 12)
+		_cyl(_pack, steel, 0.057, 0.057, 0.035, Vector3(sx * 0.10, 0.175, 0.075), Vector3.ZERO, 12)
+		_cyl(_pack, steel, 0.057, 0.057, 0.035, Vector3(sx * 0.10, -0.115, 0.075), Vector3.ZERO, 12)
+		_rod(_torso, blk, Vector3(sx * 0.10, 0.68, 0.32), Vector3(sx * 0.06, 0.84, 0.07), 0.017)
+	_box(_pack, blk, Vector3(0.30, 0.022, 0.022), Vector3(0.0, 0.10, 0.13))
+	_box(_pack, blk, Vector3(0.30, 0.022, 0.022), Vector3(0.0, -0.04, 0.13))
+	_box(_pack, _heat, Vector3(0.26, 0.07, 0.05), Vector3(0.0, -0.165, 0.055))
+	var bflap := _node(_pack, Vector3(0.0, -0.13, 0.085))
+	_box(bflap, arm, Vector3(0.28, 0.08, 0.02), Vector3(0.0, -0.04, 0.0))
+	_flaps.append(bflap)
+
+	# ---- the head: a ballistic helmet, a faceplate, one burning slit ----
+	_head = _node(_torso, Vector3(0.0, 0.80, 0.0))
+	_box(_head, arm, Vector3(0.255, 0.20, 0.28), Vector3(0.0, 0.17, 0.0), Vector3.ZERO, 0.07)
+	_box(_head, arm, Vector3(0.215, 0.06, 0.24), Vector3(0.0, 0.285, 0.005), Vector3.ZERO, 0.03)
+	for sx in [1.0, -1.0]:
+		_box(_head, blk, Vector3(0.035, 0.09, 0.12), Vector3(sx * 0.135, 0.13, 0.01))
+		_box(_head, blk, Vector3(0.02, 0.035, 0.17), Vector3(sx * 0.137, 0.21, 0.0))
+		_cyl(_head, steel, 0.032, 0.03, 0.06, Vector3(sx * 0.085, 0.055, -0.135), Vector3(0, 0, 90))
+	_box(_head, arm, Vector3(0.215, 0.15, 0.05), Vector3(0.0, 0.12, -0.14), Vector3(-6, 0, 0), 0.02)
+	_box(_head, _visor, Vector3(0.17, 0.024, 0.012), Vector3(0.0, 0.165, -0.167))
+	_box(_head, blk, Vector3(0.11, 0.06, 0.05), Vector3(0.0, 0.055, -0.15))
+	_box(_head, blk, Vector3(0.06, 0.035, 0.05), Vector3(0.0, 0.27, -0.135))
+	_box(_head, amber, Vector3(0.02, 0.014, 0.01), Vector3(0.0, 0.27, -0.162))
+	_box(_head, blk, Vector3(0.08, 0.05, 0.04), Vector3(0.0, 0.20, 0.15))
+
+	# ---- the coat: long tails off the belt, open at the front ----
+	_coat = _node(_torso, Vector3(0.0, 0.08, 0.10))
+	_box(_coat, coat, Vector3(0.30, 0.66, 0.025), Vector3(0.0, -0.33, 0.07), Vector3(8, 0, 0))
+	for sx in [1.0, -1.0]:
+		_box(_coat, coat, Vector3(0.18, 0.62, 0.025), Vector3(sx * 0.22, -0.31, 0.0), Vector3(6, sx * 28, 0))
+
+	# ---- arms, each two segments the solver lays from shoulder to grip. A
+	# segment runs down its own -Y; its +Z is the elbow's outside ----
+	for side in 2:
+		var u := _node(_torso)
+		var f := _node(_torso)
+		_uarm.append(u)
+		_farm.append(f)
+		_box(u, fat, Vector3(0.16, 0.34, 0.16), Vector3(0.0, -0.16, 0.0), Vector3.ZERO, 0.045)
+		_box(u, blk, Vector3(0.17, 0.03, 0.17), Vector3(0.0, -0.08, 0.0))
+		# the forearms are bare: grafted muscle, the implant lines under the skin
+		_box(f, skin, Vector3(0.14, 0.27, 0.135), Vector3(0.0, -0.13, 0.0), Vector3.ZERO, 0.045)
+		_box(f, _veins, Vector3(0.012, 0.2, 0.01), Vector3(0.03, -0.12, -0.069))
+		_box(f, _veins, Vector3(0.012, 0.16, 0.01), Vector3(-0.035, -0.14, -0.069))
+		_box(f, _veins, Vector3(0.01, 0.18, 0.012), Vector3(0.071, -0.13, 0.0))
+		if side == 0:
+			_box(f, lea, Vector3(0.15, 0.08, 0.145), Vector3(0.0, -0.22, 0.0))
+		else:
+			# the ward projector on his off forearm
+			_box(f, arm, Vector3(0.155, 0.16, 0.15), Vector3(0.0, -0.17, 0.0), Vector3.ZERO, 0.025)
+			_box(f, _emitter, Vector3(0.07, 0.05, 0.015), Vector3(0.0, -0.17, 0.08))
+		_box(f, lea, Vector3(0.105, 0.11, 0.09), Vector3(0.0, -0.33, 0.0), Vector3.ZERO, 0.03)
+		_box(f, arm, Vector3(0.10, 0.03, 0.035), Vector3(0.0, -0.35, -0.04))
+
+	# ---- legs: thigh, shin and boot, laid by the same solver ----
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var th := _node(_lean)
+		var sh := _node(_lean)
+		var ft := _node(_lean)
+		_thigh.append(th)
+		_shin.append(sh)
+		_foot.append(ft)
+		_box(th, fat, Vector3(0.21, 0.48, 0.22), Vector3(0.0, -0.22, 0.0), Vector3.ZERO, 0.05)
+		_box(th, lea, Vector3(0.07, 0.17, 0.15), Vector3(sx * 0.13, -0.22, 0.0))
+		_box(sh, fat, Vector3(0.17, 0.44, 0.18), Vector3(0.0, -0.20, 0.0), Vector3.ZERO, 0.04)
+		_box(sh, arm, Vector3(0.15, 0.15, 0.07), Vector3(0.0, -0.02, -0.11), Vector3.ZERO, 0.025)
+		_box(sh, lea, Vector3(0.18, 0.18, 0.20), Vector3(0.0, -0.36, 0.0))
+		_box(ft, lea, Vector3(0.16, 0.10, 0.31), Vector3(0.0, -0.025, -0.07))
+		_box(ft, blk, Vector3(0.17, 0.035, 0.32), Vector3(0.0, -0.068, -0.07))
+		_box(ft, blk, Vector3(0.15, 0.06, 0.06), Vector3(0.0, -0.04, -0.21))
+
+	# ---- the thermal greatsword. The origin is his lead hand; the blade runs
+	# down -Z, its flat facing ±Y, the cutting edge on -X glowing with its heat ----
+	_sword = _node(_lean)
+	_cyl(_sword, lea, 0.024, 0.024, 0.36, Vector3(0.0, 0.0, 0.09), Vector3(90, 0, 0), 8)
+	_box(_sword, steel, Vector3(0.065, 0.065, 0.07), Vector3(0.0, 0.0, 0.30), Vector3.ZERO, 0.015)
+	_box(_sword, _edge, Vector3(0.07, 0.02, 0.02), Vector3(0.0, 0.0, 0.337))
+	_box(_sword, steel, Vector3(0.24, 0.075, 0.12), Vector3(0.0, 0.0, -0.13), Vector3.ZERO, 0.02)
+	_box(_sword, _edge, Vector3(0.14, 0.079, 0.03), Vector3(0.0, 0.0, -0.13))             # the power cell
+	for sx in [1.0, -1.0]:
+		_box(_sword, steel, Vector3(0.04, 0.06, 0.10), Vector3(sx * 0.13, 0.0, -0.17), Vector3(0, sx * -20, 0))
+	_box(_sword, steel, Vector3(0.17, 0.034, 1.42), Vector3(0.005, 0.0, -0.90), Vector3.ZERO, 0.006)
+	_box(_sword, steel, Vector3(0.03, 0.055, 1.42), Vector3(0.08, 0.0, -0.90), Vector3.ZERO, 0.008)
+	_box(_sword, _edge, Vector3(0.014, 0.022, 1.40), Vector3(-0.083, 0.0, -0.90))
+	_box(_sword, blk, Vector3(0.09, 0.04, 0.26), Vector3(0.02, 0.0, -0.36))
+	for k in 3:
+		_box(_sword, blk, Vector3(0.02, 0.058, 0.07), Vector3(0.08, 0.0, -0.62 - float(k) * 0.12))
+	# the point: a tanto, the edge sweeping up to it
+	var z0 := -1.61
+	var th := 0.017
+	var tip := Vector3(0.06, 0.0, -1.97)
+	var ea := Vector3(-0.085, th, z0)
+	var eb := Vector3(-0.085, -th, z0)
+	var sa := Vector3(0.095, th, z0)
+	var sb := Vector3(0.095, -th, z0)
+	_face(_sword, steel, ea, sa, tip, Vector3.UP)
+	_face(_sword, steel, eb, sb, tip, Vector3.DOWN)
+	_face(_sword, steel, ea, eb, tip, Vector3.LEFT)
+	_face(_sword, steel, sa, sb, tip, Vector3.RIGHT)
+	_rod(_sword, _edge, Vector3(-0.085, 0.0, z0), tip, 0.009)
+
+	_bake()
+
+	_edge_light = OmniLight3D.new()
+	Build.props(_edge_light, {
+		light_color = COL_EMBER, omni_range = 6.5, light_energy = 0.0, position = Vector3(0.0, 0.0, -0.9),
+	})
+	_sword.add_child(_edge_light)
+	# sparks off the point while he drags it
+	_sparks = _particles(Color(1.0, 0.55, 0.18), 0.05, 0.4, Vector3(0.0, 1.0, 0.0), 3.0, 18, 0.5, -9.0)
+	_sparks.position = Vector3(0.0, 0.0, -1.95)
+	_sword.add_child(_sparks)
+	# stimmed, the edge sheds embers
+	_embers = _particles(Color(1.0, 0.55, 0.16), 0.05, 0.25, Vector3(0.0, 1.0, 0.0), 0.6, 26, 0.6, 2.0)
+	_embers.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_embers.emission_box_extents = Vector3(0.09, 0.02, 0.75)
+	_embers.position = Vector3(0.0, 0.0, -0.95)
+	_sword.add_child(_embers)
+
+	# ---- the ward: a sheet of cold light thrown up in front of him ----
+	_ward_mat = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, cull_mode = BaseMaterial3D.CULL_DISABLED,
+		albedo_color = Color(COL_GUARD.r, COL_GUARD.g, COL_GUARD.b, 0.0),
+	})
+	_ward = MeshInstance3D.new()
+	var wm := BoxMesh.new()
+	wm.size = Vector3(1.4, 2.0, 0.02)
+	wm.material = _ward_mat
+	Build.props(_ward, {
+		mesh = wm, position = Vector3(0.0, 1.28, -0.86),
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, visible = false,
+	})
+	_lean.add_child(_ward)
+
+	_core_light = OmniLight3D.new()
+	Build.props(_core_light, {
+		light_color = COL_CORE, omni_range = 6.0, light_energy = 0.0,
+		position = Vector3(0.0, 0.3, -1.1),   # out in front: it lights the floor round him more than him
+	})
+	_torso.add_child(_core_light)
+
+	# steam off the vents when he is spent
+	_steam = _particles(Color(0.88, 0.87, 0.85, 0.6), 0.34, 1.5, Vector3(0.0, 1.0, 0.4), 1.8, 40, 1.7, 0.7)
+	(_steam.mesh.material as StandardMaterial3D).albedo_texture = Tex.puff()
+	_steam.position = Vector3(0.0, -0.2, 0.12)
+	_pack.add_child(_steam)
+
+func _particles(col: Color, size: float, speed: float, dir: Vector3, spread_speed: float,
+		amount: int, life: float, grav: float) -> CPUParticles3D:
+	var mat := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = col, vertex_color_use_as_albedo = true,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
+		albedo_texture = _dot(),   # a soft spark, not a square of colour
+	})
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.material = mat
+	var p := CPUParticles3D.new()
+	Build.props(p, {
+		mesh = q, amount = amount, lifetime = life, local_coords = false, emitting = false, direction = dir,
+		spread = 40.0, gravity = Vector3(0.0, grav, 0.0), initial_velocity_min = speed,
+		initial_velocity_max = speed + spread_speed, scale_amount_min = 0.6, scale_amount_max = 1.4,
+	})
+	var g := Gradient.new()
+	g.set_color(0, col)
+	g.set_color(1, Color(col.r, col.g, col.b, 0.0))
+	p.color_ramp = g
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+# ------------------------------------------------------------------- brain ---
+
+func _set_state(s: String) -> void:
+	_state = s
+	_in = 0.0
+	_did = false
+
+func _physics_process(delta: float) -> void:
+	_t += delta
+	_in += delta
+	if _dead:
+		_dying(delta)
+		_animate(delta)
+		return
+	_parry_cd = maxf(0.0, _parry_cd - delta)
+	_cleave_cd -= delta
+	_leap_cd -= delta
+	_wind_cd -= delta
+	if _player == null or not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group("player")
+		return
+	var ppos: Vector3 = _player.global_position
+	if _pprev == Vector3.ZERO:
+		_pprev = ppos
+	var pv := (ppos - _pprev) / maxf(delta, 0.001)
+	pv.y = 0.0
+	_pvel = _pvel.lerp(pv.limit_length(20.0), 0.25)
+	_pprev = ppos
+	var flat := ppos - global_position
+	flat.y = 0.0
+	var dist := flat.length()
+	var dir: Vector3 = flat.normalized() if dist > 0.01 else -global_transform.basis.z
+	_sight(delta)
+	var fwd := -global_transform.basis.z
+	if (_state == "stalk" or _state == "guard") and dist < SPIN_RANGE and fwd.dot(dir) < 0.25:
+		_behind_t += delta
+	else:
+		_behind_t = 0.0
+	if dist > ENGAGE + 2.0:
+		_far_t += delta
+	elif dist < ENGAGE:
+		_far_t = 0.0
+	if _rally_due and _state in ["stalk", "guard", "recover", "stagger"]:
+		_enter_rally()
+
+	# the model faces -Z, so -Z is what gets pointed at you. How fast he can turn
+	# depends on the stance: heavy in the guard (so flanking works), none at all
+	# when he is spent, none mid-cut
+	var turn := 0.0
+	var face := dir
+	match _state:
+		"stalk":
+			turn = 4.0 if _hot else 3.4
+			if not _lane:
+				face = _walk_dir           # going round something: he looks where he goes
+		"guard":
+			turn = 1.5
+		"wind":
+			turn = 6.0                 # he keeps the lunge on you through the whole tell
+			face = _lead(dir, dist)
+		"swing":
+			turn = 3.0 if _swing_t < _raise_time() else 0.0
+			face = _cut_lead(dir)
+		"spin":
+			turn = 2.0 if _in < SPIN_TELL else 0.0
+		"cleave":
+			turn = 2.5 if not _did else 0.0
+			face = _lead(dir, dist)
+		"leap":
+			turn = 3.0 if not _leap_air else 0.0
+		"rise":
+			turn = 1.2
+	if _state == "rush":
+		rotation.y = lerp_angle(rotation.y, atan2(-_rush_dir.x, -_rush_dir.z), 1.0 - exp(-14.0 * delta))
+	elif turn > 0.0:
+		rotation.y = lerp_angle(rotation.y, atan2(-face.x, -face.z), 1.0 - exp(-turn * delta))
+
+	match _state:
+		"kneel": _kneel(delta, dist)
+		"rise": _rise(delta)
+		"stalk": _stalk(delta, dir, dist)
+		"guard": _guard(delta, dist)
+		"wind": _wind(delta)
+		"rush": _rush(delta, dir, dist)
+		"swing": _swing(delta, dir, dist)
+		"recover", "stagger": _recover(delta)
+		"spin": _spin(delta, dir, dist)
+		"cleave": _cleave(delta, dir, dist)
+		"leap": _leap(delta)
+		"rally": _rally(delta, dir, dist)
+
+	if not (_state == "leap" and _leap_air):
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		if _state == "rush":
+			_rush_bump()
+	_animate(delta)
+
+	if _state != "kneel" and _state != "rise" and not Main.enemies_held():
+		_add_t -= delta
+		if _add_t <= 0.0:
+			_add_t = ADD_CD * (0.85 if _hot else 1.0) / Main.BOSS_ADD_RATE
+			_trickle()
+	if global_position.y < _home.y - 30.0:
+		_vanish()
+
+# Can he see you, and is the floor between you clear? Rays from his eyes to
+# your chest and from his knees to yours, a few times a second. He can see you
+# over a parapet; he cannot lunge through one.
+func _sight(delta: float) -> void:
+	_los_t -= delta
+	if _los_t > 0.0:
+		return
+	_los_t = 0.15
+	var ex := [get_rid(), _hitbox.get_rid(), (_player as CollisionObject3D).get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 1.7 * SIZE, 0.0), _player.global_position + Vector3(0.0, 1.2, 0.0))
+	q.exclude = ex
+	var space := get_world_3d().direct_space_state
+	_los = space.intersect_ray(q).is_empty()
+	var k := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.6, 0.0), _player.global_position + Vector3(0.0, 0.6, 0.0))
+	k.exclude = ex
+	var dy := _player.global_position.y - global_position.y
+	_lane = _los and space.intersect_ray(k).is_empty() and dy < 0.9
+	# at arm's length, on his own level, nothing stands between: he cuts through it
+	# (a man of his in the way, a wall at your back in a corner)
+	if not _lane and absf(dy) < 0.9 and Vector2(_player.global_position.x - global_position.x, _player.global_position.z - global_position.z).length() < 4.5:
+		_lane = true
+
+# Which way to walk: straight at you when the way is clear, otherwise along the
+# navmesh round whatever is between you. A route that never gets to you (he
+# is up on something the soldiers' navmesh cannot step off, a dais, a roof's
+# edge) is no route: then he just comes straight at you, and drops off it.
+func _route(dir: Vector3, delta: float) -> Vector3:
+	if _lane:
+		_path = PackedVector3Array()
+		return dir
+	_path_t -= delta
+	if _path_t <= 0.0 or (not _path.is_empty() and _path_i >= _path.size()):
+		_path_t = 0.4
+		_path = NavigationServer3D.map_get_path(get_world_3d().navigation_map, global_position, _player.global_position, true)
+		_path_i = 1
+		if _path.size() < 2 or _path[_path.size() - 1].distance_to(_player.global_position) > 3.0:
+			_path = PackedVector3Array()
+	if _path.is_empty():
+		return dir
+	while _path_i < _path.size():
+		var to := _path[_path_i] - global_position
+		to.y = 0.0
+		if to.length() > 0.7:
+			return to.normalized()
+		_path_i += 1
+	return dir
+
+func _plant(delta: float, rate := 30.0) -> void:
+	velocity.x = move_toward(velocity.x, 0.0, rate * delta)
+	velocity.z = move_toward(velocity.z, 0.0, rate * delta)
+
+# An opening: the blade goes into the floor and the vents blow.
+func _open(secs: float) -> void:
+	_set_state("recover")
+	_dur = secs
+	Sfx.play_3d(self, global_position, "wyn_slam", -2.0, 1.15)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 1.4, 0.0), "pod_hiss", -3.0, 1.4)
+
+func _enter_stalk() -> void:
+	_set_state("stalk")
+	_pressure = 0.0
+	_chain = 0
+
+func _enter_guard() -> void:
+	_set_state("guard")
+	velocity.x = 0.0          # the plant is a snap, not a skid
+	velocity.z = 0.0
+	_dur = randf_range(GUARD_MIN, GUARD_MAX)
+	# the guard coming up is a sound you learn: the emitter's ring, then the ward
+	Sfx.play_3d(self, global_position, "wyn_clang", 0.0, 0.7)
+	Sfx.play_3d(self, global_position, "marker", 1.0, 0.7)
+
+func _enter_wind() -> void:
+	_set_state("wind")
+	Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.0)
+
+# On one knee until you are close, or you shoot him, or you keep him waiting.
+func _kneel(delta: float, dist: float) -> void:
+	_plant(delta, 40.0)
+	if Main.enemies_held():
+		_in = 0.0                  # the wait starts when the hatch has let you out
+		return
+	if _woken or (dist < WAKE_RANGE and _los) or _in > WAKE_WAIT:
+		_set_state("rise")
+		Sfx.play_3d(self, global_position + Vector3(0.0, 1.4, 0.0), "pod_hiss", -2.0, 1.25)
+
+func _rise(delta: float) -> void:
+	_plant(delta, 40.0)
+	if _in >= RISE_TIME * 0.55 and _in - delta < RISE_TIME * 0.55:
+		Sfx.play_2d(self, "wyn_braam", 0.0, 1.0)          # the salute
+	if _in >= RISE_TIME:
+		_enter_stalk()
+		# the story: on his feet, he has things to say to you first
+		if Main._story and not _intro_done:
+			_intro_done = true
+			Cutscene.play(get_tree(), Cutscene.wynard_intro())
+
+# Walking you down: straight at you, at a walk. He never strafes and never backs
+# off, so the only thing to read is how far away he is.
+func _stalk(delta: float, dir: Vector3, dist: float) -> void:
+	_walk_dir = _route(dir, delta)
+	var pace := STALK_SPEED * (HOT_SPEED if _hot else 1.0)
+	if not _los and dist > 40.0:
+		pace *= 1.8                    # out of sight and far off he hunts you at a jog; the walk is for when you can see it
+	var want := Vector3.ZERO if Main.enemies_held() else _walk_dir * pace
+	velocity.x = move_toward(velocity.x, want.x, 8.0 * delta)
+	velocity.z = move_toward(velocity.z, want.z, 8.0 * delta)
+	if Main.enemies_held():
+		return
+	if _behind_t > SPIN_AFTER:
+		_enter_spin()
+	elif _hot and _los and _leap_cd <= 0.0 and dist > LEAP_MIN and dist < LEAP_MAX:
+		_enter_leap()
+	elif _lane and _wind_cd <= 0.0 and dist < ENGAGE and not (dist < SPIN_RANGE and (-global_transform.basis.z).dot(dir) < 0.25):
+		_enter_wind()                  # (close behind him he turns, and then spins, instead)
+	elif _los and _far_t > CLEAVE_AFTER * (0.7 if _hot else 1.0) and _cleave_cd <= 0.0:
+		_enter_cleave()
+	elif _pressure >= PRESSURE_GUARD:
+		_enter_guard()     # you have been shooting him: he stops and puts the ward up
+
+# The guard: planted, blade upright, ward lit. He does not take a step until it drops.
+func _guard(delta: float, dist: float) -> void:
+	_plant(delta, 40.0)
+	if _behind_t > GUARD_FLANK:
+		_enter_spin()
+	elif _in >= _dur:
+		if _lane and dist < ENGAGE:
+			_enter_wind()
+		elif _los and _cleave_cd <= 0.0:
+			_enter_cleave()            # shooting him from range has an answer
+		else:
+			_enter_stalk()
+
+# The tell. He stops dead and the blade climbs back over his shoulder.
+func _wind(delta: float) -> void:
+	_plant(delta, 40.0)
+	if _in >= (HOT_WIND if _hot else WIND_TIME):
+		_begin_rush()
+
+func _begin_rush() -> void:
+	_set_state("rush")
+	_rush_dir = -global_transform.basis.z
+	_rush_dir.y = 0.0
+	_rush_dir = _rush_dir.normalized()
+	if _chain == 0:
+		_summon_wall()
+	Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 0.8)
+
+# Where to aim: where you will be when he gets there. He reads your movement,
+# so running in a straight line (sideways included) is not a dodge. Changing
+# direction after he has committed is. He only has to get within reach of you,
+# not onto you, and he times it to where you will be by then, not to where you
+# are now: running away from him buys less than it looks (since 2026-11-14).
+func _lead(dir: Vector3, dist: float) -> Vector3:
+	var t := clampf((dist - REACH * 0.5) / RUSH_SPEED, 0.0, LEAD_MAX)
+	var to := (_player.global_position + _pvel * t) - global_position
+	to.y = 0.0
+	t = clampf((to.length() - REACH * 0.5) / RUSH_SPEED, 0.0, LEAD_MAX)
+	to = (_player.global_position + _pvel * t) - global_position
+	to.y = 0.0
+	return to.normalized() if to.length() > 0.01 else dir
+
+# The lunge: track early, commit late. On the way in he follows you, so simply
+# strafing does not save you. Inside RUSH_COMMIT the line is set and barely
+# bends, so a sprint or slide out of it at that moment leaves him running past.
+func _rush(delta: float, dir: Vector3, dist: float) -> void:
+	var aim := _lead(dir, dist)
+	var want := atan2(aim.x, aim.z)
+	var have := atan2(_rush_dir.x, _rush_dir.z)
+	var rate := RUSH_TURN_FAR if dist > RUSH_COMMIT else RUSH_TURN
+	var step := clampf(wrapf(want - have, -PI, PI), -rate * delta, rate * delta)
+	_rush_dir = _rush_dir.rotated(Vector3.UP, step)
+	if not _ground_ahead(_rush_dir):
+		velocity = Vector3.ZERO            # the edge: he digs in rather than go over it
+		_open(WHIFF_RECOVER)
+		return
+	velocity.x = _rush_dir.x * RUSH_SPEED
+	velocity.z = _rush_dir.z * RUSH_SPEED
+	if dist <= REACH and (-global_transform.basis.z).dot(dir) > SWING_ARC:
+		_set_state("swing")
+		_swing_n = 0
+		_swing_t = maxf(_raise_time() - LUNGE_CUT, 0.0)   # (the lunge is the raise: the blade is already coming)
+		_swing_hit = false
+	elif _in >= RUSH_MAX:
+		if _hot and _chain < 1 and randf() < 0.55:
+			_chain += 1                    # straight round and at you again, on a shorter tell
+			_set_state("wind")
+			_in = HOT_WIND - 0.5
+			Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.25)
+		else:
+			_open(WHIFF_RECOVER)           # he ran past you
+
+func _ground_ahead(d: Vector3) -> bool:
+	var at := global_position + d * 1.8 + Vector3(0.0, 1.0, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(at, at + Vector3(0.0, -3.5, 0.0))
+	q.exclude = [get_rid()]
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+# Overshoot him into a wall and he goes into it at full tilt.
+func _rush_bump() -> void:
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if c.get_collider() == _player:
+			continue
+		var n := c.get_normal()
+		if absf(n.y) < 0.6 and n.dot(_rush_dir) < -0.55:
+			if _in < 0.15:
+				_enter_stalk()             # blocked before he got going: no lunge, no opening
+				_wind_cd = 2.0
+			else:
+				_enter_stagger(c.get_position(), n)
+			return
+
+func _enter_stagger(at: Vector3, n: Vector3) -> void:
+	_set_state("stagger")
+	_dur = STAGGER
+	velocity = n * 3.0                     # thrown back off it
+	velocity.y = 0.0
+	Sfx.play_3d(self, at, "wyn_slam", 4.0, 0.85)
+	Sfx.play_3d(self, at, "impact", 4.0, 0.5)
+	Fx.impact(get_tree().current_scene, at + Vector3(0.0, 1.2, 0.0), n, Color(1.0, 0.6, 0.25), 2.2)
+	if _player != null and _player.has_method("add_shake"):
+		_player.call("add_shake", clampf(0.2 - _player.global_position.distance_to(at) * 0.008, 0.03, 0.2))
+
+func _raise_time() -> float:
+	return OVERHEAD_RAISE if _overhead() else SWING_RAISE
+
+func _overhead() -> bool:
+	return _hot and _swing_n == 2
+
+# Which way the cut coming down should be facing: at where you will be when it lands.
+func _cut_lead(dir: Vector3) -> Vector3:
+	var to := _player.global_position + _pvel * maxf(_raise_time() + SWING_SLAM - _swing_t, 0.0) - global_position
+	to.y = 0.0
+	return to.normalized() if to.length() > 0.3 else dir
+
+# The cuts. Each is a slow raise (he still turns to follow you), an instant slam
+# (he does not), and a heavy follow-through. The hit is decided the instant the
+# blade lands, so being out of his front arc by then is what dodging is. He
+# turns and steps toward where you will be when it lands, and out of a lunge he
+# digs in hard rather than skid on past you (both since 2026-11-14).
+func _swing(delta: float, dir: Vector3, dist: float) -> void:
+	_swing_t += delta
+	var raise := _raise_time()
+	if _swing_t < 0.3:
+		var want := _cut_lead(dir) * STEP_IN          # the lunging step into the cut
+		velocity.x = move_toward(velocity.x, want.x, 90.0 * delta)
+		velocity.z = move_toward(velocity.z, want.z, 90.0 * delta)
+	else:
+		_plant(delta, 50.0)
+	if _swing_t >= raise and not _swing_hit and _swing_t - delta < raise:
+		Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 1.1 if not _overhead() else 0.8)
+	if not _swing_hit and _swing_t >= raise + SWING_SLAM:
+		_swing_hit = true
+		var big := _overhead()
+		var fwd := -global_transform.basis.z
+		var in_front := fwd.dot(dir) > (0.0 if big else SWING_ARC)
+		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and in_front and _player.has_method("take_damage"):
+			_player.call("take_damage", OVERHEAD_DMG if big else SWING_DMG, global_position, self)
+			Sfx.play_3d(self, global_position, "hit", 3.0, 0.7)
+		else:
+			Sfx.play_3d(self, global_position + fwd * 2.0, "wyn_slam", 0.0 if big else -4.0, 1.25)
+		if big:
+			Fx.impact(get_tree().current_scene, global_position + fwd * 2.3 + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 1.6)
+		if _player.has_method("add_shake"):
+			_player.call("add_shake", clampf((0.24 if big else 0.16) - dist * 0.012, 0.03, 0.24))   # the floor takes it
+	if _swing_t >= raise + SWING_SLAM + SWING_FOLLOW:
+		_swing_n += 1
+		_swing_t = 0.0
+		_swing_hit = false
+		if _swing_n >= (3 if _hot else 2):
+			_open(HOT_RECOVER if _hot else RECOVER)
+
+# Spent. Blade in the floor, leaning on it, vents open and steaming. He cannot turn.
+func _recover(delta: float) -> void:
+	_plant(delta, 40.0 if _state == "recover" else 8.0)
+	if _in >= _dur:
+		_enter_stalk()
+
+# You have been standing behind him: he plants, coils, and cuts a full circle.
+func _enter_spin() -> void:
+	_set_state("spin")
+	_behind_t = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	Sfx.play_3d(self, global_position, "wyn_charge", 2.0, 0.8)
+
+func _spin(delta: float, dir: Vector3, dist: float) -> void:
+	_plant(delta, 40.0)
+	if _in < SPIN_TELL:
+		return
+	if _in < SPIN_TELL + SPIN_TIME:
+		if _in - delta < SPIN_TELL:
+			Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 0.65)
+		rotation.y -= TAU / SPIN_TIME * delta
+		if not _did and _in >= SPIN_TELL + SPIN_TIME * 0.5:
+			_did = true
+			if dist <= SPIN_REACH and absf(_player.global_position.y - global_position.y) < 3.5:   # (no jumping the blade)
+				_player.call("take_damage", SPIN_DMG, global_position, self)
+				Sfx.play_3d(self, global_position, "hit", 3.0, 0.65)
+				if _player.has_method("launch"):
+					_player.call("launch", dir * 7.0 + Vector3(0.0, 3.0, 0.0))
+	elif _in >= SPIN_TELL + SPIN_TIME + SPIN_HOLD:
+		_enter_stalk()
+
+# You have been keeping away from him: the blade goes up, and into the floor.
+func _enter_cleave() -> void:
+	_set_state("cleave")
+	_cleave_cd = CLEAVE_CD * (0.75 if _hot else 1.0)
+	_far_t = 0.0
+	velocity.x = 0.0
+	velocity.z = 0.0
+	Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.2)
+
+func _cleave(delta: float, dir: Vector3, dist: float) -> void:
+	_plant(delta, 40.0)
+	var tell := HOT_CLEAVE_TELL if _hot else CLEAVE_TELL
+	if not _did and _in >= tell:
+		_did = true
+		var fwd := -global_transform.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var at := global_position + fwd * 2.1
+		Sfx.play_3d(self, at, "wyn_slam", 4.0, 0.9)
+		Sfx.play_3d(self, at, "wyn_quake", 2.0, 1.0)
+		Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 2.0)
+		if _player.has_method("add_shake"):
+			_player.call("add_shake", clampf(0.22 - dist * 0.006, 0.04, 0.22))
+		var aim := _lead(dir, dist)
+		for a: float in ([-0.38, 0.0, 0.38] if _hot else [0.0]):
+			_fissure(at, aim.rotated(Vector3.UP, a))
+	elif _did and _in >= tell + CLEAVE_HOLD:
+		_enter_stalk()
+
+func _fissure(at: Vector3, d: Vector3) -> void:
+	var f := Fissure.new()
+	Build.props(f, {
+		origin = at, dir = Vector3(d.x, 0.0, d.z).normalized(), y = global_position.y, player = _player,
+		boss = self, speed = FISSURE_SPEED, length = FISSURE_LEN, dmg = FISSURE_DMG, half = FISSURE_HALF,
+	})
+	get_tree().current_scene.add_child(f)
+
+# Stimmed, he closes the distance from the air: a crouch, a jump to where you
+# are going, a ring on the floor where he will come down.
+func _enter_leap() -> void:
+	_set_state("leap")
+	_leap_air = false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.35)
+
+func _leap(delta: float) -> void:
+	if not _leap_air:
+		_plant(delta, 40.0)
+		if _in >= LEAP_TELL and not _leap_launch():
+			_leap_cd = 3.0
+			_enter_wind()              # no room to jump: he lunges instead
+		return
+	var u := _in / LEAP_FLIGHT
+	if u >= 1.0:
+		_leap_land()
+		return
+	global_position = _leap_from.lerp(_leap_to, u) + Vector3(0.0, 4.0 * _leap_apex * u * (1.0 - u), 0.0)
+	velocity = Vector3.ZERO
+	if _marker != null:
+		_marker.scale = Vector3.ONE * lerpf(1.25, 1.0, u)
+		(_marker.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a = 0.35 + 0.35 * absf(sin(_t * 14.0))
+
+func _ray(a: Vector3, b: Vector3) -> Dictionary:
+	var q := PhysicsRayQueryParameters3D.create(a, b)
+	q.exclude = [get_rid(), _hitbox.get_rid(), (_player as CollisionObject3D).get_rid()]
+	return get_world_3d().direct_space_state.intersect_ray(q)
+
+func _leap_launch() -> bool:
+	var to := _player.global_position + _pvel * LEAP_FLIGHT * 0.8
+	var flat := to - global_position
+	flat.y = 0.0
+	if flat.length() > LEAP_MAX:
+		to = global_position + flat.normalized() * LEAP_MAX
+	var g := _ray(Vector3(to.x, _player.global_position.y + 2.5, to.z), Vector3(to.x, _player.global_position.y - 6.0, to.z))
+	if g.is_empty():
+		to = _player.global_position
+		g = _ray(to + Vector3(0.0, 2.5, 0.0), to + Vector3(0.0, -6.0, 0.0))
+		if g.is_empty():
+			return false
+	to.y = (g.position as Vector3).y
+	# headroom: the arc flattens under a roof; with no room at all, no leap
+	var apex := LEAP_APEX
+	for p: Vector3 in [global_position, (global_position + to) * 0.5, to]:
+		var up := _ray(p + Vector3(0.0, 1.0, 0.0), p + Vector3(0.0, LEAP_APEX + 2.6, 0.0))
+		if not up.is_empty():
+			apex = minf(apex, (up.position as Vector3).y - p.y - 2.5)
+	if apex < 1.0:
+		return false
+	if not _ray(global_position + Vector3(0.0, 1.5, 0.0), to + Vector3(0.0, 1.5, 0.0)).is_empty():
+		return false
+	_leap_from = global_position
+	_leap_to = to
+	_leap_apex = apex
+	_leap_air = true
+	_in = 0.0
+	_leap_cd = LEAP_CD
+	_marker = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	Build.props(tm, {inner_radius = LEAP_RADIUS - 0.3, outer_radius = LEAP_RADIUS, rings = 48, ring_segments = 6})
+	var mm := Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_color = Color(1.0, 0.3, 0.08, 0.6),
+	})
+	tm.material = mm
+	Build.props(_marker, {
+		mesh = tm, scale = Vector3.ONE * 1.25, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	get_tree().current_scene.add_child(_marker)
+	_marker.global_position = to + Vector3(0.0, 0.06, 0.0)
+	Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 0.55)
+	return true
+
+func _leap_land() -> void:
+	global_position = _leap_to + Vector3(0.0, 0.05, 0.0)
+	_leap_air = false
+	if _marker != null:
+		_marker.queue_free()
+		_marker = null
+	var off := _player.global_position - global_position
+	var d := Vector2(off.x, off.z).length()
+	if d < LEAP_RADIUS and absf(off.y) < 3.5:
+		_player.call("take_damage", lerpf(LEAP_DMG, 10.0, d / LEAP_RADIUS), global_position, self)
+		if _player.has_method("launch"):
+			var out := Vector3(off.x, 0.0, off.z).normalized() if d > 0.1 else -global_transform.basis.z
+			_player.call("launch", out * 8.0 + Vector3(0.0, 4.0, 0.0))
+	if _player.has_method("add_shake"):
+		_player.call("add_shake", clampf(0.3 - d * 0.01, 0.05, 0.3))
+	var scene := get_tree().current_scene
+	Fx.impact(scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 2.6)
+	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 1.4)
+	Sfx.play_3d(self, global_position, "explosion", 0.0, 0.7)
+	_open(LEAP_RECOVER)
+
+# Half his health gone: the blade into the floor, the stim into his neck, the roar.
+func _enter_rally() -> void:
+	_rally_due = false
+	_rallied = true
+	_set_state("rally")
+	velocity = Vector3.ZERO
+	_ward_flash = 0.0
+
+func _rally(delta: float, dir: Vector3, dist: float) -> void:
+	_plant(delta, 40.0)
+	if _in >= 0.35 and _in - delta < 0.35:
+		Sfx.play_3d(self, global_position + Vector3(0.0, 1.8, 0.0), "wyn_stim", 3.0, 1.0)
+	if not _did and _in >= 0.8:
+		_did = true
+		_hot = true
+		Sfx.play_2d(self, "wyn_roar", -4.0, 1.0)
+		Sfx.play_2d(self, "wyn_braam", -2.0, 0.9)
+		get_tree().call_group("game", "claim_music", THEME_HOT)
+		Fx.impact(get_tree().current_scene, global_position + Vector3(0.0, 1.2, 0.0), Vector3.UP, COL_STIM, 3.0)
+		if dist < RALLY_PUSH and _player.has_method("launch"):
+			_player.call("launch", dir * lerpf(14.0, 6.0, dist / RALLY_PUSH) + Vector3(0.0, 4.0, 0.0))
+		if _player.has_method("add_shake"):
+			_player.call("add_shake", clampf(0.32 - dist * 0.008, 0.06, 0.32))
+	if _in >= RALLY_TIME:
+		_enter_stalk()
+
+func _trickle() -> void:
+	var alive := 0
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b != self and not bool(b.get("_dead")):
+			alive += 1
+	if alive >= ADD_CAP or _player == null:
+		return
+	for i in mini(ADD_WAVE, ADD_CAP - alive):
+		# a spot 16-26 m off you on the navmesh; in a small hall (the Auditorium)
+		# most of those are through a wall, so it tries again, nearer each time
+		for tries in 6:
+			var a := randf() * TAU
+			var pos: Vector3 = _player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(16.0, 26.0) * (1.0 - 0.1 * float(tries))
+			var snapped := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, pos)
+			if snapped.distance_to(pos) < 6.0 and snapped.distance_to(_player.global_position) > 9.0:
+				get_tree().call_group("game", "spawn_add", snapped, "runner" if randf() < 0.5 else "rifle")
+				break
+
+# Fallen off the map (the rooftops' void calls this, and on the rooftops his
+# spawn is over the street): he is back on your level, a fair way off, and the
+# fight goes on. If he had not got up yet, he is still kneeling.
+func _vanish() -> void:
+	if _dead:
+		return
+	var at := _spot()
+	global_position = at + Vector3(0.0, 0.1, 0.0)
+	_home = at
+	velocity = Vector3.ZERO
+	_leap_air = false
+	if _marker != null:
+		_marker.queue_free()
+		_marker = null
+	if _state != "kneel" and _state != "rise":
+		_enter_stalk()
+		Sfx.play_2d(self, "wyn_braam", -4.0, 1.1)
+
+# Somewhere to stand on your level, 16-28 m off, that the navmesh says
+# connects to you. Before the navmesh is up there is nowhere, and he goes back
+# to where he started.
+func _spot() -> Vector3:
+	if _player == null or not is_instance_valid(_player):
+		return _home
+	var map := get_world_3d().navigation_map
+	var ppos: Vector3 = _player.global_position
+	for i in 24:
+		var a := randf() * TAU
+		var p := NavigationServer3D.map_get_closest_point(map, ppos + Vector3(cos(a), 0.0, sin(a)) * randf_range(16.0, 28.0))
+		if p.length_squared() < 0.01 or absf(p.y - ppos.y) > 4.0 or p.distance_to(ppos) < 12.0:
+			continue
+		var path := NavigationServer3D.map_get_path(map, p, ppos, true)
+		if path.is_empty() or path[path.size() - 1].distance_to(ppos) > 3.0:
+			continue
+		return p
+	return _home
+
+# ------------------------------------------------------------------- wall ----
+
+# The slab that comes up behind you the moment he commits. It is placed on the
+# far side of you from him, so it takes away the retreat and nothing else: the
+# flanks stay open, which is where the fight wants you to go anyway. And a
+# lunge you sidestep goes into it.
+func _summon_wall() -> void:
+	if _player == null:
+		return
+	var away := _player.global_position - global_position
+	away.y = 0.0
+	if away.length() < 0.2:
+		return
+	away = away.normalized()
+	var foot: Vector3 = _player.global_position + away * WALL_BACK
+	var body := StaticBody3D.new()
+	body.position = foot + Vector3(0.0, WALL_H * 0.5 - WALL_H, 0.0)   # starts sunk
+	body.rotation.y = atan2(away.x, away.z)
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(WALL_W, WALL_H, 0.55)
+	cs.shape = bs
+	body.add_child(cs)
+	var slab := Build.mat({albedo_color = Color(0.045, 0.045, 0.055), metallic = 0.9, roughness = 0.34})
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(WALL_W, WALL_H, 0.55)
+	bm.material = slab
+	mi.mesh = bm
+	body.add_child(mi)
+	# a lit seam up each side and a row of teeth along the top, so it reads as his
+	var lit := _glow_mat(Color(1.0, 0.28, 0.08), 3.2)
+	for sx in [1.0, -1.0]:
+		var seam := MeshInstance3D.new()
+		var sbm := BoxMesh.new()
+		sbm.size = Vector3(0.10, WALL_H * 0.88, 0.60)
+		sbm.material = lit
+		seam.mesh = sbm
+		seam.position = Vector3(sx * WALL_W * 0.44, 0.0, 0.0)
+		body.add_child(seam)
+	for i in 9:
+		var tooth := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		Build.props(tm, {
+			top_radius = 0.0, bottom_radius = 0.17, height = 0.52, radial_segments = 5, material = slab,
+		})
+		tooth.mesh = tm
+		tooth.position = Vector3((float(i) - 4.0) * (WALL_W / 9.0), WALL_H * 0.5 + 0.24, 0.0)
+		body.add_child(tooth)
+	get_tree().current_scene.add_child(body)
+	Sfx.play_3d(self, foot, "impact", 4.0, 0.45)
+	# slam up, hold, sink away
+	var up := foot + Vector3(0.0, WALL_H * 0.5 - 0.35, 0.0)
+	var tw := body.create_tween()
+	tw.tween_property(body, "position", up, 0.16).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(WALL_LIFE)
+	tw.tween_property(body, "position", body.position, 0.45).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_callback(body.queue_free)
+
+# ------------------------------------------------------------------ damage ---
+
+# What a hit does depends entirely on the stance, and each one sounds and looks
+# different so you learn it by shooting: a blue ring off the ward, a dull spark
+# while he walks or attacks, a big red burst when he is open.
+func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
+	if _dead:
+		return
+	var src: Node3D = attacker as Node3D
+	if src == null:
+		src = _player
+	var scene := get_tree().current_scene
+	var open := _state == "recover" or _state == "stagger" or (_state == "cleave" and _did)
+	if open:
+		amount *= OPEN_MULT
+		_flinch = 1.0
+		Fx.impact(scene, point, (point - global_position).normalized(), Color(1.0, 0.22, 0.08), 1.6)
+		Sfx.play_3d(self, point, "hit", 2.0, 0.6)
+	else:
+		match _state:
+			"kneel":
+				_woken = true
+			"guard":
+				if src != null:
+					var to := src.global_position - global_position
+					to.y = 0.0
+					if to.length() > 0.05 and (-global_transform.basis.z).dot(to.normalized()) > PARRY_ARC:
+						if _parry_cd <= 0.0:
+							_parry(amount, point, src)
+							return
+						amount *= BLOCK_SOAK      # a round that beats the parry still hits the plate
+						Fx.impact(scene, point, (global_position - point).normalized(), COL_GUARD, 0.7)
+						Sfx.play_3d(self, point, "impact", -2.0, 2.2)
+			"stalk":
+				_pressure += amount
+			"wind", "rush", "swing", "spin", "cleave", "leap", "rise":
+				amount *= COMMIT_MULT
+			"rally":
+				amount *= RALLY_MULT
+				Fx.impact(scene, point, (point - global_position).normalized(), COL_STIM, 0.6)
+	var head := is_head_point(point)
+	if head:
+		amount *= HEADSHOT
+		get_tree().call_group("game", "note_headshot")
+	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
+	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER
+	_hp -= amount
+	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
+	if not _rallied and _hp <= MAX_HP * 0.5:
+		_rally_due = true
+	if _hp <= 0.0:
+		_die()
+
+# Is a round landing here a headshot? Above his neck, wherever his head has
+# got to (it bows, hunches and kneels with him). Not while the ward is up: what
+# goes into the ward never reaches him.
+func is_head_point(point: Vector3) -> bool:
+	return not _dead and _state != "guard" and _head != null and point != Vector3.ZERO and point.y >= _head.global_position.y
+
+func _parry(amount: float, point: Vector3, src: Node3D) -> void:
+	_parry_cd = PARRY_CD
+	_ward_flash = 1.0
+	var from := global_position + Vector3(0.0, 1.3 * SIZE, 0.0)
+	var back := (src.global_position + Vector3(0.0, 1.0, 0.0)) - from
+	if back.length() < 0.2:
+		return
+	var p := Projectile.new()
+	get_tree().current_scene.add_child(p)
+	p.setup(from, back.normalized(), self,
+		clampf(amount * REFLECT_FRAC, REFLECT_MIN, REFLECT_MAX), REFLECT_SPEED,
+		PackedStringArray(["player"]), COL_GUARD)
+	Sfx.play_3d(self, point, "wyn_clang", 2.0, randf_range(0.95, 1.12))
+	Fx.impact(get_tree().current_scene, point, (from - point).normalized(), COL_GUARD, 1.4)
+
+# Down: on one knee on his blade, the vents blazing as the rig overloads, then
+# it goes, and what kneels there afterwards is cold armour, smoking.
+func _die() -> void:
+	_dead = true
+	if _leap_air:
+		global_position = _leap_to
+		_leap_air = false
+	if _marker != null:
+		_marker.queue_free()
+		_marker = null
+	_set_state("dying")
+	remove_from_group("bots")
+	_shape.set_deferred("disabled", true)
+	if _hitbox != null:
+		_hitbox.queue_free()             # (the dead stop no rounds)
+		_hitbox = null
+	velocity = Vector3.ZERO
+	get_tree().call_group("game", "flash_hitmarker", true)
+	Sfx.play_3d(self, global_position, "hit", 4.0, 0.5)
+	Sfx.play_3d(self, global_position, "wyn_slam", 2.0, 1.0)
+
+func _dying(delta: float) -> void:
+	if _in >= 0.75 and _in - delta < 0.75:
+		Sfx.play_3d(self, global_position, "wyn_charge", 4.0, 0.55)
+		Sfx.play_3d(self, global_position + Vector3(0.0, 1.4, 0.0), "pod_hiss", 0.0, 0.9)
+	if not _did and _in >= 2.0:
+		_did = true
+		var scene := get_tree().current_scene
+		var at := global_position + Vector3(0.0, 1.1, 0.0)
+		Fx.impact(scene, at, Vector3.UP, Color(1.0, 0.45, 0.12), 3.2)
+		Fx.impact(scene, at + Vector3(0.0, 0.3, 0.2), Vector3.BACK, Color(1.0, 0.25, 0.06), 2.0)
+		Sfx.play_3d(self, at, "explosion", 2.0, 0.8)
+		Sfx.play_2d(self, "wyn_braam", -1.0, 0.7)
+		if _player != null and is_instance_valid(_player) and _player.has_method("add_shake"):
+			_player.call("add_shake", clampf(0.3 - _player.global_position.distance_to(global_position) * 0.008, 0.05, 0.3))
+		get_tree().call_group("game", "stop_music")
+		get_tree().call_group("game", "boss_defeat_scene", "wynard", 1.5)   # (the story: what he says as he bleeds; before the kill is reported, so the cleared card waits for it)
+		get_tree().call_group("game", "on_boss_killed")
+	if _in > 12.0:
+		_steam.emitting = false
+		set_physics_process(false)
+
+# ---------------------------------------------------------------- animation --
+
+# Which way the blade points, as a basis for its pivot: -Z down the blade, and
+# `roll` turning the flat about it.
+static func _blade(d: Vector3, roll: float) -> Basis:
+	var n := d.normalized()
+	var b := Basis.looking_at(n, Vector3.UP if absf(n.y) < 0.9 else Vector3.FORWARD)
+	return b * Basis(Vector3(0.0, 0.0, 1.0), roll)
+
+# One pose per stance, eased into, and exaggerated on purpose. A pose is where
+# the lead hand holds the grip and which way the blade points (in his own
+# space, feet at the origin, facing -Z), whether the off hand is on the grip
+# too, and how the trunk hunches, sinks, twists and leans. The arms and legs
+# are laid by a two-bone solver to meet the hands and feet.
+func _animate(delta: float) -> void:
+	if _lean == null:
+		return
+	var col := COL_EMBER
+	var glow := 0.55 if _hot else 0.3
+	var guard := 0.0
+	var core := 0.0
+	var hand := Vector3(0.36, 1.02, -0.05)
+	var bdir := Vector3(0.30, -0.50, 0.81)
+	var roll := 1.4
+	var two := 0.0
+	var free_l := Vector3(-0.36, 1.0, 0.02)
+	var hunch := 0.14 if _hot else 0.08
+	var drop := 0.02
+	var lean := 0.0
+	var twist := 0.0
+	var stance := Vector2(0.15, 0.0)    # half the gap between the feet; the off foot forward by y
+	var kneel := 0.0
+	var tuck := 0.0
+	var look := true
+	var head_p := 0.0
+	var legs := 0.0
+	var k := 1.0 - exp(-9.0 * delta)
+	var sp := Vector2(velocity.x, velocity.z).length()
+	match _state:
+		"kneel":
+			hand = Vector3(0.02, 1.12, -0.52)
+			bdir = Vector3.DOWN
+			roll = 0.0
+			two = 1.0
+			hunch = 0.30
+			drop = 0.42
+			kneel = 1.0
+			look = false
+			head_p = -0.55
+			glow = 0.1
+		"rise":
+			var u := clampf(_in / RISE_TIME, 0.0, 1.0)
+			kneel = 1.0 - smoothstep(0.0, 0.5, u)
+			drop = 0.42 * kneel + 0.02
+			hunch = 0.28 * kneel + 0.04
+			look = u > 0.35
+			head_p = -0.55 * kneel
+			if u < 0.5:
+				hand = Vector3(0.02, 1.12 + 0.3 * (1.0 - kneel), -0.52)
+				bdir = Vector3.DOWN
+				roll = 0.0
+				two = 1.0
+				glow = 0.1
+			else:
+				# the salute: the blade up before his face, the edge lighting
+				hand = Vector3(0.05, 1.50, -0.36)
+				bdir = Vector3(0.0, 1.0, 0.1)
+				roll = 0.0
+				free_l = Vector3(-0.38, 1.02, 0.0)
+				col = COL_BLAZE
+				glow = lerpf(0.2, 1.0, smoothstep(0.5, 0.8, u))
+			k = 1.0 - exp(-5.0 * delta)
+		"stalk":
+			legs = clampf(sp / STALK_SPEED, 0.0, 1.0)
+			hand += Vector3(0.0, 0.0, sin(_gait) * 0.05 * legs)
+			free_l += Vector3(0.0, 0.0, -sin(_gait) * 0.12 * legs)
+		"guard":
+			col = COL_GUARD
+			glow = 1.0
+			guard = 1.0
+			hand = Vector3(0.24, 1.26, -0.28)
+			bdir = Vector3(-0.12, 0.96, -0.22)
+			roll = 0.0
+			free_l = Vector3(-0.14, 1.32, -0.60)    # the emitter thrust out ahead of him
+			hunch = -0.04
+			drop = 0.08
+			stance = Vector2(0.2, 0.18)
+		"wind":
+			var w := smoothstep(0.0, 1.0, clampf(_in / (HOT_WIND if _hot else WIND_TIME), 0.0, 1.0))
+			col = COL_EMBER.lerp(COL_BLAZE, w)
+			glow = lerpf(glow, 1.0, w)
+			hand = Vector3(0.30, 1.15, -0.25).lerp(Vector3(0.30, 1.62, 0.12), w)
+			bdir = Vector3(0.2, -0.2, -0.95).lerp(Vector3(0.25, 0.55, 0.80), w)
+			roll = 1.4
+			two = 1.0
+			hunch = -0.20 * w
+			drop = 0.12 * w
+			twist = 0.35 * w
+			stance = Vector2(0.18, 0.2)
+			k = 1.0 - exp(-18.0 * delta)
+		"rush":
+			col = COL_BLAZE
+			glow = 1.0
+			hand = Vector3(0.30, 1.55, 0.10)
+			bdir = Vector3(0.28, 0.5, 0.82)
+			roll = 1.4
+			two = 1.0
+			hunch = 0.25
+			lean = 0.22                     # thrown forward over the front foot
+			twist = 0.3
+			legs = 1.0
+		"swing":
+			col = COL_BLAZE
+			glow = 1.0
+			two = 1.0
+			stance = Vector2(0.18, 0.25)
+			var big := _overhead()
+			var raise := _raise_time()
+			# alternate sides so the cuts read as a combination
+			var side := 1.0 if _swing_n % 2 == 0 else -1.0
+			var r_hand := Vector3(side * 0.30, 1.72, 0.02) if not big else Vector3(0.04, 1.95, 0.12)
+			var r_dir := Vector3(side * 0.35, 0.72, 0.60) if not big else Vector3(0.0, 0.62, 0.78)
+			var e_hand := Vector3(-side * 0.22, 0.95, -0.48) if not big else Vector3(0.04, 0.85, -0.58)
+			var e_dir := Vector3(-side * 0.5, -0.55, -0.68) if not big else Vector3(0.0, -0.62, -0.78)
+			var s_hand := Vector3(0.30, 1.55, 0.10)
+			var s_dir := Vector3(0.28, 0.5, 0.82)
+			if _swing_n > 0:
+				s_hand = Vector3(side * 0.22, 0.95, -0.48)     # where the last cut ended
+				s_dir = Vector3(side * 0.5, -0.55, -0.68)
+			roll = side * 1.5 if not big else 1.5
+			if _swing_t < raise:
+				var r := smoothstep(0.0, 1.0, _swing_t / raise)
+				hand = s_hand.lerp(r_hand, r)
+				bdir = s_dir.lerp(r_dir, r)
+				hunch = lerpf(0.30, -0.18, r)
+				twist = side * 0.35 * r
+			elif _swing_t < raise + SWING_SLAM:
+				var s := (_swing_t - raise) / SWING_SLAM
+				hand = r_hand.lerp(e_hand, s)
+				bdir = r_dir.lerp(e_dir, s)
+				hunch = lerpf(-0.18, 0.34, s)
+				twist = lerpf(side * 0.35, -side * 0.4, s)
+			else:
+				hand = e_hand
+				bdir = e_dir
+				hunch = 0.34
+				drop = 0.08
+				twist = -side * 0.4
+			k = 1.0 - exp(-60.0 * delta)    # the cut is posed exactly, not eased
+		"recover":
+			col = COL_SPENT
+			glow = 0.05 + 0.05 * (0.5 + 0.5 * sin(_t * 3.2))   # a coal breathing
+			core = 1.0
+			hand = Vector3(0.10, 1.05, -0.45)
+			bdir = Vector3(0.05, -0.95, -0.25)
+			roll = 0.0
+			two = 1.0
+			hunch = 0.55
+			drop = 0.22
+			stance = Vector2(0.2, 0.15)
+		"stagger":
+			col = COL_SPENT
+			glow = 0.05
+			core = 1.0
+			var u := smoothstep(0.0, 0.8, _in)
+			hand = Vector3(0.42, 0.95, 0.05)
+			bdir = Vector3(0.35, -0.9, -0.2)
+			roll = 0.0
+			free_l = Vector3(-0.22, 1.55, -0.30).lerp(Vector3(-0.38, 0.98, 0.0), u)
+			hunch = lerpf(-0.3, 0.42, u)
+			lean = -0.12 * (1.0 - u)
+			drop = 0.18 * u
+			look = false
+			head_p = lerpf(0.4, -0.45, u)
+			stance = Vector2(0.22, -0.15)
+		"spin":
+			col = COL_BLAZE
+			if _in < SPIN_TELL:
+				var w := _in / SPIN_TELL
+				glow = lerpf(glow, 1.0, w)
+				hand = Vector3(-0.30, 1.05, 0.22)
+				bdir = Vector3(-0.55, -0.35, 0.75)
+				roll = -1.5
+				two = 1.0
+				twist = 0.8
+				drop = 0.15
+				hunch = 0.2
+				k = 1.0 - exp(-14.0 * delta)
+			elif _in < SPIN_TELL + SPIN_TIME:
+				glow = 1.0
+				hand = Vector3(0.55, 1.2, -0.25)
+				bdir = Vector3(0.95, 0.05, -0.3)
+				roll = -1.5
+				two = 1.0
+				twist = -0.4
+				drop = 0.1
+				k = 1.0 - exp(-30.0 * delta)
+			else:
+				hand = Vector3(0.35, 1.0, -0.3)
+				bdir = Vector3(0.6, -0.6, -0.5)
+				roll = 1.4
+				hunch = 0.2
+			stance = Vector2(0.22, 0.1)
+		"cleave":
+			if not _did:
+				var w := smoothstep(0.0, 1.0, clampf(_in / (HOT_CLEAVE_TELL if _hot else CLEAVE_TELL), 0.0, 1.0))
+				col = COL_EMBER.lerp(COL_BLAZE, w)
+				glow = lerpf(glow, 1.0, w)
+				hand = Vector3(0.20, 1.2, -0.2).lerp(Vector3(0.04, 2.0, -0.02), w)
+				bdir = Vector3(0.3, 0.3, -0.9).lerp(Vector3(0.0, 0.97, 0.24), w)
+				roll = 1.5
+				two = 1.0
+				hunch = -0.15 * w
+				drop = 0.06
+				k = 1.0 - exp(-14.0 * delta)
+			else:
+				col = COL_SPENT
+				glow = 0.15
+				core = 1.0
+				hand = Vector3(0.04, 0.82, -0.62)
+				bdir = Vector3(0.0, -0.62, -0.78)
+				roll = 1.5
+				two = 1.0
+				hunch = 0.5
+				drop = 0.2
+				k = 1.0 - exp(-40.0 * delta)
+			stance = Vector2(0.2, 0.25)
+		"leap":
+			col = COL_BLAZE
+			glow = 1.0
+			two = 1.0
+			roll = 1.5
+			if not _leap_air:
+				hand = Vector3(0.32, 1.0, 0.22)
+				bdir = Vector3(0.3, -0.3, 0.9)
+				drop = 0.30
+				hunch = 0.35
+				stance = Vector2(0.2, 0.1)
+			else:
+				hand = Vector3(0.04, 1.95, 0.1)
+				bdir = Vector3(0.0, 0.62, 0.78)
+				hunch = -0.1
+				tuck = 1.0
+		"rally":
+			col = COL_STIM if _did else COL_SPENT
+			glow = 1.0 if _did else 0.2
+			hand = Vector3(0.15, 1.1, -0.45)
+			bdir = Vector3(0.05, -0.95, -0.25)
+			roll = 0.0
+			if _in < 0.8:
+				free_l = Vector3(-0.10, 1.72, 0.10)    # the stim, into his neck
+				hunch = 0.3
+				drop = 0.12
+			else:
+				free_l = Vector3(-0.5, 1.45, -0.15)    # flung out in the roar
+				hunch = -0.25
+				look = false
+				head_p = 0.4
+			stance = Vector2(0.24, 0.12)
+		"dying":
+			var u := smoothstep(0.0, 0.7, _in)
+			hand = Vector3(0.02, 1.08, -0.5)
+			bdir = Vector3.DOWN
+			roll = 0.0
+			two = 1.0
+			kneel = u
+			drop = 0.42 * u
+			look = false
+			head_p = -0.3 - 0.4 * smoothstep(2.0, 3.5, _in)
+			hunch = 0.3 + 0.25 * smoothstep(2.0, 3.5, _in)
+			if not _did:
+				col = COL_CORE
+				glow = 0.2
+				core = 0.6 + 1.0 * smoothstep(0.7, 2.0, _in)
+			else:
+				glow = 0.0
+				core = 0.0
+			k = 1.0 - exp(-6.0 * delta)
+	# a hit while he is open jolts him
+	_flinch = maxf(0.0, _flinch - delta * 5.0)
+
+	# ---- glow: one colour language across the visor, the edge, the vents ----
+	_col = _col.lerp(col, 1.0 - exp(-10.0 * delta))
+	_glow_k = lerpf(_glow_k, glow, 1.0 - exp(-10.0 * delta))
+	_guard_k = lerpf(_guard_k, guard, 1.0 - exp(-12.0 * delta))
+	_core_k = lerpf(_core_k, core, 1.0 - exp(-(14.0 if core > _core_k else 3.0) * delta))
+	var vein := 1.0 if _hot and not (_dead and _did) else 0.0
+	_vein_k = lerpf(_vein_k, vein, 1.0 - exp(-3.0 * delta))
+	var dark := _dead and _did
+	_visor.emission = _col
+	_visor.albedo_color = _col if not dark else Color(0.05, 0.03, 0.03)
+	_visor.emission_energy_multiplier = (0.8 + _glow_k * 6.5) if not dark else 0.0
+	_edge.emission = _col
+	_edge.albedo_color = _col if not dark else Color(0.1, 0.1, 0.1)
+	_edge.emission_energy_multiplier = (0.4 + _glow_k * 7.5) if not dark else 0.0
+	_edge_light.light_color = _col
+	_edge_light.light_energy = _glow_k * 4.5 if not dark else 0.0
+	var pulse := 0.5 + 0.5 * sin(_t * 5.5)
+	_heat.emission_energy_multiplier = _core_k * (5.0 + 4.0 * pulse)
+	_core_light.light_energy = _core_k * (0.9 + 0.6 * pulse)
+	for i in _flaps.size():
+		_flaps[i].rotation.x = _core_k * (1.15 if i < 2 else -1.1)
+	_veins.emission_energy_multiplier = _vein_k * (2.5 + 1.5 * sin(_t * 7.0 + 1.0))
+	_fluid.emission = COL_FLUID.lerp(COL_CORE, _vein_k)
+	_fluid.albedo_color = _fluid.emission
+	_fluid.emission_energy_multiplier = 0.0 if dark else 1.2 + 0.6 * (0.5 + 0.5 * sin(_t * (2.0 + 4.0 * _vein_k)))
+	_emitter.emission_energy_multiplier = 0.3 + _guard_k * 5.0 + _ward_flash * 4.0
+	_ward_flash = maxf(0.0, _ward_flash - delta * 5.0)
+	var wa := _guard_k * 0.09 + _ward_flash * 0.6
+	_ward.visible = wa > 0.01
+	_ward_mat.albedo_color = Color(COL_GUARD.r, COL_GUARD.g, COL_GUARD.b, wa)
+	_ward.scale = Vector3.ONE * (0.9 + 0.1 * _guard_k + _ward_flash * 0.08)
+	_sparks.emitting = _state == "stalk" and sp > 0.8
+	_steam.emitting = _core_k > 0.4 or (dark and _in < 12.0)
+	_embers.emitting = _hot and not _dead
+
+	# ---- the trunk ----
+	_sw_pos = _sw_pos.lerp(hand, k)
+	_sw_q = _sw_q.slerp(Quaternion(_blade(bdir, roll)), k)
+	_sword.transform = Transform3D(Basis(_sw_q), _sw_pos)
+	_two_k = lerpf(_two_k, two, k)
+	_free_l = _free_l.lerp(free_l, k)
+	_hunch = lerpf(_hunch, hunch + _flinch * 0.12, k)
+	_drop = lerpf(_drop, drop, k)
+	_lean_a = lerpf(_lean_a, lean, k)
+	_twist = lerpf(_twist, twist, k)
+	_kneel_k = lerpf(_kneel_k, kneel, k)
+	_tuck = lerpf(_tuck, tuck, k)
+	_stance = _stance.lerp(stance, k)
+	var walk := Vector3(velocity.x, 0.0, velocity.z) * global_transform.basis   # in his own space
+	var spd := walk.length()
+	var prev := _gait
+	if legs > 0.01:
+		_gait += minf(spd / 0.62 * PI, 15.0) * delta
+	if legs > 0.05 and int(prev / PI) != int(_gait / PI):
+		Sfx.play_3d(self, global_position, "wyn_step", 2.0 if _state == "stalk" else -2.0, randf_range(0.92, 1.05))
+	var bob := absf(cos(_gait)) * 0.03 * legs
+	_torso.position = Vector3(0.0, HIP_Y - _drop + bob, 0.0)
+	_torso.rotation = Vector3(-_hunch, _twist, sin(_gait) * 0.04 * legs)
+	_lean.rotation.x = -_lean_a
+
+	# ---- the head: on you, unless he is bowed, reeling or roaring ----
+	var hy := 0.0
+	var hp := head_p
+	if look and _player != null and is_instance_valid(_player):
+		var eye := _torso.global_transform * Vector3(0.0, 1.0, 0.0)
+		var to := _torso.global_transform.basis.inverse() * (_player.global_position + Vector3(0.0, 1.5, 0.0) - eye)
+		hy = clampf(atan2(-to.x, -to.z), -0.75, 0.75)
+		hp = clampf(atan2(to.y, Vector2(to.x, to.z).length()), -0.5, 0.45)
+	_head_rot = _head_rot.lerp(Vector2(hp, hy), 1.0 - exp(-6.0 * delta))
+	_head.rotation = Vector3(_head_rot.x, _head_rot.y, 0.0)
+
+	# ---- the coat: flung back by speed, swaying with the walk ----
+	_coat_x = lerpf(_coat_x, -clampf(spd * 0.05, 0.0, 0.7) - 0.04 * sin(_t * 1.7) - 0.06 * legs * absf(sin(_gait)), 1.0 - exp(-5.0 * delta))
+	_coat.rotation.x = _coat_x
+
+	# ---- the arms: the lead hand on the grip, the off hand on it below or free ----
+	var tinv := _torso.transform.affine_inverse()
+	var grip2 := _sword.transform * Vector3(0.0, 0.0, GRIP2)
+	var targets := [_sword.transform.origin, _free_l.lerp(grip2, _two_k)]
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var sh := Vector3(SHOULDER.x * sx, SHOULDER.y, SHOULDER.z)
+		var r: Array = Bot._two_bone(sh, tinv * (targets[side] as Vector3), UARM, FARM, Vector3(sx * 0.9, -0.5, 0.7), false)
+		_uarm[side].transform = Transform3D(r[0] as Basis, sh)
+		_farm[side].transform = Transform3D(r[1] as Basis, r[2] as Vector3)
+
+	# ---- the legs: feet planted under him, stepping with the walk; on one
+	# knee the right foot goes back on its toes ----
+	var mdir := walk / spd if spd > 0.1 else Vector3(0.0, 0.0, -1.0)
+	var stride := (0.42 if _state == "rush" else 0.26 * clampf(spd / STALK_SPEED, 1.0, 1.7)) * legs
+	for side in 2:
+		var sx := 1.0 if side == 0 else -1.0
+		var ph := _gait + (0.0 if side == 0 else PI)
+		var stand := Vector3(sx * _stance.x, ANKLE_Y, _stance.y * (0.6 if side == 0 else -1.0))
+		var knelt := Vector3(0.15, ANKLE_Y + 0.03, 0.48) if side == 0 else Vector3(-0.17, ANKLE_Y, -0.30)
+		var ft := stand.lerp(knelt, _kneel_k)
+		ft += mdir * (sin(ph) * stride) + Vector3(0.0, maxf(0.0, cos(ph)) * 0.12 * legs, 0.0)
+		ft += Vector3(0.0, 0.35, 0.2) * _tuck
+		var hip := Vector3(sx * 0.12, _torso.position.y - 0.05, 0.0)
+		var r: Array = Bot._two_bone(hip, ft, THIGH, SHIN, Vector3(0.0, 0.0, -1.0), true)
+		_thigh[side].transform = Transform3D(r[0] as Basis, hip)
+		_shin[side].transform = Transform3D(r[1] as Basis, r[2] as Vector3)
+		_foot[side].transform = Transform3D(Basis(Vector3.RIGHT, (1.0 if side == 0 else 0.0) * _kneel_k), ft)
+
+# A fissure of fire run along the floor from where his blade went in: a glowing
+# split, and rock bursting up behind its front. It burns whoever it passes under
+# who is not off the ground, once. It stops at a wall or a ledge.
+class Fissure extends Node3D:
+	const SEG := 1.0
+	var origin := Vector3.ZERO
+	var dir := Vector3.FORWARD
+	var y := 0.0
+	var player: Node3D
+	var boss: Node3D
+	var speed := 21.0
+	var length := 38.0
+	var dmg := 20.0
+	var half := 1.2
+	var _run := 0.0
+	var _front := 0.0
+	var _n := 0
+	var _hit := false
+	var _done := false
+	var _fade := 1.4
+	var _crack: BoxMesh
+	var _crack_mat: StandardMaterial3D
+	var _spike: CylinderMesh
+
+	func _ready() -> void:
+		_crack_mat = Build.mat({
+			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
+			emission = Color(1.0, 0.4, 0.1), emission_energy_multiplier = 3.2,
+			albedo_color = Color(1.0, 0.45, 0.12),
+		})
+		_crack = BoxMesh.new()
+		_crack.size = Vector3(0.3, 0.04, 1.15)
+		_crack.material = _crack_mat
+		var rock := Build.mat({
+			albedo_color = Color(0.09, 0.08, 0.075), roughness = 0.9, emission_enabled = true,
+			emission = Color(0.9, 0.25, 0.05), emission_energy_multiplier = 0.6,
+		})
+		_spike = CylinderMesh.new()
+		Build.props(_spike, {
+			top_radius = 0.0, bottom_radius = 0.24, height = 1.3, radial_segments = 5, material = rock,
+		})
+
+	func _physics_process(delta: float) -> void:
+		if _done:
+			_fade -= delta
+			_crack_mat.emission_energy_multiplier = maxf(0.0, _fade) * 2.3
+			if _fade <= 0.0:
+				queue_free()
+			return
+		_run += speed * delta
+		while not _done and _front + SEG <= _run:
+			_front += SEG
+			_segment()
+		if _front >= length:
+			_done = true
+
+	func _segment() -> void:
+		var space := get_world_3d().direct_space_state
+		var ex: Array[RID] = []
+		for n: Node in [player, boss]:
+			if n is CollisionObject3D and is_instance_valid(n):
+				ex.append((n as CollisionObject3D).get_rid())
+		var p := origin + dir * _front
+		var last := origin + dir * (_front - SEG)
+		var wall := PhysicsRayQueryParameters3D.create(Vector3(last.x, y + 0.5, last.z), Vector3(p.x, y + 0.5, p.z))
+		wall.exclude = ex
+		if not space.intersect_ray(wall).is_empty():
+			_done = true
+			return
+		var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, y + 1.2, p.z), Vector3(p.x, y - 2.5, p.z))
+		q.exclude = ex
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			_done = true               # off a ledge
+			return
+		y = (h.position as Vector3).y
+		var at := Vector3(p.x, y, p.z)
+		var c := MeshInstance3D.new()
+		c.mesh = _crack
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(c)
+		c.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP).rotated(Vector3.UP, randf_range(-0.2, 0.2)), at + Vector3(0.0, 0.02, 0.0))
+		c.scale = Vector3(randf_range(0.7, 1.3), 1.0, 1.0)
+		# rock punching up behind the front, and sinking back
+		var side := 1.0 if _n % 2 == 0 else -1.0
+		var piv := Node3D.new()
+		add_child(piv)
+		var right := dir.cross(Vector3.UP)
+		piv.global_position = at + right * side * randf_range(0.15, 0.4)
+		piv.rotation = Vector3(randf_range(-0.25, 0.25), randf() * TAU, side * randf_range(0.15, 0.35))
+		var s := MeshInstance3D.new()
+		s.mesh = _spike
+		s.position.y = 0.6
+		piv.add_child(s)
+		piv.scale = Vector3(1.0, 0.05, 1.0) * randf_range(0.7, 1.15)
+		var sc := piv.scale.x
+		var tw := piv.create_tween()
+		tw.tween_property(piv, "scale", Vector3(sc, sc, sc), 0.07).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(0.3)
+		tw.tween_property(piv, "scale", Vector3(sc, 0.02, sc), 0.5).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_callback(piv.queue_free)
+		if _n % 2 == 0:
+			Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.36, 0.3, 0.26), 1.1, false, false)
+		if _n % 4 == 0:
+			Sfx.play_3d(self, at, "wyn_quake", -6.0, randf_range(0.9, 1.15))
+		_n += 1
+		if not _hit and player != null and is_instance_valid(player):
+			var off := player.global_position - at
+			if Vector2(off.x, off.z).length() < half and off.y < 1.2:   # (a full jump clears it, a hop does not)
+				_hit = true
+				player.call("take_damage", dmg, at, boss if is_instance_valid(boss) else null)
+				if player.has_method("launch"):
+					player.call("launch", Vector3(dir.x * 2.0, 6.0, dir.z * 2.0))
+
+# His hitbox: the whole of him, on a layer rays find and nothing walks into,
+# over the narrower capsule he walks on. What a round or a blade does to it is
+# done to him, by whoever did it (his ward turns on where it came from).
+class Hitbox extends StaticBody3D:
+	var body: Node
+	var _dead: bool:
+		get:
+			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
+
+	func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
+		if body != null and is_instance_valid(body):
+			body.take_damage(amount, point, attacker)
+
+	func is_head_point(point: Vector3) -> bool:
+		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
+
+	func melee_struck() -> void:
+		if body != null and is_instance_valid(body) and body.has_method("melee_struck"):
+			body.melee_struck()

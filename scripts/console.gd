@@ -1,0 +1,149 @@
+extends CanvasLayer
+# The debug console: ~ (the key under ESC) drops it down from the top of the
+# screen in any map or up in the pod, and everything stops under it (the tree
+# is paused) while you type; ~ again, or ESC, puts it away. ENTER runs what is
+# typed:
+#
+#   noclip 1/0      you fly where you look, through anything (player.gd _fly)
+#   wallhacks 1/0   your rounds go through anything to the enemy (Main.shot_ray)
+#   help            the list
+#
+# A bare `noclip` or `wallhacks` flips it. Both are statics on main.gd, so they
+# hold from map to map until the game is shut. main.gd adds one of these to
+# every level but the title screen.
+
+const Main = preload("res://scripts/main.gd")
+const Hud = preload("res://scripts/hud.gd")
+const Build = preload("res://scripts/build.gd")
+
+const COMMANDS := {
+	"noclip": "noclip 1/0     fly, through anything (WASD where you look, JUMP up, CROUCH down, SPRINT faster)",
+	"wallhacks": "wallhacks 1/0  your rounds pass through anything to hit the enemy",
+	"help": "help           this list",
+}
+const KEEP := 9                     # lines of the log shown
+
+static var _log: Array[String] = []   # (kept across maps, as the switches are)
+
+var _panel: PanelContainer
+var _out: Label
+var _line: LineEdit
+var _open := false
+var _was_paused := false
+var _was_mouse := Input.MOUSE_MODE_CAPTURED
+
+func _ready() -> void:
+	layer = 140                      # over the pause menu's 130
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_panel = PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	Build.props(sb, {
+		bg_color = Color(0.02, 0.025, 0.035, 0.9), border_width_bottom = 2,
+		border_color = Color(0.56, 0.95, 0.66, 0.6), content_margin_left = 22.0, content_margin_right = 22.0,
+		content_margin_top = 14.0, content_margin_bottom = 14.0,
+	})
+	_panel.add_theme_stylebox_override("panel", sb)
+	_panel.anchor_right = 1.0
+	_panel.offset_bottom = 300.0
+	_panel.visible = false
+	add_child(_panel)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	_panel.add_child(vb)
+	_out = Hud.label("", 15, Hud.DIM, Hud.caption(1))
+	_out.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_out.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_out.clip_text = true
+	vb.add_child(_out)
+	_line = LineEdit.new()
+	Hud.style(_line, 18, Hud.INK, Hud.caption(1))
+	_line.placeholder_text = "type a command  ·  help  ·  ~ or ESC to close"
+	_line.caret_blink = true
+	_line.context_menu_enabled = false
+	_line.text_submitted.connect(_run)
+	vb.add_child(_line)
+	_show_log()
+
+func _input(e: InputEvent) -> void:
+	var k := e as InputEventKey
+	if k == null or not k.pressed or k.echo:
+		return
+	if k.physical_keycode == KEY_QUOTELEFT or k.keycode == KEY_QUOTELEFT or k.unicode == 96 or k.unicode == 126:
+		get_viewport().set_input_as_handled()     # (and the ` never lands in the line)
+		if _open:
+			_close()
+		else:
+			_show()
+	elif _open and k.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()     # (not the pause menu as well)
+		_close()
+
+func _show() -> void:
+	var game := get_tree().get_first_node_in_group("game")
+	if game != null and game.get("_ending"):
+		return
+	_open = true
+	add_to_group("pause_menu")       # a cutscene holds still under it, as under the pause menu
+	_was_paused = get_tree().paused
+	_was_mouse = Input.mouse_mode
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_panel.visible = true
+	_line.clear()
+	_line.grab_focus()
+
+func _close() -> void:
+	_open = false
+	remove_from_group("pause_menu")
+	_line.release_focus()
+	_panel.visible = false
+	# the game back a moment on, so the key that shut it is not read as well
+	var tree := get_tree()
+	var was := _was_paused
+	var mouse := _was_mouse
+	tree.create_timer(0.06, true).timeout.connect(func() -> void:
+		if tree.get_first_node_in_group("pause_menu") == null:
+			tree.paused = was
+		Input.mouse_mode = mouse)
+
+func _run(text: String) -> void:
+	_line.clear()
+	var words := text.strip_edges().to_lower().split(" ", false)
+	if words.is_empty():
+		return
+	_say("> " + text.strip_edges())
+	var cmd := words[0]
+	var arg := words[1] if words.size() > 1 else ""
+	match cmd:
+		"noclip", "wallhacks":
+			var cur: bool = Main._noclip if cmd == "noclip" else Main._wallhack
+			var on := not cur
+			if arg == "1" or arg == "on":
+				on = true
+			elif arg == "0" or arg == "off":
+				on = false
+			elif arg != "":
+				_say("  %s takes 1 or 0" % cmd)
+				return
+			if cmd == "noclip":
+				Main._noclip = on
+				var p := get_tree().get_first_node_in_group("player")
+				if p != null and not on:
+					p.set("velocity", Vector3.ZERO)   # (dropped where you hang: you fall from there)
+			else:
+				Main._wallhack = on
+			_say("  %s %s" % [cmd, "ON" if on else "OFF"])
+		"help":
+			for c: String in COMMANDS:
+				_say("  " + str(COMMANDS[c]))
+		_:
+			_say("  unknown command: %s  (help lists them)" % cmd)
+
+func _say(s: String) -> void:
+	_log.append(s)
+	while _log.size() > 40:
+		_log.pop_front()
+	_show_log()
+
+func _show_log() -> void:
+	_out.text = "\n".join(_log.slice(maxi(0, _log.size() - KEEP)))
