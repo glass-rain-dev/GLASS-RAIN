@@ -90,6 +90,28 @@ static var _dbg_storm := -1     # debug: the storm forced to this state (-1: by 
 # to the state its own look was made in (STORM_MAPS: the Stronghold and the
 # catacombs' drowned yard were made in the rain).
 static var _storm := 0           # bosses beaten this run, the storm's stage (0..4)
+# The typhoon (the Cathedral's 2026-11-29, the Catacombs' 2026-12-01, both
+# asked for): the same map, breached and flooded by the gale. In the story it
+# is what a map in TYPHOON_MAPS is once the Behemoth is down (TYPHOON_ODDS of
+# the time); everything it changes is under `if _typhoon` in that map's own
+# builders and its own typhoon function (`_cathedral_typhoon`,
+# `_catacombs_typhoon`), so whatever is done to the map is done to both.
+static var _typhoon := false
+const TYPHOON_ODDS := 1.0
+const TYPHOON_MAPS := [9, 1, 2]
+static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
+static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
+
+# Whether a foot at p is in the flood.
+static func wet_at(p: Vector3) -> bool:
+	if p.y >= _flood_y + 0.15:
+		return false
+	if _flood_rects.is_empty():
+		return true
+	for r: Rect2 in _flood_rects:
+		if r.has_point(Vector2(p.x, p.z)):
+			return true
+	return false
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
@@ -102,6 +124,8 @@ var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the st
 static func storm_state(level: int) -> int:
 	if not STORM_MAPS.has(level):
 		return -1
+	if _typhoon and level in TYPHOON_MAPS:
+		return 4                     # (a typhoon: the gale at its worst, whatever the run's storm)
 	return storm_level()
 
 # The run's storm, wherever you are (the Penthouse's glass shows it: _pent_weather).
@@ -571,6 +595,12 @@ func _ready() -> void:
 	_wind_drift = Vector3.ZERO
 	_storm_sight = 9999.0
 	flights.clear()
+	if OS.get_environment("TYPHOON") != "":
+		_typhoon = OS.get_environment("TYPHOON") == "1"   # (the probes: a map as its typhoon, or not)
+	if not _level in TYPHOON_MAPS:
+		_typhoon = false
+	_flood_y = -INF
+	_flood_rects = []
 	match _level:
 		0:
 			_build_fort_level()
@@ -626,8 +656,9 @@ func _add_storm() -> void:
 	w.set("state", st)
 	w.set("base", int(STORM_MAPS[_level]))
 	w.set("snow", _level == 4)
-	w.set("yard", _level == 1 or _level == 9)
-	if _level == 9:
+	w.set("yard", (_level == 1 or _level == 9) and not _typhoon)   # (a typhoon is breached: the storm is in it, as on an open map)
+	w.set("warren", _level == 1 and _typhoon)                    # (...but the Catacombs' is a warren with four holes in it: weather.gd keeps the rest of the storm out)
+	if _level == 9 and not _typhoon:
 		# the Cathedral: the storm is the garth's, outside the offices' window, and no more than a sound through the wall anywhere else
 		w.set("yard_at", CATH_GARTH)
 		w.set("yard_ext", CATH_GARTH_EXT)
@@ -849,6 +880,11 @@ func _glows(gi: GeometryInstance3D, shaders: Dictionary) -> bool:
 # A fire brazier: iron bowl on legs with a warm emissive flame, point light and
 # rising embers. Pure atmosphere — no collision.
 func _brazier(pos: Vector3, sc := 1.0) -> void:
+	var cold := false
+	if _typhoon and _level == 1:
+		if _ct_pit_at(pos):
+			return                                   # (the Catacombs' typhoon: under a sinkhole's heap)
+		cold = _ty_hash(pos) < CT_DARK               # (...or put out: the bowl and its legs, no fire)
 	var bowl := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
 	Build.props(bm, {top_radius = 0.55 * sc, bottom_radius = 0.28 * sc, height = 0.42 * sc, material = _mat_metal})
@@ -865,6 +901,8 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 			rotation = Vector3(deg_to_rad(sin(ang) * 12.0), 0.0, deg_to_rad(-cos(ang) * 12.0)),
 		})
 		add_child(leg)
+	if cold:
+		return
 	var fmat := StandardMaterial3D.new()
 	Build.props(fmat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
@@ -893,11 +931,14 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 
 # A flat emissive neon panel with a matching glow light — rooftop signage.
 func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
+	var dark := _typhoon and _level == 2 and _ty_hash(pos) < RT_DARK   # (the Rooftops' typhoon: the power gone)
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
 		emission_energy_multiplier = 2.6, albedo_color = col,
 	})
+	if dark:
+		Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false, albedo_color = col.darkened(0.75)})
 	var m := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -906,7 +947,8 @@ func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
 	m.position = pos
 	m.rotation.y = rot_y
 	add_child(m)
-	_omni(pos + Vector3(sin(rot_y) * 1.5, 0.0, cos(rot_y) * 1.5), col, 11.0, 1.7)
+	if not dark:
+		_omni(pos + Vector3(sin(rot_y) * 1.5, 0.0, cos(rot_y) * 1.5), col, 11.0, 1.7)
 
 # =============================== SHARED BUILD KIT ===============================
 # What every map's builder uses: input (_setup_input), the material set
@@ -2955,6 +2997,7 @@ func _goto_random_map() -> void:
 		pick = int(OS.get_environment("MAP_FORCE"))   # debug: the next map is this one (like BOSS_FORCE)
 	_last_map = pick
 	_level = pick
+	_typhoon = pick in TYPHOON_MAPS and _story and _storm >= 3 and randf() < TYPHOON_ODDS   # (the Behemoth down: the gale has the Cathedral, the Catacombs and the Rooftops)
 	# deferred: entering via the shop portal is a physics callback — a synchronous
 	# reload would tear down every collision body mid-flush
 	get_tree().reload_current_scene.call_deferred()
@@ -2983,6 +3026,10 @@ func _map_pool() -> Array:
 	return pool
 
 # The boss the story fixes for this stage ("" when it leaves it to chance).
+# The map's name as the HUD and the cards give it (a typhoon named so).
+func _map_title() -> String:
+	return str(MAP_NAMES.get(_level, "")) + (" - TYPHOON" if _typhoon else "")
+
 func _story_boss() -> String:
 	if not _story or _dbg_boss != "auto":
 		return ""
@@ -3340,7 +3387,7 @@ func _level_complete() -> void:
 
 # The map is clear: the card, then the pod down (or, with no pod, the shop).
 func _cleared_card() -> void:
-	_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "THE STORM WORSENS" if _storm_rose else "%s  ·  %s" % [wave_text(_stage + 1), str(MAP_NAMES.get(_level, ""))])
+	_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "THE STORM WORSENS" if _storm_rose else "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
 	if POD_SITES.has(_level):
 		get_tree().create_timer(1.6, false).timeout.connect(_drop_pod)
 	else:
@@ -3560,16 +3607,20 @@ func _exit_lane(space: PhysicsDirectSpaceState3D, ex: Array[RID], at: Vector3, f
 # looks whole until the pod comes through it and that node is blown away.
 var _holes: Array = []               # {"rect": Rect2, "y": float, "node": Node3D, "kit": FortKit}
 
-func _hole_begin(rect: Rect2, y: float) -> void:
+func _hole_begin(rect: Rect2, y: float, gone := false) -> void:
 	var node := Node3D.new()
 	node.name = "PodHole"
 	_navregion.add_child(node)
-	_holes.append({"rect": rect, "y": y, "node": node, "kit": FortKit.new(node), "open": true})
+	_holes.append({"rect": rect, "y": y, "node": node, "kit": FortKit.new(node), "open": true, "gone": gone})   # (gone: a breach, nothing left in it: the Cathedral's typhoon)
 
 # The map is built: the holes' merged pieces are made, and no more cutting.
 func _hole_end() -> void:
 	for h in _holes:
 		if h["open"]:
+			if bool(h.get("gone", false)):
+				h["open"] = false
+				(h["node"] as Node).queue_free()
+				continue
 			h["kit"].commit(h["node"])
 			h["open"] = false
 
@@ -3673,7 +3724,7 @@ func _hole_box(size: Vector3, xf: Transform3D, mat: Material, collide: bool, bev
 # there), or -1 if the site has no hole over it.
 func _hole_top(at: Vector3) -> float:
 	for h in _holes:
-		if (h["rect"] as Rect2).has_point(Vector2(at.x, at.z)):
+		if (h["rect"] as Rect2).has_point(Vector2(at.x, at.z)) and not bool(h.get("gone", false)):
 			return float(h["y"])
 	return -1.0
 
@@ -4228,7 +4279,8 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(grid)
-	var lvl := _dbg_option(FIGHT_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m])), maxi(FIGHT_MAPS.find(int(_dbg["level"])), 0))
+	var lvl := _dbg_option(FIGHT_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m])) + TYPHOON_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m]) + " - TYPHOON"),   # (last, the typhoons)
+		FIGHT_MAPS.size() + maxi(TYPHOON_MAPS.find(int(_dbg["level"])), 0) if bool(_dbg.get("typhoon", false)) else maxi(FIGHT_MAPS.find(int(_dbg["level"])), 0))
 	var bsel := 0
 	for i in BOSS_CHOICES.size():
 		if BOSS_CHOICES[i][1] == str(_dbg["boss"]):
@@ -4523,7 +4575,9 @@ func _dbg_budget() -> void:
 	l.add_theme_color_override("font_color", DBG_OVER if used > have else (DBG_INK if used == have else DBG_DIM))
 
 func _debug_deploy() -> void:
-	var level: int = FIGHT_MAPS[(_dbg_ui["level"] as OptionButton).selected]
+	var lsel := (_dbg_ui["level"] as OptionButton).selected
+	var level: int = TYPHOON_MAPS[lsel - FIGHT_MAPS.size()] if lsel >= FIGHT_MAPS.size() else FIGHT_MAPS[lsel]
+	_typhoon = lsel >= FIGHT_MAPS.size()           # (the list's last entries: the typhoons)
 	var boss: String = BOSS_CHOICES[(_dbg_ui["boss"] as OptionButton).selected][1]
 	var round_n := int((_dbg_ui["round"] as HSlider).value)
 	var weapons := []
@@ -4549,7 +4603,8 @@ func _debug_deploy() -> void:
 	_story = true
 	_dbg_cutscenes = (_dbg_ui["cutscenes"] as CheckBox).button_pressed
 	_dbg_storm = (_dbg_ui["storm"] as OptionButton).selected - 1
-	_dbg = {"level": level, "boss": boss, "round": round_n, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm}
+	_dbg = {"level": level, "boss": boss, "round": round_n, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
+	_storm = mini(4, (round_n - 1) / 5)          # (the bosses a run has beaten by this round: the storm's stage, and whether a typhoon can come up; it was whatever the last run left)
 	_debug_run = true
 	_run_time = 0.0
 	_boss_log = []
@@ -5135,16 +5190,17 @@ func _build_roof_level() -> void:
 	_add_box(Vector3(0.3, 1.1, 13.5), Vector3(24.85, 14.55, 13.25), brick)    # E rail, north of it
 	_add_box(Vector3(0.3, 1.1, 30.0), Vector3(-4.85, 14.55, 5.0), brick)     # W rail
 	# plank bridges within each tier
-	_roof_bridge(Vector3(-21.5, 14.0, -45.0), 19.0, true)   # A-B
-	_roof_bridge(Vector3(23.0, 14.0, -45.0), 22.0, true)    # B-C
-	_roof_bridge(Vector3(-15.0, 18.0, 14.0), 32.0, true)    # D-E upper (lands on the cabin roof)
-	_roof_bridge(Vector3(10.0, 14.0, -21.0), 24.0, false)   # B-E base
-	_roof_bridge(Vector3(-11.0, 11.0, 50.0), 14.0, true)    # G-H
-	_roof_bridge(Vector3(24.0, 11.0, 48.0), 20.0, true)     # H-F
+	# (the typhoon: A-B, B-C, D-E upper and G-H washed out, the rest each a rail torn: _rt_washed)
+	_roof_bridge(Vector3(-21.5, 14.0, -45.0), 19.0, true, _typhoon)   # A-B
+	_roof_bridge(Vector3(23.0, 14.0, -45.0), 22.0, true, _typhoon)    # B-C
+	_roof_bridge(Vector3(-15.0, 18.0, 14.0), 32.0, true, _typhoon)    # D-E upper (lands on the cabin roof)
+	_roof_bridge(Vector3(10.0, 14.0, -21.0), 24.0, false, false, _typhoon)   # B-E base
+	_roof_bridge(Vector3(-11.0, 11.0, 50.0), 14.0, true, _typhoon)    # G-H
+	_roof_bridge(Vector3(24.0, 11.0, 48.0), 20.0, true, false, _typhoon)     # H-F
 	# F's west edge either side of the bridge's mouth: rails, as K's (2026-11-17)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 44.6), brick)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 51.4), brick)
-	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false)    # H -> E approach
+	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false, false, _typhoon)    # H -> E approach
 	# scaffold stairs linking the tiers (short blocks, nav-climbable)
 	_roof_steps(Vector3(10.0, 14.0, 1.8), 1.0, 9, 18.0)     # E base 14 -> E upper 18
 	_roof_steps(Vector3(10.0, 11.0, 25.5), -1.0, 7, 14.0)   # H approach 11 -> E base 14
@@ -5179,6 +5235,8 @@ func _build_roof_level() -> void:
 	_add_box(Vector3(0.3, 3.0, 5.4), Vector3(-32.2, 12.5, 57.2), brick)     # west wall
 	_add_box(Vector3(4.8, 0.25, 5.8), Vector3(-30.0, 14.125, 57.2), brick)  # shelter roof
 	_roof_arena(brick)
+	if _typhoon:
+		_rooftops_typhoon(brick)
 	_fk.commit(self)
 	_fk = null
 	_city_backdrop()
@@ -5196,7 +5254,10 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 	# the navmesh sent under them stood wedged, 2026-11-14)
 	_water_tower(Vector3(48.0, 14.0, -50.0), 3.0, 3.2)
 	_water_tower(Vector3(-48.0, 18.0, 4.0), 3.0, 3.0)
-	_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
+	if _typhoon:
+		_rt_fallen_tower(Vector3(48.0, 11.0, 50.0))   # (the typhoon: blown down)
+	else:
+		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
 	# rooftop huts (CQC cover with a doorway)
 	_rooftop_hut(Vector3(-50.0, 14.0, -50.0), 5.5, 5.5, 3.0, brick)
 	_rooftop_hut(Vector3(-2.0, 11.0, 52.0), 5.5, 5.0, 3.0, brick)
@@ -5204,7 +5265,7 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 	# billboards facing inward — light, cover and navigation landmarks
 	_billboard(Vector3(45.0, 14.0, -33.0), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
 	_billboard(Vector3(-45.0, 18.0, 24.0), 9.0, 4.5, PI * 0.5, Color(0.3, 0.7, 1.0))
-	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4))
+	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4), _typhoon)   # (the typhoon: torn off its posts)
 	# antenna masts with red aircraft-warning lights on the tall roofs
 	_antenna(Vector3(-42.0, 18.0, 16.0), 8.0)
 	_antenna(Vector3(16.0, 18.0, 14.0), 7.0)
@@ -5366,7 +5427,10 @@ func _rooftop_hut(pos: Vector3, w: float, d: float, h: float, mat: StandardMater
 	_deco(Vector3(0.04, 0.04, 0.4), dish + Vector3(-0.2, 0.35, 0.0), dark, Vector3(0.0, 0.0, 55.0))
 
 # A lit billboard standing on a roof: two legs + a glowing panel.
-func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color) -> void:
+# `torn`: the Rooftops' typhoon has torn the hoarding half off its posts, and it
+# hangs forward off them, dark; half the rest are dark too (the power gone).
+func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, torn := false) -> void:
+	var dark := torn or (_typhoon and _level == 2 and _ty_hash(base) < RT_DARK)
 	var wa := Vector3(cos(rot_y), 0.0, -sin(rot_y))   # panel width axis
 	_add_box(Vector3(0.35, 3.0, 0.35), base + wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
 	_add_box(Vector3(0.35, 3.0, 0.35), base - wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
@@ -5378,20 +5442,25 @@ func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color) -> 
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_texture = face, emission_enabled = true,
 		emission = Color.WHITE, emission_texture = face, emission_energy_multiplier = 1.05,
 	})
+	if dark:
+		Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false})
+	# torn: tipped forward off its posts about its foot
+	var hinge := base + Vector3(0.0, 3.0, 0.0)
+	var tip := Basis(Vector3(cos(rot_y), 0.0, -sin(rot_y)), deg_to_rad(38.0)) if torn else Basis.IDENTITY
 	# A quad, for the same reason the cathedral glass is: a BoxMesh face only
 	# gets a sixth of the UV square, so the sign would show one corner of itself.
-	_deco(Vector3(w + 0.3, h + 0.3, 0.22), base + Vector3(0.0, 3.0 + h * 0.5, 0.0),
-		_mat_metal, Vector3(0.0, rad_to_deg(rot_y), 0.0))   # hoarding behind the face
+	_box_at(Vector3(w + 0.3, h + 0.3, 0.22), Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(0.0, h * 0.5, 0.0)),
+		_mat_metal, false, false)   # hoarding behind the face
 	var m := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(w, h)
 	qm.material = mat
 	m.mesh = qm
-	m.position = base + Vector3(sin(rot_y) * 0.16, 3.0 + h * 0.5, cos(rot_y) * 0.16)
-	m.rotation.y = rot_y
+	m.transform = Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
-	_omni(base + Vector3(sin(rot_y) * 1.5, 3.0 + h * 0.5, cos(rot_y) * 1.5), col, 14.0, 1.6)
+	if not dark:
+		_omni(base + Vector3(sin(rot_y) * 1.5, 3.0 + h * 0.5, cos(rot_y) * 1.5), col, 14.0, 1.6)
 
 # A slim antenna mast topped by a blinking-red aircraft-warning light.
 func _antenna(base: Vector3, h: float) -> void:
@@ -5634,13 +5703,157 @@ func _facade_windows(cx: float, cz: float, w: float, d: float, h: float, bottom 
 # A plank bridge across the gap between two roofs. Its deck lies flush with the
 # roofs it joins (its ends sunk into them): laid on top, each end was a 0.3 m
 # plank step that stopped anything without a step-up, the Bad Man among them.
-func _roof_bridge(center: Vector3, length: float, along_x: bool) -> void:
+# `washed`: the Rooftops' typhoon has had it (_rt_washed); `torn`: it stands,
+# but a length of one rail is gone into the gap.
+func _roof_bridge(center: Vector3, length: float, along_x: bool, washed := false, torn := false) -> void:
+	if washed:
+		_rt_washed(center, length, along_x)
+		return
 	var deck := Vector3(length, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, length)
 	_add_box(deck, center + Vector3(0.0, -0.13, 0.0), _mat_wood)
 	var rail := Vector3(length, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, length)   # (waist high: nothing steps up onto it and off the side)
 	var off := Vector3(0.0, 0.52, 1.22) if along_x else Vector3(1.22, 0.52, 0.0)
-	_add_box(rail, center + off, _mat_wood)
+	if torn:
+		# the rail on its +side in two, a gap of GAP somewhere along it
+		var ax := Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)
+		var gap := 4.0
+		var g := lerpf(-length * 0.5 + 2.5 + gap * 0.5, length * 0.5 - 2.5 - gap * 0.5, _ty_hash(center))
+		for part: Vector2 in [Vector2(-length * 0.5, g - gap * 0.5), Vector2(g + gap * 0.5, length * 0.5)]:
+			var ln := part.y - part.x
+			_add_box(Vector3(ln, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, ln), center + off + ax * (part.x + part.y) * 0.5, _mat_wood)
+	else:
+		_add_box(rail, center + off, _mat_wood)
 	_add_box(rail, center - off + Vector3(0.0, 1.04, 0.0), _mat_wood)
+
+# ---- THE ROOFTOPS' TYPHOON (2026-12-01, asked for: "our typhoon variant of
+# rooftops next. many of the walkways should be washed out but it should still
+# be navigable"). The same block with `_typhoon` set (TYPHOON_MAPS), the gale at
+# its worst over it (weather.gd: an open map already). Four of the seven plank
+# bridges are washed out (A-B, B-C, D to E's cabin, G-H: `_roof_bridge`'s
+# `washed`, `_rt_washed`): a broken stub at each end, a rail left on it, the
+# rest hanging into the gap or gone. Every roof can still be walked to by the
+# garrison (the ramps, the cabin's stair and the three bridges left: H-F, B to E
+# and H's approach to E, each with a length of rail torn off, `torn`), and a
+# sprinting jump clears any of the four gaps. What else it does: the three
+# low roofs (F, G, H) stand flooded, their water pouring off their edges
+# (`_rooftops_typhoon`), F's water tower is down on its side (`_rt_fallen_tower`),
+# half the neon and the billboards are dark (`_neon_sign`, `_billboard`: by
+# `_ty_hash`) and H's billboard hangs torn off its posts, and the roofs are
+# strewn with planks and tin. The runners who rushed the washed-out bridges
+# start at their mouths (`_spawn_roof_bots`).
+const RT_POOLS := [Vector4(-30.0, 52.0, 26.0, 26.0), Vector4(5.0, 48.0, 20.0, 20.0), Vector4(45.0, 45.0, 24.0, 24.0)]   # the flooded roofs (x, z, w, d), all at 11
+const RT_POOL_Y := 11.07     # their water (the roof's decking is 2 cm proud, its coping 10)
+const RT_DARK := 0.5         # the share of signs and billboards gone dark
+
+# A bridge the storm has had: from each end a stub of deck (a metre over the
+# roof, the rest out over the gap) with one rail left on it, the piece that broke
+# off it hanging down into the gap from its splintered edge, and a length of rail
+# hanging off the stub's.
+func _rt_washed(center: Vector3, length: float, along_x: bool) -> void:
+	var ax := Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)
+	var side := Vector3(0.0, 0.0, 1.0) if along_x else Vector3(1.0, 0.0, 0.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(center.x) * 13.0 + absf(center.z) * 7.0)
+	for s: float in [-1.0, 1.0]:
+		var stub := rng.randf_range(2.2, 3.4)
+		var end := center + ax * s * length * 0.5
+		var mid := end - ax * s * stub * 0.5
+		_add_box(Vector3(stub, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, stub), mid + Vector3(0.0, -0.13, 0.0), _mat_wood)
+		var rs := side * 1.22 * s
+		_add_box(Vector3(stub, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, stub), mid + rs + Vector3(0.0, 0.52, 0.0), _mat_wood)
+		var tip := end - ax * s * stub                 # the broken edge
+		var inward := -ax * s                          # out over the gap
+		if tip.y > 15.0 and Rect2(-5.0, -10.0, 30.0, 30.0).has_point(Vector2(tip.x, tip.z)):
+			# (the bridge from D: its cabin end is over E's base, a walkway 4 m
+			# under it, not the gap: what broke off lies on the walkway, flat)
+			for k in 3:
+				_deco(Vector3(rng.randf_range(1.6, 2.6), 0.06, 0.24), Vector3(rng.randf_range(-4.0, -1.8), 14.06, tip.z + rng.randf_range(-1.4, 1.4)),
+					_mat_wood, Vector3(rng.randf_range(-2.0, 2.0), rng.randf_range(-30.0, 30.0), rng.randf_range(-2.0, 2.0)))
+			continue
+		# the deck that broke off, hinged at the edge and swung down
+		var hang := rng.randf_range(2.0, 3.4)
+		var ang := deg_to_rad(rng.randf_range(58.0, 78.0))
+		var dir := inward * cos(ang) + Vector3.DOWN * sin(ang)
+		var hb := Basis(dir, side.cross(dir), side) if along_x else Basis(side, dir.cross(side), dir)
+		_box_at(Vector3(hang, 0.3, 2.3) if along_x else Vector3(2.3, 0.3, hang), Transform3D(hb, tip + Vector3(0.0, -0.13, 0.0) + dir * hang * 0.5), _mat_wood, false, true)
+		# splinters off the edge
+		for k in 5:
+			var sl := rng.randf_range(0.5, 1.3)
+			var a := deg_to_rad(rng.randf_range(-8.0, 30.0))
+			var sd := (inward * cos(a) + Vector3.DOWN * sin(a)).rotated(Vector3.UP, rng.randf_range(-0.25, 0.25))
+			var sb := Basis(sd, side.cross(sd).normalized(), side) if along_x else Basis(side, sd.cross(side).normalized(), sd)
+			var at := tip + side * rng.randf_range(-1.1, 1.1) + Vector3(0.0, -0.1, 0.0) + sd * sl * 0.5
+			_box_at(Vector3(sl, 0.04, 0.17) if along_x else Vector3(0.17, 0.04, sl), Transform3D(sb.orthonormalized(), at), _mat_wood, false, false)
+		# the rail's broken end, hanging off the stub's
+		var rl := rng.randf_range(1.6, 2.8)
+		var ra := deg_to_rad(rng.randf_range(65.0, 85.0))
+		var rd := inward * cos(ra) + Vector3.DOWN * sin(ra)
+		var rb := Basis(rd, side.cross(rd), side) if along_x else Basis(side, rd.cross(side), rd)
+		_box_at(Vector3(rl, 0.12, 0.12) if along_x else Vector3(0.12, 0.12, rl), Transform3D(rb, tip + rs + Vector3(0.0, 0.95, 0.0) + rd * rl * 0.5), _mat_wood, false, false)
+
+# F's water tower, blown down: two legs still standing, two buckled under, the
+# tank rolled off onto its side on the roof (cover), its cap torn away beside it.
+func _rt_fallen_tower(pos: Vector3) -> void:
+	var dark: StandardMaterial3D = _roof_trim["dark"]
+	for c in [Vector2(1, 1), Vector2(1, -1)]:
+		_add_box(Vector3(0.3, 3.0, 0.3), pos + Vector3(c.x * 1.3, 1.5, c.y * 1.3), _mat_metal, 0.0)
+	for c in [Vector2(-1, 1), Vector2(-1, -1)]:
+		_deco(Vector3(0.3, 3.0, 0.3), pos + Vector3(-2.5, 0.35, c.y * 1.6), _mat_metal, Vector3(c.y * 12.0, 0.0, 74.0))
+	var tank := pos + Vector3(-3.6, 1.9, 1.2)
+	_cyl_at(1.9, 1.9, 2.8, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), tank), _mat_metal, true, 16, true)
+	for f in [0.12, 0.45, 0.8]:
+		_deco_cyl(1.95, 0.08, tank + Vector3(0.0, 0.0, (f - 0.5) * 2.8), dark, Vector3(90.0, 0.0, 0.0))
+	_cyl_at(1.95, 0.1, 1.4, Transform3D(Basis(Vector3.UP, 0.6), pos + Vector3(-6.4, 0.7, 4.6)), _mat_metal, false, 16, false)   # (on its rim on the roof)
+	_deco_cyl(1.98, 0.14, pos + Vector3(0.6, 3.07, 0.0), _mat_metal, Vector3(0.0, 0.0, 9.0))   # (the deck ring it stood on, hung on the two legs left)
+
+# The rest of the storm's work: the low roofs flooded and draining off their
+# edges, and the roofs strewn with what it tore loose. And a rail, as E's and
+# K's: with A-B and B-C gone everyone on B leaves by the bridge to E, and men
+# crowding its mouth were pushed off B's edge beside it (fallcheck.gd: two in a
+# wave, none on the plain map).
+func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
+	_add_box(Vector3(11.5, 1.1, 0.3), Vector3(2.8, 14.55, -32.15), brick)     # B's north edge, west of the bridge's mouth (x 8.7..11.3)
+	_add_box(Vector3(1.4, 1.1, 0.3), Vector3(12.15, 14.55, -32.15), brick)    # ...and east of it
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7272
+	var m := _ty_water(Color(0.12, 0.14, 0.18), 1.0)
+	for p: Vector4 in RT_POOLS:
+		var plane := PlaneMesh.new()
+		Build.props(plane, {size = Vector2(p.z - 0.7, p.w - 0.7), material = m})
+		var mi := MeshInstance3D.new()
+		Build.props(mi, {mesh = plane, position = Vector3(p.x, RT_POOL_Y, p.y), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		add_child(mi)
+	_flood_y = RT_POOL_Y          # (wet steps on the low roofs, inside them only: the bridges and ramps at 11 are dry)
+	_flood_rects = RT_POOLS.map(func(p: Vector4) -> Rect2: return Rect2(p.x - p.z * 0.5, p.y - p.w * 0.5, p.z, p.w))
+	# the water off them, over their outer edges (which roof, which face of it:
+	# the way out, and where along it) and on down the towers into the dark
+	for d: Array in [[0, Vector2(0.0, 1.0), -36.0], [0, Vector2(-1.0, 0.0), 58.0], [1, Vector2(0.0, 1.0), 1.0], [1, Vector2(0.0, 1.0), 11.0],
+			[2, Vector2(1.0, 0.0), 41.0], [2, Vector2(0.0, 1.0), 50.0]]:
+		var p: Vector4 = RT_POOLS[d[0]]
+		var out: Vector2 = d[1]
+		var face := Vector3(p.x + out.x * (p.z * 0.5 + 0.55), 0.0, p.y + out.y * (p.w * 0.5 + 0.55))
+		if out.x == 0.0:
+			face.x = float(d[2])
+		else:
+			face.z = float(d[2])
+		_ty_sheet(face, RT_POOL_Y + 0.02, RT_POOL_Y - 30.0, rng.randf_range(1.4, 2.4), Vector3(out.x, 0.0, out.y))
+	# what it tore loose: planks off the bridges, tin off the awnings, on every
+	# roof (afloat on the flooded ones)
+	var roofs := [Vector4(-45.0, -45.0, 30.0, 14.0), Vector4(0.0, -45.0, 26.0, 14.0), Vector4(45.0, -45.0, 24.0, 14.0),
+		Vector4(-45.0, 10.0, 28.0, 18.0), Vector4(2.0, -3.0, 10.0, 14.0), Vector4(47.0, 0.0, 22.0, 16.0),
+		Vector4(-45.0, -17.0, 12.0, 16.0), Vector4(-17.0, 30.0, 10.0, 12.5),
+		Vector4(-30.0, 52.0, 26.0, 11.0), Vector4(5.0, 48.0, 20.0, 11.0), Vector4(45.0, 45.0, 24.0, 11.0)]
+	var tin: StandardMaterial3D = _roof_trim["dark"]
+	for k in 44:
+		var r: Vector4 = roofs[k % roofs.size()]
+		var half := r.z * 0.5 - 1.2
+		var at := Vector3(r.x + rng.randf_range(-half, half), 0.0, r.y + rng.randf_range(-half, half))
+		at.y = (RT_POOL_Y + 0.02) if r.w == 11.0 else (r.w + 0.06)
+		var rot := Vector3(rng.randf_range(-3.0, 3.0), rng.randf() * 360.0, rng.randf_range(-3.0, 3.0))
+		if k % 3 == 0:
+			_deco(Vector3(1.7, 0.025, 0.95), at, tin, rot)
+		else:
+			_deco(Vector3(rng.randf_range(1.6, 2.8), 0.06, 0.24), at, _mat_wood, rot)
 
 # A plank ramp from roof edge a up (or down) to roof edge b: a sloped deck on
 # its own stringers, a rail down each side, gentle enough that the garrison
@@ -5740,6 +5953,10 @@ func _spawn_roof_bots() -> void:
 		Vector3(-21.0, 15.0, -45.0), Vector3(23.0, 15.0, -45.0),
 		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
 		Vector3(-15.0, 19.0, 14.0), Vector3(5.0, 12.0, 52.0), Vector3(10.0, 15.0, 2.0),
+	] if not _typhoon else [
+		Vector3(-34.0, 15.0, -45.0), Vector3(37.0, 15.0, -45.0),     # (the typhoon: the A-B and B-C bridges are gone; their mouths)
+		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
+		Vector3(-35.0, 19.0, 14.0), Vector3(5.0, 12.0, 52.0), Vector3(10.0, 15.0, 2.0),   # (...and D's, to E's cabin)
 	])
 	# brutes anchor the big roofs
 	_pool("brute", [
@@ -7054,6 +7271,9 @@ func _build_catacombs_level() -> void:
 	_build_catacomb_env()
 	# every block of the warren is merged by material into a few meshes, as the fort's are
 	_fk = FortKit.new(_navregion)
+	if _typhoon:
+		for pit: Array in CT_PITS:
+			_hole_begin(pit[0], float(pit[1]) - 0.1, true)   # (the typhoon: the ground come down through the vault, _catacombs_typhoon)
 	# one continuous flagstone floor under the whole warren
 	_add_box(Vector3(200.0, 1.0, 470.0), Vector3(0.0, -0.5, -106.0), _cm_floor, 0.0)
 	# outer boundary wall + roof around the whole footprint — a hard backstop so a
@@ -7075,6 +7295,9 @@ func _build_catacombs_level() -> void:
 	_cata_crypt()
 	_cata_tunnels()
 	_cata_deep()
+	if _typhoon:
+		_hole_end()
+		_catacombs_typhoon()
 	_fk.commit(self)
 	_fk = null
 	_place_ornaments.call_deferred()
@@ -7427,7 +7650,10 @@ func _cata_hypostyle() -> void:
 	# pillar forest (12), staggered so no clean square grid reads
 	for gx in [40.0, 48.0, 56.0, 63.0]:
 		for gz in [30.0, 41.0, 52.0]:
-			_cata_column(Vector3(gx + (1.5 if int(gz) % 2 == 0 else -1.5), 0.0, gz), 11.0, 0.85)
+			var cp := Vector3(gx + (1.5 if int(gz) % 2 == 0 else -1.5), 0.0, gz)
+			if _typhoon and _ct_pit_at(cp):
+				continue                             # (the typhoon: down in the sinkhole, _catacombs_typhoon)
+			_cata_column(cp, 11.0, 0.85)
 	_loculi(false, 66.0, 26.0, 39.3, 0.5, 4, -1.0)      # east wall bones, either side of the long east passage
 	_loculi(false, 66.0, 44.7, 58.0, 0.5, 4, -1.0)
 	_sarcophagus(Vector3(40.0, 0.0, 36.0), 0.0)
@@ -7491,6 +7717,8 @@ func _cata_crypt() -> void:
 		else:
 			_loculi_diag(va, vb, 0.5, 4)
 	for ch in [Vector3(-14.0, 0.0, -66.0), Vector3(14.0, 0.0, -66.0), Vector3(-14.0, 0.0, -94.0), Vector3(14.0, 0.0, -94.0)]:
+		if _typhoon and _ct_pit_at(ch):
+			continue                                 # (the typhoon: the vault it hung from is gone)
 		_deco_cyl(0.06, 9.0, ch + Vector3(0.0, 11.0, 0.0), _cm_dark)
 	for bp in [Vector3(-18.0, 0.0, -72.0), Vector3(20.0, 0.0, -88.0), Vector3(-8.0, 0.0, -98.0), Vector3(10.0, 0.0, -62.0)]:
 		_bone_pile(bp, randf_range(1.0, 1.5))
@@ -7976,7 +8204,8 @@ func _cata_graveyard() -> void:
 		spot_attenuation = 0.5, shadow_enabled = true, light_volumetric_fog_energy = 0.5,
 	})
 	add_child(_grave_moon)
-	_grave_rain(Vector3(0.0, 0.0, cz), Vector2(31.0, 24.5))
+	if not _typhoon:                              # (the typhoon: the storm's own rain falls here, weather.gd)
+		_grave_rain(Vector3(0.0, 0.0, cz), Vector2(31.0, 24.5))
 	# the sky's own light in the yard: cold and even, and only inside the shaft
 	# (the probe's box is the yard), where the puddles also take their reflections
 	var probe := ReflectionProbe.new()
@@ -8175,6 +8404,8 @@ func _loculi_diag(va: Vector2, vb: Vector2, y0: float, rows: int) -> void:
 			_orn(Vector3(base.x, cy, base.y), -Vector3(perp.x, 0.0, perp.y), Vector3(u.x, 0.0, u.y) * (cw * 0.4), parts)
 
 func _torch(pos: Vector3, reach := 22.0) -> void:
+	if _typhoon and _level == 1 and _ty_hash(pos) < CT_DARK:
+		return                                       # (the Catacombs' typhoon: put out)
 	_omni(pos, Color(1.0, 0.66, 0.34), reach, 4.0)
 	var fmat := StandardMaterial3D.new()
 	Build.props(fmat, {
@@ -8209,11 +8440,271 @@ func _build_catacomb_env() -> void:
 		fog_density = 0.0028, volumetric_fog_enabled = true, volumetric_fog_density = 0.006,
 		volumetric_fog_albedo = Color(0.65, 0.66, 0.72), volumetric_fog_length = 120.0,
 	})
+	if _typhoon:
+		# the typhoon: the storm's sky over the sinkholes brighter, so a hole reads
+		# against it, and more fill against what the storm takes off it (weather.gd)
+		Build.props(env, {background_energy_multiplier = 3.0, ambient_light_energy = 1.55})
 	_add_env(env)
+	if _typhoon:
+		env.tonemap_exposure *= 1.25
 	# under the roof cap: nothing walks on it. Radius 1: a brute's shoulders, so paths never
 	# squeeze him between two headstones; climb 0.25: the daises, tomb tiers and
 	# benches are obstacles here.
 	_new_navregion(AABB(Vector3(-98.0, -3.0, -336.0), Vector3(196.0, 21.0, 460.0)), 1.0, 0.25)
+
+# ---- THE CATACOMBS' TYPHOON (2026-12-01, asked for: "a similarly fucked
+# version of catacombs, again to start playing after 15", after the
+# Cathedral's). The same warren with `_typhoon` set (TYPHOON_MAPS): the gale's
+# rain has brought the ground down into it in four sinkholes (CT_PITS: over the
+# rotunda, the hypostyle, the great crypt and the sepulchre, each a hole
+# `_hole_begin(rect, y, true)` leaves open through the chamber's vault and the
+# roof cap), and the storm comes down them as it does on an open map (weather.gd
+# out of its yard mode: the cover map lets the rain fall only where something is
+# open over it); the floor is under the flood (FLOOD_Y), and half the torches and
+# braziers have been put out (`_torch`, `_brazier`, CT_DARK). What it adds is
+# here: each pit's torn shaft up to the ground over the warren (`_ct_shaft`),
+# what came down it (`_ct_heap`: earth and slabs of the vault, cover), the water
+# off the fields pouring down one side (`_ct_fall`), the storm's cold light down
+# it, flaring with the lightning (`_ty_light`, `_ty_tick`; the drowned yard's
+# light too), a dead trunk fallen across its mouth; the flood, and the coffin
+# boards, bones and skulls it carries.
+const CT_PITS := [
+	[Rect2(2.0, 61.0, 10.0, 10.0), 14.0],      # the rotunda (rect in x, z; the underside of the chamber's vault)
+	[Rect2(45.0, 36.0, 11.0, 10.0), 11.0],     # the hypostyle (two of its pillars went down with it)
+	[Rect2(-18.0, -99.0, 12.0, 12.0), 16.0],   # the great crypt
+	[Rect2(-6.5, -305.0, 13.0, 14.0), 11.6],   # the sepulchre (its vault is at 12; from 11.5 the hole takes the whole crown of the rib across it, z -298, which at 11.9 was left a 0.25 m sliver over the shaft: broken ends now)
+]
+const CT_DARK := 0.5         # the share of the torches and braziers put out
+const CT_SURFACE := 22.5     # the ground over the warren (the roof cap's top)
+
+func _ct_pit_at(p: Vector3) -> bool:
+	for pit: Array in CT_PITS:
+		if (pit[0] as Rect2).grow(0.6).has_point(Vector2(p.x, p.z)):
+			return true
+	return false
+
+func _catacombs_typhoon() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5150
+	var earth := _surf(Color(0.25, 0.2, 0.15), 0.9, 0.0, 0.4)
+	var root := _surf(Color(0.09, 0.07, 0.055), 0.9, 0.0, 0.3)
+	var bark := _surf(Color(0.1, 0.085, 0.075), 0.9, 0.0, 0.5)
+	# the shafts are solid but no part of the navmesh (under main, not the
+	# region): nothing walks up there, and a drone that rises into one is held in it
+	var kit := FortKit.new(self)
+	for pit: Array in CT_PITS:
+		var r: Rect2 = pit[0]
+		var c := Vector3(r.get_center().x, 0.0, r.get_center().y)
+		_ct_shaft(kit, r, float(pit[1]), earth, root, rng)
+		_ct_heap(r, earth, rng)
+		# a dead tree come down across its mouth, black against the sky
+		var a := rng.randf() * PI
+		var tb := Basis(Vector3.UP, a) * Basis(Vector3.FORWARD, PI * 0.5)
+		kit.cyl(0.4, 0.24, maxf(r.size.x, r.size.y) * 1.6, Transform3D(tb, Vector3(c.x, CT_SURFACE + 0.42, c.z)), bark, false, 9, true)
+		_ct_fall(r, rng.randi() % 4, rng)
+		# the storm's light down it (inside the mouth: the vault and the roof
+		# throw no shadow, the shaft's walls do)
+		var lc := Vector3(c.x + rng.randf_range(-0.8, 0.8), CT_SURFACE + 20.0, c.z + rng.randf_range(-0.8, 0.8))
+		var half := minf(r.size.x, r.size.y) * 0.5 - 0.8
+		_ty_light(lc, c, rad_to_deg(atan(half / 20.0)), 70.0, 32.0, 0.6)   # (bright: it is 40 m to the floor; its beam in the haze kept faint)
+	kit.commit(self)
+	# the hypostyle's two pillars, down in the heap
+	for cp: Vector3 in [Vector3(46.5, 0.0, 41.0), Vector3(54.5, 0.0, 41.0)]:
+		_static_cyl(0.85, 1.7, cp + Vector3(0.0, 0.85, 0.0), _cm_stone)     # the stump
+		var ang := (-PI * 0.5 if cp.x < 50.0 else PI * 0.5) + rng.randf_range(-0.25, 0.25)   # (one north, one south)
+		for k in 2:
+			var fb := Basis(Vector3.UP, ang + rng.randf_range(-0.3, 0.3)) * Basis(Vector3.FORWARD, PI * 0.5)
+			var at := cp + Vector3(cos(ang), 0.0, -sin(ang)) * (2.6 + 3.8 * float(k)) + Vector3(0.0, 0.8, 0.0)
+			_fk.cyl(0.8, 0.8, 3.4, Transform3D(fb, at), _cm_stone, true, 12)
+	# the drowned yard's light flares with the rest (main's own lightning for it is off: _yard_storm)
+	if _grave_moon != null:
+		_ty_shafts.append([_grave_moon, _grave_moon.light_energy])
+	# (the sheen it would take off the torch-lit walls, which no reflection here
+	# gives it, is its `sky`: a mirror reflecting nothing, it was a black floor)
+	_ty_flood(Vector3(0.0, 0.0, -106.0), Vector2(200.0, 470.0), Color(0.34, 0.27, 0.2), 0.45, Color(0.11, 0.1, 0.085), Color(0.19, 0.165, 0.13), 0.22)
+	# what the flood carries, through every chamber: coffin boards, bones, skulls
+	var rooms := [Rect2(-12.0, 97.0, 24.0, 19.0), Rect2(-17.0, 41.0, 34.0, 34.0), Rect2(-55.0, 43.0, 20.0, 28.0),
+		Rect2(35.0, 25.0, 30.0, 34.0), Rect2(-4.5, -48.0, 9.0, 82.0), Rect2(-26.0, -104.0, 52.0, 48.0),
+		Rect2(47.0, -151.0, 28.0, 46.0), Rect2(-30.0, -234.0, 60.0, 46.0), Rect2(63.0, -299.0, 22.0, 98.0),
+		Rect2(-25.0, -325.0, 50.0, 42.0)]
+	var area := 0.0
+	for rr: Rect2 in rooms:
+		area += rr.get_area()
+	var bone := Color(0.64, 0.6, 0.5)
+	var board := BoxMesh.new()
+	board.size = Vector3(1.7, 0.06, 0.34)
+	var stick := BoxMesh.new()
+	stick.size = Vector3(0.44, 0.055, 0.06)
+	var skull := SphereMesh.new()
+	Build.props(skull, {radius = 0.1, height = 0.17, radial_segments = 10, rings = 5})
+	for fl: Array in [[board, Color(0.16, 0.11, 0.075), 80, 0.012], [stick, bone, 220, 0.008], [skull, bone, 50, 0.02]]:
+		var xfs: Array = []
+		for i in int(fl[2]):
+			var u := rng.randf() * area
+			var p := Vector3.ZERO
+			for rr: Rect2 in rooms:
+				u -= rr.get_area()
+				if u <= 0.0:
+					p = Vector3(rng.randf_range(rr.position.x, rr.end.x), FLOOD_Y + float(fl[3]), rng.randf_range(rr.position.y, rr.end.y))
+					break
+			xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), p))
+		_ty_drift(fl[0], fl[1], xfs)
+
+# A sinkhole's shaft, from the chamber's vault up to the ground: four sides of
+# torn earth in bands that jut out unevenly over the hole, the vault's broken
+# stone at the foot of each, roots hanging out of it.
+func _ct_shaft(kit: FortKit, r: Rect2, y0: float, earth: StandardMaterial3D, root: StandardMaterial3D, rng: RandomNumberGenerator) -> void:
+	var t := 1.4
+	var top := CT_SURFACE + 0.35
+	for side in 4:
+		var along_x := side < 2
+		var lo := (r.position.x if along_x else r.position.y) - t
+		var hi := (r.end.x if along_x else r.end.y) + t
+		var fixed: float = [r.position.y, r.end.y, r.position.x, r.end.x][side]
+		var out := -1.0 if side % 2 == 0 else 1.0       # the way out of the hole
+		var a := lo
+		while a < hi - 0.05:
+			var ln := minf(rng.randf_range(1.6, 3.0), hi - a)
+			var y := y0 - rng.randf_range(0.2, 0.6)
+			var first := true
+			while y < top - 0.05:
+				var hh := minf(rng.randf_range(0.9, 1.4) if first else rng.randf_range(1.8, 3.6), top - y)
+				var jut := rng.randf_range(0.0, 0.55)
+				var mid := fixed + out * (0.03 + (t - jut) * 0.5)
+				var size := Vector3(ln, hh, t + jut) if along_x else Vector3(t + jut, hh, ln)
+				var pos := Vector3(a + ln * 0.5, y + hh * 0.5, mid) if along_x else Vector3(mid, y + hh * 0.5, a + ln * 0.5)
+				var mat := _cm_stone if first or rng.randf() < 0.15 else earth
+				kit.box(size, _euler_xf(Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-4.0, 4.0), rng.randf_range(-3.0, 3.0)), pos), mat, true, -1.0, true)
+				y += hh
+				first = false
+			a += ln
+		# roots out of the earth, hanging into the hole
+		for k in 3:
+			var along := rng.randf_range(lo + t, hi - t)
+			var ry := rng.randf_range(maxf(y0 + 2.0, 15.0), CT_SURFACE - 0.4)
+			var rl := rng.randf_range(1.0, 3.2)
+			var base := Vector3(along, ry, fixed - out * 0.5) if along_x else Vector3(fixed - out * 0.5, ry, along)
+			var rb := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(0.1, 0.45))
+			kit.cyl(0.05, 0.012, rl, Transform3D(rb, base - rb.y * rl * 0.5), root, false, 5, false)
+	# teeth of the broken vault hanging over the edge
+	for k in 6:
+		var side := k % 4
+		var along_x := side < 2
+		var fixed: float = [r.position.y, r.end.y, r.position.x, r.end.x][side]
+		var out := -1.0 if side % 2 == 0 else 1.0
+		var along := rng.randf_range(r.position.x + 1.0, r.end.x - 1.0) if along_x else rng.randf_range(r.position.y + 1.0, r.end.y - 1.0)
+		var pos := Vector3(along, y0 - 0.5, fixed - out * 0.35) if along_x else Vector3(fixed - out * 0.35, y0 - 0.5, along)
+		var tilt := rng.randf_range(25.0, 55.0) * out
+		var rot := Vector3(-tilt, rng.randf_range(-12.0, 12.0), 0.0) if along_x else Vector3(0.0, rng.randf_range(-12.0, 12.0), tilt)
+		kit.box(Vector3(rng.randf_range(1.0, 2.0), 0.5, 1.2) if along_x else Vector3(1.2, 0.5, rng.randf_range(1.0, 2.0)), _euler_xf(rot, pos), _cm_stone, false, -1.0, true)
+
+# What came down a sinkhole: earth and the vault's stone heaped highest under
+# the middle of the hole, three slabs of the vault down on its flanks (their high
+# ends kept under 1.75 m, so the navmesh never runs in under one), stones about.
+func _ct_heap(r: Rect2, earth: StandardMaterial3D, rng: RandomNumberGenerator) -> void:
+	var c := Vector3(r.get_center().x, 0.0, r.get_center().y)
+	var rad := minf(r.size.x, r.size.y) * 0.5
+	for k in 18:
+		var p := c + Vector3(rng.randf_range(-0.85, 0.85) * rad, 0.0, rng.randf_range(-0.85, 0.85) * rad)
+		var hgt := lerpf(2.8, 0.6, clampf(Vector2(p.x - c.x, p.z - c.z).length() / rad, 0.0, 1.0))
+		_solid_box(Vector3(rng.randf_range(1.4, 3.0), hgt, rng.randf_range(1.4, 3.0)), p + Vector3(0.0, hgt * 0.5, 0.0),
+			Vector3(rng.randf_range(-8.0, 8.0), rng.randf_range(0.0, 90.0), rng.randf_range(-8.0, 8.0)), earth if k % 3 != 0 else _cm_stone)
+	for k in 3:
+		var a := TAU * (float(k) + rng.randf_range(0.0, 0.6)) / 3.0
+		var p := c + Vector3(cos(a), 0.0, sin(a)) * rad * rng.randf_range(0.6, 0.85)
+		_solid_box(Vector3(rng.randf_range(2.2, 3.0), 0.6, rng.randf_range(3.0, 4.0)), p + Vector3(0.0, 0.5, 0.0),
+			Vector3(rng.randf_range(8.0, 15.0), rad_to_deg(-a) + 90.0 + rng.randf_range(-20.0, 20.0), rng.randf_range(-5.0, 5.0)), _cm_stone)
+	for k in 14:
+		var a := rng.randf() * TAU
+		var p := c + Vector3(cos(a), 0.0, sin(a)) * rad * rng.randf_range(1.0, 1.7)
+		var s := rng.randf_range(0.35, 0.7)
+		_deco(Vector3(s, s * 0.7, s * rng.randf_range(0.8, 1.3)), p + Vector3(0.0, s * 0.3, 0.0), _cm_stone, Vector3(rng.randf_range(-20.0, 20.0), rng.randf() * 360.0, rng.randf_range(-20.0, 20.0)))
+
+# The water off the fields over the warren, pouring down one side of a sinkhole
+# (`side` as in _ct_shaft: 0 its -z edge, 1 its +z, 2 its -x, 3 its +x) onto the
+# heap: a sheet of falling streaks (FALL_SHADER), spray where it lands, and its
+# roar.
+const FALL_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_never;
+uniform vec3 col : source_color = vec3(0.6, 0.66, 0.72);
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+void fragment() {
+	// streaks long down the fall, running down it fast and faster lower down
+	float y = UV.y * UV.y * 0.5 + UV.y * 0.5;
+	float s = vnoise(vec2(UV.x * 22.0, y * 9.0 - TIME * 4.2)) * 0.6 + vnoise(vec2(UV.x * 57.0, y * 17.0 - TIME * 7.0)) * 0.4;
+	float edge = smoothstep(0.0, 0.2, UV.x) * smoothstep(1.0, 0.8, UV.x);
+	ALBEDO = col;
+	ALPHA = smoothstep(0.38, 0.78, s) * edge * smoothstep(0.0, 0.04, UV.y) * 0.8;
+	ROUGHNESS = 0.15;
+	SPECULAR = 0.7;
+}
+"""
+
+# A sheet of falling water (FALL_SHADER), `width` across, from `top` down to
+# `low`, standing at `foot` (x, z) and facing `facing`; one material for every
+# sheet on a map.
+var _fall_mat: ShaderMaterial = null
+
+func _ty_sheet(foot: Vector3, top: float, low: float, width: float, facing: Vector3) -> void:
+	if _fall_mat == null:
+		var sh := Shader.new()
+		sh.code = FALL_SHADER
+		_fall_mat = ShaderMaterial.new()
+		_fall_mat.shader = sh
+	var q := QuadMesh.new()
+	q.size = Vector2(width, top - low)
+	q.material = _fall_mat
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = q, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		transform = Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.z)), Vector3(foot.x, (top + low) * 0.5, foot.z))})
+	add_child(mi)
+
+func _ct_fall(r: Rect2, side: int, rng: RandomNumberGenerator) -> void:
+	var c := r.get_center()
+	var inward := [Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.0)][side] as Vector3
+	var edge := [Vector3(c.x, 0.0, r.position.y), Vector3(c.x, 0.0, r.end.y), Vector3(r.position.x, 0.0, c.y), Vector3(r.end.x, 0.0, c.y)][side] as Vector3
+	var along := Vector3(inward.z, 0.0, -inward.x)
+	var foot := edge + inward * 1.1 + along * rng.randf_range(-1.5, 1.5)
+	var top := CT_SURFACE + 0.3
+	var low := FLOOD_Y + 0.05
+	var w := rng.randf_range(2.4, 3.4)
+	_ty_sheet(foot, top, low, w, inward)
+	# the spray where it comes down on the heap
+	var mist := StandardMaterial3D.new()
+	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.7, 0.74, 0.8, 0.07), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
+	var soft := Gradient.new()
+	soft.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
+	soft.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var puff_tex := GradientTexture2D.new()
+	Build.props(puff_tex, {gradient = soft, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5), fill_to = Vector2(1.0, 0.5), width = 64, height = 64})
+	mist.albedo_texture = puff_tex
+	var puff := QuadMesh.new()
+	puff.size = Vector2(1.4, 1.4)
+	puff.material = mist
+	var spray := CPUParticles3D.new()
+	Build.props(spray, {
+		mesh = puff, amount = 26, lifetime = 1.8, position = foot + Vector3(0.0, 0.7, 0.0), local_coords = false,
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(w * 0.4, 0.2, 0.4),
+		direction = inward + Vector3.UP, spread = 60.0, initial_velocity_min = 0.6, initial_velocity_max = 1.8,
+		gravity = Vector3(0.0, -0.5, 0.0), scale_amount_min = 0.8, scale_amount_max = 1.8,
+	})
+	add_child(spray)
+	spray.emitting = true                         # (only once it is in the tree)
+	var snd := AudioStreamPlayer3D.new()
+	Build.props(snd, {stream = Sfx._stream("rain"), volume_db = 4.0, pitch_scale = 0.55, unit_size = 7.0, max_distance = 70.0,
+		position = foot + Vector3(0.0, 1.0, 0.0)})
+	add_child(snd)
+	snd.play()
 
 func _spawn_catacomb_bots() -> void:
 	if _boss_stage_setup(Vector3(0.0, 3.0, -80.0)):   # the boss holds the great crypt
@@ -11480,6 +11971,8 @@ func _process(delta: float) -> void:
 		_shop_process(delta)
 	if _level == 10:
 		_mire_tick(delta)
+	if _typhoon:
+		_ty_tick(delta)
 	if _level == 5:
 		_aud_flicker()
 	if _level == 12:
@@ -11762,6 +12255,8 @@ static var _last_surge := false  # (nor a surge)
 
 # Where this map lets a kind stand.
 func _pool(kind: String, spots: Array) -> void:
+	if _level == 1 and _typhoon:
+		spots = spots.filter(func(p: Vector3) -> bool: return not _ct_pit_at(p))   # (the Catacombs' typhoon: none set down in a sinkhole's heap)
 	if _level == 4:
 		# (the homestead: every spot stood on its rolling ground)
 		spots = spots.map(func(p: Vector3) -> Vector3: return Vector3(p.x, p.y + _snow_h(p.x, p.z), p.z))
@@ -12618,12 +13113,16 @@ func _build_cathedral_level() -> void:
 	_new_navregion(AABB(Vector3(-68.0, -2.0, -75.0), Vector3(136.0, 26.0, 150.0)))   # (up to the triforium)
 	_hole_begin(Rect2(-5.6, 2.2, 11.2, 11.2), 34.0)   # the vault the drop pod breaks (POD_SITES): over the crossing,
 	_hole_begin(Rect2(29.85, 2.2, 9.2, 11.2), 34.0)   # ...and over the south transept
+	if _typhoon:
+		_hole_begin(TY_VAULT, 30.0, true)                 # (the typhoon: the vault torn open over the nave)
 	# every block of it merged by material into a few meshes, its edges chamfered
 	# (fortkit.gd, as the Stronghold is): square boxes were most of why it read as
 	# a box map
 	_fk = FortKit.new(_navregion)
 	_cathedral_structure()
 	_cathedral_dressing()
+	if _typhoon:
+		_cathedral_typhoon()
 	_fk.commit(self)
 	_fk = null
 	_hole_end()
@@ -12632,6 +13131,404 @@ func _build_cathedral_level() -> void:
 	_spawn_cathedral_bots()
 	_build_hud()
 	_start_music()
+
+# ---- THE TYPHOON (2026-11-29, asked for: "a 'typhoon' variant of cathedral
+# ... only available after defeating the behemoth ... the cathedral gradually
+# succumbing to the forces of a hurricane level gale. it should now be
+# breached, partially flooded, generally reflecting the devastating forces of
+# the storm outside"; a variant of the map, "updated in parallel with the
+# existing cathedral map as one is changed"). It is the Cathedral with
+# `_typhoon` set: the builders above it make the same hall, and where the
+# storm has been at it they ask `_typhoon` (the north wall's openings,
+# _ty_wall; the rose and two windows gone; the pews thrown about; one
+# chandelier down; most of the candles out, _ty_out; the lamps and the glass's
+# light low and cold, _ty_dim, TY_SHAFT; the storm's light shadowed so it
+# comes in only through the breaches, _cathedral_env). What it adds is here
+# (_cathedral_typhoon): the vault torn open over the nave (TY_VAULT, a hole
+# _hole_begin leaves open) and its fallen masonry, the ground breach (TY_BREACH)
+# and its rubble, the rose's ring and the windows' shards, the flood (FLOOD_Y),
+# the flooded grounds and churchyard seen through the breach, the rain driven
+# in at every opening, the wrecked chandelier and what floats. The storm in it
+# is the run's at its worst, run as on an open map (storm_state, _add_storm):
+# rain falls where the sky is open, and the lightning comes in through the
+# holes. Change the Cathedral and the typhoon changes with it; move a wall or
+# a window it breaks and move its rect here with it.
+const TY_VAULT := Rect2(-8.5, -36.0, 15.0, 16.0)    # (x, z) the vault torn open over the nave
+const TY_BREACH := Rect2(-36.5, 0.0, 10.5, 7.6)     # (z, y) the north aisle's wall blown in at the floor
+const TY_ROSE := Rect2(-7.6, 23.85, 15.2, 15.2)     # (x, y) the rose's opening in the west wall
+const TY_WINDOWS := [-36, 24]                      # the north windows blown in (their bays, as _cathedral_windows counts them)
+const TY_SHAFT := 0.35                             # the light through the glass left, of a clear day's
+const TY_DIM := 0.6                               # the candles' and lamps' light left, most of them out
+const FLOOD_Y := 0.32                              # the flood's surface over the floor (the altar's first step clears it)
+var _ty_shafts: Array = []                         # [the glass's light, its own energy]: they flare with the lightning
+var _ty_sun_low := INF                       # (the sky's brightness at rest: a strike flares it)
+
+# A window's opening in the north wall, (z, y), by its bay.
+func _ty_window(wz: int) -> Rect2:
+	return Rect2(float(wz) * CATH_W - 2.2 * CATH_W, 22.95, 4.4 * CATH_W, 9.0 * CATH_H)
+
+# A number from a place, 0 to 1, the same every time (fract only: sin hashes
+# go blocky at a map's scale).
+func _ty_hash(p: Vector3) -> float:
+	var v := Vector3(fposmod(p.x * 0.1031, 1.0), fposmod(p.y * 0.1030, 1.0), fposmod(p.z * 0.0973, 1.0))
+	v += Vector3.ONE * v.dot(Vector3(v.y, v.z, v.x) + Vector3.ONE * 33.33)
+	return fposmod((v.x + v.y) * v.z, 1.0)
+
+func _ty_out(p: Vector3) -> bool:
+	return _ty_hash(p) < 0.72
+
+func _ty_dim() -> float:
+	return TY_DIM if _typhoon else 1.0
+
+# A wall box with openings cut through it (holes: Rect2 in its own (along, y),
+# along z for a side wall, x for an end wall): the wall laid in upright strips
+# between the openings' edges, each strip built round whatever opening it meets.
+func _ty_wall(size: Vector3, c: Vector3, along_z: bool, holes: Array, mat: StandardMaterial3D) -> void:
+	var w := size.z if along_z else size.x
+	var u0 := (c.z if along_z else c.x) - w * 0.5
+	var u1 := u0 + w
+	var y0 := c.y - size.y * 0.5
+	var y1 := y0 + size.y
+	var cuts: Array = [u0, u1]
+	for r: Rect2 in holes:
+		cuts.append(clampf(r.position.x, u0, u1))
+		cuts.append(clampf(r.end.x, u0, u1))
+	cuts.sort()
+	for i in cuts.size() - 1:
+		var a: float = cuts[i]
+		var b: float = cuts[i + 1]
+		if b - a < 0.01:
+			continue
+		var mid := (a + b) * 0.5
+		var spans: Array = []
+		for r: Rect2 in holes:
+			if mid > r.position.x and mid < r.end.x:
+				spans.append(Vector2(r.position.y, r.end.y))
+		spans.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+		var cur := y0
+		for s: Vector2 in spans:
+			if s.x > cur + 0.01:
+				_ty_wall_box(a, b, cur, s.x, c, along_z, size, mat)
+			cur = maxf(cur, s.y)
+		if y1 > cur + 0.01:
+			_ty_wall_box(a, b, cur, y1, c, along_z, size, mat)
+
+func _ty_wall_box(a: float, b: float, ya: float, yb: float, c: Vector3, along_z: bool, size: Vector3, mat: StandardMaterial3D) -> void:
+	if along_z:
+		_add_box(Vector3(size.x, yb - ya, b - a), Vector3(c.x, (ya + yb) * 0.5, (a + b) * 0.5), mat, 0.0)
+	else:
+		_add_box(Vector3(b - a, yb - ya, size.z), Vector3((a + b) * 0.5, (ya + yb) * 0.5, c.z), mat, 0.0)
+
+func _cathedral_typhoon() -> void:
+	var mats := _cathedral_materials()
+	var stone: StandardMaterial3D = mats["stone"]
+	var stone2: StandardMaterial3D = mats["stone2"]
+	var marble: StandardMaterial3D = mats["marble"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9091
+	var glass := Build.mat({albedo_color = Color(0.55, 0.62, 0.7, 0.4), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		roughness = 0.05, metallic = 0.3, cull_mode = BaseMaterial3D.CULL_DISABLED})
+	var wx := -21.0 * CATH_W                       # the north wall's middle (x)
+	# ---- the vault, torn open over the nave: its broken edges, the ribs hanging
+	# out over the hole, and what came down onto the floor under it
+	var pitch := deg_to_rad(42.0)
+	var half := 20.0 * CATH_W
+	var eave := 24.0 * CATH_H
+	for k in 14:
+		var t := float(k) / 14.0
+		var on_x := k % 2 == 0
+		var x := lerpf(TY_VAULT.position.x, TY_VAULT.end.x, rng.randf()) if not on_x else (TY_VAULT.position.x if k % 4 == 0 else TY_VAULT.end.x)
+		var z := lerpf(TY_VAULT.position.y, TY_VAULT.end.y, t) if on_x else (TY_VAULT.position.y if k % 4 == 1 else TY_VAULT.end.y)
+		var sy := eave + (half - absf(x)) * tan(pitch)
+		var s := rng.randf_range(1.0, 2.4)
+		_deco(Vector3(s, 0.9, s * 0.8), Vector3(x, sy - 0.6, z), stone2,
+			Vector3(rng.randf_range(-35.0, 35.0), rng.randf_range(0.0, 180.0), (42.0 if x < 0.0 else -42.0) + rng.randf_range(-25.0, 25.0)))
+	for rz: float in [-23.4, -31.0]:
+		_deco(Vector3(0.6, 5.5, 0.9), Vector3(-6.5, 46.0, rz), marble, Vector3(0.0, 0.0, 40.0))    # a rib's stump, hanging into the hole
+	# the fall: great blocks of the vault (cover), slabs of it leant on them and
+	# the ribs across them, smashed pews and stone over the floor
+	var mid := Vector3(TY_VAULT.get_center().x, 0.0, TY_VAULT.get_center().y)
+	for b: Array in [[Vector3(-3.5, 0.0, -31.5), Vector3(3.4, 2.2, 2.6), 0.3], [Vector3(2.6, 0.0, -27.0), Vector3(2.6, 1.6, 3.0), -0.5],
+			[Vector3(-5.8, 0.0, -24.5), Vector3(2.2, 1.3, 2.0), 0.9], [Vector3(4.2, 0.0, -33.5), Vector3(2.0, 1.1, 1.8), 0.2],
+			[Vector3(-0.6, 0.0, -21.8), Vector3(1.8, 0.9, 2.4), -0.8]]:
+		var bs: Vector3 = b[1]
+		_add_box(bs, (b[0] as Vector3) + Vector3(0.0, bs.y * 0.5, 0.0), stone2, float(b[2]))
+	for k in 5:
+		var p := mid + Vector3(rng.randf_range(-6.0, 6.0), 0.0, rng.randf_range(-6.5, 6.5))
+		_deco(Vector3(rng.randf_range(2.5, 4.5), 0.5, rng.randf_range(1.6, 2.8)), p + Vector3(0.0, rng.randf_range(0.8, 1.8), 0.0), stone2,
+			Vector3(rng.randf_range(-35.0, 35.0), rng.randf_range(0.0, 180.0), rng.randf_range(-35.0, 35.0)))      # slabs, leant
+	for k in 3:
+		_deco(Vector3(0.6, 0.8, rng.randf_range(6.0, 9.0)), mid + Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(0.6, 1.4), rng.randf_range(-4.0, 4.0)), marble,
+			Vector3(rng.randf_range(-12.0, 12.0), rng.randf_range(0.0, 180.0), rng.randf_range(-8.0, 8.0)))      # ribs, across
+	for k in 40:
+		var p := mid + Vector3(rng.randf_range(-9.0, 9.0), 0.0, rng.randf_range(-10.0, 10.0))
+		var s := rng.randf_range(0.25, 0.8)
+		_deco(Vector3(s, s * 0.7, s * 0.9), p + Vector3(0.0, s * 0.3, 0.0), stone2 if k % 3 else marble,
+			Vector3(rng.randf_range(0.0, 60.0), rng.randf_range(0.0, 180.0), rng.randf_range(0.0, 60.0)))
+	var wood := _surf(Color(0.22, 0.13, 0.08), 0.9, 0.0, 0.8)
+	for k in 9:
+		_deco(Vector3(rng.randf_range(1.2, 3.2), 0.1, 0.4), mid + Vector3(rng.randf_range(-8.0, 8.0), rng.randf_range(0.4, 1.2), rng.randf_range(-8.0, 8.0)), wood,
+			Vector3(rng.randf_range(-40.0, 40.0), rng.randf_range(0.0, 180.0), rng.randf_range(-40.0, 40.0)))   # what is left of the pews under it
+	# ---- the north aisle's wall blown in at the floor: its torn top, the wall
+	# fallen into the aisle (cover), more of it out into the flood, and the gap
+	# shut unseen (the grounds outside are only to be seen)
+	var bz0 := TY_BREACH.position.x
+	var bz1 := TY_BREACH.end.x
+	for k in 8:
+		var z := lerpf(bz0, bz1, (float(k) + 0.5) / 8.0)
+		var hang := rng.randf_range(0.4, 1.9)
+		_deco(Vector3(2.4, hang, rng.randf_range(1.0, 1.8)), Vector3(wx + rng.randf_range(-0.3, 0.3), TY_BREACH.end.y - hang * 0.5 + 0.2, z), stone,
+			Vector3(rng.randf_range(-8.0, 8.0), rng.randf_range(-10.0, 10.0), rng.randf_range(-12.0, 12.0)))
+	for b: Array in [[Vector3(-24.6, 0.0, -34.4), Vector3(2.6, 1.4, 2.2), 0.4], [Vector3(-23.2, 0.0, -30.6), Vector3(2.0, 1.0, 3.2), -0.3],
+			[Vector3(-21.4, 0.0, -33.0), Vector3(1.6, 0.8, 1.6), 0.8], [Vector3(-24.8, 0.0, -27.6), Vector3(1.8, 1.9, 1.6), 0.1]]:
+		var bs: Vector3 = b[1]
+		_add_box(bs, (b[0] as Vector3) + Vector3(0.0, bs.y * 0.5, 0.0), stone, float(b[2]))
+	for k in 30:
+		var inside := k < 18
+		var p := Vector3(wx + (rng.randf_range(1.5, 7.0) if inside else -rng.randf_range(1.5, 9.0)), 0.0, rng.randf_range(bz0 - 1.0, bz1 + 1.0))
+		var s := rng.randf_range(0.35, 1.2)
+		_deco(Vector3(s * 1.3, s * 0.7, s), p + Vector3(0.0, s * 0.3, 0.0), stone, Vector3(rng.randf_range(0.0, 50.0), rng.randf_range(0.0, 180.0), rng.randf_range(0.0, 50.0)))
+	_fk.collide_box(Vector3(1.0, TY_BREACH.size.y + 3.0, TY_BREACH.size.x), Transform3D(Basis.IDENTITY, Vector3(wx - 0.9, (TY_BREACH.size.y + 3.0) * 0.5, TY_BREACH.get_center().x)))
+	# ---- the rose: a broken ring of its tracery in the gap, the glass all in
+	# on the loft and the passage under it, and the gap shut unseen
+	var rz := -54.0 * CATH_W
+	var rc := Vector3(0.0, TY_ROSE.get_center().y, rz)
+	var rr := 5.5 * CATH_W
+	for k in 24:
+		if k % 5 == 2 or k % 7 == 4:
+			continue                                   # (whole bays of it gone)
+		var a := TAU * float(k) / 24.0
+		_deco(Vector3(rr * TAU / 24.0 + 0.2, 0.55, 0.6), rc + Vector3(cos(a) * rr, sin(a) * rr, 0.35), stone, Vector3(0.0, 0.0, rad_to_deg(a) + 90.0))
+	for k in 6:
+		var a := TAU * float(k) / 6.0 + 0.3
+		var ln := rr * rng.randf_range(0.35, 0.8)
+		_deco(Vector3(ln, 0.3, 0.3), rc + Vector3(cos(a) * ln * 0.5, sin(a) * ln * 0.5, 0.35), stone, Vector3(0.0, 0.0, rad_to_deg(a)))   # spokes, snapped
+	_fk.collide_box(Vector3(TY_ROSE.size.x, TY_ROSE.size.y, 1.0), Transform3D(Basis.IDENTITY, Vector3(0.0, rc.y, rz + 0.9)))
+	# ---- the north windows: a few teeth of glass left in each frame, the rest
+	# on the triforium under it, and the opening shut unseen
+	for wz: int in TY_WINDOWS:
+		var w := _ty_window(wz)
+		for k in 7:
+			var z := lerpf(w.position.x + 0.4, w.end.x - 0.4, rng.randf())
+			var y := w.position.y + 0.3 if k % 2 == 0 else w.end.y - rng.randf_range(0.5, 3.0)
+			_deco(Vector3(0.03, rng.randf_range(0.4, 1.4), rng.randf_range(0.3, 0.9)), Vector3(wx + 1.2, y, z), glass,
+				Vector3(rng.randf_range(-10.0, 10.0), 0.0, rng.randf_range(-30.0, 30.0)))
+		_fk.collide_box(Vector3(1.0, w.size.y, w.size.x), Transform3D(Basis.IDENTITY, Vector3(wx + 1.0, w.get_center().y, w.get_center().x)))
+	for k in 60:
+		var on_rose := k < 24
+		var p: Vector3
+		if on_rose:
+			p = Vector3(rng.randf_range(-9.0, 9.0), CATH_TRI + 0.04, rz + rng.randf_range(2.0, 5.0)) if k % 2 else Vector3(rng.randf_range(-12.0, 12.0), CATH_GAL + 0.04, rz + rng.randf_range(2.0, 12.0))
+		else:
+			var wz2: int = TY_WINDOWS[k % TY_WINDOWS.size()]
+			p = Vector3(wx + rng.randf_range(2.0, 5.0), CATH_TRI + 0.04, float(wz2) * CATH_W + rng.randf_range(-4.0, 4.0))
+		var s := rng.randf_range(0.08, 0.3)
+		_deco(Vector3(s, 0.02, s * 0.7), p, glass, Vector3(0.0, rng.randf_range(0.0, 180.0), 0.0))
+	# ---- the chandelier down in the nave: its wheel on its side, half in the
+	# water, the chain in a heap, the candles out of it
+	var iron := _surf(Color(0.07, 0.07, 0.08), 0.55, 0.65, 0.5)
+	var cc := Vector3(1.2, 0.0, -12.0 * CATH_W)
+	for k in 16:
+		var a := TAU * float(k) / 16.0
+		var rim := Vector3(cos(a) * 1.72, 0.0, sin(a) * 1.72)
+		var tilt := Basis(Vector3(1.0, 0.0, 0.3).normalized(), 0.45)
+		_deco(Vector3(0.68, 0.1, 0.12), cc + tilt * rim + Vector3(0.0, 0.9, 0.0), iron, Vector3(25.0 * cos(a), 90.0 - rad_to_deg(a), 0.0))
+		if k % 4 == 0:
+			_deco(Vector3(1.72, 0.06, 0.06), cc + tilt * (rim * 0.5) + Vector3(0.0, 0.9, 0.0), iron, Vector3(0.0, -rad_to_deg(a), 25.0))   # spoke
+	for k in 7:
+		_deco_cyl(0.12, 0.22, cc + Vector3(rng.randf_range(-2.4, 1.0), 0.15, rng.randf_range(-2.0, 2.0)), iron)          # the chain, heaped
+	for k in 10:
+		_deco(Vector3(0.07, 0.07, 0.32), cc + Vector3(rng.randf_range(-3.0, 3.0), 0.36, rng.randf_range(-3.0, 3.0)), _cathedral_wax(),
+			Vector3(0.0, rng.randf_range(0.0, 180.0), 90.0))
+	# ---- outside the breach, seen through it: the churchyard drowned, its
+	# stones leaning, two dead trees in the gale
+	var bark := _surf(Color(0.12, 0.11, 0.1), 0.95, 0.0, 0.9)
+	for k in 16:
+		var p := Vector3(wx - rng.randf_range(6.0, 34.0), 0.0, rng.randf_range(-62.0, -4.0))
+		_deco(Vector3(0.7, rng.randf_range(0.8, 1.4), 0.2), p + Vector3(0.0, 0.5, 0.0), stone2,
+			Vector3(rng.randf_range(-18.0, 18.0), rng.randf_range(-20.0, 20.0), rng.randf_range(-15.0, 15.0)))
+	_dead_tree(Vector3(wx - 14.0, 0.0, -38.0), bark, rng)
+	_dead_tree(Vector3(wx - 24.0, 0.0, -22.0), bark, rng)
+	for k in 6:
+		_deco(Vector3(6.0, rng.randf_range(0.6, 1.2), 0.6), Vector3(wx - 40.0, 0.4, -60.0 + float(k) * 8.0), stone2, Vector3(0.0, rng.randf_range(-4.0, 4.0), 0.0))   # the churchyard's wall, in lengths
+	# the grey day pouring in at every breach (each flares with the lightning, _ty_tick)
+	_ty_light(Vector3(mid.x, 54.0, mid.z), Vector3(mid.x, 0.0, mid.z), 28.0, 64.0, 3.2)
+	_ty_light(Vector3(wx - 9.0, 7.0, TY_BREACH.get_center().x), Vector3(wx + 12.0, 0.0, TY_BREACH.get_center().x), 34.0, 30.0, 2.4)
+	_ty_light(Vector3(0.0, 34.0, rz - 9.0), Vector3(0.0, 9.0, rz + 30.0), 26.0, 52.0, 2.4)
+	for wz: int in TY_WINDOWS:
+		_ty_light(Vector3(wx - 7.0, 34.0, float(wz) * CATH_W), Vector3(wx + 16.0, 16.0, float(wz) * CATH_W), 24.0, 40.0, 1.8)
+	_ty_flood()
+	_ty_gusts()
+	_ty_floating(rng)
+
+# A breach's light: the storm's grey day falling in through it, shadowed so
+# it lies in the shape of the hole, flaring with the lightning (_ty_shafts).
+func _ty_light(from: Vector3, toward: Vector3, angle: float, reach: float, energy: float, fog := 2.0) -> void:
+	var s := SpotLight3D.new()
+	add_child(s)
+	s.global_position = from
+	s.look_at(toward, Vector3.UP if absf((toward - from).normalized().y) < 0.98 else Vector3.FORWARD)
+	Build.props(s, {
+		light_color = Color(0.7, 0.77, 0.9), light_energy = energy, light_volumetric_fog_energy = fog, spot_range = reach,
+		spot_angle = angle, spot_attenuation = 0.8, shadow_enabled = true, shadow_bias = 0.05, shadow_normal_bias = 1.5,
+	})
+	_ty_shafts.append([s, energy])
+
+# The flood: one sheet of storm water over the floor and the grounds outside,
+# chopped by the gale and streaked with foam (FLOOD_SHADER). It is seen, never
+# stood in: you wade through it on the floor under it.
+const FLOOD_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 deep : source_color = vec3(0.05, 0.058, 0.065);
+uniform vec3 silt : source_color = vec3(0.11, 0.105, 0.09);
+uniform vec3 sky : source_color = vec3(0.24, 0.27, 0.32);
+uniform vec2 wind = vec2(0.85, 0.45);
+uniform float pace = 1.0;
+uniform float gloss = 0.05;
+varying vec3 wpos;
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+	float s = 0.0; float a = 0.5;
+	for (int k = 0; k < 4; k++) { s += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+	return s;
+}
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wpos.xz;
+	vec2 w = normalize(wind);
+	float tt = TIME * pace;
+	// chop running before the gale, a swell under it
+	vec2 q = p * 0.7 - w * tt * 1.6;
+	float e = 0.06;
+	float h0 = fbm(q); float hx = fbm(q + vec2(e, 0.0)); float hz = fbm(q + vec2(0.0, e));
+	vec2 r = p * 0.18 - w * tt * 0.35;
+	float s0 = fbm(r); float sx = fbm(r + vec2(0.05, 0.0)); float sz = fbm(r + vec2(0.0, 0.05));
+	vec3 n = normalize(vec3((h0 - hx) * 0.9 + (s0 - sx) * 0.5, 1.0, (h0 - hz) * 0.9 + (s0 - sz) * 0.5));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// foam drawn out in streaks along the wind
+	vec2 fp = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)));
+	float foam = smoothstep(0.62, 0.8, fbm(vec2(fp.x * 0.25 - tt * 1.2, fp.y * 1.6)));
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	vec3 col = mix(deep, silt, fbm(p * 0.05) * 0.6);
+	ALBEDO = mix(col, vec3(0.5, 0.52, 0.55), foam * 0.35);
+	EMISSION = sky * (fres * 0.3 + 0.03);
+	ROUGHNESS = mix(gloss, 0.4, foam);
+	SPECULAR = 0.6;
+}
+"""
+
+func _ty_flood(at := Vector3.ZERO, size := Vector2(520.0, 520.0), sky := Color(0.24, 0.27, 0.32), pace := 1.0,
+		deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05) -> void:
+	var m := _ty_water(sky, pace, deep, silt, gloss)
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = size, subdivide_width = 0, subdivide_depth = 0, material = m})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = plane, position = Vector3(at.x, FLOOD_Y, at.z), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+	_flood_y = FLOOD_Y
+
+# The flood's water (FLOOD_SHADER): `sky` the sheen it takes at a glancing look,
+# `pace` how fast the gale drives its chop, `deep` and `silt` its colour,
+# `gloss` how smooth it lies (the Rooftops' pooled roofs take it too).
+func _ty_water(sky := Color(0.24, 0.27, 0.32), pace := 1.0, deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = FLOOD_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("sky", sky)
+	m.set_shader_parameter("pace", pace)
+	m.set_shader_parameter("deep", deep)
+	m.set_shader_parameter("silt", silt)
+	m.set_shader_parameter("gloss", gloss)
+	return m
+
+# The rain driven in at every opening: a gust's worth of streaks, in and down.
+func _ty_gusts() -> void:
+	var streak := BoxMesh.new()
+	streak.size = Vector3(0.018, 0.7, 0.018)
+	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.32),
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})
+	var wx := -21.0 * CATH_W
+	var at: Array = [
+		[Vector3(0.0, TY_ROSE.get_center().y, -54.0 * CATH_W + 1.5), Vector3(TY_ROSE.size.x * 0.45, TY_ROSE.size.y * 0.45, 0.3), Vector3(0.0, -0.45, 1.0)],
+		[Vector3(wx + 1.5, TY_BREACH.get_center().y, TY_BREACH.get_center().x), Vector3(0.3, TY_BREACH.size.y * 0.45, TY_BREACH.size.x * 0.45), Vector3(1.0, -0.3, 0.15)],
+	]
+	for wz: int in TY_WINDOWS:
+		var w := _ty_window(wz)
+		at.append([Vector3(wx + 1.5, w.get_center().y, w.get_center().x), Vector3(0.3, w.size.y * 0.45, w.size.x * 0.45), Vector3(1.0, -0.5, 0.1)])
+	for g: Array in at:
+		var p := CPUParticles3D.new()
+		Build.props(p, {
+			mesh = streak, amount = 320, lifetime = 0.9, position = g[0], emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX,
+			emission_box_extents = g[1], direction = (g[2] as Vector3).normalized(), spread = 12.0, initial_velocity_min = 14.0,
+			initial_velocity_max = 22.0, gravity = Vector3(0.0, -9.8, 0.0), particle_flag_align_y = true,
+		})
+		add_child(p)
+		p.emitting = true                             # (only once it is in the tree)
+
+# What the flood carries: planks, hymnals, kneelers, bobbing (FLOAT_SHADER).
+const FLOAT_SHADER := """
+shader_type spatial;
+uniform vec3 col : source_color = vec3(0.2, 0.13, 0.08);
+void vertex() {
+	float ph = float(INSTANCE_ID) * 1.7;
+	VERTEX.y += sin(TIME * 1.1 + ph) * 0.025;
+	float a = sin(TIME * 0.9 + ph * 1.3) * 0.08;
+	VERTEX.xy = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * VERTEX.xy;
+}
+void fragment() { ALBEDO = col; ROUGHNESS = 0.85; }
+"""
+
+func _ty_floating(rng: RandomNumberGenerator) -> void:
+	var box := BoxMesh.new()
+	box.size = Vector3(1.0, 0.07, 0.24)
+	var xfs: Array = []
+	for i in 90:
+		var p := Vector3(rng.randf_range(-25.0, 25.0), FLOOD_Y + 0.01, rng.randf_range(-66.0, 50.0))
+		if i % 3 == 0:
+			p = Vector3(-21.0 * CATH_W + rng.randf_range(1.0, 9.0), FLOOD_Y + 0.01, rng.randf_range(TY_BREACH.position.x - 8.0, TY_BREACH.end.x + 8.0))   # (most by the breach)
+		var s := rng.randf_range(0.3, 1.8)
+		xfs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, 1.0, rng.randf_range(0.6, 1.4))), p))
+	_ty_drift(box, Color(0.2, 0.13, 0.08), xfs)
+
+# One kind of thing afloat, bobbing on the flood (FLOAT_SHADER): a MultiMesh of
+# `mesh` in `col`, one at each of `xfs`.
+func _ty_drift(mesh: PrimitiveMesh, col: Color, xfs: Array) -> void:
+	var sh := Shader.new()
+	sh.code = FLOAT_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("col", col)
+	mesh.material = m
+	var mm := MultiMesh.new()
+	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = mesh, instance_count = xfs.size()})
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mi := MultiMeshInstance3D.new()
+	Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+
+# Each frame in the typhoon: the breaches' light and the glass flare with the
+# lightning (the sky, which the weather flares at every strike, over what it
+# rests at).
+func _ty_tick(_delta: float) -> void:
+	if _world_env == null or _world_env.environment == null:
+		return
+	var e := _world_env.environment.background_energy_multiplier
+	_ty_sun_low = minf(_ty_sun_low, e)
+	var k := clampf(e / maxf(_ty_sun_low, 0.01), 1.0, 5.0)
+	for s: Array in _ty_shafts:
+		if is_instance_valid(s[0]):
+			(s[0] as SpotLight3D).light_energy = float(s[1]) * (1.0 + (k - 1.0) * 1.4)
 
 func _cathedral_env() -> void:
 	# Warm low sun from the south aisle side, with shadows off on purpose: the
@@ -12644,6 +13541,11 @@ func _cathedral_env() -> void:
 		rotation = Vector3(deg_to_rad(-24.0), deg_to_rad(64.0), 0.0), light_color = Color(1.0, 0.85, 0.64),
 		light_energy = 0.62, shadow_enabled = false,
 	})
+	if _typhoon:
+		# the storm's grey day, cold, unshadowed as before (shadowed, so that the
+		# lightning came in only at the breaches, it cost 5.8 ms a frame on HIGH:
+		# the breaches' own lights do that, _ty_light)
+		Build.props(sun, {light_color = Color(0.68, 0.76, 0.9), light_energy = 0.45})
 	add_child(sun)
 	# cool counter-fill from the opposite side so shadowed stone goes blue, not black
 	var fill := DirectionalLight3D.new()
@@ -12671,7 +13573,28 @@ func _cathedral_env() -> void:
 		volumetric_fog_ambient_inject = 0.0, fog_enabled = true, fog_density = 0.0015,
 		fog_light_color = Color(0.26, 0.27, 0.38),
 	})
+	if _typhoon:
+		# the gale's sky in every breach, the air cold and grey with spray, the
+		# stone lit cold (the weather takes it all down again for TYPHOON)
+		var sky_mat := FortKit.sky_material()
+		for kv: Array in [["zenith", Color(0.62, 0.68, 0.76)], ["horizon", Color(0.95, 0.98, 1.02)], ["glow", Color(1.0, 1.02, 1.06)],
+				["ground", Color(0.3, 0.32, 0.34)], ["cloud_lit", Color(1.05, 1.08, 1.12)], ["cloud_dark", Color(0.42, 0.46, 0.52)]]:
+			sky_mat.set_shader_parameter(kv[0], kv[1])
+		sky_mat.set_shader_parameter("coverage", 0.25)
+		sky_mat.set_shader_parameter("sun_amt", 0.0)
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		Build.props(env, {
+			background_mode = Environment.BG_SKY, sky = sky, reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED,
+			background_energy_multiplier = 4.0,     # (the weather greys a TYPHOON's sky to near black and dims it again: this brings the gaps back to a grey day)
+			fog_sky_affect = 0.25, volumetric_fog_sky_affect = 0.2,   # (and the fog, which the storm darkens, laid over the sky only a little)
+			ambient_light_color = Color(0.38, 0.42, 0.52), ambient_light_energy = 1.8,
+			fog_light_color = Color(0.3, 0.33, 0.38), volumetric_fog_albedo = Color(0.7, 0.74, 0.8),
+			volumetric_fog_density = 0.008, volumetric_fog_ambient_inject = 0.5,   # (the spray lit grey by the day: unlit, the air past a breach was black)
+		})
 	_add_env(env)
+	if _typhoon:
+		env.tonemap_exposure *= 1.5               # (the gale's grey day is dim: the typhoon is lit up to be fought in, after the grade)
 
 # The cathedral runs its own material set, same reasoning as the rooftops: 24 m
 # walls and a 100 m floor are the worst case for a flat colour, and this is the
@@ -12738,6 +13661,11 @@ func _glass_shaft(from: Vector3, toward: Vector3, tint: Color, tex: Texture2D,
 		spot_angle = angle, spot_attenuation = 1.0, light_projector = tex, shadow_enabled = shadows,
 		shadow_bias = 0.05, shadow_normal_bias = 1.5,
 	})
+	if _typhoon:
+		# no sun through the glass in a gale: a cold glimmer, flaring with the lightning (_ty_tick)
+		s.light_energy = energy * TY_SHAFT
+		s.light_color = tint.lerp(Color(0.62, 0.68, 0.8), 0.55)
+		_ty_shafts.append([s, s.light_energy])
 	# Haze local to the shaft rather than global. Turning the world fog up far
 	# enough to make a beam visible also turns the 100 m nave into soup and
 	# deletes the sightlines the whole map is built around, because the same
@@ -12774,12 +13702,20 @@ func _cathedral_structure() -> void:
 			_add_box(Vector3(wt, wh, d0 + 54.0 * CATH_W), Vector3(21.0 * CATH_W, wh * 0.5, (d0 - 54.0 * CATH_W) * 0.5), stone, 0.0)
 			_add_box(Vector3(wt, wh, -6.0 * CATH_W - d1), Vector3(21.0 * CATH_W, wh * 0.5, (d1 - 6.0 * CATH_W) * 0.5), stone, 0.0)
 			_add_box(Vector3(wt, wh - CATH_DOOR_H, CATH_DOOR_W), Vector3(21.0 * CATH_W, (wh + CATH_DOOR_H) * 0.5, CATH_DOOR_Z), stone, 0.0)
+		elif _typhoon:
+			_ty_wall(_cw(Vector3(2.0, 24.0, 48.0)), _cw(Vector3(sx * 21.0, 12.0, -30.0)), true, [_ty_window(-36), TY_BREACH], stone)   # (the typhoon: a window and the ground breached)
 		else:
 			_add_box(_cw(Vector3(2.0, 24.0, 48.0)), _cw(Vector3(sx * 21.0, 12.0, -30.0)), stone, 0.0)   # nave wall, west of the crossing
-		_add_box(_cw(Vector3(2.0, 24.0, 36.0)), _cw(Vector3(sx * 21.0, 12.0, 36.0)), stone, 0.0)    # nave wall, east of the crossing
+		if _typhoon and sx < 0.0:
+			_ty_wall(_cw(Vector3(2.0, 24.0, 36.0)), _cw(Vector3(sx * 21.0, 12.0, 36.0)), true, [_ty_window(24)], stone)   # (a window blown in)
+		else:
+			_add_box(_cw(Vector3(2.0, 24.0, 36.0)), _cw(Vector3(sx * 21.0, 12.0, 36.0)), stone, 0.0)    # nave wall, east of the crossing
 		_add_box(_cw(Vector3(2.0, 10.0, 24.0)), _cw(Vector3(sx * 21.0, 19.0, 6.0)), stone, 0.0)     # lintel over the transept arch
 	_add_box(_cw(Vector3(44.0, 24.0, 2.0)), _cw(Vector3(0.0, 12.0, 54.0)), stone, 0.0)     # apse (behind the altar)
-	_add_box(_cw(Vector3(44.0, 24.0, 2.0)), _cw(Vector3(0.0, 12.0, -54.0)), stone, 0.0)    # west doors
+	if _typhoon:
+		_ty_wall(_cw(Vector3(44.0, 24.0, 2.0)), _cw(Vector3(0.0, 12.0, -54.0)), false, [TY_ROSE], stone)   # (the typhoon: the rose blown in)
+	else:
+		_add_box(_cw(Vector3(44.0, 24.0, 2.0)), _cw(Vector3(0.0, 12.0, -54.0)), stone, 0.0)    # west doors
 	_cathedral_vault(stone, stone2, marble)
 	# two rows of colossal columns down the nave: fluted shafts on moulded bases
 	# under flared capitals, instead of plain cylinders between two cubes
@@ -12918,6 +13854,8 @@ func _cathedral_vault(stone: StandardMaterial3D, stone2: StandardMaterial3D, mar
 	# chandeliers: iron wheels on chains from the ridge, kept off the crossing so
 	# the bosses that hover there do not fly through them
 	for cz in [-36.0, -12.0, 12.0, 36.0]:
+		if _typhoon and cz == -12.0:
+			continue                                 # (the typhoon: this one is down in the nave, _cathedral_typhoon)
 		_chandelier(Vector3(0.0, 16.0, cz * CATH_W), ridge - 0.8, 26.0)
 
 # The stained-glass lights in the vault. Each is a quad lying in the plane of
@@ -13043,7 +13981,7 @@ func _chandelier(pos: Vector3, chain_top: float, reach := 19.0) -> void:
 		var c := pos + Vector3(cos(a) * 1.55, 0.0, sin(a) * 1.55)
 		_deco_cyl(0.06, 0.34, c + Vector3(0.0, 0.24, 0.0), _cathedral_wax())
 		_flame(c + Vector3(0.0, 0.48, 0.0), 0.06)
-	_omni(pos + Vector3(0.0, 0.7, 0.0), Color(1.0, 0.70, 0.36), reach, 1.7 * reach / 19.0)
+	_omni(pos + Vector3(0.0, 0.7, 0.0), Color(1.0, 0.70, 0.36), reach, 1.7 * reach / 19.0 * _ty_dim())
 
 func _cathedral_wax() -> StandardMaterial3D:
 	if not _cath_mats.has("wax"):          # (one material: the batch merges every candle into one mesh)
@@ -13106,7 +14044,7 @@ func _cathedral_transept(stone: StandardMaterial3D, stone2: StandardMaterial3D, 
 		# light the arm down its whole length, or it reads as a black pocket you
 		# never want to enter — the point is that it's an inviting second street
 		for lx in [24.0, 32.0, 40.0]:
-			_omni(Vector3(sx * lx * CATH_W, 14.0, mid), col.lerp(Color(1.0, 0.9, 0.75), 0.55), 34.0, 3.1)
+			_omni(Vector3(sx * lx * CATH_W, 14.0, mid), col.lerp(Color(1.0, 0.9, 0.75), 0.55), 34.0, 3.1 * _ty_dim())
 		# chapel at the arm end: a small altar on a step, flanked by braziers
 		_add_box(Vector3(10.0 * CATH_W, 0.5, 9.0 * CATH_W), _cf(Vector3(sx * 40.5, 0.25, 6.0)), marble, 0.0)
 		_add_box(Vector3(3.6, 2.2, 2.2), _cf(Vector3(sx * 43.0, 1.6, 6.0)), stone)
@@ -13178,7 +14116,7 @@ func _cathedral_altar(mats: Dictionary) -> void:
 		_deco_cyl(0.09, 2.10, Vector3(sx * 3.6, 2.65, az), gold)
 		_deco_cyl(0.22, 0.10, Vector3(sx * 3.6, 3.75, az), gold)
 		_flame(Vector3(sx * 3.6, 3.95, az), 0.10)
-	_omni(Vector3(0.0, 3.9, az), Color(1.0, 0.76, 0.42), 13.0, 2.6)
+	_omni(Vector3(0.0, 3.9, az), Color(1.0, 0.76, 0.42), 13.0, 2.6 * _ty_dim())
 
 	# ---- the reredos ----------------------------------------------------
 	var rz := 53.0 * CATH_W - 0.6   # against the apse wall
@@ -13201,7 +14139,7 @@ func _cathedral_altar(mats: Dictionary) -> void:
 	_deco_cyl(0.035, 4.20, Vector3(0.0, 8.40, az), gold)
 	_deco_cyl(0.30, 0.42, Vector3(0.0, 6.10, az), gold)
 	_flame(Vector3(0.0, 6.05, az), 0.13)
-	_omni(Vector3(0.0, 6.0, az), Color(1.0, 0.62, 0.30), 11.0, 2.0)
+	_omni(Vector3(0.0, 6.0, az), Color(1.0, 0.62, 0.30), 11.0, 2.0 * _ty_dim())
 
 	# ---- the altar rail, with a gap on the centre line -------------------
 	var railz := 40.0 * CATH_W
@@ -13215,6 +14153,8 @@ func _cathedral_altar(mats: Dictionary) -> void:
 # A small tongue of flame: unshaded so it reads as a light source rather than a
 # lit object. Cheap enough to scatter a dozen of them around the sanctuary.
 func _flame(pos: Vector3, r: float) -> void:
+	if _typhoon and _ty_out(pos):
+		return                                       # (the gale has put most of them out)
 	var m := StandardMaterial3D.new()
 	Build.props(m, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(1.0, 0.86, 0.52),
@@ -13288,6 +14228,9 @@ func _cathedral_windows(stone: StandardMaterial3D) -> void:
 			for js: float in [-1.0, 1.0]:
 				_deco(Vector3(0.5, 12.1, 0.45), Vector3(hx, 28.95, hz + js * (2.2 * CATH_W + 0.2)), stone)   # jambs
 			_deco(Vector3(0.75, 0.4, 4.4 * CATH_W + 1.0), Vector3(hx, 22.75, hz), stone)                 # sill
+			if _typhoon and sx < 0.0 and wz in TY_WINDOWS:
+				ci += 1
+				continue                                 # (blown in: no glass, no light through it: _cathedral_typhoon)
 			_pane_quad(Vector2(4.4 * CATH_W, 9.0 * CATH_H), Vector3(sx * (19.85 + CATH_WALL), 18.0 * CATH_H, float(wz) * CATH_W), _glass_mat(tex), sx * PI * 0.5)   # (over the triforium's parapet)
 			# The aim has to clear the gallery. These windows sit above a 9 m deep
 			# balcony, so anything too steep lands on the balcony deck and the nave
@@ -13322,6 +14265,8 @@ func _cathedral_windows(stone: StandardMaterial3D) -> void:
 	var wz := -53.0 * CATH_W                   # the west wall's face
 	var ry := 18.5 * CATH_H                   # (its foot clear over the triforium's parapet)
 	var rr := 5.5 * CATH_W                     # (round: it grows with the plan)
+	if _typhoon:
+		return                                       # (the typhoon: the rose is blown in, _cathedral_typhoon)
 	_pane_quad(Vector2(rr * 2.0, rr * 2.0), Vector3(0.0, ry, wz + 0.15), _glass_mat(rtex))   # in front of the wall face, not inside it
 	for sx in [1.0, -1.0]:
 		_deco(Vector3(0.7 * CATH_W, 12.0 * CATH_W, 0.6), Vector3(sx * (rr + 0.3 * CATH_W), ry, wz + 0.3), stone)
@@ -13350,14 +14295,25 @@ func _cathedral_dressing() -> void:
 	for pz in [-22, -14, -6, 18, 26]:          # the two rows at the crossing are gone: the drop pod lands there
 		for sx in [1.0, -1.0]:
 			var p := _cf(Vector3(sx * 5.5, 0.0, float(pz)))
-			_add_box(Vector3(6.0, 0.9, 0.6), p + Vector3(0.0, 0.45, 0.30), wood, 0.0)     # seat block
-			_add_box(Vector3(6.0, 1.15, 0.12), p + Vector3(0.0, 0.575, -0.36), wood, 0.0)  # backrest
-			_deco(Vector3(6.0, 0.06, 0.66), p + Vector3(0.0, 0.93, 0.30), wood)                  # seat board
-			_deco(Vector3(6.0, 0.08, 0.14), p + Vector3(0.0, 1.16, -0.36), wood)                 # back rail
+			var yaw := 0.0
+			if _typhoon:
+				# the gale and the flood have had them: shoved and slewed, the ones
+				# under the fallen vault gone under it (_cathedral_typhoon)
+				if TY_VAULT.grow(1.5).has_point(Vector2(p.x, p.z)):
+					continue
+				var h := _ty_hash(p)
+				yaw = (h - 0.5) * 0.9
+				p += Vector3((_ty_hash(p + Vector3.ONE) - 0.5) * 1.6, 0.0, (h - 0.5) * 1.2)
+			var b := Basis(Vector3.UP, yaw)
+			var ry := Vector3(0.0, rad_to_deg(yaw), 0.0)
+			_add_box(Vector3(6.0, 0.9, 0.6), p + b * Vector3(0.0, 0.45, 0.30), wood, yaw)     # seat block
+			_add_box(Vector3(6.0, 1.15, 0.12), p + b * Vector3(0.0, 0.575, -0.36), wood, yaw)  # backrest
+			_deco(Vector3(6.0, 0.06, 0.66), p + b * Vector3(0.0, 0.93, 0.30), wood, ry)                  # seat board
+			_deco(Vector3(6.0, 0.08, 0.14), p + b * Vector3(0.0, 1.16, -0.36), wood, ry)                 # back rail
 			for ex in [1.0, -1.0]:
-				_deco(Vector3(0.12, 1.2, 1.0), p + Vector3(ex * 3.0, 0.6, 0.0), wood)            # carved end
-				_deco(Vector3(0.14, 0.14, 0.14), p + Vector3(ex * 3.0, 1.27, -0.3), wood)         # finial
-			_deco(Vector3(5.6, 0.10, 0.34), p + Vector3(0.0, 0.16, 0.86), wood)                  # kneeler
+				_deco(Vector3(0.12, 1.2, 1.0), p + b * Vector3(ex * 3.0, 0.6, 0.0), wood, ry)            # carved end
+				_deco(Vector3(0.14, 0.14, 0.14), p + b * Vector3(ex * 3.0, 1.27, -0.3), wood, ry)         # finial
+			_deco(Vector3(5.6, 0.10, 0.34), p + b * Vector3(0.0, 0.16, 0.86), wood, ry)                  # kneeler
 	_deco(Vector3(2.6 * CATH_W, 0.03, 88.0 * CATH_W), _cf(Vector3(0.0, 0.02, -6.0)), cloth)                          # aisle runner
 	for sx in [1.0, -1.0]:
 		_deco(Vector3(0.08, 0.035, 88.0 * CATH_W), _cf(Vector3(sx * 1.32, 0.03, -6.0)), gold)                  # its braid
@@ -13381,6 +14337,8 @@ func _cathedral_dressing() -> void:
 		for oz in [-36.0, -24.0, 36.0]:
 			if sx > 0.0 and oz == -24.0:
 				continue                       # (the door to the church offices is in this bay)
+			if _typhoon and sx < 0.0 and oz == -24.0:
+				continue                       # (the typhoon: this bay is the ground breach, TY_BREACH)
 			var cz: float = oz * CATH_W
 			for k in 3:
 				var nz: float = cz + (float(k) - 1.0) * 2.0
@@ -17965,7 +18923,7 @@ func _build_hud() -> void:
 	_score_label = Hud.label("", 40, Hud.INK, Hud.display(1))
 	_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sbox.add_child(_score_label)
-	_map_label = Hud.label(str(MAP_NAMES.get(_level, "")), 14, Hud.DIM, Hud.caption(4))
+	_map_label = Hud.label(_map_title(), 14, Hud.DIM, Hud.caption(4))
 	_map_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sbox.add_child(_map_label)
 	_update_run_labels()

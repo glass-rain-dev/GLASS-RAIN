@@ -1194,7 +1194,7 @@ func _physics_process(delta: float) -> void:
 		_land_t = LAND_TIME * clampf(-fall_v / 22.0, 0.25, 1.0)   # bigger dip on harder landings
 		if fall_v < -5.0:                                        # (not a stair stepped down)
 			var hard := clampf((-fall_v - 5.0) / 17.0, 0.0, 1.0)
-			Sfx.play_2d(self, "pc_wet" if Creep.player_on else "pc_land", lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
+			Sfx.play_2d(self, "pc_wet" if (Creep.player_on or Main.wet_at(global_position)) else "pc_land", lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
 			_bob_t = 0.0                                         # (the next step falls a stride after landing)
 	elif _was_on_floor and not now_floor:
 		_coyote = COYOTE_TIME
@@ -1352,7 +1352,7 @@ func _footstep(hspeed: float) -> void:
 		return
 	var k := clampf((hspeed - 2.0) / (SPRINT_SPEED - 2.0), 0.0, 1.0)
 	var vol := lerpf(-12.0, -5.0, k) - 7.0 * clampf(_crouch_t, 0.0, 1.0)
-	if Creep.player_on:
+	if Creep.player_on or Main.wet_at(global_position):     # (THE HOST's creep, or the typhoon's flood)
 		Sfx.play_2d(self, "pc_wet", vol - 1.0, randf_range(0.9, 1.1))
 		return
 	var v := randi() % 3

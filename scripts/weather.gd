@@ -130,6 +130,7 @@ var yard_at := Vector3(0.0, 0.0, -211.0)   # ...here (the catacombs' drowned yar
 var yard_ext := Vector2(31.0, 24.5)        # ...this big (its open shaft's half-size),
 var yard_bolt := "_grave_lightning"       # ...and this is main's lightning for it
 var yard_indoor := false   # the Cathedral: the yard is outside a window, never stood in (always under a roof; the rain's sound by how near the window you are)
+var warren := false        # the Catacombs' typhoon: an open map's storm (its rain down the sinkholes), but under 22 m of earth everywhere else: no drift on rounds, no limit on sight, the thunder muffled under the roof
 
 var _p: Node3D
 var _env: Environment
@@ -212,7 +213,7 @@ func _ready() -> void:
 		_apply_sky()
 	_build()
 	var s: Dictionary = S[state]
-	if not yard:                      # (the warren is no place for the storm to reach)
+	if not yard and not warren:       # (the warren is no place for the storm to reach)
 		Main._wind_drift = _wind_dir * float(s["drift"])
 		Main._storm_sight = float(s["sight"])
 	_bolt_t = randf_range(3.0, maxf(_bolt_every(), 3.0))
@@ -894,4 +895,4 @@ func _strike() -> void:
 	var delay := randf_range(0.15, 0.6) if near else randf_range(1.2, 3.5)
 	get_tree().create_timer(delay, false).timeout.connect(func() -> void:
 		if is_inside_tree():
-			Sfx.play_2d(self, "thunder", (2.0 if near else -9.0) + 2.0 * float(state - 2), randf_range(0.85, 1.05) if near else randf_range(0.6, 0.8)))
+			Sfx.play_2d(self, "thunder", (2.0 if near else -9.0) + 2.0 * float(state - 2) - (14.0 if warren and _roofed else 0.0), randf_range(0.85, 1.05) if near else randf_range(0.6, 0.8)))
