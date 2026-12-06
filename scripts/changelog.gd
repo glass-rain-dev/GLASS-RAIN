@@ -10,9 +10,14 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["02 DEC 2026", "TYPHOONS: THE STRONGHOLD, THE HOMESTEAD", [
+		"The Stronghold - Typhoon: once the Behemoth is down, the Stronghold comes up in the storm at its worst: the middle wall breached west of its archway (a rubble ramp from the outer bailey into the inner ward), the ditch flooded, water standing in the field's hollows, a third of the treeline down (fallen trees are cover), the camp blown flat, most fires out.",
+		"The Homestead - Typhoon: once the Behemoth is down, the Homestead comes up in its blizzard at gale force: the roof torn off the second floor's middle rooms and holed in two more places (snow blows in), the wood blown down or snapped off in patches (fallen trees are cover), the chimney and the pergola down, the front canopy gone, most fires out.",
+	]],
 	["01 DEC 2026", "TYPHOONS: THE CATACOMBS, THE ROOFTOPS", [
 		"The Rooftops - Typhoon: once the Behemoth is down, the Rooftops comes up in the storm at its worst: four of the seven plank bridges washed out (A-B, B-C, D to the cabin, G-H; a sprinting double jump still clears each gap, and every roof can still be walked to by the ramps), the other three missing a length of rail, the low roofs (F, G, H) flooded, F's water tower down, half the neon and billboards dark. Also in the debug deploy's map list.",
 		"The Catacombs - Typhoon: once the Behemoth is down, the Catacombs comes up flooded by the storm: the warren shin-deep in water, four sinkholes open to the sky (over the rotunda, the hypostyle, the great crypt and the sepulchre) with heaps of fallen earth and stone under them as cover, half the torches and braziers out, and the storm's rain, wind and lightning coming down the holes. Also in the debug deploy's map list.",
+		"SubOperatives: health 3528 (was 8820); drowned 5040 (was 12600).",
 	]],
 	["29 NOV 2026", "SUBOPERATIVES, THE CITY", [
 		"The Cathedral - Typhoon: once the Behemoth is down, the Cathedral comes up breached by the storm: the vault torn open over the nave, the rose window and two north windows blown in, the north aisle wall broken through, the floor flooded, the storm at its worst inside. Also in the debug deploy's map list.",

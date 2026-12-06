@@ -1,6 +1,9 @@
 extends SceneTree
 # One or more views of a level: env LVL, VIEWS="name:x,y,z:tx,ty,tz;..." (bots removed).
 # LOOT=x,y,z drops an ammo can and a medkit side by side there, to look at.
+# TWEAK=a,b,... takes things out to see past them: fog, ssr, glow, ssil, ssao,
+# refl, storm (the sun), omni (the lamps), matte, noemit, rain (every particle:
+# the weather's rain and snow, gusts), bright (the exposure x2.2, for a storm's dark).
 const OUT := "res://tools/probes/out/"
 var _t0 := 0
 var _phase := 0
@@ -39,6 +42,10 @@ func _process(_d: float) -> bool:
 			if tw.contains("ssil"): env.ssil_enabled = false
 			if tw.contains("ssao"): env.ssao_enabled = false
 			if tw.contains("refl"): env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+			if tw.contains("bright"): env.tonemap_exposure *= 2.2      # (a storm's dark: to see the shapes in it)
+		if tw.contains("rain"):                    # (the weather's particles hidden: rain, snow, gusts, to see past them)
+			for p in current_scene.find_children("*", "GPUParticles3D", true, false): p.visible = false
+			for p in current_scene.find_children("*", "CPUParticles3D", true, false): p.visible = false
 		if tw.contains("storm"):
 			for l in current_scene.find_children("*", "DirectionalLight3D", true, false): l.visible = false
 		if tw.contains("omni"):

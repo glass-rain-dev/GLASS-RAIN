@@ -126,8 +126,8 @@ const RUNNER_LUNGE_TIME := 0.5
 # and leaps back off you (_so_leap_off); with your sights on him he hops aside
 # (_so_hop). He fires bursts on the move and in the air (looser there). Within
 # reach of the bayonet he drives it into you (_so_cut_tick), then leaps clear.
-const SUBOP_HP := 8820.0           # a miniboss: 70% of Wynard's 12600 (asked for 2026-11-29; 150 before)
-const SUBOP_DROWNED_HP := 12600.0    # a drowned one: Wynard's whole 12600, the tankier (480 before)
+const SUBOP_HP := 3528.0           # a miniboss: 28% of Wynard's 12600 (2026-12-01, asked for: 60% off the 8820 of 2026-11-29; 150 before that)
+const SUBOP_DROWNED_HP := 5040.0     # a drowned one, the tankier: 40% of Wynard's 12600 (2026-12-01: 60% off his whole; 480 before that)
 const SUBOP_SCALE := 1.0            # (Daybreak's build at the garrison's height: BODY_SCALE)
 const SUBOP_SPEED := 10.2           # living: quicker than your walk (9.98), slower than your sprint (18.06)
 const SUBOP_DROWNED_SPEED := 7.8

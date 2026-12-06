@@ -24,6 +24,7 @@ static var log_boxes := false      # (a probe's: tools/probes/zfight.gd) every b
 static var boxes: Array = []       # ...as [size, transform, material]
 var body: StaticBody3D
 var frame := Transform3D.IDENTITY   # everything laid from here on is laid in this frame (a builder sets it to place a whole piece, turned and moved)
+var clip: Array = []   # AABBs (world space) where nothing is laid while it is set: a block or cylinder whose middle is in one is left out (the Stronghold's typhoon: its breach, which main's holes cut the walls' boxes for)
 
 func _init(parent: Node) -> void:
 	body = StaticBody3D.new()
@@ -61,6 +62,8 @@ func collide_cyl(r: float, h: float, xf: Transform3D) -> void:
 # A block, its edges chamfered by `bevel` (-1: a share of its thinnest side).
 func box(size: Vector3, xf: Transform3D, mat: Material, collide := true, bevel := -1.0, shadow := true) -> void:
 	xf = frame * xf
+	if _clipped(xf.origin):
+		return
 	if log_boxes:
 		boxes.append([size, xf, mat])
 	var b := bevel if bevel >= 0.0 else minf(0.14, minf(size.x, minf(size.y, size.z)) * 0.14)
@@ -71,12 +74,20 @@ func box(size: Vector3, xf: Transform3D, mat: Material, collide := true, bevel :
 # A cylinder or a frustum (r1 at the top), along its own Y, capped.
 func cyl(r0: float, r1: float, h: float, xf: Transform3D, mat: Material, collide := true, seg := 16, shadow := true) -> void:
 	xf = frame * xf
+	if _clipped(xf.origin):
+		return
 	_frustum(_tool(mat, xf.origin, shadow), r0, r1, h, seg, xf, true, r1 > 0.001)
 	if collide:
 		var c := CylinderShape3D.new()
 		c.radius = maxf(r0, r1)
 		c.height = h
 		_collide_raw(c, Vector3.ZERO, xf)
+
+func _clipped(at: Vector3) -> bool:
+	for c: AABB in clip:
+		if c.has_point(at):
+			return true
+	return false
 
 # A finished mesh's surfaces (already wound for Godot), moved by `xf`.
 func arrays(a: Array, xf: Transform3D, mat: Material, shadow := true) -> void:

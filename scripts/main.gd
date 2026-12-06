@@ -90,20 +90,26 @@ static var _dbg_storm := -1     # debug: the storm forced to this state (-1: by 
 # to the state its own look was made in (STORM_MAPS: the Stronghold and the
 # catacombs' drowned yard were made in the rain).
 static var _storm := 0           # bosses beaten this run, the storm's stage (0..4)
-# The typhoon (the Cathedral's 2026-11-29, the Catacombs' 2026-12-01, both
-# asked for): the same map, breached and flooded by the gale. In the story it
-# is what a map in TYPHOON_MAPS is once the Behemoth is down (TYPHOON_ODDS of
-# the time); everything it changes is under `if _typhoon` in that map's own
-# builders and its own typhoon function (`_cathedral_typhoon`,
-# `_catacombs_typhoon`), so whatever is done to the map is done to both.
+# The typhoon (the Cathedral's 2026-11-29; the Catacombs' and the Rooftops'
+# 2026-12-01; the Stronghold's and the Homestead's 2026-12-02; all asked for):
+# the same map, breached and flooded by the gale (the Homestead's is its
+# blizzard at gale force, no flood). In the story it is what a map in
+# TYPHOON_MAPS is once the Behemoth is down (TYPHOON_ODDS of the time);
+# everything it changes is under `if _typhoon` in that map's own builders and
+# its own typhoon function (`_cathedral_typhoon`, `_catacombs_typhoon`,
+# `_rooftops_typhoon`, `_stronghold_typhoon`, `_homestead_typhoon`), so
+# whatever is done to the map is done to both.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
-const TYPHOON_MAPS := [9, 1, 2]
+const TYPHOON_MAPS := [9, 1, 2, 0, 4]
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
+static var _wet_fn := Callable()      # ...or the map's own test, where its water stands at more than one level (the Stronghold's: its ditch and the hollows of its field)
 
 # Whether a foot at p is in the flood.
 static func wet_at(p: Vector3) -> bool:
+	if _wet_fn.is_valid():
+		return bool(_wet_fn.call(p))
 	if p.y >= _flood_y + 0.15:
 		return false
 	if _flood_rects.is_empty():
@@ -601,6 +607,7 @@ func _ready() -> void:
 		_typhoon = false
 	_flood_y = -INF
 	_flood_rects = []
+	_wet_fn = Callable()
 	match _level:
 		0:
 			_build_fort_level()
@@ -885,6 +892,8 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 		if _ct_pit_at(pos):
 			return                                   # (the Catacombs' typhoon: under a sinkhole's heap)
 		cold = _ty_hash(pos) < CT_DARK               # (...or put out: the bowl and its legs, no fire)
+	elif _typhoon and (_level == 0 or _level == 4):
+		cold = _ty_hash(pos) < GALE_COLD             # (the Stronghold's and the Homestead's typhoons: the gale has put them out)
 	var bowl := MeshInstance3D.new()
 	var bm := CylinderMesh.new()
 	Build.props(bm, {top_radius = 0.55 * sc, bottom_radius = 0.28 * sc, height = 0.42 * sc, material = _mat_metal})
@@ -1374,11 +1383,18 @@ func _build_fort_level() -> void:
 	_fort_atmosphere()
 	# every block of the fortress is merged by material into a few meshes
 	_fk = FortKit.new(_navregion)
+	if _typhoon:
+		_fort_breach_open()          # (the typhoon: the middle wall's breach, cut out of everything laid from here)
 	_build_fort()
+	if _typhoon:
+		_hole_end()
 	_fort_grounds()
 	_fort_relief()
 	_fort_camp()
 	_fort_ruin()
+	if _typhoon:
+		_fk.clip = []
+		_stronghold_typhoon()
 	_fk.commit(self)
 	_fk = null
 	_fort_forest()
@@ -1418,13 +1434,17 @@ const FORT_KNOLLS := [[Vector2(-78.0, 142.0), 15.0, 4.2], [Vector2(66.0, 130.0),
 	[Vector2(134.0, 44.0), 15.0, 4.4], [Vector2(118.0, 118.0), 12.0, 3.0], [Vector2(-112.0, -40.0), 18.0, 5.0], [Vector2(96.0, -130.0), 20.0, 5.5]]
 var _fort_nz: FastNoiseLite
 
-func _fort_h(x: float, z: float) -> float:
+# How far (x, z) is out past the berm: 0 on the castle's own ground.
+static func _fort_d(x: float, z: float) -> float:
 	var dx := maxf(absf(x) - FORT_BERM, 0.0)
 	var dz := maxf(absf(z) - FORT_BERM, 0.0)
 	var d := sqrt(dx * dx + dz * dz)
 	# (and round the corner bastions, diamonds 17 m from the middle to the point,
 	# which stand out past the berm: the ditch follows them, never under them)
-	d = minf(d, maxf(absf(absf(x) - 97.0) + absf(absf(z) - 97.0) - 19.0, 0.0) * 0.7071)
+	return minf(d, maxf(absf(absf(x) - 97.0) + absf(absf(z) - 97.0) - 19.0, 0.0) * 0.7071)
+
+func _fort_h(x: float, z: float) -> float:
+	var d := _fort_d(x, z)
 	if d <= 0.0:
 		return 0.0
 	if _fort_nz == null:
@@ -1454,7 +1474,8 @@ func _fort_h(x: float, z: float) -> float:
 # climbs (_fort_heap); the inner ward has two gun platforms raised in it, earth
 # behind stone, ramps up to them, a breastwork along the top (_fort_platform).
 func _fort_relief() -> void:
-	_fort_heap(Vector3(-45.0, 0.0, 75.5), Vector2(5.5, 3.2), 2.6, 811)
+	if not _typhoon:
+		_fort_heap(Vector3(-45.0, 0.0, 75.5), Vector2(5.5, 3.2), 2.6, 811)   # (in the typhoon the wall over it is down, and its rubble is the breach's: _fort_breach_heap)
 	_fort_heap(Vector3(46.0, 0.0, 76.0), Vector2(5.0, 3.0), 2.2, 812)
 	_fort_platform(Rect2(-35.0, 49.0, 10.0, 8.0), 2.2)
 	_fort_platform(Rect2(25.0, 49.0, 10.0, 8.0), 1.8)
@@ -1577,6 +1598,17 @@ const FORT_WALL_FACES := [
 	[false, -66.4, 43.0, 64.0, 15.0, 1.0, [], 0.3],                                            # middle west wall, inside
 ]
 
+# A strip laid flat on a face (unbevelled, unshadowed), unless any corner of it
+# is in one of the batch's clips: one hanging over the edge of a breach's
+# stepped top is left out whole (the clip goes by a block's middle).
+func _fk_box_whole(size: Vector3, at: Vector3, mat: Material) -> void:
+	for c: AABB in _fk.clip:
+		for k in 8:
+			var corner := at + size * 0.5 * Vector3(1.0 if (k & 1) != 0 else -1.0, 1.0 if (k & 2) != 0 else -1.0, 1.0 if (k & 4) != 0 else -1.0)
+			if c.has_point(corner):
+				return
+	_fk.box(size, Transform3D(Basis.IDENTITY, at), mat, false, 0.0, false)
+
 func _fort_ruin() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 51177
@@ -1604,10 +1636,10 @@ func _fort_ruin() -> void:
 			var mat: Material = moss if rng.randf() < 0.55 else stain
 			var c := Vector3(a, top - h * 0.5 - rng.randf_range(0.0, 0.6), fixed + out * 0.02) if along_x else Vector3(fixed + out * 0.02, top - h * 0.5 - rng.randf_range(0.0, 0.6), a)
 			var sz := Vector3(w, h, 0.03) if along_x else Vector3(0.03, h, w)
-			_fk.box(sz, Transform3D(Basis.IDENTITY, c), mat, false, 0.0, false)
+			_fk_box_whole(sz, c, mat)
 			if rng.randf() < 0.35:                       # a second, shorter run beside it
 				var c2 := c + (Vector3(w * 0.6, h * 0.25, 0.0) if along_x else Vector3(0.0, h * 0.25, w * 0.6))
-				_fk.box(Vector3(w * 0.6, h * 0.5, 0.032) if along_x else Vector3(0.032, h * 0.5, w * 0.6), Transform3D(Basis.IDENTITY, c2), mat, false, 0.0, false)
+				_fk_box_whole(Vector3(w * 0.6, h * 0.5, 0.032) if along_x else Vector3(0.032, h * 0.5, w * 0.6), c2, mat)
 	# fallen stone along the feet of the walls, where nobody walks
 	var shards := [FortKit.rock(61, Vector3(1.0, 0.6, 0.8)), FortKit.rock(73, Vector3(0.9, 0.5, 1.1))]
 	var xfs := [[], []]
@@ -1647,7 +1679,7 @@ func _fort_ruin() -> void:
 			Vector3(47.0, 15.0, 68.0), Vector3(92.0, 20.0, 60.0), Vector3(-92.0, 20.0, 74.0), Vector3(102.0, 28.6, 92.0),
 			Vector3(-92.0, 28.6, 102.0), Vector3(-38.0, 24.0, 40.2), Vector3(31.0, 24.0, 40.6), Vector3(73.0, 24.0, 40.4)]:
 		var s := rng.randf_range(0.55, 1.1)
-		sx.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.FORWARD, rng.randf_range(-0.25, 0.25)).scaled(Vector3(s, s, s)), p))
+		sx.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.FORWARD, rng.randf_range(-0.25, 0.25) * (3.4 if _typhoon else 1.0)).scaled(Vector3(s, s, s)), p))   # (the typhoon: bent near flat)
 	var smm := MultiMesh.new()
 	Build.props(smm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = sap, instance_count = sx.size()})
 	for i in sx.size():
@@ -1777,6 +1809,331 @@ func _fort_cable(a: Vector3, b: Vector3, sag: float) -> void:
 		var d := p - prev
 		_fk.box(Vector3(0.12, 0.12, d.length()), Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), mid), _fm["dark"], false, 0.0, false)
 		prev = p
+
+# ---- THE STRONGHOLD'S TYPHOON (2026-12-02, asked for: "typhoon variants for
+# fortress and homestead", after the Cathedral's, the Catacombs' and the
+# Rooftops'). The same castle with `_typhoon` set (TYPHOON_MAPS): the run's
+# storm at its worst over it, and what the gale has done. The middle wall has
+# come down west of its archway (FT_BREACH: main's holes cut every wall box out
+# of the gap above a stepped broken top, `_fort_breach_open`, and FortKit's clip
+# leaves the dressing out of it), its rubble heaped either side into a way over
+# from the outer bailey into the inner ward (`_fort_breach_heap`: terraces of no
+# more than 0.4 m, unseen, under the tumbled stone); the dry ditch has filled
+# (FT_DITCH_Y, `_fort_ditch_water`) and water stands in every hollow of the
+# field (FT_POND_Y); water pours off the walls, the yards are awash, the camp is
+# blown flat (`_fort_camp`), a share of the wood is down in patches across the
+# field's edge (`_fort_felled`, `_lay_fallen`), and most of the fires are out
+# (`_brazier`, GALE_COLD).
+const FT_BREACH := [                 # the middle wall's breach, west to east: [from x, to x, the wall left standing to]
+	[-61.0, -58.5, 10.0], [-58.5, -56.5, 6.0], [-56.5, -51.5, 2.2], [-51.5, -49.5, 5.5], [-49.5, -47.5, 9.0]]
+const FT_BREACH_Z := Vector2(64.0, 75.6)   # ...across the wall, its talus and everything on its faces
+const FT_BREACH_X := -54.0                 # the gap's middle
+const FT_CREST := 2.6                      # the rubble's top in the gap (over the wall's stump, 2.2)
+const FT_BREACH_OFF := Rect2(-61.0, 58.0, 14.0, 21.0)   # no garrison set down here (the rubble, the wall that came down)
+const FT_DITCH_Y := -1.45                  # the flooded ditch (its bottom is at -2.2)
+const FT_POND_Y := -5.3                    # the water standing in the field's hollows (the field lies at -5 rolling a metre either way: a tenth of the field south of the castle is under it, 0.8 m at the deepest; the camp and the pod's grounds at -4.5)
+const FT_FELL := 0.65                      # in a patch the gale went through, the share of the wood down...
+const FT_FELL_PATCH := 0.5                 # ...and the share of the wood's 34 m patches it went through
+const GALE_COLD := 0.6                     # the share of the fires the gale has put out (the Stronghold's and the Homestead's)
+
+# The gale's quarter on this map: weather.gd's wind, one per map, the same every time.
+func _gale_dir() -> Vector3:
+	var a := float(_level) * 2.399 + 0.6
+	return Vector3(cos(a), 0.0, sin(a))
+
+# The breach, before the castle is built: a gone hole over each step of the
+# broken top (the wall, its merlons, cordon and talus are `_box_at`'s, cut
+# there), and the same columns as FortKit's clip for the dressing laid straight
+# into the batch (corbels, parapet, slits, buttresses, moss).
+func _fort_breach_open() -> void:
+	var clip: Array = []
+	for c: Array in FT_BREACH:
+		# (the steps standing over the talus's top cut only the wall and what is on
+		# its faces, to z 70.6: past that the south-west bastion's prow reaches in
+		# at the west end, yawed, and a yawed box is cut by its whole box)
+		var z1 := FT_BREACH_Z.y if float(c[2]) < 6.5 else 70.6
+		var r := Rect2(float(c[0]), FT_BREACH_Z.x, float(c[1]) - float(c[0]), z1 - FT_BREACH_Z.x)
+		_hole_begin(r, float(c[2]), true)
+		clip.append(AABB(Vector3(r.position.x, float(c[2]), r.position.y), Vector3(r.size.x, 1e4, r.size.y)))
+	_fk.clip = clip
+
+# A face's run from lo to hi (along it, at `out` off it and `y` up), in the
+# lengths left either side of any clip the line passes through.
+func _fk_spans(f: Array, lo: float, hi: float, out: float, y: float) -> Array:
+	var spans := [Vector2(lo, hi)]
+	if _fk == null or _fk.clip.is_empty():
+		return spans
+	var al: Vector3 = f[2]
+	for c: AABB in _fk.clip:
+		var p0 := al.dot(c.position)
+		var p1 := al.dot(c.end)
+		var a0 := minf(p0, p1)
+		var a1 := maxf(p0, p1)
+		if not c.grow(0.01).has_point(_on_face(f, (a0 + a1) * 0.5, out, y)):
+			continue
+		var next := []
+		for s: Vector2 in spans:
+			if s.x < a0:
+				next.append(Vector2(s.x, minf(s.y, a0)))
+			if s.y > a1:
+				next.append(Vector2(maxf(s.x, a1), s.y))
+		spans = next
+	return spans.filter(func(s: Vector2) -> bool: return s.y - s.x > 0.05)
+
+func _stronghold_typhoon() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6113
+	_fort_breach_heap(rng)
+	var water := _ty_water(Color(0.3, 0.33, 0.37), 0.9, Color(0.06, 0.066, 0.062), Color(0.15, 0.135, 0.1), 0.06)
+	_fort_ditch_water(water)
+	# the field's hollows: one sheet under it all, showing wherever the ground dips below it
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = Vector2(560.0, 560.0), material = water})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = plane, position = Vector3(0.0, FT_POND_Y, 0.0), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+	_wet_fn = Callable(self, "_fort_wet")
+	# water off the walls: down the outer wall's field face from its gallery onto
+	# the talus, down the middle wall's onto its own, down the shear wall into the ward
+	# (0.22 out from each face: the arrow slits' jambs stand 0.12 out and their sills 0.17)
+	for x: float in [-74.0, -50.0, 18.0, 50.0, 74.0]:
+		_ty_sheet(Vector3(x, 0.0, 94.22), 19.3, 6.4, rng.randf_range(1.2, 1.9), Vector3.BACK)
+	for x: float in [-14.0, 10.0]:
+		_ty_sheet(Vector3(x, 0.0, 69.72), 14.3, 6.4, rng.randf_range(1.1, 1.6), Vector3.BACK)
+	for x: float in [-48.0, -12.0, 36.0]:
+		_ty_sheet(Vector3(x, 0.0, 41.72), 22.8, 0.0, rng.randf_range(1.4, 2.2), Vector3.BACK)
+	# the yards awash: wide sheets of standing water, chopped by the wind as the ditch is
+	var n := 0
+	while n < 40:
+		var p := Vector3(rng.randf_range(-86.0, 86.0), 0.042, rng.randf_range(44.0, 88.0))
+		if absf(p.z - 68.0) < 4.0 or FT_BREACH_OFF.grow(2.0).has_point(Vector2(p.x, p.z)):
+			continue
+		var r := rng.randf_range(1.2, 3.2)
+		var pm := MeshInstance3D.new()
+		var disc := CylinderMesh.new()
+		Build.props(disc, {top_radius = r, bottom_radius = r, height = 0.012, radial_segments = 20, rings = 1, material = water})
+		Build.props(pm, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			transform = Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 1.0, rng.randf_range(0.45, 0.85))).rotated(Vector3.UP, rng.randf() * TAU), p)})
+		add_child(pm)
+		n += 1
+	# what the ditch carries: planks off the camp, branches off the wood
+	var planks: Array = []
+	var twigs: Array = []
+	while planks.size() + twigs.size() < 110:
+		var q := Vector3(rng.randf_range(-128.0, 128.0), FT_DITCH_Y + 0.01, rng.randf_range(-40.0, 128.0))
+		var d := _fort_d(q.x, q.z)
+		if d < 4.2 or d > 9.4:
+			continue
+		var b := Basis(Vector3.UP, rng.randf() * TAU)
+		if rng.randf() < 0.55:
+			planks.append(Transform3D(b.scaled(Vector3(rng.randf_range(0.8, 2.2), 1.0, rng.randf_range(0.7, 1.3))), q))
+		else:
+			twigs.append(Transform3D(b.scaled(Vector3(rng.randf_range(0.6, 1.6), 1.0, 1.0)), q))
+	var plank := BoxMesh.new()
+	plank.size = Vector3(1.0, 0.07, 0.26)
+	_ty_drift(plank, Color(0.22, 0.15, 0.09), planks)
+	var twig := BoxMesh.new()
+	twig.size = Vector3(2.2, 0.09, 0.09)
+	_ty_drift(twig, Color(0.1, 0.085, 0.07), twigs)
+
+# The breach's rubble: walked on as terraces (unseen, nested, every riser 0.4 m
+# and every tread 1.1), a crest over the wall's stump and a slope down either
+# side, seen as lumps of rock along each slope and the wall's own stones, its
+# merlons, a length of its cordon and its parapet tumbled over them.
+func _fort_breach_heap(rng: RandomNumberGenerator) -> void:
+	var cx := FT_BREACH_X
+	var zc := 68.5                                   # the crest's middle: the wall (66.5 to 69.5) and a metre past it each side
+	_fk.collide_box(Vector3(4.6, FT_CREST, 6.0), Transform3D(Basis.IDENTITY, Vector3(cx, FT_CREST * 0.5, zc)))
+	var hs := [2.2, 1.8, 1.4, 1.0, 0.6, 0.25]
+	for k in hs.size():
+		var h: float = hs[k]
+		var hw := 2.3 + 0.4 * float(k + 1)
+		for side: float in [-1.0, 1.0]:
+			var edge := zc + side * (3.0 + 1.1 * float(k + 1))
+			_fk.collide_box(Vector3(hw * 2.0, h, absf(edge - zc)), Transform3D(Basis.IDENTITY, Vector3(cx, h * 0.5, (zc + edge) * 0.5)))
+	var rock: Array = FortKit.rock(817, Vector3.ONE).surface_get_arrays(0)
+	var heap_y := func(z: float) -> float: return FT_CREST * clampf(1.0 - (absf(z - zc) - 3.0) / 7.2, 0.0, 1.0)
+	# one broad mound a side under it all and one over the stump, then lumps of
+	# the fallen wall over them, tilted every way, each sat into the slope
+	_fk.arrays(rock, Transform3D(Basis(Vector3.UP, 0.4).scaled(Vector3(5.4, 1.1, 6.8)), Vector3(cx, FT_CREST - 0.42, zc)), _fm["rock"])
+	for side: float in [-1.0, 1.0]:
+		var zm := zc + side * 6.0
+		var ym: float = heap_y.call(zm)
+		_fk.arrays(rock, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(9.4, 2.3, 9.2)), Vector3(cx, ym - 1.2, zm)), _fm["rock"])
+	for k in 18:
+		var z := zc + rng.randf_range(-9.2, 9.2)
+		var y: float = heap_y.call(z)
+		var span := 1.8 + 2.4 * (1.0 - y / FT_CREST)
+		var sc := Vector3(rng.randf_range(1.3, 3.0), rng.randf_range(0.8, 1.7), rng.randf_range(1.2, 2.6))
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4)))
+		_fk.arrays(rock, Transform3D(b * Basis.from_scale(sc), Vector3(cx + rng.randf_range(-span, span), y + 0.12 - 0.5 * sc.y, z)),
+			_fm["rock"] if k % 3 != 1 else _mat_stone)
+	# the wall's stones over it: dressed blocks, merlons, their copings
+	for k in 46:
+		var z := zc + rng.randf_range(-9.6, 9.6)
+		var y: float = heap_y.call(z)
+		var span := 2.4 + 2.2 * (1.0 - y / FT_CREST)
+		var p := Vector3(cx + rng.randf_range(-span, span), y + 0.12, z)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.7, 0.7), rng.randf() * TAU, rng.randf_range(-0.7, 0.7)))
+		var s := rng.randf_range(0.45, 1.15)
+		if k % 9 == 0:
+			_fk.box(Vector3(1.55, 1.2, 0.7), Transform3D(b, p + Vector3(0.0, 0.2, 0.0)), _mat_stone, false, 0.1)       # a merlon
+		elif k % 9 == 4:
+			_fk.box(Vector3(1.6, 0.16, 0.8), Transform3D(b, p), _fm["trim"], false, 0.05)                             # its coping
+		else:
+			_fk.box(Vector3(s * 1.3, s * 0.55, s * 0.8), Transform3D(b, p), _mat_stone if rng.randf() < 0.8 else _fm["moss"], false, 0.06)
+	# a length of the cordon and of the parapet, fallen out across the outer slope
+	var y_out: float = heap_y.call(75.0)
+	var y_in: float = heap_y.call(62.0)
+	_fk.box(Vector3(3.4, 0.7, 1.4), Transform3D(Basis.from_euler(Vector3(0.12, 0.35, -0.2)), Vector3(cx + 1.2, y_out + 0.3, 75.0)), _fm["trim"], false, 0.08)
+	_fk.box(Vector3(2.8, 0.8, 0.9), Transform3D(Basis.from_euler(Vector3(-0.1, -0.6, 0.25)), Vector3(cx - 2.0, y_in + 0.35, 62.0)), _fm["trim"], false, 0.08)
+	# blocks left jutting where each step of the broken top ends
+	for c: Array in FT_BREACH:
+		for e: float in [float(c[0]), float(c[1])]:
+			for k in 2:
+				var p := Vector3(e + rng.randf_range(-0.4, 0.4), float(c[2]) + rng.randf_range(-0.1, 0.25), rng.randf_range(66.8, 69.2))
+				_fk.box(Vector3(rng.randf_range(0.7, 1.2), rng.randf_range(0.4, 0.6), rng.randf_range(0.6, 1.0)),
+					Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.4, 0.4), rng.randf_range(-0.3, 0.3))), p), _mat_stone, false, 0.06)
+
+# The ditch, filled: one sheet of the storm's water over it at FT_DITCH_Y, laid
+# in cells over the ring round the castle (the ground hides it wherever it is
+# higher: its banks, the berm, the lip).
+func _fort_ditch_water(water: Material) -> void:
+	const STEP := 2.0
+	var v := PackedVector3Array()
+	var x := -142.0
+	while x < 142.0:
+		var z := -142.0
+		while z < 142.0:
+			var d := _fort_d(x + STEP * 0.5, z + STEP * 0.5)
+			if d > 0.3 and d < 13.5:
+				var y := FT_DITCH_Y
+				v.append_array([Vector3(x, y, z), Vector3(x + STEP, y, z), Vector3(x, y, z + STEP),
+					Vector3(x + STEP, y, z), Vector3(x + STEP, y, z + STEP), Vector3(x, y, z + STEP)])
+			z += STEP
+		x += STEP
+	var nm := PackedVector3Array()
+	nm.resize(v.size())
+	nm.fill(Vector3.UP)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = nm
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	am.surface_set_material(0, water)
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = am, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+
+# Wet underfoot: in the ditch's water or the field's.
+func _fort_wet(p: Vector3) -> bool:
+	if p.y < FT_POND_Y + 0.15:
+		return true
+	return p.y < FT_DITCH_Y + 0.15 and _fort_d(p.x, p.z) < 13.5
+
+# Whether the gale has this tree of the wood down (in a patch it went through,
+# where it falls clear of the camp, the road and the pod's grounds); if so it
+# goes on `fallen` for `_lay_fallen`, its fall turned down the wind and laid to
+# the slope of the ground under it.
+func _fort_felled(p: Vector3, k: int, s: float, fallen: Array) -> bool:
+	var patch := _ty_hash(Vector3(floorf(p.x / 34.0) * 7.31, 0.0, floorf(p.z / 34.0) * 5.17))
+	if patch > FT_FELL_PATCH or _ty_hash(p) > FT_FELL:
+		return false
+	var w := _gale_dir()
+	var a := atan2(w.z, w.x) + (_ty_hash(p + Vector3(3.1, 0.0, 7.7)) - 0.5) * 1.2
+	var d := Vector3(cos(a), 0.0, sin(a))
+	var h: float = float(FORT_PINE_H[k]) * s
+	for t: float in [0.3, 0.6, 0.95]:
+		var q := p + d * h * t
+		if absf(q.x + 6.0) < 52.0 and q.z > 128.0 and q.z < 172.0:
+			return false                         # (not across the camp)
+		if _pod_ground(Vector2(q.x, q.z), 9.5) or (absf(q.x) < 7.0 and q.z > 92.0):
+			return false                         # (nor where a pod comes down, nor across the road)
+	var slope := _fell_slope(p, d, h, s, Callable(self, "_fort_h"))
+	if is_nan(slope):
+		return false                             # (it would bridge a hollow, the ditch above all, or bury itself in a rise)
+	fallen.append([p, k, s, Vector3(d.x, slope - 0.03, d.z).normalized()])
+	return true
+
+# The slope a tree felled from p lies at along d (level), h long, laid from its
+# foot to the ground 0.8 of the way along; or NAN where the ground under it
+# falls away from the trunk (a gap a man walks into and wedges under: one
+# across the Stronghold's ditch had 2.4 m) or rises into it (sunk, the trunk's
+# top came within a step of the ground, the navmesh walked the garrison over
+# it and their capsules could not climb it: the Homestead's, 2026-12-02).
+func _fell_slope(p: Vector3, d: Vector3, h: float, s: float, ground: Callable) -> float:
+	var g0: float = ground.call(p.x, p.z)
+	var tip := p + d * h * 0.8
+	var slope := (float(ground.call(tip.x, tip.z)) - g0) / (h * 0.8)
+	for k in range(1, 10):
+		var t := h * 0.1 * float(k)
+		var q := p + d * t
+		var under := p.y + 0.1 * s + (slope - 0.03) * t - float(ground.call(q.x, q.z))
+		if under > 0.6 or under < -0.2:
+			return NAN
+	return slope
+const FORT_PINE_H := [15.0, 19.0, 24.0]          # (_fort_forest's three pines)
+
+func _fort_windthrow(fallen: Array, shapes: Array) -> void:
+	_lay_fallen(fallen, shapes, FORT_PINE_H, _navregion, _fm["rock"])
+
+# Trees the gale has down (the Stronghold's and the Homestead's typhoons), each
+# [where it stood, its kind, its scale, the way it lies]: the pine itself laid
+# along the ground, its root plate torn up on edge at its foot, one MultiMesh a
+# kind and one for the plates. Under `body` (in the nav region where the
+# garrison walks among them): the trunk, the crown's mass and the plate, so it
+# is cover and the navmesh goes round it; and kept for the pods (_tree_at).
+func _lay_fallen(items: Array, kinds: Array, heights: Array, body: Node, plate_mat: Material) -> void:
+	var per: Array = []
+	for k in kinds.size():
+		per.append([])
+	var plates: Array = []
+	var sb := StaticBody3D.new()
+	body.add_child(sb)
+	for it: Array in items:
+		var p: Vector3 = it[0]
+		var k: int = it[1]
+		var s: float = it[2]
+		var d: Vector3 = it[3]
+		var h: float = float(heights[k]) * s
+		var flat := Vector3(d.x, 0.0, d.z).normalized()
+		var lb := Basis.looking_at(d, Vector3.UP)
+		var up_to := lb * Basis(Vector3.RIGHT, -PI * 0.5)              # its own up laid along the way it fell
+		var root := p + Vector3(0.0, 0.45 * s, 0.0)
+		(per[k] as Array).append(Transform3D((up_to * Basis(Vector3.UP, _ty_hash(p + Vector3(5.3, 0.0, 1.9)) * TAU)).scaled(Vector3(s, s, s)), root))
+		var plate_at := p - flat * 0.25 * s + Vector3(0.0, 1.0 * s, 0.0)
+		plates.append(Transform3D(up_to * Basis.from_scale(Vector3(1.5 * s, 0.42 * s, 1.5 * s)), plate_at))
+		# (the trunk's 0.4 m taller than it is drawn, above and below: never a
+		# step for the navmesh to send a man over and his capsule not climb)
+		for sh: Array in [[Vector3(0.7 * s, 0.7 * s + 0.8, 0.5 * h), root + d * 0.25 * h],
+				[Vector3(3.0 * s, 1.8 * s, 0.5 * h), root + d * 0.68 * h + Vector3(0.0, 0.5 * s, 0.0)],
+				[Vector3(3.0 * s, 2.6 * s, 0.5 * s), plate_at]]:
+			var cs := CollisionShape3D.new()
+			var bs := BoxShape3D.new()
+			bs.size = sh[0]
+			cs.shape = bs
+			cs.transform = Transform3D(lb, sh[1])
+			sb.add_child(cs)
+		for t: float in [0.0, 0.35, 0.7, 0.95]:
+			_tree_at(p + flat * h * t, 2.5 * s)
+	for k in kinds.size():
+		_mm_of(kinds[k], per[k])
+	var disc := CylinderMesh.new()
+	Build.props(disc, {top_radius = 1.0, bottom_radius = 1.0, height = 1.0, radial_segments = 12, rings = 1, material = plate_mat})
+	_mm_of(disc, plates)
+
+# One MultiMesh of `mesh`, one at each of `xfs`.
+func _mm_of(mesh: Mesh, xfs: Array) -> void:
+	if xfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = mesh, instance_count = xfs.size()})
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
 
 # The fortress's stone, wood and earth: baked textures in place of the flat
 # colours every surface here used to be. (_build_materials re-runs at the start
@@ -1918,10 +2275,19 @@ func _fort_camp() -> void:
 	var wood := _mat_wood
 	_fk.frame = Transform3D(Basis.IDENTITY, Vector3(0.0, FORT_CAMP_Y, 0.0))   # (all of it on the camp's terrace)
 	# mantlets: a planked shield on two wheels, propped from behind
+	var mi := 0
 	for m in [[Vector3(-10.5, 0.0, 143.2), 22.0], [Vector3(15.0, 0.0, 140.0), -10.0], [Vector3(-27.0, 0.0, 141.0), 12.0],
 			[Vector3(33.0, 0.0, 145.0), -20.0], [Vector3(-45.0, 0.0, 146.0), 25.0]]:
 		var b := Basis(Vector3.UP, deg_to_rad(float(m[1])))
 		var o: Vector3 = m[0]
+		mi += 1
+		if _typhoon and mi % 2 == 1:
+			# (the typhoon: blown over on its face, a wheel off and lying by it)
+			_fk.box(Vector3(4.2, 2.5, 0.22), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-86.0)), o + b * Vector3(0.0, 0.2, -1.25)), _fm["rust"])
+			_fk.box(Vector3(0.16, 2.6, 0.16), Transform3D(b * Basis(Vector3.FORWARD, deg_to_rad(84.0)), o + b * Vector3(0.4, 0.1, 0.9)), wood, false)
+			_fk.cyl(0.5, 0.5, 0.24, Transform3D(b * Basis(Vector3.FORWARD, PI * 0.5), o + b * Vector3(-1.8, 0.5, 0.25)), _fm["dark"], false, 12)
+			_fk.cyl(0.5, 0.5, 0.24, Transform3D(Basis(Vector3.RIGHT, 0.12), o + b * Vector3(2.9, 0.12, 1.6)), _fm["dark"], false, 12)
+			continue
 		# (a sheet of corrugated iron bolted over the old planking now, and tyres)
 		_fk.box(Vector3(4.2, 2.5, 0.22), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-10.0)), o + b * Vector3(0.0, 1.35, 0.0)), _fm["rust"])
 		for sx in [-1.6, 0.0, 1.6]:
@@ -1941,6 +2307,24 @@ func _fort_camp() -> void:
 	for t in [[Vector3(-22.0, 0.0, 153.0), 10.0], [Vector3(-35.0, 0.0, 150.0), -15.0], [Vector3(21.0, 0.0, 155.0), 5.0]]:
 		var b := Basis(Vector3.UP, deg_to_rad(float(t[1])))
 		var o: Vector3 = t[0]
+		if _typhoon:
+			# (the typhoon: collapsed, one upright snapped and that end of the ridge
+			# down in the mud, the canvas sagging off it to the ground either side)
+			var r0 := b * Vector3(0.0, 0.15, -2.3)
+			var r1 := b * Vector3(0.0, 2.42, 2.3)
+			_fk.cyl(0.07, 0.07, r0.distance_to(r1), Transform3D(_basis_along((r1 - r0).normalized()), o + (r0 + r1) * 0.5), wood, false, 6)
+			_fk.cyl(0.06, 0.06, 2.45, Transform3D(b, o + b * Vector3(0.0, 1.22, 2.3)), wood, false, 6)
+			_fk.cyl(0.06, 0.06, 2.45, Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(80.0)), o + b * Vector3(0.4, 0.1, -1.1)), wood, false, 6)
+			for sx: float in [-1.0, 1.0]:
+				var g0 := b * Vector3(sx * 1.1, 0.06, -2.3)
+				var g1 := b * Vector3(sx * 1.8, 0.06, 2.3)
+				var along := r1 - r0
+				var down := (g0 + g1) * 0.5 - (r0 + r1) * 0.5
+				var ax := along.normalized()
+				var ay := (down - ax * down.dot(ax)).normalized()
+				_fk.box(Vector3(along.length() + 0.2, down.length() + 0.2, 0.06), Transform3D(Basis(ax, ay, ax.cross(ay)), o + (r0 + r1 + g0 + g1) * 0.25), canvas, false, 0.0)
+			_fk.collide_box(Vector3(3.0, 1.0, 4.4), Transform3D(b, o + Vector3(0.0, 0.5, 0.0)))
+			continue
 		for sx in [-1.0, 1.0]:
 			_fk.box(Vector3(0.06, 3.0, 4.6), Transform3D(b * Basis(Vector3.BACK, sx * deg_to_rad(36.0)), o + b * Vector3(sx * 0.9, 1.22, 0.0)), canvas, false, 0.0)
 		_fk.cyl(0.07, 0.07, 5.0, Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), o + b * Vector3(0.0, 2.42, 0.0)), wood, false, 6)
@@ -1948,9 +2332,24 @@ func _fort_camp() -> void:
 			_fk.cyl(0.06, 0.06, 2.45, Transform3D(b, o + b * Vector3(0.0, 1.22, sz)), wood, false, 6)
 		_fk.collide_box(Vector3(3.4, 2.4, 4.6), Transform3D(b, o + Vector3(0.0, 1.2, 0.0)))
 	# stores: crates (olive, stencilled once) and plastic drums by the tents
-	for c in [Vector3(-27.0, 0.0, 149.0), Vector3(-28.4, 0.0, 149.4), Vector3(-27.6, 1.2, 149.2), Vector3(16.0, 0.0, 150.0)]:
-		_fk.box(Vector3(1.2, 1.2, 1.2), Transform3D(Basis(Vector3.UP, randf() * 0.6), c + Vector3(0.0, 0.6, 0.0)), _fm["olive"])
-	for c in [Vector3(-16.0, 0.0, 154.5), Vector3(-15.0, 0.0, 155.4), Vector3(18.5, 0.0, 151.0)]:
+	for c0: Vector3 in [Vector3(-27.0, 0.0, 149.0), Vector3(-28.4, 0.0, 149.4), Vector3(-27.6, 1.2, 149.2), Vector3(16.0, 0.0, 150.0)]:
+		var c := c0
+		var cb := Basis(Vector3.UP, randf() * 0.6)
+		if _typhoon and c.y > 0.5:
+			# (the typhoon: the top one blown off the stack, on its edge in the mud)
+			c += Vector3(1.9, -1.2, 1.4)
+			cb = Basis(Vector3.UP, 0.7) * Basis(Vector3.FORWARD, 0.55)
+		_fk.box(Vector3(1.2, 1.2, 1.2), Transform3D(cb, c + Vector3(0.0, 0.6 + (0.2 if cb.y.y < 0.95 else 0.0), 0.0)), _fm["olive"])
+	for c: Vector3 in [Vector3(-16.0, 0.0, 154.5), Vector3(-15.0, 0.0, 155.4), Vector3(18.5, 0.0, 151.0)]:
+		if _typhoon:
+			# (the typhoon: over on their sides and rolled away down the wind)
+			var w := _gale_dir()
+			var rb := Basis(Vector3.UP, atan2(w.x, w.z) + 0.6 * float(int(c.x) % 2)) * Basis(Vector3.RIGHT, PI * 0.5)
+			var rp := c + w * (2.0 + absf(c.z - 154.0)) + Vector3(0.0, 0.5, 0.0)
+			_fk.cyl(0.5, 0.5, 1.3, Transform3D(rb, rp), _fm["blue"], true, 12)
+			for y in [-0.4, 0.4]:
+				_fk.cyl(0.52, 0.52, 0.06, Transform3D(rb, rp + rb.y * y), _fm["blue"], false, 12)
+			continue
 		_fk.cyl(0.5, 0.5, 1.3, Transform3D(Basis.IDENTITY, c + Vector3(0.0, 0.65, 0.0)), _fm["blue"], true, 12)
 		for y in [0.25, 1.05]:
 			_fk.cyl(0.52, 0.52, 0.06, Transform3D(Basis.IDENTITY, c + Vector3(0.0, y, 0.0)), _fm["blue"], false, 12)
@@ -1963,13 +2362,22 @@ func _fort_camp() -> void:
 	var rust: Material = _fm["rust"]
 	_fk.box(Vector3(2.44, 2.6, 6.06), Transform3D(tb, to + Vector3(0.0, 1.3, 0.0)), rust, false, 0.04)
 	var top := tb * Basis(Vector3.UP, deg_to_rad(9.0))
-	_fk.box(Vector3(2.44, 2.6, 5.4), Transform3D(top, to + Vector3(0.25, 3.92, 0.3)), rust, false, 0.04)
+	if _typhoon:
+		# (the typhoon: the top one blown off, on its side down the wind of the other)
+		var ob := Basis(Vector3.UP, deg_to_rad(-30.0)) * Basis(Vector3.FORWARD, PI * 0.5)
+		var op := to + Vector3(4.6, 1.22, 2.4)
+		_fk.box(Vector3(2.44, 2.6, 5.4), Transform3D(ob, op), rust, false, 0.04)
+		_fk.collide_box(Vector3(2.6, 2.5, 5.5), Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), op))
+		_fk.collide_box(Vector3(2.6, 2.7, 6.2), Transform3D(tb, to + Vector3(0.0, 1.35, 0.0)))
+	else:
+		_fk.box(Vector3(2.44, 2.6, 5.4), Transform3D(top, to + Vector3(0.25, 3.92, 0.3)), rust, false, 0.04)
 	for k in 9:                                  # the corrugations down its side
 		for sx in [-1.24, 1.24]:
 			_fk.box(Vector3(0.05, 2.4, 0.18), Transform3D(tb, to + tb * Vector3(sx, 1.3, -2.6 + float(k) * 0.65)), rust, false, 0.0)
 	_fk.box(Vector3(2.3, 2.45, 0.04), Transform3D(tb, to + tb * Vector3(0.0, 1.3, 3.04)), _fm["dark"], false, 0.0)
 	_fk.box(Vector3(1.15, 2.45, 0.06), Transform3D(tb * Basis(Vector3.UP, deg_to_rad(-70.0)), to + tb * Vector3(1.6, 1.3, 3.5)), rust, false, 0.0)
-	_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)))
+	if not _typhoon:
+		_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)))
 	_fk.frame = Transform3D.IDENTITY
 
 # The forest: layered pines in three shapes, textured bark and needles, drawn
@@ -1983,6 +2391,7 @@ func _fort_forest() -> void:
 	add_child(body)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4401
+	var fallen: Array = []                            # (the typhoon's: [root, kind, scale, the way it fell])
 	for i in 470:
 		var ang := rng.randf() * TAU
 		var rad := 150.0 + 140.0 * pow(rng.randf(), 1.5)
@@ -1995,6 +2404,8 @@ func _fort_forest() -> void:
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p)
 		if _pod_ground(Vector2(p.x, p.z), 9.5):
 			continue                                  # (over where a pod comes down)
+		if _typhoon and _fort_felled(p, k, s, fallen):
+			continue                                  # (the typhoon: down, _fort_windthrow)
 		xforms[k].append(xf)
 		_tree_at(p, 3.5 * s)
 		var cs := CollisionShape3D.new()
@@ -2015,6 +2426,8 @@ func _fort_forest() -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		add_child(mmi)
+	if not fallen.is_empty():
+		_fort_windthrow(fallen, shapes)
 
 # Boulders: strewn across the field before the walls and gathered at the
 # treeline. The big ones are cover and collide.
@@ -2566,8 +2979,8 @@ func _wall_dress(half: float, wall_h: float, thick: float, skip: Array) -> void:
 			hi = minf(hi, -30.0)
 		elif f[0] == "W":
 			lo = maxf(lo, 30.0)
-		var mid := (lo + hi) * 0.5
-		_fk.box(Vector3(hi - lo, 0.8, 0.9), Transform3D(b, _on_face(f, mid, 0.34, wall_h - 0.45)), trim, false, 0.1)
+		for sp: Vector2 in _fk_spans(f, lo, hi, 0.34, wall_h - 0.45):    # (in lengths either side of a breach)
+			_fk.box(Vector3(sp.y - sp.x, 0.8, 0.9), Transform3D(b, _on_face(f, (sp.x + sp.y) * 0.5, 0.34, wall_h - 0.45)), trim, false, 0.1)
 		# slits: outward between the buttresses, inward lower down toward the baileys
 		var s := -half + 6.0
 		while s < half:
@@ -2997,7 +3410,7 @@ func _goto_random_map() -> void:
 		pick = int(OS.get_environment("MAP_FORCE"))   # debug: the next map is this one (like BOSS_FORCE)
 	_last_map = pick
 	_level = pick
-	_typhoon = pick in TYPHOON_MAPS and _story and _storm >= 3 and randf() < TYPHOON_ODDS   # (the Behemoth down: the gale has the Cathedral, the Catacombs and the Rooftops)
+	_typhoon = pick in TYPHOON_MAPS and _story and _storm >= 3 and randf() < TYPHOON_ODDS   # (the Behemoth down: the gale has the Cathedral, the Catacombs, the Rooftops, the Stronghold and the Homestead)
 	# deferred: entering via the shop portal is a physics callback — a synchronous
 	# reload would tear down every collision body mid-flush
 	get_tree().reload_current_scene.call_deferred()
@@ -3619,7 +4032,7 @@ func _hole_end() -> void:
 		if h["open"]:
 			if bool(h.get("gone", false)):
 				h["open"] = false
-				(h["node"] as Node).queue_free()
+				(h["node"] as Node).free()       # (now, not at the frame's end: the navmesh's bake reads the map's colliders as it starts, and baked the Stronghold's breach shut)
 				continue
 			h["kit"].commit(h["node"])
 			h["open"] = false
@@ -5200,6 +5613,11 @@ func _build_roof_level() -> void:
 	# F's west edge either side of the bridge's mouth: rails, as K's (2026-11-17)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 44.6), brick)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 51.4), brick)
+	# ...and H's west edge either side of the G-H bridge's (2026-12-01: with H's
+	# hut moved off its landing the garrison crosses there, and a man crowding
+	# the mouth went off the edge beside it)
+	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 46.6), brick)
+	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 53.4), brick)
 	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false, false, _typhoon)    # H -> E approach
 	# scaffold stairs linking the tiers (short blocks, nav-climbable)
 	_roof_steps(Vector3(10.0, 14.0, 1.8), 1.0, 9, 18.0)     # E base 14 -> E upper 18
@@ -5260,7 +5678,10 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
 	# rooftop huts (CQC cover with a doorway)
 	_rooftop_hut(Vector3(-50.0, 14.0, -50.0), 5.5, 5.5, 3.0, brick)
-	_rooftop_hut(Vector3(-2.0, 11.0, 52.0), 5.5, 5.0, 3.0, brick)
+	# (H's stands 3.6 m in from the roof's west edge: at x -2 its west wall was
+	# against the edge, the G-H bridge ran into it, and the navmesh never joined
+	# the bridge to H, 2026-12-01)
+	_rooftop_hut(Vector3(1.5, 11.0, 52.0), 5.5, 5.0, 3.0, brick)
 	_rooftop_hut(Vector3(3.0, 14.0, -39.0), 5.0, 4.5, 3.0, brick)
 	# billboards facing inward — light, cover and navigation landmarks
 	_billboard(Vector3(45.0, 14.0, -33.0), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
@@ -5307,7 +5728,7 @@ const ROOF_SHELTERS := [
 	[Vector3(-54.0, 18.0, 19.0), 6.5, 5.0, 0.0, 1],          # D
 	[Vector3(46.0, 16.0, -4.0), 7.0, 5.0, 0.0, 0],           # I
 	[Vector3(52.0, 11.0, 38.0), 6.5, 5.0, PI, 1],            # F
-	[Vector3(8.0, 11.0, 54.0), 6.0, 4.5, 0.0, 0],            # H
+	[Vector3(9.0, 11.0, 54.0), 6.0, 4.5, 0.0, 0],            # H (a metre east, out of the way of H's hut)
 	[Vector3(-38.0, 11.0, 60.0), 6.5, 5.0, PI, 1],           # G, by the spawn
 ]
 
@@ -5952,11 +6373,11 @@ func _spawn_roof_bots() -> void:
 	_pool("runner", [
 		Vector3(-21.0, 15.0, -45.0), Vector3(23.0, 15.0, -45.0),
 		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
-		Vector3(-15.0, 19.0, 14.0), Vector3(5.0, 12.0, 52.0), Vector3(10.0, 15.0, 2.0),
+		Vector3(-15.0, 19.0, 14.0), Vector3(6.0, 12.0, 49.5), Vector3(10.0, 15.0, 2.0),
 	] if not _typhoon else [
 		Vector3(-34.0, 15.0, -45.0), Vector3(37.0, 15.0, -45.0),     # (the typhoon: the A-B and B-C bridges are gone; their mouths)
 		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
-		Vector3(-35.0, 19.0, 14.0), Vector3(5.0, 12.0, 52.0), Vector3(10.0, 15.0, 2.0),   # (...and D's, to E's cabin)
+		Vector3(-35.0, 19.0, 14.0), Vector3(6.0, 12.0, 49.5), Vector3(10.0, 15.0, 2.0),   # (...and D's, to E's cabin)
 	])
 	# brutes anchor the big roofs
 	_pool("brute", [
@@ -6013,6 +6434,8 @@ func _build_snow_level() -> void:
 	_snowfall()
 	_aurora()
 	_snow_hills()
+	if _typhoon:
+		_homestead_typhoon()
 	_fk.commit(self)
 	_fk = null
 	_bake_nav()
@@ -6132,7 +6555,7 @@ func _estate() -> void:
 	for lv in 4:
 		var row: Array = []
 		for j in 10:
-			var r: float = EST_REACH[lv]
+			var r: float = _est_reach0(lv)
 			if lv > 0 and not (j in EST_FIRM[lv]):
 				r += float(_est_rng.randi_range(-1, 1)) * EST_CELL
 			row.append(r)
@@ -6154,7 +6577,7 @@ func _est_wallmat(x: float) -> Material:
 	return _cab["wall0"] if b < 0.3 else (_cab["wall1"] if b < 0.62 else _cab["wall2"])
 
 func _est_hole(lv: int, x: float, z: float) -> bool:
-	for h: Array in EST_HOLES[lv]:
+	for h: Array in _est_holes(lv):
 		if x > float(h[0]) and x < float(h[1]) and z > float(h[2]) and z < float(h[3]):
 			return true
 	return false
@@ -6212,13 +6635,18 @@ func _est_slab(lv: int) -> void:
 		for k in 2:
 			_est_box(Vector3(_est_rng.randf_range(0.7, 2.4), 0.26, 0.14), Vector3(reach + 0.6, top - th - 0.13, zc - 0.7 + float(k) * 1.4),
 				_cab["char"], Vector3(0, 0, -_est_rng.randf_range(0.0, 16.0)), false)
-	var hs: Array = EST_HOLES[lv]
+	var hs: Array = _est_holes(lv)
 	for hi in range(EST_WELLS if lv < 3 else 0, hs.size()):
 		var h: Array = hs[hi]
 		for k in 2:
 			var zj := lerpf(float(h[2]), float(h[3]), 0.3 + 0.4 * float(k))
-			_est_box(Vector3(float(h[1]) - float(h[0]) + 0.4, 0.24, 0.14), Vector3((float(h[0]) + float(h[1])) * 0.5, top - th - 0.12, zj),
-				_cab["char"], Vector3(0, 0, _est_rng.randf_range(-7.0, 7.0)), false)
+			var at := Vector3((float(h[0]) + float(h[1])) * 0.5, top - th - 0.12, zj)
+			# (the typhoon's holes take their joists' lie from the place, not the
+			# estate's draws: everything laid after stays where it lies without it)
+			var droop := _est_rng.randf_range(-7.0, 7.0) if hi < (EST_HOLES[lv] as Array).size() else _ty_hash(at) * 14.0 - 7.0
+			if float(h[1]) > _est_reach(lv, zj) + 0.3:
+				continue                                 # (the hole runs out past where the floor still stands: nothing to hang its joists from)
+			_est_box(Vector3(float(h[1]) - float(h[0]) + 0.4, 0.24, 0.14), at, _cab["char"], Vector3(0, 0, droop), false)
 
 # One storey of wall from a to b along x at z (along_z false) or along z at x,
 # on the floor at y, h tall, opened for its windows and doors (gaps: [from, to,
@@ -6357,7 +6785,7 @@ func _est_shell() -> void:
 	# the ground floor's east end, where the wall stood (stubs, the burn has it)
 	_est_wall(true, EST_REACH[0] - 0.2, EST_N, EST_S, EST_TOP[0], 4.2, [], 0.3)
 	# the roof's deep eaves over the west end, a charred fascia round them
-	var rr := float(EST_REACH[3])
+	var rr := _est_reach0(3)
 	var ew := rr - EST_W + 1.8
 	var ex := (EST_W - 1.8 + rr) * 0.5
 	_est_box(Vector3(ew, 0.24, 1.8), Vector3(ex, 12.78, EST_S + 0.9), _cab["roof"], Vector3.ZERO, false)
@@ -6382,13 +6810,30 @@ func _est_shell() -> void:
 	_est_rail(Vector3(-42.0, 4.5, EST_S), Vector3(-42.0, 4.5, EST_S + 2.5))
 	_est_box(Vector3(2.0, 0.06, 0.06), Vector3(-49.5, 4.9, EST_S + 2.9), _cab["steel"], Vector3(0, 30, 40), false)   # the rail that went
 	# the canopy over the front door, on two steel posts
-	_est_box(Vector3(7.0, 0.22, 6.2), Vector3(-39.0, 3.95, EST_S + 3.1), _cab["roof"], Vector3.ZERO, false)
-	_est_box(Vector3(7.0, 0.3, 0.1), Vector3(-39.0, 3.9, EST_S + 6.2), _cab["char"], Vector3.ZERO, false)
-	for px: float in [-42.0, -36.0]:
-		_cyl_at(0.08, 0.08, 3.85, Transform3D(Basis.IDENTITY, Vector3(px, 1.92, EST_S + 5.8)), _cab["steel"], true, 8)
+	if _typhoon:
+		# (the typhoon: torn off its posts and thrown down the front, the east post bent over)
+		_cyl_at(0.08, 0.08, 3.85, Transform3D(Basis.IDENTITY, Vector3(-42.0, 1.92, EST_S + 5.8)), _cab["steel"], true, 8)
+		_cyl_at(0.08, 0.08, 1.6, Transform3D(Basis.IDENTITY, Vector3(-36.0, 0.8, EST_S + 5.8)), _cab["steel"], true, 8)
+		var bend := Basis(Vector3.BACK, 1.2)              # (over to the west, down the gale)
+		_cyl_at(0.08, 0.08, 2.3, Transform3D(bend, Vector3(-36.0, 1.6, EST_S + 5.8) + bend.y * 1.15), _cab["steel"], false, 8)
+		_est_box(Vector3(3.4, 0.2, 2.9), Vector3(-46.6, 0.12, EST_S + 2.3), _cab["roof"], Vector3(2, 14, -3), false)
+		_est_box(Vector3(2.3, 0.2, 1.8), Vector3(-51.4, 0.1, EST_S + 2.0), _cab["roof"], Vector3(-3, -32, 2), false)
+		_est_box(Vector3(4.0, 0.3, 0.1), Vector3(-47.4, 0.06, EST_S + 3.6), _cab["char"], Vector3(88, 9, 0), false)
+	else:
+		_est_box(Vector3(7.0, 0.22, 6.2), Vector3(-39.0, 3.95, EST_S + 3.1), _cab["roof"], Vector3.ZERO, false)
+		_est_box(Vector3(7.0, 0.3, 0.1), Vector3(-39.0, 3.9, EST_S + 6.2), _cab["char"], Vector3.ZERO, false)
+		for px: float in [-42.0, -36.0]:
+			_cyl_at(0.08, 0.08, 3.85, Transform3D(Basis.IDENTITY, Vector3(px, 1.92, EST_S + 5.8)), _cab["steel"], true, 8)
 	# the chimney that stands in the rubble: the room it warmed is gone round it
-	_est_box(Vector3(2.4, 11.0, 2.4), Vector3(-17.0, 5.8, -12.0), _cab["soot_stone"])
-	_est_box(Vector3(2.6, 0.3, 2.6), Vector3(-17.0, 11.45, -12.0), _cab["rubble"], Vector3(0, 0, 4), false)
+	if _typhoon:
+		# (the typhoon: snapped off at 4 m, the rest of it down across the rubble west of it)
+		_est_box(Vector3(2.4, 4.2, 2.4), Vector3(-17.0, 2.4, -12.0), _cab["soot_stone"])
+		_est_box(Vector3(2.6, 0.45, 2.6), Vector3(-17.1, 4.55, -12.0), _cab["rubble"], Vector3(9, 0, -12), false)
+		_est_box(Vector3(3.4, 2.3, 2.3), Vector3(-20.3, 1.45, -12.4), _cab["soot_stone"], Vector3(6, 8, -4))
+		_est_box(Vector3(3.2, 2.3, 2.3), Vector3(-23.9, 1.4, -13.0), _cab["soot_stone"], Vector3(-5, -11, 7))
+	else:
+		_est_box(Vector3(2.4, 11.0, 2.4), Vector3(-17.0, 5.8, -12.0), _cab["soot_stone"])
+		_est_box(Vector3(2.6, 0.3, 2.6), Vector3(-17.0, 11.45, -12.0), _cab["rubble"], Vector3(0, 0, 4), false)
 	_est_box(Vector3(0.3, 1.0, 1.3), Vector3(-15.78, 0.85, -12.0), _cab["dark"], Vector3.ZERO, false)
 
 # A rail on a floor from a to b: posts and a top bar, rusted, and solid to the hip.
@@ -6456,7 +6901,7 @@ func _est_rooms() -> void:
 	_est_sofa(Vector3(-60.0, g0, 8.0), PI * 0.5)
 	_est_sofa(Vector3(-56.0, g0, 12.0), PI)
 	_est_piano(Vector3(-48.0, g0, 10.0), 0.4)
-	_est_block(Vector3(8.0, 0.7, 0.9), Vector3(-37.0, g0, 12.6), "char", "char")              # the living room's long built-in seat
+	_est_block(Vector3(5.0, 0.7, 0.9), Vector3(-33.5, g0, 12.6), "char", "char")              # the living room's long built-in seat, under the window east of the door (2026-12-02: 8 m long it lay across the inside of the front door, the garrison was sent over it, 0.7 m high, and stood against it)
 	_brazier(Vector3(-35.5, g0, 8.5), 1.1)                                                     # the garrison's fire, in the hearth's place
 	_est_sputnik(Vector3(-37.0, g0, 6.0))
 	# first floor
@@ -6659,11 +7104,20 @@ func _est_grounds() -> void:
 	for k in 4:
 		for zz: float in [-22.0, -27.0]:
 			var x := -52.0 + float(k) * 6.0
+			if _typhoon and (k + (1 if zz < -24.0 else 0)) % 2 == 1:
+				_est_box(Vector3(0.22, 3.3, 0.22), Vector3(x - 1.5, 0.16, zz - 0.5), _cab["open_char"], Vector3(0, 40, 86), false)   # (the typhoon: down)
+				continue
 			_est_box(Vector3(0.22, 3.3, 0.22), Vector3(x, 1.65, zz), _cab["char"])
-	_est_box(Vector3(18.6, 0.2, 0.26), Vector3(-43.0, 3.4, -22.0), _cab["open_char"], Vector3.ZERO, false)
-	_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-52.0, 3.4, -24.5), _cab["open_char"], Vector3.ZERO, false)
-	_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-46.0, 1.8, -24.5), _cab["open_char"], Vector3(36, 0, 0), false)
-	_est_box(Vector3(9.0, 0.2, 0.26), Vector3(-37.5, 1.6, -27.0), _cab["open_char"], Vector3(0, 0, 21), false)
+	if _typhoon:
+		# (the typhoon: its beams all down in the snow)
+		_est_box(Vector3(18.6, 0.2, 0.26), Vector3(-43.5, 0.14, -21.2), _cab["open_char"], Vector3(0, 4, 0), false)
+		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-53.4, 0.12, -24.0), _cab["open_char"], Vector3(0, 30, 0), false)
+		_est_box(Vector3(9.0, 0.2, 0.26), Vector3(-37.0, 0.16, -28.2), _cab["open_char"], Vector3(0, -7, 3), false)
+	else:
+		_est_box(Vector3(18.6, 0.2, 0.26), Vector3(-43.0, 3.4, -22.0), _cab["open_char"], Vector3.ZERO, false)
+		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-52.0, 3.4, -24.5), _cab["open_char"], Vector3.ZERO, false)
+		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-46.0, 1.8, -24.5), _cab["open_char"], Vector3(36, 0, 0), false)
+		_est_box(Vector3(9.0, 0.2, 0.26), Vector3(-37.5, 1.6, -27.0), _cab["open_char"], Vector3(0, 0, 21), false)
 	for seg: Array in [[-66.0, -59.0], [-55.0, -44.0], [-40.0, -31.0], [-27.0, -20.0]]:
 		var h := _est_rng.randf_range(0.8, 1.6)
 		_est_box(Vector3(float(seg[1]) - float(seg[0]), h, 0.5), Vector3((float(seg[0]) + float(seg[1])) * 0.5, h * 0.5, -40.0), _cab["soot_stone"])
@@ -6703,6 +7157,180 @@ func _est_car(p: Vector3, yaw: float) -> void:
 			_cyl_at(0.3, 0.3, 0.16, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.9, 0.26, e * 1.7)), _cab["dark"], false, 10)
 	for e: float in [-1.0, 1.0]:
 		_box_at(Vector3(2.0, 0.12, 0.1), Transform3D(b, p + b * Vector3(0.0, 0.42, e * 2.68)), _cab["steel"], false)          # the bumpers
+
+# ---- THE HOMESTEAD'S TYPHOON (2026-12-02, asked for: "typhoon variants for
+# fortress and homestead"; a blizzard, chosen over an ice storm or rain and
+# flood: the snow kept, at gale force, and no flood). The estate with
+# `_typhoon` set (TYPHOON_MAPS): the run's storm at its worst over it (weather.gd
+# WHITEOUT), and what the gale has done. The roof is torn back two cells further
+# (EST_TY_ROOF, through `_est_reach0`) and holed in two places more
+# (EST_TY_HOLES, through `_est_holes`), so the second floor's middle rooms lie
+# open and the snow comes in; the chimney in the rubble is snapped off and down
+# across it, the canopy over the front door is torn off its posts, the
+# pergola's beams and half its posts are down (`_est_shell`, `_est_grounds`); a
+# share of the wood inside the walls is down in patches (`_snow_windthrow`,
+# `_lay_fallen`: trunks, crowns and root plates, cover the navmesh goes round);
+# most of the fires are out (`_brazier`, GALE_COLD). What it adds is here:
+# snow drifted in under the openings and the south windows (seen only), banked
+# against the house's lee and the car, the pool drifted full, and the snow
+# blown in through the roof and the windows (`_est_ty_gusts`).
+const EST_TY_ROOF := -51.0       # how far east the roof still runs (-45 before the gale)
+const EST_TY_HOLES := [[-63.0, -57.0, -12.0, -6.0], [-57.0, -51.0, 6.0, 12.0]]   # ...and where it is torn through west of that
+const SNOW_FELL := 0.6           # in a patch the gale went through, the share of the wood inside the walls down...
+const SNOW_FELL_PATCH := 0.45    # ...and the share of the wood's 22 m patches it went through
+const SNOW_PINE_H := [11.0, 13.0, 15.5, 18.0]    # (the wood's four pines, _build_snow_forest)
+
+# How far east a floor still runs (the roof's torn back in the typhoon).
+func _est_reach0(lv: int) -> float:
+	return EST_TY_ROOF if (_typhoon and lv == 3) else float(EST_REACH[lv])
+
+# A floor's holes (the roof's, in the typhoon, torn in two places more).
+func _est_holes(lv: int) -> Array:
+	return (EST_HOLES[lv] as Array) + (EST_TY_HOLES if (_typhoon and lv == 3) else [])
+
+# The gale through the wood inside the walls: in its patches, each tree that
+# can fall clear (of the trees still standing and those already down, the
+# grounds, the pods' ground, the posts and the drive), turned down the wind and
+# tried twice more either side of it, is down; its trunk goes out of the wood's
+# register where it stood and into it along where it lies (so the floor's logs
+# and young pines, and the field's spawns, keep off it).
+func _snow_windthrow(stood: Array, keep: Array, drive: Array, fallen: Array) -> void:
+	var w := _gale_dir()
+	for t: Array in stood:
+		if not bool(t[4]):
+			continue                                   # (the wood past the walls stands: seen, never walked among)
+		var p2: Vector2 = t[0]
+		var s: float = t[1]
+		var kind := int((t[2] as Array)[0])
+		var patch := _ty_hash(Vector3(floorf(p2.x / 22.0) * 7.31, 0.0, floorf(p2.y / 22.0) * 5.17))
+		if patch > SNOW_FELL_PATCH or _ty_hash(Vector3(p2.x, 0.0, p2.y)) > SNOW_FELL:
+			continue
+		var h: float = float(SNOW_PINE_H[kind]) * s
+		var gc: Vector2i = t[5]
+		(_snow_trunks[gc] as Array).erase(p2)
+		var lie := Vector2.ZERO
+		var slope := 0.0
+		var foot := Vector3(p2.x, _snow_h(p2.x, p2.y), p2.y)
+		for k in 3:
+			var a := atan2(w.z, w.x) + (_ty_hash(Vector3(p2.x + 3.1 + float(k) * 11.0, 0.0, p2.y + 7.7)) - 0.5) * 1.4
+			var d := Vector2(cos(a), sin(a))
+			if _snow_fall_clear(p2, d, h, keep, drive):
+				slope = _fell_slope(foot, Vector3(d.x, 0.0, d.y), h, s, Callable(self, "_snow_h"))
+				if not is_nan(slope):
+					lie = d
+					break
+		if lie == Vector2.ZERO:
+			(_snow_trunks[gc] as Array).append(p2)    # (nowhere to fall clear: snapped off where it stands, its crown gone)
+			t.append(false)
+			continue
+		t.append(true)
+		# (in the register along its axis, and either side of it across the crown's
+		# breadth and the root plate's: the field's spawns and the floor's logs and
+		# young pines keep off all of it, not only off its axis)
+		var side := Vector2(-lie.y, lie.x)
+		var q := 0.0
+		while q < h * 0.95:
+			var at := p2 + lie * q
+			var pts: Array = [at]
+			if q < 0.5 or q > 0.43 * h:
+				pts.append_array([at + side * 1.4 * s, at - side * 1.4 * s])
+			for e: Vector2 in pts:
+				var c := Vector2i(floori(e.x / SNOW_WOOD_CELL), floori(e.y / SNOW_WOOD_CELL))
+				if not _snow_trunks.has(c):
+					_snow_trunks[c] = []
+				(_snow_trunks[c] as Array).append(e)
+			q += 1.6
+		fallen.append([foot, kind, s, Vector3(lie.x, slope - 0.03, lie.y).normalized()])
+
+# A pine the gale snapped off: the stump, 2 to 5 m of it, splintered at the
+# top, a trunk's collision as it had.
+func _snow_snapped(at: Vector3, s: float, body: StaticBody3D) -> void:
+	var h := (2.2 + 3.0 * _ty_hash(at + Vector3(1.7, 0.0, 4.3))) * s
+	var bark: Material = _cab["bark"]
+	_fk.cyl(0.34 * s, 0.27 * s, h, Transform3D(Basis.IDENTITY, at + Vector3(0.0, h * 0.5, 0.0)), bark, false, 9)
+	for k in 3:
+		var a := TAU * float(k) / 3.0 + _ty_hash(at) * TAU
+		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, 0.18 + 0.12 * float(k))
+		var ln := (0.6 + 0.35 * float(k)) * s
+		_fk.box(Vector3(0.12 * s, ln, 0.07 * s), Transform3D(tilt, at + Vector3(cos(a) * 0.14 * s, h + ln * 0.42, sin(a) * 0.14 * s)), bark, false, 0.0)
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.4 * s
+	shape.height = h
+	cs.shape = shape
+	cs.position = at + Vector3(0.0, h * 0.5, 0.0)
+	body.add_child(cs)
+
+func _snow_fall_clear(p2: Vector2, d: Vector2, h: float, keep: Array, drive: Array) -> bool:
+	# (sampled every 0.7 m: clear by 1.2 m of anything along the bare trunk, by
+	# 0.9 along the crown, whose boughs stand among the trunks it fell between)
+	var t := 1.6
+	while t < h * 0.95:
+		var q := p2 + d * t
+		if _snow_trunk_near(q, 1.2 if t < 0.43 * h else 0.9) or EST_GROUNDS.grow(1.5).has_point(q) or _pod_ground(q, 8.0) or maxf(absf(q.x), absf(q.y)) > SNOW_EDGE - 2.5:
+			return false
+		for e: Array in keep:
+			if q.distance_to(e[0]) < float(e[1]):
+				return false
+		for i in range(1, drive.size()):
+			if Geometry2D.get_closest_point_to_segment(q, drive[i - 1], drive[i]).distance_to(q) < 4.5:
+				return false
+		t += 0.7
+	return true
+
+func _homestead_typhoon() -> void:
+	var y2: float = EST_TOP[2]
+	# drifted in on the second floor, under where the roof is gone (seen only: a
+	# drift on a floor a man walks is snow he wades, not a step)
+	for d: Array in [[Vector3(-48.5, y2, -10.6), Vector3(3.8, 0.5, 2.6)], [Vector3(-45.5, y2, -7.2), Vector3(2.6, 0.35, 2.0)],
+			[Vector3(-44.2, y2, 10.8), Vector3(2.6, 0.45, 2.4)], [Vector3(-40.5, y2, 1.5), Vector3(2.4, 0.4, 2.4)],
+			[Vector3(-60.0, y2, -9.0), Vector3(3.6, 0.45, 3.0)], [Vector3(-56.5, y2, 9.0), Vector3(2.6, 0.4, 2.6)]]:
+		_est_ty_drift(d[0], d[1], _ty_hash(d[0]) * TAU, 1300 + int(absf((d[0] as Vector3).x)))
+	# ...and in at the south windows on the windward front, the ground floor's west rooms and the first floor's two windows
+	for x: float in [-63.0, -57.0, -51.0, -45.0]:
+		_est_ty_drift(Vector3(x, EST_TOP[0], EST_S - 1.5), Vector3(3.4, 0.3, 1.5), 0.05 * x, 1340 + int(-x))
+	for x: float in [-63.0, -39.0]:
+		_est_ty_drift(Vector3(x, EST_TOP[1], EST_S - 1.5), Vector3(3.2, 0.3, 1.4), 0.05 * x, 1360 + int(-x))
+	# banked against the house's lee (the gale is out of the south-east), the car's, and filling the pool
+	_snow_drift(Vector3(-60.0, 0.0, EST_N - 1.6), Vector3(5.0, 1.1, 2.2), 0.0, 1380)
+	_snow_drift(Vector3(-45.0, 0.0, EST_N - 1.7), Vector3(4.0, 0.9, 2.0), 0.1, 1381)
+	_snow_drift(Vector3(-31.0, 0.0, EST_N - 1.6), Vector3(4.4, 1.0, 2.2), -0.1, 1382)
+	_snow_drift(Vector3(EST_W - 2.0, 0.0, -6.5), Vector3(2.2, 1.2, 5.0), 0.0, 1383)
+	_snow_drift(Vector3(-31.6, 0.0, 25.8), Vector3(2.6, 0.9, 4.8), 0.42, 1384)
+	_est_ty_drift(Vector3(-55.0, 0.1, 34.5), Vector3(9.0, 1.3, 7.5), 0.3, 1385)
+	_est_ty_gusts()
+
+# A drift that is only seen (on the house's floors, in the pool).
+func _est_ty_drift(p: Vector3, size: Vector3, yaw: float, sd: int) -> void:
+	_fk.arrays(FortKit.rock(sd, Vector3.ONE).surface_get_arrays(0), Transform3D(Basis(Vector3.UP, yaw).scaled(size * Vector3(1.15, 1.0, 1.15)), p + Vector3(0.0, size.y * 0.08, 0.0)), _mat_snow)
+
+# The snow the gale drives into the house: down through the torn roof onto the
+# second floor, and in at the windward front's top-floor windows.
+func _est_ty_gusts() -> void:
+	var flake := QuadMesh.new()
+	flake.size = Vector2(0.07, 0.07)
+	flake.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.95, 0.97, 1.0, 0.85),
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
+	var w := _gale_dir()
+	var at: Array = []
+	# (each dies before it reaches the second floor: a CPU particle goes through
+	# whatever is under it, and every floor below is roofed. The torn strip's
+	# emitter is over x -48 to -45 only: the roof's rows still run to -48 in places)
+	var torn := Rect2(-48.0, EST_N + 1.0, float(EST_REACH[3]) + 48.0, EST_S - EST_N - 2.0)
+	for r: Rect2 in [torn, Rect2(-63.0, -12.0, 6.0, 6.0), Rect2(-57.0, 6.0, 6.0, 6.0)]:
+		at.append([Vector3(r.get_center().x, EST_TOP[3], r.get_center().y), Vector3(r.size.x * 0.5, 0.2, r.size.y * 0.5),
+			Vector3(w.x * 0.7, -1.0, w.z * 0.7), 2.5, 4.5, 150, 0.8])
+	for x: float in [-63.0, -57.0, -51.0]:
+		at.append([Vector3(x, EST_TOP[2] + 2.2, EST_S + 0.6), Vector3(1.8, 0.9, 0.2), Vector3(w.x * 0.4, -0.12, -1.0), 8.0, 12.0, 80, 0.5])
+	for g: Array in at:
+		var p := CPUParticles3D.new()
+		Build.props(p, {
+			mesh = flake, amount = int(g[5]), lifetime = float(g[6]), position = g[0], emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX,
+			emission_box_extents = g[1], direction = (g[2] as Vector3).normalized(), spread = 18.0, initial_velocity_min = float(g[3]),
+			initial_velocity_max = float(g[4]), gravity = Vector3(0.0, -3.0, 0.0), scale_amount_min = 0.6, scale_amount_max = 1.4,
+		})
+		add_child(p)
+		p.emitting = true                             # (only once it is in the tree)
 
 # Faint aurora curtains high over the treeline (soft emissive quads).
 func _aurora() -> void:
@@ -7014,6 +7642,7 @@ func _snow_wood(rng: RandomNumberGenerator, kinds: Array, body: StaticBody3D) ->
 	_snow_trunks = {}
 	var chunks := {}                                                  # [kind, cx, cz] -> transforms
 	var placed := 0
+	var stood: Array = []                                             # [where, scale, its chunk key, transform, inside the walls, its cell]: planted once the wood is laid
 	var tries := 70000
 	while tries > 0:
 		tries -= 1
@@ -7057,18 +7686,32 @@ func _snow_wood(rng: RandomNumberGenerator, kinds: Array, body: StaticBody3D) ->
 		if _pod_ground(p2, 9.0):
 			continue                                  # (its boughs over where a pod comes down: drawn and spaced for, never planted, so the rest of the wood stands where it did)
 		_tree_at(Vector3(p2.x, 0.0, p2.y), 3.0 * s)
+		stood.append([p2, s, key, xf, inside, gc])
+	var fallen: Array = []
+	if _typhoon:
+		_snow_windthrow(stood, keep, drive, fallen)                   # (the typhoon: a share of it down, in patches)
+	for t: Array in stood:
+		var key: Array = t[2]
+		var s: float = t[1]
+		var xf: Transform3D = t[3]
+		if t.size() > 6:
+			if not bool(t[6]):
+				_snow_snapped(xf.origin, s, body)                     # (snapped off)
+			continue                                                  # (down)
 		if not chunks.has(key):
 			chunks[key] = []
 		(chunks[key] as Array).append(xf)
 		placed += 1
-		if inside:
+		if bool(t[4]):
 			var cs := CollisionShape3D.new()
 			var shape := CylinderShape3D.new()
 			shape.radius = 0.4 * s
 			shape.height = 5.0 * s
 			cs.shape = shape
-			cs.position = p + Vector3(0.0, 2.5 * s, 0.0)
+			cs.position = xf.origin + Vector3(0.0, 2.5 * s, 0.0)
 			body.add_child(cs)
+	if not fallen.is_empty():
+		_lay_fallen(fallen, kinds, SNOW_PINE_H, body, _cab["rubble"])
 	for key: Array in chunks:
 		var xs: Array = chunks[key]
 		var mm := MultiMesh.new()
@@ -12257,6 +12900,8 @@ static var _last_surge := false  # (nor a surge)
 func _pool(kind: String, spots: Array) -> void:
 	if _level == 1 and _typhoon:
 		spots = spots.filter(func(p: Vector3) -> bool: return not _ct_pit_at(p))   # (the Catacombs' typhoon: none set down in a sinkhole's heap)
+	elif _level == 0 and _typhoon:
+		spots = spots.filter(func(p: Vector3) -> bool: return not FT_BREACH_OFF.has_point(Vector2(p.x, p.z)))   # (the Stronghold's typhoon: none on its breach's rubble, nor on the wall that came down)
 	if _level == 4:
 		# (the homestead: every spot stood on its rolling ground)
 		spots = spots.map(func(p: Vector3) -> Vector3: return Vector3(p.x, p.y + _snow_h(p.x, p.z), p.z))
