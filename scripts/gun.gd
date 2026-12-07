@@ -56,6 +56,7 @@ var _feel: Dictionary = {}
 var _draw_sfx := Vector3(-7.0, 0.9, 1.0)   # the draw's sound: dB, pitch from, to
 var _melee_range := 3.0
 var _melee_damage := 50.0
+var semi := false              # a round a pull: ADRENALINE gives it damage, not fire rate (Main.adren_dmg)
 var _melee_scrap_n := 0            # rounds a melee kill gives back (SCRAP HARVEST)
 var _tracer_time := 0.04
 var _impact_size := 1.1
@@ -605,9 +606,11 @@ func _melee_scrap() -> void:
 func _melee_spark(hit: Dictionary) -> void:
 	_spawn_impact(hit.position)
 
-# Outgoing damage scale from the player's perks (DEATH WISH / DEATH FROM ABOVE).
+# Outgoing damage scale from the player's perks (DEATH WISH / DEATH FROM ABOVE),
+# and on a gun fired a round a pull, ADRENALINE's stacks (Main.adren_dmg).
 func _dmg_mult() -> float:
-	return _player.damage_mult() if _player != null and _player.has_method("damage_mult") else 1.0
+	var m: float = _player.damage_mult() if _player != null and _player.has_method("damage_mult") else 1.0
+	return m * Main.adren_dmg() if semi else m
 
 func _spawn_tracer(a: Vector3, b: Vector3) -> void:
 	var dist := a.distance_to(b)

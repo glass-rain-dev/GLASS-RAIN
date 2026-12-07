@@ -225,6 +225,14 @@ static var _rush := 1.0
 static func rush() -> float:
 	return _rush
 
+# ...but a gun fired a round a pull (pistol, shotgun, launcher, AT rifle: gun.gd
+# `semi`) is only as fast as the finger on it, so on those the stacks are
+# damage instead: ADREN_SEMI of the fire rate they would give (asked for
+# 2026-12-07). The reload's share is every gun's.
+const ADREN_SEMI := 0.7
+static func adren_dmg() -> float:
+	return 1.0 + (_rush - 1.0) * ADREN_SEMI
+
 static func reload_mult() -> float:
 	var m: float = [1.0, 0.7, 0.5, 0.35][tier("reload")]           # DEFT HANDS
 	if tier("extmags") >= 3:
@@ -490,7 +498,7 @@ const PERK_NAMES := {
 	"fuse": "DEAD MAN'S FUSE\nBRUTES ERUPT ON DEATH",
 	"berserker": "DEATH WISH\nUNDER HALF HEALTH: UP TO +45% DMG",
 	"executioner": "EXECUTIONER\n2X DMG: FOES UNDER 40% HP, BOSSES UNDER 25%",
-	"adrenaline": "ADRENALINE\nEACH HIT TAKEN: +5.6% FIRE RATE & RELOAD, -2.1% DMG TAKEN · 30s, TO 10",
+	"adrenaline": "ADRENALINE\nEACH HIT TAKEN: +5.6% FIRE RATE & RELOAD, -2.1% DMG TAKEN · 30s, TO 10\nSEMI-AUTO GUNS: +3.9% DMG, NOT FIRE RATE",
 	"skyfall": "DEATH FROM ABOVE\n+25% DMG WHILE AIRBORNE",
 	"lastresort": "LAST RESORT\nA KILL: +1 HP, UP TO 30 HP",
 }
@@ -507,7 +515,7 @@ const PERK_TIERS := {
 	"strider": ["STRIDER II\n+20% MOVE SPEED", "STRIDER III\n+35% MOVE SPEED"],
 	"aegis": ["AEGIS II\n16% CHANCE TO IGNORE DAMAGE", "AEGIS III\n20% CHANCE TO IGNORE DAMAGE"],
 	"berserker": ["DEATH WISH II\nUP TO +90% DMG","DEATH WISH III\nTRIPLED WHILE YOU CARRY NO MEDKITS"],
-	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.8% DMG TAKEN A STACK · 45s", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -4% DMG TAKEN A STACK · 90s"],
+	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.8% DMG TAKEN A STACK · 45s\nSEMI-AUTO GUNS: +5.9% DMG, NOT FIRE RATE", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -4% DMG TAKEN A STACK · 90s\nSEMI-AUTO GUNS: +7% DMG, NOT FIRE RATE"],
 	"executioner": ["EXECUTIONER II\nFOES UNDER 55% HP, BOSSES UNDER 35%", "EXECUTIONER III\n3X DMG · A WOUNDED HEADSHOT KILLS"],
 	"fuse": ["DEAD MAN'S FUSE II\nSIGNALLERS TOO · 20% BIGGER BLASTS", "DEAD MAN'S FUSE III\nA MANGLER'S DEATH LEVELS EVERYTHING ROUND IT"],
 	"lastresort": ["LAST RESORT II\nUP TO 45 HP", "LAST RESORT III\nA KILL: +2 HP, UP TO 50 HP"],
@@ -5497,10 +5505,10 @@ func _open_swap(ped: Dictionary) -> void:
 		for k in PRICE_UPGRADE:
 			if _upgrades.get(k, false):
 				var pk := perk_label(k)
-				slots.append({"key": k, "name": pk.get_slice("\n", 0), "text": pk.get_slice("\n", 1), "warn": "DROPPED",
+				slots.append({"key": k, "name": pk.get_slice("\n", 0), "text": pk.substr(pk.find("\n") + 1).replace("\n", "  ·  "), "warn": "DROPPED",
 					"verdict": "%s GOES%s  ·  THE POD MAY OFFER IT AGAIN" % [str(PERK_NAMES[k]).get_slice("\n", 0), ", WITH ITS TIERS" if tier(k) >= 2 else ""]})
 		var pn := str(PERK_NAMES[key])
-		incoming = {"name": pn.get_slice("\n", 0), "text": pn.get_slice("\n", 1)}
+		incoming = {"name": pn.get_slice("\n", 0), "text": pn.substr(pn.find("\n") + 1).replace("\n", "  ·  ")}
 	var menu := SwapMenu.new()
 	if gun:
 		menu.setup("GUNS FULL", "TWO GUNS AND THE PISTOL  ·  DRAG THE %s ONTO THE GUN IT REPLACES" % WEAPON_NAMES[key], incoming, slots, 2, Vector2(320.0, 110.0))

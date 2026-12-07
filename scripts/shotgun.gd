@@ -113,6 +113,7 @@ const CYL_SEGS := 20
 
 func _init() -> void:
 	super()
+	semi = true              # ADRENALINE is damage on it, not fire rate
 	_mag = Main.mag_cap(MAG_SIZE)   # live shells in the chambers, and any spare
 	_reserve = RESERVE_START
 	_reload_time = RELOAD_TWO
@@ -810,7 +811,7 @@ func _fire() -> void:
 	_live[b] = false
 	_cocked[b] = false
 	_mag -= 1
-	_cooldown = _fire_rate / Main.rush()   # ADRENALINE, live
+	_cooldown = _fire_rate   # (ADRENALINE is damage on it: semi)
 	_trig_t[b] = 0.0
 	_since_shot = 0.0
 	_sprint_k *= 0.2                       # firing snaps the gun up out of the carry
@@ -830,8 +831,7 @@ func _fire() -> void:
 	q0.exclude = excl
 	var clear := space.intersect_ray(q0).is_empty()
 	var pdmg := PELLET_DAMAGE
-	if _player != null and _player.has_method("damage_mult"):
-		pdmg *= _player.damage_mult()   # DEATH WISH / DEATH FROM ABOVE perks
+	pdmg *= _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	var dragon: bool = Main._upgrades.get("wu_shotgun_dragon", false)   # DRAGON'S BREATH
 	var pellets := PELLETS
 	if Main._upgrades.get("wu_shotgun_scatter", false):   # SCATTERSHOT

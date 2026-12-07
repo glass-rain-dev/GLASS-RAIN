@@ -108,6 +108,7 @@ var _rack_sfx := 0
 
 func _init() -> void:
 	super()
+	semi = true              # ADRENALINE is damage on it, not fire rate
 	_mag = _cap()
 	_reserve = RESERVE_START
 	_reload_time = RELOAD_TIME

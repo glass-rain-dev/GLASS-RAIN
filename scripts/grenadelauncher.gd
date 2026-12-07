@@ -84,6 +84,7 @@ const BRASS := {"fall": 12.0, "skip": 0.02, "bounce": 0.28, "spin": 0.4, "sound"
 
 func _init() -> void:
 	super()
+	semi = true              # ADRENALINE is damage on it, not fire rate
 	_mag = Main.mag_cap(MAG_SIZE)
 	_reserve = RESERVE_START
 	_reload_time = RELOAD_TIME
@@ -766,9 +767,7 @@ func _salvo() -> void:
 	_update_ammo()
 	var origin := _flash_root.global_position
 	var fwd := -_cam.global_transform.basis.z
-	var mult := 1.0
-	if _player != null and _player.has_method("damage_mult"):
-		mult = _player.damage_mult()
+	var mult := _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	for i in n:
 		var spread := 0.14
 		var d := (fwd + Vector3(randf_range(-spread, spread), randf_range(-spread * 0.6, spread * 0.9), randf_range(-spread, spread))).normalized()
@@ -799,15 +798,13 @@ func _fire() -> void:
 	if spare_shot:
 		_spare -= 1
 	_mag -= 1
-	_cooldown = _fire_rate / Main.rush()   # ADRENALINE, live
+	_cooldown = _fire_rate   # (ADRENALINE is damage on it: semi)
 	_since_shot = 0.0
 	_sprint_k *= 0.2
 	_update_ammo()
 	var origin := _flash_root.global_position
 	var fwd := -_cam.global_transform.basis.z
-	var mult := 1.0
-	if _player != null and _player.has_method("damage_mult"):
-		mult = _player.damage_mult()   # DEATH WISH / DEATH FROM ABOVE perks
+	var mult := _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	# RAPID ACTION III: sometimes a second grenade goes with it, free, splayed a little apart
 	var shots := Main.shots_per_round()
 	for s in shots:

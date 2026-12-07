@@ -70,6 +70,7 @@ const BRASS := {"rings": 3, "db": -7.0, "pitch": Vector2(0.88, 1.18)}
 
 func _init() -> void:
 	super()
+	semi = true              # ADRENALINE is damage on it, not fire rate
 	_mag = Main.mag_cap(MAG_SIZE) + 1       # rounds in the gun, the chambered one included
 	_reserve = 999999         # infinite: starter weapon never runs dry
 	_reload_time = RELOAD_TACTICAL
@@ -575,7 +576,7 @@ func _scrap_refill() -> void:
 
 func _fire() -> void:
 	_mag -= 1
-	_cooldown = _fire_rate / Main.rush()   # ADRENALINE, live
+	_cooldown = _fire_rate   # (ADRENALINE is damage on it: semi)
 	_cycle_t = 0.0
 	_trig_t = 0.0
 	_since_shot = 0.0

@@ -20,6 +20,7 @@ const NOTES := [
 		"The Behemoth (story wave 15): at 0 HP it no longer blows up; it stops dead in the sky and Egret has a scene with you, with what happens next played out in the game. You are not in control until it ends (ESC still pauses), then the gun is back in your hands and the wave ends as before.",
 		"The storm worsens there and then during that scene, not only on the next map.",
 		"The Rooftops: the little shelter you started in on the spawn roof is gone; you start in the open, facing the map.",
+		"ADRENALINE: on the pistol, shotgun, grenade launcher and anti-tank rifle each stack now gives damage instead of fire rate, 70% of the fire rate figure (+3.9%, +5.9%, +7% a stack by tier). Reload speed is unchanged.",
 	]],
 	["06 DEC 2026", "TYPHOONS ON EVERY MAP", [
 		"The Shoreline - Typhoon: once the Behemoth is down (THE RAIN's wave included), a storm surge: the sea up the beach to where you wade in, running high, the jetty's seaward end gone, the palms bowed over, the lighthouse dark, the bonfire out, wreckage along the tideline.",
