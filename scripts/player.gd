@@ -132,7 +132,7 @@ var _weapon_spd := 1.0        # per-weapon move bonus (SMG: POINT BLANK)
 var _adren_t := 0.0           # ADRENALINE: time left on the stacks (every hit resets it)
 var _adren_n := 0             # ADRENALINE: stacks, one per hit taken: faster hands, a thicker skin (ADREN_RUSH, ADREN_GUARD)
 const VOID_FALL_DMG := 20.0  # off the rooftops into the street: dragged back up, this much the worse
-const ADREN_MAX := 10         # ADRENALINE: stacks top out here
+const ADREN_MAX := [0, 5, 8, 10]   # ADRENALINE: stacks top out here, by tier (I and II were 10 until 2026-12-07)
 const ADREN_RUSH := [0.0, 0.056, 0.084, 0.1]     # per stack, by tier: fire rate and reload speed (I and II 40% up, 2026-11-13)
 const ADREN_GUARD := [0.0, 0.021, 0.028, 0.04]   # per stack, by tier: off every blow taken
 const ADREN_TIME := [0.0, 30.0, 45.0, 90.0]   # how long the stacks last after the last hit
@@ -178,7 +178,7 @@ func _ready() -> void:
 	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
 	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
 	_c4 = clampi(Main._saved_c4, 0, C4.MAX)
-	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX)   # ADRENALINE's stacks come with you (since 2026-11-14)
+	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX[Main.tier("adrenaline")])   # ADRENALINE's stacks come with you (since 2026-11-14)
 	_adren_t = Main._saved_adren.y if _adren_n > 0 else 0.0
 	_build_player_hud()
 	_update_hp()
@@ -746,7 +746,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		# ADRENALINE: pain is fuel. Every hit adds a stack (up to ten) and starts
 		# the clock over (30 s, 45 at II, 90 at III), so the stacks only fall
 		# away once you stop being hit.
-		_adren_n = mini(_adren_n + 1, ADREN_MAX)
+		_adren_n = mini(_adren_n + 1, ADREN_MAX[Main.tier("adrenaline")])
 		_adren_t = ADREN_TIME[Main.tier("adrenaline")]
 	_update_hp()
 	Sfx.play_2d(self, "hit", -4.0, randf_range(0.9, 1.0))

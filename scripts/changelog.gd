@@ -21,6 +21,7 @@ const NOTES := [
 		"The storm worsens there and then during that scene, not only on the next map.",
 		"The Rooftops: the little shelter you started in on the spawn roof is gone; you start in the open, facing the map.",
 		"ADRENALINE: on the pistol, shotgun, grenade launcher and anti-tank rifle each stack now gives damage instead of fire rate, 70% of the fire rate figure (+3.9%, +5.9%, +7% a stack by tier). Reload speed is unchanged.",
+		"ADRENALINE: stacks cap at 5 at tier I and 8 at II (both were 10); III still caps at 10.",
 	]],
 	["06 DEC 2026", "TYPHOONS ON EVERY MAP", [
 		"The Shoreline - Typhoon: once the Behemoth is down (THE RAIN's wave included), a storm surge: the sea up the beach to where you wade in, running high, the jetty's seaward end gone, the palms bowed over, the lighthouse dark, the bonfire out, wreckage along the tideline.",
