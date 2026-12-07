@@ -259,12 +259,13 @@ uniform vec3 deep : source_color = vec3(0.02, 0.12, 0.2);
 uniform vec3 foam_col : source_color = vec3(0.96, 0.95, 0.9);
 uniform sampler2D wave_n : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float gale = 0.0;   // the typhoon's sea (main.gd _beach_terrain): a heavier swell up the beach, whitecaps
 varying vec3 wp;
 const mat2 ROT = mat2(vec2(0.8, -0.6), vec2(0.6, 0.8));
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float swell = sin(wp.z * 0.21 - TIME * 1.05 + sin(wp.x * 0.045) * 1.6) * 0.08 + sin(wp.x * 0.06 + wp.z * 0.1 - TIME * 0.7) * 0.04;
-	swell *= smoothstep(-70.0, -50.0, wp.z);
+	swell *= smoothstep(-70.0, -50.0, wp.z) * (1.0 + gale * 2.0);
 	VERTEX.y += swell;
 	wp.y += swell;
 }
@@ -292,7 +293,8 @@ void fragment() {
 	float swash = smoothstep(0.14, 0.0, depth - br * 0.1) + smoothstep(0.42, 0.05, depth) * smoothstep(0.42, 0.62, lace) * 0.8;
 	float roll = fract(wp.z * 0.1 - TIME * 0.15 + br * 0.5);
 	float band = smoothstep(0.0, 0.06, roll) * smoothstep(0.24, 0.06, roll) * smoothstep(1.7, 0.5, depth) * smoothstep(0.35, 0.6, br + 0.15) * smoothstep(0.35, 0.6, lace);
-	float foam = clamp(swash + band * 0.7, 0.0, 1.0);
+	float caps = gale * smoothstep(0.58, 0.72, lace) * smoothstep(0.45, 0.7, br + 0.2) * 0.75;
+	float foam = clamp(swash + band * (0.7 + gale * 0.3) + caps, 0.0, 1.0);
 	ALBEDO = mix(col, foam_col, foam);
 	ALPHA = mix(clamp(0.4 + dd * 0.62, 0.0, 1.0), 0.97, foam);
 	ROUGHNESS = mix(0.035, 0.7, foam);

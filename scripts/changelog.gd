@@ -10,6 +10,25 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["07 DEC 2026", "STRAYS AND THE RAISED", [
+		"Soldiers and drones that end up where you can't reach them (outside a map's walls, far off the walkable ground for 8 s, or a drone over 100 m above you) are set down again out of your sight, so a wave can't be left with one you can never kill.",
+		"Drones no longer climb out of the map: one held up against something in its way stops rising 28 m over you, and a pod lifting off no longer carries anything up with it.",
+		"The Stronghold: the map's edge is walled where the ground ends (you could walk off the edge of the field and fall through).",
+		"The Homestead: soldiers can no longer path outside the edge wall.",
+		"THE HOST's raised brutes no longer fire: they run you down at about your walking speed and club you with the Maul (32 damage, a told swing about every 1.7 s; step back out of reach and it misses).",
+		"THE HOST's raised: their eyes are a purer, more vivid green.",
+		"The Behemoth (story wave 15): at 0 HP it no longer blows up; it stops dead in the sky and Egret has a scene with you, with what happens next played out in the game. You are not in control until it ends (ESC still pauses), then the gun is back in your hands and the wave ends as before.",
+		"The storm worsens there and then during that scene, not only on the next map.",
+		"The Rooftops: the little shelter you started in on the spawn roof is gone; you start in the open, facing the map.",
+	]],
+	["06 DEC 2026", "TYPHOONS ON EVERY MAP", [
+		"The Shoreline - Typhoon: once the Behemoth is down (THE RAIN's wave included), a storm surge: the sea up the beach to where you wade in, running high, the jetty's seaward end gone, the palms bowed over, the lighthouse dark, the bonfire out, wreckage along the tideline.",
+		"The Mire - Typhoon: once the Behemoth is down, the Mire comes up in the storm at its worst: the water up to 0.75 m, three runs of the high road washed out (go down a platform's steps and back up, or jump), a third of the big cypress in the way blown down (cover), half the lanterns out.",
+		"The Mire: the two flights of steps in the second clearing now reach their platforms (the west one stopped short in the air, the east one came up into the shack); that shack moved to the platform's far corner.",
+		"The City - Typhoon: once the Behemoth is down, the City comes up flooded: water over every street, water pouring off the rooftops, half the boulevard's trees snapped off, the street fires out.",
+		"Breachsite - Typhoon: once the Behemoth is down, the storm pours down the shaft in two falls, the shaft's floor and the hall behind it flooded, a quarter of the lamps shorted out and half the rest failing.",
+		"The Penthouse - Typhoon: once the Behemoth is down, seven panes on the north and east sides and the skylight are blown in: rain driving in at each, glass and paper over the floor, the drapes blown in, some hall lights out. The broken panes still stop you.",
+	]],
 	["02 DEC 2026", "TYPHOONS: THE STRONGHOLD, THE HOMESTEAD", [
 		"The Stronghold - Typhoon: once the Behemoth is down, the Stronghold comes up in the storm at its worst: the middle wall breached west of its archway (a rubble ramp from the outer bailey into the inner ward), the ditch flooded, water standing in the field's hollows, a third of the treeline down (fallen trees are cover), the camp blown flat, most fires out.",
 		"The Homestead - Typhoon: once the Behemoth is down, the Homestead comes up in its blizzard at gale force: the roof torn off the second floor's middle rooms and holed in two more places (snow blows in), the wood blown down or snapped off in patches (fallen trees are cover), the chimney and the pergola down, the front canopy gone, most fires out.",

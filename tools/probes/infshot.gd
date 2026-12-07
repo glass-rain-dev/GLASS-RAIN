@@ -4,7 +4,9 @@ extends SceneTree
 # marksman, an elite: none of them runners) AWAY (default 14) m before you,
 # keeps you unkillable and counts what they take off you; every half second
 # each one's distance and health; at SHOT (default 1.2) s a picture from your
-# eye to out/infshot.png. Ends at SECS (default 8).
+# eye to out/infshot.png. Ends at SECS (default 8). BRUTE=1: a brute in the
+# marksman's place (2026-12-06: he charges and clubs you with the Maul; MAUL
+# lines print each blow he starts and whether it landed).
 var _t0 := 0
 var _set := false
 var _go := 0.0
@@ -51,7 +53,7 @@ func _process(_d: float) -> bool:
 		var before := get_nodes_in_group("bots").size()
 		# (pos, brute, -, runner, gargoyle, warden, sniper, signaller, artillery, drowned, infested, elite)
 		g.call("_spawn_bot", p.global_position + fwd * away + Vector3.UP * 0.5, false, false, false, false, false, false, false, false, false, true, false)
-		g.call("_spawn_bot", p.global_position + fwd * away + side * 3.0 + Vector3.UP * 0.5, false, false, false, false, false, true, false, false, false, true, false)
+		g.call("_spawn_bot", p.global_position + fwd * away + side * 3.0 + Vector3.UP * 0.5, OS.get_environment("BRUTE") == "1", false, false, false, false, OS.get_environment("BRUTE") != "1", false, false, false, true, false)
 		g.call("_spawn_bot", p.global_position + fwd * away - side * 3.0 + Vector3.UP * 0.5, false, false, false, false, false, false, false, false, false, true, true)
 		for b in get_nodes_in_group("infested"):
 			_inf.append(b)
@@ -63,8 +65,9 @@ func _process(_d: float) -> bool:
 		var line := "INFSHOT %4.1f s lost %4.0f |" % [rt, _lost]
 		for b in _inf:
 			if is_instance_valid(b):
-				var kind := "sniper" if b.get("is_sniper") else ("elite" if b.get("is_elite") else "rifle")
-				line += " %s %4.1f m hp %5.0f/%5.0f rush %s |" % [kind, (b as Node3D).global_position.distance_to(p.global_position), float(b.get("_hp")), float(b.get("_hp_max")), str(b.get("_rush"))]
+				var kind := "brute" if b.get("is_brute") else "sniper" if b.get("is_sniper") else ("elite" if b.get("is_elite") else "rifle")
+				line += " %s %4.1f m hp %5.0f/%5.0f rush %s%s |" % [kind, (b as Node3D).global_position.distance_to(p.global_position), float(b.get("_hp")), float(b.get("_hp_max")), str(b.get("_rush")),
+					(" maul %.2f" % float(b.get("_maul_t"))) if b.get("is_brute") else ""]
 		print(line)
 	if not _shot and rt >= _f("SHOT", 1.2) and DisplayServer.get_name() != "headless":
 		_shot = true

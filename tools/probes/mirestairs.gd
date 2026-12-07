@@ -8,6 +8,10 @@ extends SceneTree
 # each must take the flight. Every second it prints how many are up on the
 # deck, and at the end how long each took and where any still are. SECS
 # (default 25).
+# PLAT=s,across,edge,back: the flight _mire_steps_off lays off the platform at
+# s, across instead (the second clearing's: 160,-13,5,1 and 160,13,5,0).
+# ON: how far from the foot you (or they) stand up on the deck (default 12.5;
+# 11.2 for the east one, whose shack stands 1.9 m in from its head).
 # WALK=1: no runners; a soldier's bare capsule walked up and down it (_walk_test).
 const Main = preload("res://scripts/main.gd")
 var _t0 := 0
@@ -16,6 +20,7 @@ var _p: Node3D
 var _men: Array = []
 var _start := -1.0
 var _done := {}
+var _gone := {}
 var _next := 1.0
 var _up := true
 var _deck_y := 5.0
@@ -58,11 +63,20 @@ func _process(_d: float) -> bool:
 		var across := float(f[1])
 		var yaw := Main.mire_yaw(s) + (PI if f[2] == "1" else 0.0)
 		var basis := Basis(Vector3.UP, yaw)
-		var foot := Main.mire_pt(s, across, 0.0)
 		var fwd := basis * Vector3(0, 0, 1)
 		var side := basis * Vector3(1, 0, 0)
+		var foot := Main.mire_pt(s, across, 0.0)
+		if _env("PLAT", "") != "":          # (PLAT=s,across,edge,back: a flight laid off its platform, as _mire_steps_off lays it)
+			var q := _env("PLAT", "").split(",")
+			var back := q[3] == "1"
+			var pb := Basis(Vector3.UP, Main.mire_yaw(float(q[0])))
+			f = PackedStringArray([q[0], q[1], q[3]])
+			foot = Main.mire_pt(float(q[0]), float(q[1]), 0.0) + pb * Vector3(0, 0, (float(q[2]) + float(Main._mire_treads())) * (1.0 if back else -1.0))
+			basis = Basis(Vector3.UP, Main.mire_yaw(float(q[0])) + (PI if back else 0.0))
+			fwd = basis * Vector3(0, 0, 1)
+			side = basis * Vector3(1, 0, 0)
 		var below := _floor(foot - fwd * 5.0)
-		var above := foot + fwd * 12.5 + Vector3(0, _deck_y + 1.0, 0)
+		var above := foot + fwd * float(_env("ON", "12.5")) + Vector3(0, _deck_y + 1.0, 0)
 		_p.global_position = above if _up else below
 		_p.set("_hp", 999999.0)
 		_p.set_physics_process(false)
@@ -84,11 +98,15 @@ func _process(_d: float) -> bool:
 		for b in get_nodes_in_group("bots"):
 			if not b.is_queued_for_deletion():
 				_men.append(b)
+				print("STAIRS a man starts at %s" % str((b as Node3D).global_position.snapped(Vector3.ONE * 0.1)))
 		return false
 	var t := now - _start
 	var there := 0
 	for b in _men:
 		if not is_instance_valid(b):
+			if not _done.has(b) and not _gone.has(b):
+				_gone[b] = true
+				print("STAIRS a man was freed at %.1f s" % (now - _start))
 			continue
 		var y := (b as Node3D).global_position.y
 		var arrived := y > _deck_y - 0.5 if _up else y < 2.0

@@ -633,6 +633,7 @@ func _depart(delta: float) -> void:
 	# up on its motors, slowly, then away into the sky
 	if _flame == null:
 		_flame = _thrust()
+		_uncollide(self)      # (it lifts through whatever is over it: a drone over the hull rode it 420 m up)
 		Sfx.play_3d(self, global_position, "pod_launch", 8.0, 1.0)
 		_glow = OmniLight3D.new()
 		Build.props(_glow, {
@@ -647,6 +648,14 @@ func _depart(delta: float) -> void:
 		_shake_near(0.3)
 	if global_position.y - site.origin.y > 420.0 or lt > 8.0:
 		_gone()
+
+# Lifting off it is only something to see: every body in it stops colliding.
+func _uncollide(n: Node) -> void:
+	for c in n.get_children():
+		if c is CollisionObject3D:
+			(c as CollisionObject3D).collision_layer = 0
+			(c as CollisionObject3D).collision_mask = 0
+		_uncollide(c)
 
 # ------------------------------------------------------------- touches ----
 

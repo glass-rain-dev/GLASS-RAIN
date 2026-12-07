@@ -1022,6 +1022,10 @@ func _update_hp() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if puppet:
+		if puppet_pause and event.is_action_pressed("pause"):
+			get_viewport().set_input_as_handled()
+			get_tree().call_group("game", "open_pause")
+			return
 		# not yours: anything pressed, or the mouse moved, says so, and does nothing
 		if (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton) and event.is_pressed() and not event.is_echo():
 			get_tree().call_group("ending", "refused")
@@ -1392,6 +1396,7 @@ var puppet := false
 var puppet_go := Vector3.ZERO        # the walk it has you on: a level velocity
 var puppet_roll := 0.0               # the head tipped over for you (the ending)
 var unarmed := false                 # (nothing in your hands, and nothing can be drawn: disarm)
+var puppet_pause := false            # (Egret's scene: ESC still brings up the pause menu; the ending eats it)
 var mute_steps := false              # (the void: there is nothing to walk on)
 var _refuse_motion := 0.0
 
@@ -1424,3 +1429,13 @@ func disarm() -> void:
 		_player_hud.visible = false
 	_hand.position = Vector3.ZERO
 	_hand.rotation = Vector3.ZERO
+
+# The gun back in your hands and the HUD with it (Egret's scene gives you
+# back to yourself: egretend.gd).
+func rearm() -> void:
+	unarmed = false
+	for i in _weapons.size():
+		if is_instance_valid(_weapons[i]):
+			_weapons[i].set_active(i == _weapon_idx)
+	if _player_hud != null:
+		_player_hud.visible = true

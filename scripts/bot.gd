@@ -180,6 +180,7 @@ const GARGOYLE_FIRE_RANGE := 50.0
 const GARGOYLE_PREF_DIST := 24.0   # standoff radius it likes to orbit at
 const GARGOYLE_DIST_BAND := 10.0   # how much the standoff radius wanders
 const GARGOYLE_HOVER_Y := 7.0      # preferred height above the player
+const GARGOYLE_TOP := 28.0        # never held off a face higher than this over you (2026-12-06: drones were found 2.5 km over Breachsite)
 const GARGOYLE_REPOS_CD := 1.5     # base time before it jumps to a new orbit spot
 const GARGOYLE_FIRE_CD := 2.4      # time between bursts
 const GARGOYLE_BURST := 3          # shots per burst
@@ -387,8 +388,22 @@ var drowned := false              # set before add_child: one of THE RAIN's, up 
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch, it melts when it dies)
 const INFESTED_HP := 12.25         # (7 times the 1.75 it was until 2026-11-29, asked for: "so they are HARD to kill")
 const INFESTED_SPEED := 1.35        # (a brute half that much more)
-const INFESTED_EYE := Color(0.12, 1.0, 0.22)   # the raised dead's eyes: THE HOST's green, bright (a hard yellow until 2026-11-29: they could not be told from the garrison)
+const INFESTED_EYE := Color(0.0, 1.0, 0.06)    # the raised dead's eyes: THE HOST's green (a hard yellow until 2026-11-29: they could not be told from the garrison)
+const INFESTED_EYE_GLOW := 3.2     # (at 6 with a paler green, the tone mapping washed them toward white: 2026-12-06, asked for "more vividly green")
 var _rush := false                 # fights as a runner does: a runner, or any of THE HOST's raised but a brute (set in _ready)
+# An infested brute has no use for the Maul's shells (asked for 2026-12-06: they
+# "still shoot and they should not"): he runs you down, straight, and clubs you
+# with it. The blow is told (reared back over his shoulder) and lands MAUL_LAND
+# in, only if you are still in reach: step back and it goes by.
+const MAUL_SPEED := 2.0            # x his walk (4.3): about your own walk
+const MAUL_RANGE := 1.9            # x his scale (1.92): about 3.6 m
+const MAUL_TIME := 0.85            # the blow, reared back to recovered
+const MAUL_LAND := 0.45            # ...landing this far in
+const MAUL_DAMAGE := 32.0
+const MAUL_CD := 1.7
+var _maul := false                 # an infested brute (set in _ready)
+var _maul_t := 0.0                 # time left on a blow (0: none)
+var _maul_hit := false             # ...and whether it has landed
 const RISE_TIME := 1.3            # (a raised one) up off the ground: face down, then onto its knees, then up
 var rising := 0.0                  # >0: still getting up (set by main.raise_infested)
 var _amb_t := 0.0                 # until he next does something
@@ -446,6 +461,7 @@ var _g_cast_shown := -1.0           # the cast glow last written to the iris and
 var _g_ceil_goal := INF             # the ceiling over where it wants to be
 var _g_ceil_here := INF             # and over itself
 var _g_hop_at := Vector3.INF        # the hop round a wall, or INF with a clear line
+var _g_hold := false              # ...and whether it is only holding off the face of what is in the way (no road round it)
 var _g_block_at := Vector3.INF      # off the face of what last stood in its line of flight
 var _g_dig_t := 0.0                 # till it next makes sure it is not under the ground
 var _g_q: PhysicsRayQueryParameters3D
@@ -660,6 +676,7 @@ func _ready() -> void:
 		_base_col = Color(0.0, 0.0, 0.0)   # pitch black through and through (every material: _build_visuals, _pitch)
 		add_to_group("infested")
 	_rush = is_runner or (infested and not is_brute)   # (THE HOST's raised rush you bare-handed, whatever they were: asked for 2026-11-29)
+	_maul = infested and is_brute                      # (...and a brute with the Maul for a club)
 	_hp_max = _hp   # remembered for the EXECUTIONER threshold
 	# individuality: soldiers and runners vary slightly in height and colouring
 	if not (is_brute or is_gargoyle or is_warden or is_sniper or is_signaller or is_artillery or is_elite or is_subop):   # (the first rank stand all one height; the SubOperatives were made so)
@@ -924,8 +941,8 @@ func _build_visuals() -> void:
 		# THE HOST's raised dead: their eyes (and every ember on them) burn its
 		# green, lit far past white so they bloom, the one light on a black body
 		ember = Build.mat({
-			albedo_color = Color(0.0, 0.0, 0.0), roughness = 1.0, emission_enabled = true,
-			emission = INFESTED_EYE, emission_energy_multiplier = 6.0,
+			albedo_color = Color(0.0, 0.25, 0.0), roughness = 1.0, emission_enabled = true,
+			emission = INFESTED_EYE, emission_energy_multiplier = INFESTED_EYE_GLOW,
 		})
 	mats["ember"] = ember
 	var lens := Build.mat({
@@ -2800,10 +2817,12 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		# the beat before a shell leans in over it and sinks (the tell: the
 		# shot's timing is unchanged)
 		var bt := 0.0
-		if _can_see and _ready_amt > 0.5 and dist < BRUTE_FIRE_RANGE:
+		if _can_see and _ready_amt > 0.5 and dist < (MAUL_RANGE * _scale * 1.5 if _maul else BRUTE_FIRE_RANGE):
 			bt = 1.0 - clampf(_fire_t / BRUTE_BRACE, 0.0, 1.0)
 		_brace = lerpf(_brace, bt, 1.0 - exp(-12.0 * delta))
 		lean = 0.04 + 0.08 * _ready_amt - 0.05 * clampf(hs / 2.4, 0.0, 1.0) - 0.08 * _brace
+		if _maul:
+			lean -= 0.14 * clampf(hs / 6.0, 0.0, 1.0)   # head down into the charge
 	var bank := clampf(yawrate * 0.04, -0.15, 0.15) - clampf(lv.x / 4.6, -1.0, 1.0) * 0.08
 	var breath := sin(_breath_t * 1.6)
 	var blade_to := -0.42 * _ready_amt if _shouldered() and _reload_t < 0.0 else 0.0
@@ -2965,6 +2984,12 @@ func _brute_hold(gc: Transform3D, aim: Vector3, grips: Array) -> void:
 	var aimed := Transform3D(Basis.from_euler(Vector3(pitch, atan2(-f.x, -f.z), 0.0)), pivot)
 	var sway := Vector3(sin(_breath_t * 1.3) * 0.012, sin(_breath_t * 0.9) * 0.01, 0.0)
 	aimed = aimed * Transform3D(Basis.from_euler(sway + Vector3(_gun_recoil * 0.4, 0.0, 0.0)), Vector3(0.0, 0.0, _gun_recoil * 0.12))
+	if _maul_t > 0.0:
+		# the blow: the Maul's head reared up and drawn back to his hip, then
+		# driven down and out into you, and hauled back
+		var mk := _maul_k()
+		aimed = aimed * Transform3D(Basis.from_euler(Vector3(0.75 * maxf(mk, 0.0) + 0.5 * minf(mk, 0.0), 0.0, 0.0)),
+			Vector3(0.0, 0.06 * maxf(mk, 0.0), 0.18 * maxf(mk, 0.0) + 0.4 * minf(mk, 0.0)))
 	var bob := Vector3(sin(_gait * TAU * 2.0) * 0.025, sin(_gait * TAU) * 0.04, 0.0) * _gait_w
 	var low := gc * Transform3D(Basis.from_euler(BRUTE_CARRY_ROT + bob), BRUTE_CARRY_AT)
 	var hold := low.interpolate_with(aimed, _ready_amt)
@@ -3455,6 +3480,9 @@ func _engage(delta: float) -> void:
 	if is_brute:
 		spd = BRUTE_MOVE_SPEED
 		stop = BRUTE_STOP
+		if _maul:
+			spd *= MAUL_SPEED
+			stop = MAUL_RANGE * _scale * 0.7
 	elif _rush:
 		spd = RUNNER_MOVE_SPEED
 		stop = RUNNER_MELEE_RANGE * _scale
@@ -3561,9 +3589,15 @@ func _engage(delta: float) -> void:
 			else:
 				_flash.visible = false
 				_flash.scale = Vector3.ONE   # lost the shot: the tell fizzles out
+	if _maul_t > 0.0:
+		_maul_tick(delta, dist)
 	_fire_t -= delta
 	if _fire_t <= 0.0 and _can_see:
-		if is_brute:
+		if _maul:
+			if dist <= MAUL_RANGE * _scale and _maul_t <= 0.0:
+				_fire_t = MAUL_CD * _rof_mul()
+				_maul_swing()
+		elif is_brute:
 			if dist < BRUTE_FIRE_RANGE:
 				_fire_t = BRUTE_FIRE_CD * randf_range(0.85, 1.2) * _rof_mul()
 				_brute_fire()
@@ -4269,6 +4303,34 @@ func _runner_swing() -> void:
 	if _player != null and _player.has_method("take_damage"):
 		_player.take_damage(RUNNER_MELEE_DAMAGE, _player.global_position, self)
 
+func _maul_swing() -> void:
+	_maul_t = MAUL_TIME
+	_maul_hit = false
+	Sfx.play_3d(self, global_position + Vector3(0.0, 1.4 * _scale, 0.0), "wyn_whoosh", 1.0, randf_range(0.6, 0.7))
+
+func _maul_tick(delta: float, dist: float) -> void:
+	_maul_t -= delta
+	if _maul_hit or MAUL_TIME - _maul_t < MAUL_LAND:
+		return
+	_maul_hit = true
+	_flv += Vector3(-2.8, randf_range(-0.4, 0.4), 0.0)   # his weight in behind it
+	_dipv += 1.0
+	_fhv.x -= 1.3
+	if dist <= MAUL_RANGE * _scale * 1.2 and _player != null and _player.has_method("take_damage"):
+		_player.take_damage(MAUL_DAMAGE, _player.global_position, self)
+		Sfx.play_3d(self, _player.global_position, "flesh", 2.0, 0.7)
+		if _player.has_method("add_shake"):
+			_player.add_shake(0.35)
+
+# Where the blow is: 1 reared back at its height, -1 driven home, 0 at rest.
+func _maul_k() -> float:
+	var u := 1.0 - _maul_t / MAUL_TIME
+	if u < 0.42:
+		return smoothstep(0.0, 0.42, u)
+	if u < 0.55:
+		return lerpf(1.0, -1.0, smoothstep(0.42, 0.55, u))
+	return -1.0 + smoothstep(0.6, 1.0, u)
+
 func _brute_fire() -> void:
 	if _player == null:
 		return
@@ -4327,11 +4389,13 @@ func _fly_engage(delta: float) -> void:
 		var capped := desired
 		capped.y = minf(capped.y, _g_ceil_goal - 1.2)
 		_g_hop_at = Vector3.INF
+		_g_hold = false
 		if not _fly_clear(global_position, capped):
 			var off := _g_block_at - _g_mid()
 			_g_hop_at = _fly_hop(ppos)
 			if _g_hop_at == Vector3.INF:
 				_g_hop_at = off        # (no road round it either: it holds off the face of what is in the way, never pressed into it)
+				_g_hold = true
 		_g_ceil_here = _ceil_over(global_position + _g_mid())
 	_g_dig_t -= delta
 	if _g_dig_t <= 0.0:
@@ -4340,7 +4404,15 @@ func _fly_engage(delta: float) -> void:
 	desired.y = minf(desired.y, _g_ceil_goal - 1.2)
 	if _g_hop_at != Vector3.INF:
 		desired = _g_hop_at
+		if _g_hold:
+			# Held off a face, each look 1.5 m over where its line struck: up a
+			# tall face (another drone, a man, a wall it has no road round) that
+			# climbs with it, again and again. Never past GARGOYLE_TOP over you,
+			# nor higher than it already is once over that.
+			desired.y = minf(desired.y, maxf(ppos.y + GARGOYLE_TOP, minf(global_position.y, desired.y)))
 	desired.y = minf(desired.y, _g_ceil_here - 1.0)
+	if global_position.y > ppos.y + GARGOYLE_TOP and velocity.y > 0.0 and not (_g_hop_at != Vector3.INF and not _g_hold):
+		velocity.y = 0.0              # (nothing it does up there is worth climbing for: anything flung up, a pod's lift, stops)
 	var steer := (desired - global_position) * 2.2
 	velocity = velocity.lerp(steer.limit_length(GARGOYLE_SPEED), 1.0 - exp(-5.0 * delta))
 	var look := ppos - global_position

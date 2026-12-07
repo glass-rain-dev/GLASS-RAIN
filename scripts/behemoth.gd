@@ -106,7 +106,7 @@ var is_boss := true
 var _dead := false                 # (the bots group reads this)
 var _hp: float = LIFE_HP[0]
 var _stage := 0
-var _state := "fight"              # fight | trans | dying
+var _state := "fight"              # fight | trans | dying | beaten (the story: Egret's scene, below)
 var _mode := "orbit"               # orbit | run
 var _t := 0.0
 var _player: Node3D
@@ -739,6 +739,10 @@ func _physics_process(delta: float) -> void:
 					tu["cd"] = randf_range(0.5, 2.0)
 		"dying":
 			_death(delta)
+		"beaten":
+			_hang(delta)
+	if _headless and not _head_down:
+		_head_tick(delta)
 	_wake_tick(delta)
 	_animate(delta)
 
@@ -899,7 +903,7 @@ func _fire_missiles() -> void:
 		var tpos := _ground(aim + Vector3(cos(a) * r, 0.0, sin(a) * r))
 		var from := to_global(_racks[(i * 5) % _racks.size()])
 		get_tree().create_timer(float(i) * 0.14, false).timeout.connect(func() -> void:
-			if is_instance_valid(self) and _state != "dying":
+			if is_instance_valid(self) and not _dead:
 				_strike(tpos, "missile", MISSILE_TIME, MISSILE_SCALE, MISSILE_REACH, from))
 
 # ---- the hangar: hunter-killers dropped out under its tail ----
@@ -918,7 +922,7 @@ func _launch_drones() -> void:
 	Sfx.play_3d(self, to_global(Vector3(0.0, -4.0, -10.0)), "pod_hiss", 2.0, 0.7)
 	for k in mini(DRONE_WAVE[_stage], room):
 		get_tree().create_timer(0.6 + float(k) * 0.45, false).timeout.connect(func() -> void:
-			if is_instance_valid(self) and _state != "dying":
+			if is_instance_valid(self) and not _dead:
 				var at := to_global(Vector3(randf_range(-1.0, 1.0), -5.5, -10.0))
 				get_tree().call_group("game", "spawn_add", at, "gargoyle"))
 
@@ -1246,15 +1250,21 @@ func _animate(delta: float) -> void:
 	for i in _navs.size():
 		_navs[i].visible = blink if i < 2 else fmod(_t + 0.6, 1.0) < 0.08
 	# the head turns to watch you
-	if _state != "dying":
+	if _state != "dying" and not _headless:
+		_head.rotation -= _reel          # (knocked off its aim: taken off before it aims again)
 		var lp := to_local(_player.global_position + Vector3(0.0, 1.5, 0.0)) - _head.position
 		var want_yaw := clampf(atan2(lp.x, lp.z), deg_to_rad(-50.0), deg_to_rad(50.0))
 		var want_pitch := clampf(atan2(-lp.y, Vector2(lp.x, lp.z).length()), deg_to_rad(-5.0), deg_to_rad(58.0))
 		var k := 1.0 - exp(-2.0 * delta)
 		_head.rotation.y = lerp_angle(_head.rotation.y, want_yaw, k)
 		_head.rotation.x = lerp_angle(_head.rotation.x, want_pitch, k)
-	_head_shape.transform = Transform3D(_head.transform.basis.orthonormalized(), _head.position)   # (the shape itself is sized up)
-	_eye_mat.emission_energy_multiplier = (4.0 + float(_stage) * 2.5) * (0.85 + 0.15 * sin(_t * (3.0 + float(_stage) * 3.0)))
+		_reel_v += (-_reel * 38.0 - _reel_v * 4.5) * delta
+		_reel += _reel_v * delta
+		_head.rotation += _reel
+	if not _headless:
+		_head_shape.transform = Transform3D(_head.transform.basis.orthonormalized(), _head.position)   # (the shape itself is sized up)
+	if _state == "fight" or _state == "trans":
+		_eye_mat.emission_energy_multiplier = (4.0 + float(_stage) * 2.5) * (0.85 + 0.15 * sin(_t * (3.0 + float(_stage) * 3.0)))
 	# the deck guns settle back after a salvo, and lay on you
 	for c: Dictionary in _cannons:
 		c["kick"] = maxf(0.0, float(c["kick"]) - delta * 2.5)
@@ -1310,6 +1320,8 @@ func take_damage(amount: float, point: Vector3) -> void:
 	if _hp <= 0.0:
 		if _stage < 2:
 			_next_stage()
+		elif Main._story:
+			_begin_beaten()        # (Egret has its scene first: it hangs in the sky, below)
 		else:
 			_begin_death()
 
@@ -1410,11 +1422,12 @@ func _wound_engine(i: int, tear_off: bool) -> void:
 	tw.chain().tween_callback(pivot.queue_free)
 
 # The last life gone: the fires chain along the hull, it noses over and falls
-# out of the sky, and goes up where it hits.
-func _begin_death() -> void:
+# out of the sky, and goes up where it hits. `quiet`: Egret's scene lets it
+# fall (fall): no horn, it noses over at once, and away from you.
+func _begin_death(quiet := false) -> void:
 	_state = "dying"
 	_dead = true
-	_die_t = 0.0
+	_die_t = 1.6 if quiet else 0.0
 	if _beam != "idle":
 		_stop_beam()
 	for door: Node3D in _bay:
@@ -1422,11 +1435,12 @@ func _begin_death() -> void:
 	for e: Dictionary in _engines:
 		e["spin"] = float(e["spin"]) * 0.5
 	get_tree().call_group("game", "flash_hitmarker", true)
-	Sfx.play_3d(self, global_position, "fortress_horn", 10.0, 0.62)
+	if not quiet:
+		Sfx.play_3d(self, global_position, "fortress_horn", 10.0, 0.62)
 	if _player != null and _player.has_method("add_shake"):
 		_player.call("add_shake", 0.35)
-	# fall outward, away from the fight
-	var out := global_position - _center
+	# fall outward, away from the fight (or from you)
+	var out := global_position - (_player.global_position if quiet and _player != null else _center)
 	out.y = 0.0
 	if out.length() < 1.0:
 		out = Vector3(sin(_yaw), 0.0, cos(_yaw))
@@ -1442,7 +1456,8 @@ func _death(delta: float) -> void:
 		e["spin"] = maxf(0.0, float(e["spin"]) - 1.5 * delta)
 		if e["alive"]:
 			(e["rotor"] as Node3D).rotation.y += float(e["spin"]) * delta
-	_eye_mat.emission_energy_multiplier = maxf(0.0, 9.0 - _die_t * 3.0) * (1.0 if randf() > 0.2 else 0.1)
+	if not _headless:
+		_eye_mat.emission_energy_multiplier = maxf(0.0, 9.0 - _die_t * 3.0) * (1.0 if randf() > 0.2 else 0.1)
 	_keel_light.light_energy = 1.4 * (1.0 if randf() > 0.4 else 0.0) * maxf(0.0, 1.0 - _die_t / 3.0)
 	if _die_t < 2.2:
 		_vel = _vel.lerp(_run_dir * 4.0, 1.0 - exp(-1.0 * delta))
@@ -1479,3 +1494,220 @@ func _crash(at: Vector3) -> void:
 	get_tree().call_group("game", "stop_music")      # the boom, then quiet
 	get_tree().call_group("game", "on_boss_killed")
 	queue_free()
+
+# ============================ BEATEN (THE STORY) ============================
+# Egret's defeat scene (2026-12-07, asked for: "for after he hits zero hp,
+# instead of blowing up, he should pause in the sky"). In the story its last
+# life's end does not bring it down: it stops dead in the air, burning, comes
+# round to face you and holds (_hang), its head still on you, and main plays
+# the scene (egret_beaten, egretend.gd). The scene knocks the head about with
+# THE RAIN's icicles (reel), takes it off at the neck (behead: it falls on its
+# own and stays where it lands, burning) and at last lets the hull fall
+# (fall: the old death, without the horn), which goes up where it hits and
+# ends the fight as it always did (_crash, on_boss_killed).
+const HANG_OFF := 44.0             # how far off you (flat) it comes to hold: its face to you, its head about 23 m off
+const HANG_TURN := 0.32            # rad/s it comes round to you
+const HANG_SAG := 1.5              # how far it settles under the height it fought at
+var _headless := false
+var _head_down := false            # (the head, off, has landed)
+var _reel := Vector3.ZERO          # the head knocked off its aim, springing back (_animate)
+var _reel_v := Vector3.ZERO
+var _flick := 0.0                  # its eyes failing after a blow
+var _eyes_hit := 0                 # icicles through its eyes (pierce_eye): at two they are out
+var _head_v := Vector3.ZERO        # the head, off, falling
+var _head_spin := Vector3.ZERO
+var _hang_dir := Vector3.ZERO      # where the scene wants it held, off you (flat: hang_at), and how far
+var _hang_off := HANG_OFF
+var _hang_y := -INF
+
+func _begin_beaten() -> void:
+	_state = "beaten"
+	_dead = true
+	_die_t = 0.0
+	_mode = "orbit"
+	if _beam != "idle":
+		_stop_beam()
+	for door: Node3D in _bay:
+		create_tween().tween_property(door, "rotation:z", 0.0, 1.0)
+	for e: Dictionary in _engines:
+		e["spin"] = float(e["spin"]) * 0.5
+	get_tree().call_group("game", "flash_hitmarker", true)
+	Sfx.play_3d(self, global_position, "fortress_horn", 6.0, 0.5)     # (a groan, not its horn)
+	if _player != null and _player.has_method("add_shake"):
+		_player.call("add_shake", 0.3)
+	get_tree().call_group("game", "egret_beaten", self)
+
+# Dead in the air: it slows to a stop, comes round to face you at HANG_OFF,
+# settles a little, lists, and burns.
+func _hang(delta: float) -> void:
+	_die_t += delta
+	var flat := Vector3(_player.global_position.x - global_position.x, 0.0, _player.global_position.z - global_position.z)
+	var want := _hang_target()
+	want.y += sin(_t * 0.5) * 0.5
+	var far := not settled()
+	_vel = _vel.lerp(((want - global_position) * 0.45).limit_length(14.0 if far else 6.0), 1.0 - exp(-(1.2 if far else 0.8) * delta))
+	global_position += _vel * delta
+	if flat.length() > 1.0:
+		var turn := HANG_TURN * (2.0 if far else 1.0)
+		_yaw += clampf(angle_difference(_yaw, atan2(flat.x, flat.z)), -turn * delta, turn * delta)
+	rotation = Vector3(deg_to_rad(2.0 + sin(_t * 0.4) * 1.2), _yaw, deg_to_rad(float(LIST[2]) + sin(_t * 0.6) * 1.5))
+	for e: Dictionary in _engines:
+		e["spin"] = maxf(float(e["spin"]) * 0.4, float(e["spin"]) - 0.3 * delta)
+	# a blast somewhere on it now and then
+	if randf() < delta * 0.9:
+		var p := to_global(Vector3(randf_range(-10.0, 10.0), randf_range(-3.0, 5.0), randf_range(-15.0, 12.0)))
+		Fx.explosion(get_tree().current_scene, p, randf_range(0.8, 1.6))
+		Sfx.play_3d(self, p, "explosion", 0.0, randf_range(0.7, 0.95))
+	_flick = maxf(0.0, _flick - delta)
+	if not _headless and _eyes_hit < 2:
+		_eye_mat.emission_energy_multiplier = 4.5 * (0.85 + 0.15 * sin(_t * 2.0)) * (0.08 if _flick > 0.0 and randf() < 0.6 else 1.0)
+	_keel_light.light_energy = 1.1 * (1.0 if randf() > 0.2 else 0.3)
+
+# Where it holds: off you along `_hang_dir` (the scene's choice, hang_at: a
+# bearing you can see its head from), or along where it was when it stopped.
+func _hang_target() -> Vector3:
+	var dir := _hang_dir
+	if dir == Vector3.ZERO:
+		dir = Vector3(global_position.x - _player.global_position.x, 0.0, global_position.z - _player.global_position.z)
+		dir = dir.normalized() if dir.length() > 0.5 else Vector3.FORWARD
+	var at := _player.global_position + dir * _hang_off
+	at.y = _hang_y if _hang_y > -INF else hang_y()
+	return at
+
+func hang_y() -> float:
+	return _anchor.y + float(ALT_UP[2]) - HANG_SAG
+
+func hang_at(dir: Vector3, off: float, y: float) -> void:
+	_hang_dir = dir
+	_hang_off = off
+	_hang_y = y
+
+# Room for all of it, held at `at` and turned to `face`: nothing of the map in
+# a box round the hull, its wings, its fans and its head.
+func fits(at: Vector3, face: Vector3) -> bool:
+	var box := BoxShape3D.new()
+	box.size = Vector3(32.0, 18.5, 38.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.transform = Transform3D(Basis(Vector3.UP, atan2(face.x - at.x, face.z - at.z)), at) * Transform3D(Basis.IDENTITY, Vector3(0.0, -2.25, 5.0))
+	q.collision_mask = 1
+	q.exclude = [get_rid()]
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var c: Object = r.get("collider")
+		if c is Node and ((c as Node).is_in_group("bots") or (c as Node).is_in_group("bot_part") or (c as Node).is_in_group("player")):
+			continue
+		return false
+	return true
+
+# At its place, and turned to you.
+func settled() -> bool:
+	var want := _hang_target()
+	var flat := Vector3(_player.global_position.x - global_position.x, 0.0, _player.global_position.z - global_position.z)
+	return Vector2(want.x - global_position.x, want.z - global_position.z).length() < 4.0 \
+		and absf(angle_difference(_yaw, atan2(flat.x, flat.z))) < 0.15
+
+# Where its head will be, held at `at` and turned to `face`.
+static func head_when(at: Vector3, face: Vector3) -> Vector3:
+	var f := Vector3(face.x - at.x, 0.0, face.z - at.z).normalized()
+	return at + f * 21.6 + Vector3(0.0, -6.0, 0.0)
+
+# Where the scene looks: its face, its neck (between the swivel and the head),
+# and a point on the front of its head for an icicle to go into.
+func head_point() -> Vector3:
+	return _head.to_global(Vector3(0.0, 0.4, 0.8)) if is_instance_valid(_head) else global_position
+
+func neck_point() -> Vector3:
+	return to_global(Vector3(0.0, -3.5, 19.4))
+
+func head_hit_point() -> Vector3:
+	return _head.to_global(Vector3(randf_range(-2.2, 2.2), randf_range(-0.6, 2.0), randf_range(1.4, 2.4)))
+
+func head_node() -> Node3D:
+	return _head
+
+# A blow to the head (an icicle): it is knocked off its aim (rad/s, about its
+# own axes) and springs back; its eyes stutter.
+func reel(kick: Vector3) -> void:
+	if _headless:
+		return
+	_reel_v += kick
+	_flick = 0.3
+
+# An icicle through an eye (both are one light): the first sets them
+# stuttering, the second puts them out, as if pierced.
+func pierce_eye(at: Vector3) -> void:
+	_eyes_hit += 1
+	Fx.impact(get_tree().current_scene, at, (_player.global_position - at).normalized(), Color(1.0, 0.3, 0.12), 1.4, false, true)
+	if _eyes_hit == 1:
+		_flick = 0.9
+	elif _eyes_hit == 2:
+		_eyes_out()
+		Sfx.play_3d(self, at, "fortress_horn", 3.0, 0.42)     # (a groan out of it)
+
+# The eyes flare and go out. They are unshaded: the colour itself goes out
+# too, or they burn on red whatever the glow.
+func _eyes_out() -> void:
+	var eyes := create_tween()
+	eyes.tween_property(_eye_mat, "emission_energy_multiplier", 9.0, 0.05)
+	eyes.tween_property(_eye_mat, "emission_energy_multiplier", 0.6, 0.2)
+	eyes.tween_property(_eye_mat, "emission_energy_multiplier", 3.0, 0.07)
+	eyes.tween_property(_eye_mat, "emission_energy_multiplier", 0.0, 0.3)
+	create_tween().tween_property(_eye_mat, "albedo_color", Color(0.07, 0.02, 0.02), 0.3).set_delay(0.2)
+
+# The head off at the neck (`push`: the way the cut went). It falls on its own,
+# tumbling, and stays where it lands; the stump burns.
+func behead(push: Vector3) -> void:
+	if _headless:
+		return
+	_headless = true
+	_head_shape.set_deferred("disabled", true)
+	var scene := get_tree().current_scene
+	var neck := neck_point()
+	var xf := _head.global_transform
+	remove_child(_head)
+	scene.add_child(_head)
+	_head.global_transform = xf
+	var away := Vector3(xf.origin.x - _player.global_position.x, 0.0, xf.origin.z - _player.global_position.z).normalized()
+	_head_v = _vel * 0.5 + push.normalized() * 3.0 + away * 2.5 + Vector3(0.0, 1.5, 0.0)     # (off the cut, and away from you)
+	_head_spin = Vector3(randf_range(0.6, 1.2) * (1.0 if randf() < 0.5 else -1.0), randf_range(-0.8, 0.8), randf_range(0.8, 1.4) * signf(push.x + 0.01))
+	if _eyes_hit < 2:
+		_eyes_out()
+	create_tween().tween_property(_mouth_mat, "emission_energy_multiplier", 0.0, 1.2)
+	create_tween().tween_property(_mouth_mat, "albedo_color", Color(0.06, 0.03, 0.02), 1.2)
+	Fx.explosion(scene, neck, 1.8)
+	Fx.impact(scene, neck, push.normalized(), Color(1.0, 0.7, 0.35), 2.5, false, true)
+	Sfx.play_3d(self, neck, "explosion", 6.0, 0.8)
+	_light_fire(_fire_fx(self, to_local(neck), 1.4))
+	if _player != null and _player.has_method("add_shake"):
+		_player.call("add_shake", 0.45)
+
+func _head_tick(delta: float) -> void:
+	if not is_instance_valid(_head):
+		_head_down = true
+		return
+	_head_v += Vector3(0.0, -12.0, 0.0) * delta
+	var from := _head.global_position
+	var to := from + _head_v * delta
+	_head.global_position = to
+	_head.rotation += _head_spin * delta
+	var q := PhysicsRayQueryParameters3D.create(from, to + Vector3(0.0, -2.6, 0.0), 1)
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		_head_down = true
+		var g: Vector3 = hit.position
+		_head.global_position = g + Vector3(0.0, 2.2, 0.0)
+		_head.rotation = Vector3(_head.rotation.x * 0.3 + 0.35, _head.rotation.y, _head.rotation.z * 0.3 + 0.25)
+		var scene := get_tree().current_scene
+		Fx.explosion(scene, g + Vector3(0.0, 1.0, 0.0), 1.6)
+		Sfx.play_3d(self, g, "explosion", 7.0, 0.6)
+		_light_fire(_fire_fx(_head, Vector3(0.0, 1.5, -1.0), 0.9))
+		if _player != null and _player.has_method("add_shake"):
+			_player.call("add_shake", clampf(1.0 - _player.global_position.distance_to(g) / 80.0, 0.15, 1.0) * 0.5)
+	elif to.y < _anchor.y - 120.0:
+		_head_down = true             # (off the edge of the world: let it go)
+
+# Let it fall now (the scene's end; or at once, wherever there is no scene).
+func fall() -> void:
+	if _state == "beaten":
+		_begin_death(true)

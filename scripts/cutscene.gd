@@ -9,6 +9,9 @@ extends CanvasLayer
 #
 #   Cutscene.play(get_tree(), [{"who": "badman", "text": "..."}, ...])
 #
+# A line can carry a sound ("sfx": [name, dB, pitch]) or break off ("cut": s,
+# on to the next by itself that long after it is typed out: Egret, cut short).
+#
 # `black`: over a black screen instead of the dimmed room (the story's opening,
 # so the pod is only seen once she has had her word), which lifts as it ends.
 #
@@ -55,6 +58,7 @@ var _hint: Label
 var _music: Node                    # its own music (music.gd track 18), playing through the pause
 var _under: Node                    # or, in a boss fight, the fight's music kept playing through it
 var _under_mode := Node.PROCESS_MODE_INHERIT
+var _cut := -1.0                     # a line that breaks off ("cut": s): on to the next this long after it is typed out
 
 # Put a cutscene up over whatever is going on.
 static func play(tree: SceneTree, the_lines: Array, over_black := false) -> Node:
@@ -150,6 +154,10 @@ func _process(delta: float) -> void:
 	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
 		_typed += delta * TYPE_RATE
 		_text.visible_characters = int(_typed)
+	elif _cut >= 0.0:
+		_cut -= delta
+		if _cut < 0.0:
+			_next()
 
 func _input(event: InputEvent) -> void:
 	if _held():
@@ -197,6 +205,7 @@ func _next() -> void:
 	_text.add_theme_color_override("font_color", col.lerp(Color(1.0, 1.0, 1.0), 0.25))
 	_text.visible_characters = 0
 	_typed = 0.0
+	_cut = float(line.get("cut", -1.0))
 	_box_style.border_color = col
 	if line.has("sfx"):
 		# a sound with the line ([name, dB, pitch]): it plays through the pause, as the scene does
@@ -492,4 +501,32 @@ static func wynard_defeat() -> Array:
 		{"who": "player", "text": "Indeed. We don't know if this was some lie meant to uphold his 'noble knight' narrative. But it is useful information."},
 		{"who": "player", "text": "Also, Rain is summoning a storm. I'm not sure for what purpose, but the closer I get the more intense it is. This may present a challenge."},
 		{"who": "magdelaine", "text": "Understood. Please let me know if you gain any further information on Rain or the situation. And good luck out there."},
+	]
+
+# EGRET down (story wave 15): the Behemoth hangs dead in the sky and Egret takes
+# the pardon, and talks, until THE RAIN cuts it short (egretend.gd plays the
+# two halves round what happens between them: its last line breaks off as the
+# sky shakes). The second half is Daybreak at THE RAIN, before you, over
+# Egret's head; he says nothing.
+static func behemoth_defeat_a() -> Array:
+	return [
+		{"who": "egret", "text": "Very well, it seems you've bested me. As I'm confident you are a man of honor, I shall take your pardon."},
+		{"who": "player", "text": "Very well. You clearly know things. Tell me everything you know about Rain, his situation, his motives, and more. And you'll be pardoned upon his death or recapture."},
+		{"who": "egret", "text": "Changing the terms on me? That's hardly approved procedure."},
+		{"who": "player", "text": "Do pardons generally retain their terms after attempted murder of an officer?"},
+		{"who": "egret", "text": "Very well. I'll start from the beginning. To start with, Rain does have a plan, and he's not some shambling mass. He negotiated the in with the help of one of the researchers. Do you know Dr. Racquel?"},
+		{"who": "player", "text": "The head of containment? What cause would he have to go along with such things?"},
+		{"who": "egret", "text": "Love, my dear boy. Love of a...hopefully, not carnal sort, though it's hard to tell. Rain convinced him, that, if he defected to Redoubt...", "cut": 0.3},
+	]
+
+static func behemoth_defeat_b() -> Array:
+	return [
+		{"who": "rain", "text": "......."},
+		{"who": "player", "text": "Rain! How did-", "cut": 0.35},
+		{"who": "player", "text": "Surrender now, and you won't be harmed. Miss Magdelaine has personally ordered you be returned alive. You don't have to do this."},
+		{"who": "rain", "text": "....."},
+		{"who": "player", "text": "You're not gonna win. Redoubt is just gonna black bag you. I know you know that."},
+		{"who": "rain", "text": "....."},
+		{"who": "player", "text": "I just watched you murder Egret to stop him from testifying. Are you really going to pretend you can't understand or talk back?"},
+		{"who": "rain", "text": "....."},
 	]

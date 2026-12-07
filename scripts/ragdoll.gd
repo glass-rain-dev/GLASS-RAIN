@@ -53,6 +53,7 @@ var _pelvis_at := Vector3.ZERO    # where the pelvis lay when he froze
 var _start_at := Vector3.ZERO     # where the pelvis was as he died
 var _skate_t := 0.0               # how long he has slid along the ground since landing
 var _throw := 0.0                 # how hard the blow was (m/s)
+var _chest := Transform3D.IDENTITY   # the chest's rig-space transform last step (for a step with no pieces left)
 
 func _init(bot: Node3D, sk: Skeleton3D, scale: float, arm_len: Vector2) -> void:
 	_bot = bot
@@ -154,6 +155,7 @@ func start(velocity: Vector3, push: Vector3, part: int) -> void:
 	for i in [0, 1]:
 		_bodies[i].angular_velocity += over
 	_start_at = _bodies[0].global_position
+	_pelvis_at = _start_at
 	# the knees go: the pelvis sinks a little ahead of the rest (less, the harder
 	# he is thrown)
 	_bodies[0].linear_velocity += Vector3(0.0, -0.8 * clampf(1.0 - _throw / 6.0, 0.3, 1.0), 0.0)
@@ -207,6 +209,11 @@ func _axis(j: Generic6DOFJoint3D, ax: int, lo: float, hi: float) -> void:
 # Returns the chest's rig-space transform (the dropped gun hangs off it).
 func step(delta: float) -> Transform3D:
 	_t += delta
+	if not intact():
+		# a piece freed under him, by whatever did it (2026-12-06: a corpse on the
+		# Homestead printed 7181 errors reading one): he lies as he last lay
+		_freeze()
+		return _chest
 	var m_inv := _rig_xf().affine_inverse()
 	# a safety: no piece slides or spins faster than a body could (whatever a
 	# joint fighting the ground puts into it), past the moment the blow throws
@@ -248,10 +255,20 @@ func step(delta: float) -> Transform3D:
 	_skate_t = _skate_t + delta if landed and Vector2(pv.x, pv.z).length() > 1.0 else 0.0
 	var off := _bodies[0].global_position - _start_at
 	var strayed := Vector2(off.x, off.z).length() > maxf(3.0, _throw * 0.8) and off.y > -1.0
+	_pelvis_at = _bodies[0].global_position
+	_chest = b[1]
 	if _t > MAX_TIME or (_t > 0.6 and _still_t > STILL) or _skate_t > 0.5 or strayed:
-		_pelvis_at = _bodies[0].global_position
 		_freeze()
 	return b[1]
+
+# Are all his pieces still there?
+func intact() -> bool:
+	if _bodies.is_empty():
+		return false
+	for rb in _bodies:
+		if not is_instance_valid(rb):
+			return false
+	return true
 
 # The skeleton from the pieces' rig-space transforms: the simulated bones take
 # theirs; the spine and the neck sit halfway between the pieces either side;
@@ -284,11 +301,14 @@ func _bone(i: int, t: Transform3D) -> void:
 
 # Where his pelvis lies, in the world (bot.gd moves the corpse's origin there).
 func pelvis_world() -> Vector3:
-	return _pelvis_at if frozen else _bodies[0].global_position
+	return _pelvis_at if frozen or not intact() else _bodies[0].global_position
 
 # The pose again from where the pieces lie, after bot.gd has moved the corpse's
 # origin (the frame they are freed in: they are still there till its end).
 func reapply() -> void:
+	if not intact():
+		_bodies.clear()
+		return
 	var m_inv := _rig_xf().affine_inverse()
 	var b: Array[Transform3D] = []
 	for rb in _bodies:

@@ -326,7 +326,8 @@ var is_boss := true                 # (main sends a boss that falls out of the w
 var _dead := false                  # every loop over the "bots" group reads this
 var _hp := PHASE_HP
 var _ph := 0                        # 0, 1: which bar
-var _st := "wait"                   # wait | drift | tell | act | recover | break | dying | gone
+var _st := "wait"                   # wait | drift | tell | act | recover | break | dying | gone | actor
+var actor := false                  # set before add_child: a figure in a scene (egretend.gd), not the boss (see _ready)
 var _intro_done := false            # the story: Daybreak's last word with him, once, as he first moves (Cutscene.rain_intro)
 var _t := 0.0                       # time in the state
 var _atk := ""
@@ -408,7 +409,6 @@ var _trail_t := 0.0                # (the rush: the next smear of him, the metre
 var _trail_d := 0.0
 
 func _ready() -> void:
-	add_to_group("bots")
 	collision_layer = 0             # nothing hits or bumps the body itself: only the hitbox, when he is there
 	collision_mask = 0
 	_player = get_tree().get_first_node_in_group("player") as Node3D
@@ -416,6 +416,18 @@ func _ready() -> void:
 	_materials()
 	_build_body()
 	_build_hitbox()
+	if actor:
+		# in a scene (egretend.gd): solid, posed and moved by it; no fight, no
+		# bar, no music, no downpour, nothing to shoot, not one of the garrison
+		_set_hitbox(false)
+		_st = "actor"
+		_solid = true
+		_face_lock = true
+		_set_pose("float_c")
+		_redraw()
+		_prime.call_deferred()
+		return
+	add_to_group("bots")
 	_set_pose("float")
 	_ghost(true)
 	_redraw()

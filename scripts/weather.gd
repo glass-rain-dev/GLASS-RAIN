@@ -174,6 +174,8 @@ var _sat_in := 1.0
 var _ground_y := 0.0       # the ground under you (the drift runs over it)
 var _roar: AudioStreamPlayer
 var _whistle: AudioStreamPlayer
+var _strikes: Array = []          # a strike's flash on the light, while it runs (step_up puts it out)
+var _strike_from := [0.0, 0.0]      # ...and the sun and the sky as they were under it
 
 func _ready() -> void:
 	add_to_group("storm")
@@ -876,9 +878,13 @@ func _strike() -> void:
 		return
 	var near := randf() < (0.15 + 0.15 * float(state - 2)) if state >= 2 and not snow else false   # (thundersnow is always far off, and dull)
 	var power := randf_range(0.6, 1.0) * (1.3 if near else 1.0)
+	_strikes = _strikes.filter(func(t: Tween) -> bool: return t.is_valid() and t.is_running())
+	if _strikes.is_empty():
+		_strike_from = [_sun.light_energy if _sun != null else 0.0, _env.background_energy_multiplier if _env != null else 0.0]
 	if _sun != null:
 		var e := _sun.light_energy
 		var tw := create_tween()
+		_strikes.append(tw)
 		tw.tween_property(_sun, "light_energy", e + 2.4 * power, 0.04)
 		tw.tween_property(_sun, "light_energy", e + 0.5 * power, 0.07)
 		tw.tween_property(_sun, "light_energy", e + 1.6 * power, 0.05)
@@ -886,6 +892,7 @@ func _strike() -> void:
 	if _env != null:
 		var bg := _env.background_energy_multiplier
 		var tb := create_tween()
+		_strikes.append(tb)
 		tb.tween_property(_env, "background_energy_multiplier", bg * (1.0 + 2.5 * power), 0.05)
 		tb.tween_property(_env, "background_energy_multiplier", bg, 0.5)
 	if near and not _roofed:
@@ -896,3 +903,32 @@ func _strike() -> void:
 	get_tree().create_timer(delay, false).timeout.connect(func() -> void:
 		if is_inside_tree():
 			Sfx.play_2d(self, "thunder", (2.0 if near else -9.0) + 2.0 * float(state - 2) - (14.0 if warren and _roofed else 0.0), randf_range(0.85, 1.05) if near else randf_range(0.6, 0.8)))
+
+# The storm a step worse there and then (main storm_up_live: Egret's scene,
+# THE RAIN calling it up). A storm at `to` takes this one's place, made against
+# the sky as this one leaves it (its base is this one's state); a strike's
+# flash still on the light is put out first, or the new storm would take the
+# flash for the light. It strikes at once.
+func step_up(to: int) -> Node:
+	var lit := false
+	for t in _strikes:
+		if (t as Tween).is_valid() and (t as Tween).is_running():
+			(t as Tween).kill()
+			lit = true
+	if lit:
+		if _sun != null:
+			_sun.light_energy = float(_strike_from[0])
+		if _env != null:
+			_env.background_energy_multiplier = float(_strike_from[1])
+	var w := Node3D.new()
+	w.set_script(get_script())
+	for key in ["snow", "yard", "yard_at", "yard_ext", "yard_bolt", "yard_indoor", "warren"]:
+		w.set(key, get(key))
+	w.set("state", to)
+	w.set("base", state)
+	var g := get_parent()
+	g.remove_child(self)          # (out now, so its _exit_tree has let go of the wind before the new one takes it)
+	queue_free()
+	g.add_child(w)
+	w.call("_strike")
+	return w
