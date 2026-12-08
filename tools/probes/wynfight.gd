@@ -131,7 +131,7 @@ func _process(d: float) -> bool:
 	var want := {}
 	match _mode:
 		"duel":
-			if st == "wind" or st == "rush" or (st == "leap" and bool(_w.get("_leap_air"))):
+			if st == "wind" or st == "rush" or (st == "leap" and bool(_w.get("_air"))):
 				want["move_right"] = true            # the dodge: sideways, flat out
 				want["sprint"] = true
 			elif not dead:

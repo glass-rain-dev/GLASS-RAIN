@@ -1733,44 +1733,45 @@ static func checkering(sd: int) -> Dictionary:
 			p += 1
 	return _keep(ck, _pack(alb, hgt, rgh, 3.5))
 
-# A case-hardened receiver: the swirling straw / blue / plum mottle that bone
-# charcoal leaves on steel, worn back to silver on the high spots, with fine
-# scroll engraving cut across it. The engraving is a contour field of a smooth
-# noise, thresholded to hairlines, so the scrolls curl the way a graver does.
+# A case-hardened receiver: dark steel under the soft blue, bronze and plum
+# mottle that bone charcoal leaves on it, a fine grain, worn bright where hands go.
 static func casehardened(sd: int) -> Dictionary:
 	var ck := _key("casehardened", [sd])
 	if _hit(ck):
 		return _got(ck)
-	var mottle := _layer(sd + 2, 0.03, 1)
-	var swirl := _layer(sd + 31, 0.045, 1)
-	var scroll := _layer(sd + 77, 0.035, 1)
-	var wear := _layer(sd + 90, 0.03, 2)
+	# (2026-12-08, asked for: "the metal texture on it is kinda hideous": it was a
+	# pale blue-white with contour lines of noise standing in for engraving, a
+	# topographic map. Now dark steel under muted, soft-edged case colours, a fine
+	# grain and the bright rubbed through where it has been handled.)
+	var mottle := _layer(sd + 2, 0.07, 2)
+	var swirl := _layer(sd + 31, 0.11, 2)
+	var fine := _layer(sd + 55, 0.6, 1)
+	var wear := _layer(sd + 90, 0.025, 2)
 	var n := SIZE * SIZE * 3
 	var alb := PackedByteArray(); alb.resize(n)
 	var hgt := PackedByteArray(); hgt.resize(n)
 	var rgh := PackedByteArray(); rgh.resize(n)
-	var grey := Color(0.56, 0.57, 0.61)
-	var straw := Color(0.80, 0.64, 0.36)
-	var blue := Color(0.30, 0.40, 0.66)
-	var plum := Color(0.46, 0.30, 0.38)
-	var cut_col := Color(0.12, 0.12, 0.13)
+	var steel := Color(0.25, 0.255, 0.27)
+	var blue := Color(0.17, 0.19, 0.24)
+	var bronze := Color(0.34, 0.28, 0.2)
+	var plum := Color(0.24, 0.2, 0.23)
+	var rubbed := Color(0.42, 0.42, 0.43)
 	var i := 0
 	var p := 0
 	for py in SIZE:
 		for px in SIZE:
 			var m := float(mottle[p]) / 255.0
 			var s := float(swirl[p]) / 255.0
-			var k := float(scroll[p]) / 255.0
+			var f := float(fine[p]) / 255.0
 			var w := float(wear[p]) / 255.0
-			var band := 0.5 + 0.5 * sin(s * TAU * 2.2 + m * 4.0)
-			var c := grey.lerp(blue, band * 0.7)
-			c = c.lerp(straw, pow(m, 2.0) * 0.8)
-			c = c.lerp(plum, clampf((s - 0.6) * 2.0, 0.0, 1.0) * 0.5)
-			c = c.lerp(grey, w * 0.55)
-			var cut := pow(0.5 + 0.5 * sin(k * TAU * 3.0), 14.0)
-			c = c.lerp(cut_col, cut * 0.55)
-			var h := 0.5 - cut * 0.35
-			var r := 0.22 + cut * 0.3 + (w - 0.5) * 0.10
+			var c := steel.lerp(blue, smoothstep(0.4, 0.75, s) * 0.55)
+			c = c.lerp(bronze, smoothstep(0.58, 0.88, m) * 0.4)
+			c = c.lerp(plum, smoothstep(0.58, 0.88, 1.0 - s) * smoothstep(0.42, 0.7, m) * 0.35)
+			var rub := smoothstep(0.64, 0.9, w)
+			c = c.lerp(rubbed, rub * 0.4)
+			c = c * (0.95 + (f - 0.5) * 0.1)
+			var h := 0.5 + (f - 0.5) * 0.06
+			var r := 0.3 + (f - 0.5) * 0.08 - rub * 0.1
 			_put(alb, i, c)
 			var hb := int(clampf(h, 0.0, 1.0) * 255.0)
 			hgt[i] = hb; hgt[i + 1] = hb; hgt[i + 2] = hb
@@ -1778,7 +1779,7 @@ static func casehardened(sd: int) -> Dictionary:
 			rgh[i] = rb; rgh[i + 1] = rb; rgh[i + 2] = rb
 			i += 3
 			p += 1
-	return _keep(ck, _pack(alb, hgt, rgh, 2.5))
+	return _keep(ck, _pack(alb, hgt, rgh, 1.0))
 
 # A shotshell hull: ribbed red plastic (the brass head is its own part).
 static func shotshell(sd: int) -> Dictionary:

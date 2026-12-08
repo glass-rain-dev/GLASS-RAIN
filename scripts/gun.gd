@@ -563,18 +563,51 @@ func _update_cases(delta: float) -> void:
 
 # ------------------------------------------------------------------ firing --
 
-func melee_strike() -> bool:
+# What the last swing struck (the player reads it for the blow's weight): 0 the
+# world, 1 a man, 2 a man it killed.
+var melee_hit_kind := 0
+# The sweep: offsets off your sights (along the view's right and up), tried
+# after straight ahead and the man a charge went for.
+const MELEE_FAN: Array[Vector2] = [Vector2(0.12, 0.0), Vector2(-0.12, 0.0), Vector2(0.0, -0.12),
+	Vector2(0.0, 0.09), Vector2(0.24, -0.04), Vector2(-0.24, -0.04)]
+
+func melee_strike(aim := Vector3.INF) -> bool:
+	melee_hit_kind = 0
 	if _player != null:
 		get_tree().call_group("bots", "melee_swung", _player.global_position)   # the Bad Man can be swatted mid-rush
 	var origin := _cam.global_position
-	var fwd := -_cam.global_transform.basis.z
-	var to := origin + fwd * _melee_range
+	var eye := _cam.global_transform.basis
+	var fwd := -eye.z
 	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(origin, to)
-	q.collide_with_areas = false
+	var ex: Array[RID] = []
 	if _player != null:
-		q.exclude = [_player.get_rid()]
-	var hit := space.intersect_ray(q)
+		ex.append(_player.get_rid())
+	# a blow is a sweep, not a pinprick (2026-12-08): straight ahead first, then
+	# at the man the charge went for (a little further: the charge carries the
+	# blow), then a fan round your sights; the first ray to find a living man is
+	# the one that lands, and with none, whatever is straight ahead
+	var rays: Array = [[fwd, _melee_range]]
+	if aim.is_finite():
+		rays.append([(aim - origin).normalized(), _melee_range + 0.6])
+	for o in MELEE_FAN:
+		rays.append([(fwd + eye.x * o.x + eye.y * o.y).normalized(), _melee_range])
+	var hit := {}
+	var ahead := {}
+	for i in rays.size():
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + rays[i][0] * float(rays[i][1]))
+		q.collide_with_areas = false
+		q.exclude = ex
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			continue
+		if i == 0:
+			ahead = h
+		var c = h.collider
+		if c != null and (c.is_in_group("bots") or c.is_in_group("bot_part")) and not bool(c.get("_dead")):
+			hit = h
+			break
+	if hit.is_empty():
+		hit = ahead
 	if hit.is_empty():
 		return false
 	var col = hit.collider
@@ -586,12 +619,17 @@ func melee_strike() -> bool:
 			col.melee_struck()   # lets the Bad Man distinguish a parry from gunfire
 		if is_char and bool(col.get("_dead")):
 			_melee_scrap()
+		elif col.has_method("melee_knock"):
+			col.melee_knock(Vector3(fwd.x, 0.0, fwd.z).normalized())   # driven back off his feet
 	if is_char:
+		melee_hit_kind = 2 if bool(col.get("_dead")) else 1
 		Sfx.play_3d(self, hit.position, "hit", 2.0, randf_range(0.9, 1.0))
+		Sfx.play_2d(self, "melee_hit", -1.0, randf_range(0.92, 1.05))
 		get_tree().call_group("game", "flash_hitmarker", false)
 	else:
 		_melee_spark(hit)
 		Sfx.play_3d(self, hit.position, "impact", -2.0, randf_range(0.9, 1.05))
+		Sfx.play_2d(self, "melee_hit", -9.0, randf_range(1.2, 1.35))
 	return true
 
 # SCRAP HARVEST on a melee kill: a little ammo back for this gun, and from II

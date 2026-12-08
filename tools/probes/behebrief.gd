@@ -52,10 +52,7 @@ func _process(_d: float) -> bool:
 		set_meta("shot", true)
 		get_root().get_texture().get_image().save_png("res://tools/probes/out/behebrief.png")
 	if _skip > 0.0 and t > _skip and c != null:
-		var ev := InputEventKey.new()
-		ev.keycode = KEY_F
-		ev.pressed = true
-		root.push_input(ev)
+		load("res://scripts/cutscene.gd").skip_all(self)
 		_skip = -2.0
 	if _skip == -2.0 and c == null:
 		_skip = t + 0.3                 # (the game comes back a few frames after the scene goes)

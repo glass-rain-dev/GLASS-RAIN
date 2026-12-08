@@ -13,7 +13,7 @@ extends SceneTree
 # sound and kick, and prints how it ended (the LMG's hand back on its grip).
 # The anti-tank rifle (GUN=atrifle): DRY=1 from an open breech, otherwise topped
 # up with a round chambered (EXTENDED MAGS); RACK=1 the bolt worked on a round
-# left in it.
+# left in it. The shotgun (GUN=shotgun): both barrels fired, two shells fed.
 var _t0 := 0
 var _step := 0
 var _gun: Node
@@ -90,6 +90,11 @@ func _process(_d: float) -> bool:
 				_gun.set("_reload_time", time)
 				_gun.set("_reload_t", u * time)
 				_gun.set("_new_belt", u >= float(bp["drop"]))
+			elif _gun.get("RELOAD_TWO") != null:
+				# (the shotgun: both barrels fired, two shells fed)
+				var time := float(_gun.get("RELOAD_TWO"))
+				_gun.set("_reload_time", time)
+				_gun.set("_reload_t", u * time)
 			elif _gun.get("R_SEAT") != null and OS.get_environment("RACK") != "":
 				# (the anti-tank rifle, RACK=1: the bolt worked on a round left in it)
 				var time := float(_gun.get("RACK_TIME"))

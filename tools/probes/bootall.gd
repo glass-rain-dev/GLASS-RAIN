@@ -29,6 +29,8 @@ func _process(_d: float) -> bool:
 				for f in ["is_brute", "is_runner", "is_gargoyle", "is_warden", "is_sniper", "is_signaller", "is_artillery", "is_sentry", "is_elite", "is_subop"]:
 					if b.get(f) == true:
 						k = f.substr(3)
+				if b.get("is_brute") == true and b.get("is_elite") == true:
+					k = "elite_brute"
 				n[k] = int(n.get(k, 0)) + 1
 			print("BOOT kinds ", n)
 		quit()

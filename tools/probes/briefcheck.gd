@@ -37,10 +37,7 @@ func _process(_d: float) -> bool:
 					break
 		print("BRIEF frame %d t %.2f: scene %s, black %.2f, paused %s" % [_frame, t, str(c != null), dim, str(paused)])
 	if _skipped < 0.0 and t > 2.0 and c != null:
-		var ev := InputEventKey.new()
-		ev.keycode = KEY_F
-		ev.pressed = true
-		root.push_input(ev)
+		load("res://scripts/cutscene.gd").skip_all(self)
 		_skipped = t
 	if _skipped > 0.0 and t > _skipped + 0.03 and t < _skipped + 1.4 and _frame % 8 == 0:
 		var lift := -1.0

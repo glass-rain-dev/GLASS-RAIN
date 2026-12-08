@@ -8,8 +8,11 @@ extends SceneTree
 #  3. two more charges set down a few metres apart and one shot (a rifle round's
 #     take_damage on its body): both should go;
 #  4. a charge with a shell landing beside it (artillery_impact): it should go;
-#  5. a brick dropped at your feet: one more charge.
-# SHOT=1 (windowed): a picture of the three down, and the HUD, out/c4_down.png.
+#  5. ammo cans at your feet: a charge for every C4.PER_AMMO (6), and with all
+#     three carried the count waits full and pays on the next throw.
+# SHOT=1 (windowed): a picture of the three down, and the HUD, out/c4_down.png;
+# FILL=n starts the run with n ammo cans counted toward the next charge (to see
+# the HUD's strip lit).
 var _t0 := 0
 var _m: Node
 var _p: CharacterBody3D
@@ -28,6 +31,7 @@ func _init() -> void:
 	ms.set("_dbg_boss", "none")
 	ms.set("_debug_run", true)
 	ms.set("_saved_c4", 3)
+	ms.set("_saved_c4_fill", int(OS.get_environment("FILL")) if OS.get_environment("FILL") != "" else 0)
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()
@@ -158,15 +162,37 @@ func _physics_process(_d: float) -> bool:
 			if _f == 40:
 				print("C4 a shell 2.5 m off: %d left (it should be gone)" % _charges().size())
 				_p.set("_c4", 1)
-				var P: GDScript = load("res://scripts/c4pickup.gd")
-				var k: Node3D = P.new()
-				current_scene.add_child(k)
-				k.global_position = _p.global_position
+				_p.set("_c4_fill", 4)
+				_cans(2)
 				_step = 12
 				_f = 0
 		12:
 			if _f == 40:
-				print("C4 a brick picked up: carried %d (it was 1)" % int(_p.get("_c4")))
+				print("C4 two ammo cans on a count of 4: carried %d (should be 2), count %d (should be 0)" % [int(_p.get("_c4")), int(_p.get("_c4_fill"))])
+				_p.set("_c4", 3)
+				_p.set("_c4_fill", 5)
+				_cans(2)
+				_step = 13
+				_f = 0
+		13:
+			if _f == 40:
+				print("C4 two cans carrying 3 on a count of 5: carried %d (3), count %d (6: waiting)" % [int(_p.get("_c4")), int(_p.get("_c4_fill"))])
+				_act("c4", true)
+				_step = 14
+				_f = 0
+		14:
+			if _f == 2:
+				_act("c4", false)
+			if _f == 40:
+				print("C4 thrown with the count waiting: carried %d (3), count %d (0), down %d" % [int(_p.get("_c4")), int(_p.get("_c4_fill")), _charges().size()])
 				quit()
 				return true
 	return false
+
+# n ammo cans set down at your feet
+func _cans(n: int) -> void:
+	var P: GDScript = load("res://scripts/pickup.gd")
+	for i in n:
+		var k: Node3D = P.new()
+		current_scene.add_child(k)
+		k.global_position = _p.global_position + Vector3(0.3 * float(i), 0.0, 0.0)

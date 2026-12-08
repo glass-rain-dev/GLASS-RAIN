@@ -4,7 +4,8 @@ extends Area3D
 # carries by that gun's own PICKUP_AMMO (a magazine for semi-autos, half for
 # full-autos, four shells for the shotgun) and AMMO_MULT more, the gun in your
 # hands only IN_HAND of that (none of it if that gun is the pistol, whose
-# reserve is endless), and despawns if left alone.
+# reserve is endless), counts toward your next charge of C4 (player.gd
+# ammo_found), and despawns if left alone.
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Main = preload("res://scripts/main.gd")
@@ -72,5 +73,7 @@ func _on_body_entered(body: Node) -> void:
 			var give := int(due)
 			w.set_meta("ammo_carry", due - float(give))
 			w.add_reserve(give)
+		if body.has_method("ammo_found"):
+			body.ammo_found()             # (every C4.PER_AMMO cans a charge of C4: player.gd)
 		Sfx.play_2d(self, "pickup_ammo", -2.0, randf_range(0.96, 1.04))
 		queue_free()

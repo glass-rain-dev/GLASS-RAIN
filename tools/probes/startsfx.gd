@@ -2,7 +2,7 @@ extends SceneTree
 # Every sound that starts as a new story game begins (headless): boots the title
 # screen, presses STORY MODE (main._begin_run) after a moment, and prints each
 # sound effect or music track as it starts playing, with the time since the
-# press; SKIP=s presses F to skip the briefing that many seconds in; SECS how
+# press; SKIP=s skips the briefing (cutscene.gd `skip_all`: no key does) that many seconds in; SECS how
 # long to listen (default 12); DEPLOY=s works the pod's hatch control that many
 # seconds in (down to the first map).
 var _t0 := -1
@@ -33,18 +33,8 @@ func _process(_d: float) -> bool:
 	var skip := float(OS.get_environment("SKIP")) if OS.get_environment("SKIP") != "" else -1.0
 	if skip > 0.0 and t > skip and not _skipped:
 		_skipped = true
-		var e := InputEventKey.new()
-		e.keycode = KEY_F
-		e.physical_keycode = KEY_F
-		e.pressed = true
-		Input.parse_input_event(e)
+		load("res://scripts/cutscene.gd").skip_all(self)
 		print("SKIP at %.2f" % t)
-	elif _skipped and t > skip + 0.1 and t < skip + 0.2:
-		var e := InputEventKey.new()
-		e.keycode = KEY_F
-		e.physical_keycode = KEY_F
-		e.pressed = false
-		Input.parse_input_event(e)
 	for n in get_root().find_children("*", "", true, false):
 		if n is AudioStreamPlayer or n is AudioStreamPlayer3D:
 			var playing: bool = n.get("playing")

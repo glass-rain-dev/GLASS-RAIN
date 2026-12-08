@@ -74,6 +74,10 @@ const FLASH_TIME := 0.075
 
 var _sparks: GPUParticles3D
 var _breech_smoke: GPUParticles3D
+var _wisp: GPUParticles3D       # smoke curling off the muzzle that fired, for a second after
+var _wisp_t := 0.0
+const WISP_TIME := 1.2
+var _settle_t := 0.0             # the hands catching the gun a beat after the kick
 var _auto_t := 0.0               # counting down to breaking open on its own after the second barrel
 var _live: Array[bool] = [true, true]      # per barrel, left then right: a live shell in it
 var _cocked: Array[bool] = [true, true]    # per barrel: its lock is cocked (the indicator stands)
@@ -126,6 +130,10 @@ func _built() -> void:
 
 func _holster() -> void:
 	_reloading = false          # put away mid-reload: the action closes on whatever is in it
+	_wisp_t = 0.0
+	_settle_t = 0.0
+	if _wisp != null:
+		_wisp.emitting = false
 	_auto_t = 0.0
 	_hand_blend = 0.0
 	_want_close = false
@@ -148,8 +156,10 @@ func _textures() -> Dictionary:
 # A cylinder with an elliptical section (rx across, ry deep) - the rounded
 # bellies of the fore-end, receiver and stock.
 func _ellipse_on(parent: Node3D, mat: StandardMaterial3D, rx: float, ry: float, h: float, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
-	var m := _cyl_on(parent, mat, 1.0, 1.0, pos, rot, 24)
-	m.scale = Vector3(rx, h, ry)
+	# (built at its true size and squashed only across: a unit cylinder scaled down
+	# took its texture with it, twenty times finer than the parts beside it)
+	var m := _cyl_on(parent, mat, rx, h, pos, rot, 28)
+	m.scale = Vector3(1.0, 1.0, ry / rx)
 	return m
 
 func _sphere_on(parent: Node3D, mat: StandardMaterial3D, r: float, pos: Vector3) -> MeshInstance3D:
@@ -197,9 +207,11 @@ func _build_viewmodel() -> void:
 	var spacer := _plain(Color(0.88, 0.87, 0.82), 0.55)
 	# ===== barrels (hinge open on reload); positions relative to the hinge =====
 	for mx in [-0.027, 0.027]:
-		_cyl_on(_barrels, blue, 0.0245, 0.60, Vector3(mx, 0.015, -0.29), Vector3(90, 0, 0), 24)   # tube
+		_cyl_on(_barrels, blue, 0.0226, 0.60, Vector3(mx, 0.015, -0.29), Vector3(90, 0, 0), 28, 0.0252)   # tube, tapering to the muzzle
+		_cyl_on(_barrels, blue, 0.0262, 0.085, Vector3(mx, 0.015, -0.022), Vector3(90, 0, 0), 28)       # the chamber's swell
+		_cyl_on(_barrels, bright, 0.0264, 0.004, Vector3(mx, 0.015, -0.066), Vector3(90, 0, 0), 28)     # its edge, struck bright
 		_cyl_on(_barrels, bore, 0.0185, 0.03, Vector3(mx, 0.015, -0.576), Vector3(90, 0, 0))      # the bore, black
-		_torus_on(_barrels, bright, 0.019, 0.0265, Vector3(mx, 0.015, -0.589), Vector3(90, 0, 0)) # crowned muzzle
+		_torus_on(_barrels, bright, 0.019, 0.0242, Vector3(mx, 0.015, -0.589), Vector3(90, 0, 0)) # crowned muzzle
 		_cyl_on(_barrels, bore, 0.0215, 0.006, Vector3(mx, 0.015, 0.064), Vector3(90, 0, 0))      # chamber mouth
 		var mk := Marker3D.new()
 		mk.position = Vector3(mx, 0.015, -0.59)
@@ -236,10 +248,25 @@ func _build_viewmodel() -> void:
 	_ellipse_on(_barrels, bright, 0.046, 0.034, 0.014, Vector3(0.0, -0.05, -0.342), Vector3(90, 0, 0))
 	_cyl_on(_barrels, bright, 0.006, 0.014, Vector3(0.0, -0.050, -0.352), Vector3(90, 0, 0))   # Anson button
 	_part_on(_barrels, bright, Vector3(0.05, 0.03, 0.02), Vector3(0.0, -0.064, -0.09))        # Deeley latch
+	_part_on(_barrels, case, Vector3(0.072, 0.024, 0.062), Vector3(0.0, -0.03, -0.04))       # the fore-end iron, against the knuckle
+	_ellipse_on(_barrels, case, 0.036, 0.016, 0.062, Vector3(0.0, -0.042, -0.04), Vector3(90, 0, 0))
+	for sxx in [1.0, -1.0]:
+		_part_on(_barrels, bright, Vector3(0.002, 0.012, 0.05), Vector3(sxx * 0.0362, -0.03, -0.04))   # its bright border
+		_cyl_on(_barrels, bright, 0.0032, 0.003, Vector3(sxx * 0.0368, -0.03, -0.062), Vector3(0, 0, 90))   # a screw
 	# ===== receiver / action (fixed) =====
-	_gpart(case, Vector3(0.098, 0.104, 0.19), Vector3(0.0, 0.06, -0.05))          # action body
+	_chamfered(_gun, case, Vector3(0.098, 0.104, 0.19), Vector3(0.0, 0.06, -0.05), 0.011)   # action body, its edges taken off
+	_gcyl(case, 0.027, 0.094, Vector3(0.0, 0.052, -0.15), Vector3(0, 0, 90), 28)    # the knuckle the barrels turn on
+	_gpart(case, Vector3(0.09, 0.03, 0.05), Vector3(0.0, 0.03, -0.17))             # the bar under the breech
 	_ellipse_on(_gun, case, 0.049, 0.03, 0.19, Vector3(0.0, 0.012, -0.05), Vector3(90, 0, 0))   # rounded belly
-	_gpart(case, Vector3(0.106, 0.06, 0.15), Vector3(0.0, 0.05, -0.045))          # engraved side plates
+	_gpart(case, Vector3(0.106, 0.06, 0.15), Vector3(0.0, 0.05, -0.045))          # side plates
+	for sxx in [1.0, -1.0]:
+		# each plate framed in a bright cut line, a rosette of it in the middle
+		for ly in [0.0215, 0.0785]:
+			_gpart(bright, Vector3(0.002, 0.0022, 0.142), Vector3(sxx * 0.0535, ly, -0.045))
+		for lz in [-0.1165, 0.0265]:
+			_gpart(bright, Vector3(0.002, 0.057, 0.0022), Vector3(sxx * 0.0535, 0.05, lz))
+		_torus_on(_gun, bright, 0.008, 0.0098, Vector3(sxx * 0.0535, 0.05, -0.06), Vector3(0, 0, 90))
+		_torus_on(_gun, bright, 0.0035, 0.0047, Vector3(sxx * 0.0535, 0.05, -0.06), Vector3(0, 0, 90))
 	for sxx in [1.0, -1.0]:
 		for pz in [-0.105, -0.045, 0.02]:
 			_gcyl(bright, 0.0035, 0.004, Vector3(sxx * 0.054, 0.028, pz), Vector3(0, 0, 90))   # plate pins
@@ -255,6 +282,9 @@ func _build_viewmodel() -> void:
 	_gpart(case, Vector3(0.024, 0.016, 0.16), Vector3(0.0, 0.115, 0.04))          # top tang
 	_gpart(check, Vector3(0.014, 0.010, 0.026), Vector3(0.0, 0.126, 0.01))        # tang safety, serrated
 	_gcyl(gold, 0.003, 0.002, Vector3(0.0, 0.124, 0.03), Vector3(0, 0, 0))         # its gold dot
+	for tz in [0.075, 0.105]:
+		_gcyl(bright, 0.0042, 0.003, Vector3(0.0, 0.1235, tz))                        # tang screws, slotted
+		_gpart(bore, Vector3(0.0075, 0.0012, 0.0011), Vector3(0.0, 0.1252, tz))
 	for mx in [-0.006, 0.006]:
 		var ci := Node3D.new()                                                     # cocking indicators: one per lock,
 		ci.position = Vector3(mx, COCK_Y, -0.02)                                    # standing while it is cocked
@@ -266,6 +296,7 @@ func _build_viewmodel() -> void:
 	_gun.add_child(_lever)
 	_part_on(_lever, bright, Vector3(0.05, 0.011, 0.036), Vector3(0.016, 0.005, 0.0))    # lever arm
 	_part_on(_lever, check, Vector3(0.02, 0.02, 0.018), Vector3(0.036, 0.004, 0.0))      # thumb piece
+	_part_on(_lever, bright, Vector3(0.018, 0.009, 0.026), Vector3(0.05, 0.008, 0.008), Vector3(0, -28, 0))   # its spur, swept back
 	_cyl_on(_lever, bright, 0.008, 0.004, Vector3(0.0, 0.012, 0.0))                       # pivot cap
 	_gpart(case, Vector3(0.032, 0.012, 0.11), Vector3(0.0, 0.004, 0.02))          # trigger plate
 	_torus_on(_gun, bright, 0.0275, 0.034, Vector3(0.0, 0.002, 0.03), Vector3(0, 0, 90), Vector3(1.0, 1.0, 1.5))   # guard bow
@@ -289,6 +320,8 @@ func _build_viewmodel() -> void:
 	_ellipse_on(_gun, walnut, 0.03, 0.02, 0.20, Vector3(0.0, 0.053, 0.22), Vector3(96, 0, 0))   # comb
 	_ellipse_on(_gun, walnut, 0.03, 0.02, 0.20, Vector3(0.0, -0.056, 0.225), Vector3(96, 0, 0))  # toe line
 	_gpart(walnut, Vector3(0.05, 0.045, 0.12), Vector3(0.028, 0.045, 0.20), Vector3(6, 0, 0))   # cheek (cast-off)
+	for sxx in [1.0, -1.0]:
+		_ellipse_on(_gun, walnut, 0.012, 0.024, 0.05, Vector3(sxx * 0.024, 0.04, 0.068), Vector3(90, 0, 0))   # drop points behind the plates
 	_ellipse_on(_gun, gold, 0.012, 0.008, 0.002, Vector3(0.031, 0.0, 0.19), Vector3(0, 0, 90))  # escutcheon
 	_gpart(spacer, Vector3(0.064, 0.13, 0.006), Vector3(0.0, -0.01, 0.332))                   # white-line spacer
 	_gpart(rubber, Vector3(0.062, 0.135, 0.028), Vector3(0.0, -0.01, 0.349))                  # recoil pad
@@ -446,6 +479,11 @@ func _build_fx() -> void:
 		Color(0.48, 0.47, 0.46, 0.28), Color(0.4, 0.4, 0.42, 0.0), Vector3(0.0, 0.5, 0.0))
 	_breech_smoke.position = Vector3(0.0, 0.03, 0.07)
 	_barrels.add_child(_breech_smoke)
+	# the muzzle's wisp: a thin, slow thread of smoke that hangs where it left
+	_wisp = _puff_emitter(t["puff"], 22, 1.3, Vector3(0.0, 0.25, -1.0), 12.0, 0.08, 0.3, 0.025, 0.06,
+		Color(0.66, 0.65, 0.64, 0.22), Color(0.55, 0.55, 0.57, 0.0), Vector3(0.0, 0.42, 0.0))
+	Build.props(_wisp, {one_shot = false, explosiveness = 0.0})
+	_barrels.add_child(_wisp)
 	_set_flash(false)
 
 func _puff_emitter(tex: Texture2D, amount: int, life: float, dir: Vector3, spread: float, v0: float, v1: float,
@@ -536,6 +574,15 @@ func _physics_process(delta: float) -> void:
 	_trig_t[0] += delta
 	_trig_t[1] += delta
 	_hand_blend = maxf(0.0, _hand_blend - delta)
+	if _wisp_t > 0.0:
+		_wisp_t -= delta
+		if _wisp_t <= 0.0:
+			_wisp.emitting = false
+	if _settle_t > 0.0:
+		_settle_t -= delta
+		if _settle_t <= 0.0:
+			_rpv -= 1.4                  # the hands catch the rise and haul the barrels back down
+			_rbv -= 0.35
 
 	# ---- input: the reload, then the triggers (a click held briefly if it came
 	#      in early; a click mid-reload snaps the gun shut to take the shot) ----
@@ -619,12 +666,16 @@ func _animate(delta: float) -> void:
 	# ...except to load it: the stock drops under the arm and the gun turns up
 	# about the hinge, so the dropped barrels hang level and the open chambers
 	# come up facing you, brought in toward the chest
-	var tb := Basis.from_euler(Vector3(0.45, 0.15, 0.35) * tilt)
-	var load := Transform3D(tb, Vector3(-0.12, 0.06, 0.04) * tilt + HINGE - tb * HINGE)
+	# the flick that throws the hulls: the breech jerked up and back at the eject,
+	# and the gun rocked past level as the hands bring it shut and up again
+	var flick := _bump(u, R_EJECT - 0.04, R_EJECT + 0.1) if _reloading else 0.0
+	var after := _bump(u, R_SHUT - 0.01, 1.0) if _reloading else 0.0
+	var tb := Basis.from_euler(Vector3(0.45, 0.15, 0.35) * tilt + Vector3(0.22, -0.05, 0.08) * flick + Vector3(-0.07, 0.0, -0.05) * after)
+	var load := Transform3D(tb, Vector3(-0.12, 0.06, 0.04) * tilt + Vector3(0.0, 0.02, 0.025) * flick + HINGE - tb * HINGE)
 	_rig.transform = carry * load
 
 	_barrels.rotation.x = -0.7 * open
-	_lever.rotation.y = lever * 0.6
+	_lever.rotation.y = lever * 0.6 - 0.14 * (_bump(u, R_SHUT - 0.02, R_SHUT + 0.09) if _reloading else 0.0)   # it snaps back past centre
 	_pose_support(u)
 
 	# ---- the locks: the triggers break rearward, the indicators stand or sink ----
@@ -637,6 +688,12 @@ func _animate(delta: float) -> void:
 		_cock[i].position.y = lerpf(_cock[i].position.y, cy, 1.0 - exp(-40.0 * delta))
 		_fresh[i].position.z = 0.008 * minf(open, 1.0)   # the extractor lifts the heads as it opens
 
+# A smooth hump from 0 at `a` to 1 halfway and back to 0 at `b`.
+func _bump(u: float, a: float, b: float) -> float:
+	if u <= a or u >= b:
+		return 0.0
+	return sin(PI * (u - a) / (b - a))
+
 # The barrels on the hinge through the reload: dropped open with a little
 # bounce off the stop, held, then swung up hard into the breech.
 func _open_k(u: float) -> float:
@@ -645,9 +702,9 @@ func _open_k(u: float) -> float:
 	if u < R_OPEN + 0.07:
 		return lerpf(1.07, 1.0, smoothstep(R_OPEN, R_OPEN + 0.07, u))
 	if u < R_CLOSE:
-		return 1.0
+		return 1.0 + 0.07 * smoothstep(R_CLOSE - 0.07, R_CLOSE, u)   # let down a touch, to swing them up
 	var k := clampf((u - R_CLOSE) / (R_SHUT - R_CLOSE), 0.0, 1.0)
-	return 1.0 - k * k
+	return 1.07 * (1.0 - k * k)
 
 # The reload's moments, each once: the action breaking (which cocks both locks),
 # the barrels fetching up on the stop, the fired hulls thrown, the new shells
@@ -866,6 +923,10 @@ func _fire() -> void:
 	_flash_light.light_energy = 9.0
 	_smoke.restart()
 	_sparks.restart()
+	_wisp.position = mk.position
+	_wisp.emitting = true
+	_wisp_t = WISP_TIME
+	_settle_t = 0.09
 	Sfx.play_2d(self, "sg_shot", 1.0, randf_range(0.96, 1.03))
 	# now the kick: the view, and the gun on its spring in the shoulder. Each
 	# barrel sits off the centreline, so each rolls and yaws the gun its own way.

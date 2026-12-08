@@ -3,6 +3,7 @@ extends SceneTree
 # clears the garrison, stands one brute out in front of the player, who cannot
 # die and never moves, and tallies every hit the player takes from him while
 # he runs his own AI. Checks the shells still leave the Maul's muzzle and land.
+# ELITE=1: the elite brute (bot.gd EBRUTE_*), his volleys.
 var _t0 := 0
 var _m: Node
 var _p: Node3D
@@ -31,7 +32,8 @@ func _process(_d: float) -> bool:
 		var f := -_p.global_transform.basis.z
 		f.y = 0.0
 		var away := float(OS.get_environment("AWAY")) if OS.get_environment("AWAY") != "" else 24.0
-		_m.call("_spawn_bot", _p.global_position + f.normalized() * away, true)
+		_m.call("_spawn_bot", _p.global_position + f.normalized() * away, true, false, false, false, false, false, false, false, false, false,
+			OS.get_environment("ELITE") == "1")
 		_p.set("_hp", 100000.0)
 		return false
 	var hp := float(_p.get("_hp"))

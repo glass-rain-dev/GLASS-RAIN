@@ -4,8 +4,9 @@ extends CanvasLayer
 # rest of the room cut away: you on the left, whoever you are up against on the
 # right, and only the one talking is shown. Each speaker has their own colour,
 # their name and every word they say in it. The words type themselves out;
-# click, SPACE, ENTER or E finishes the line or moves on, F skips the lot, and
-# ESC brings up the pause menu (pausemenu.gd), the scene held under it.
+# click, SPACE, ENTER or E finishes the line or moves on (there is no skipping
+# the lot: F did until 2026-12-07, asked for, "id like to encourage actually
+# reading shit"; `skip_all` is the probes'), and ESC brings up the pause menu (pausemenu.gd), the scene held under it.
 #
 #   Cutscene.play(get_tree(), [{"who": "badman", "text": "..."}, ...])
 #
@@ -141,7 +142,7 @@ func _ready() -> void:
 	_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(_text)
 	_hint = Label.new()
-	_hint.text = "CLICK / SPACE  ·  F TO SKIP"
+	_hint.text = "CLICK / SPACE"
 	_hint.add_theme_font_size_override("font_size", 12)
 	_hint.add_theme_color_override("font_color", Color(0.5, 0.52, 0.56))
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -165,10 +166,6 @@ func _input(event: InputEvent) -> void:
 	var go := false
 	if event is InputEventKey and event.pressed and not event.echo:
 		match (event as InputEventKey).keycode:
-			KEY_F:
-				get_viewport().set_input_as_handled()
-				_close()
-				return
 			KEY_ESCAPE:
 				get_viewport().set_input_as_handled()
 				get_tree().call_group("game", "open_pause")
@@ -235,6 +232,14 @@ func _portrait(who: String, sp: Dictionary) -> Texture2D:
 	if path != "" and ResourceLoader.exists(path):
 		return load(path)
 	return _placeholder_tex(who == "player")
+
+# For the probes only: every scene up closed at once, as F once did. No key
+# or button calls it.
+static func skip_all(tree: SceneTree) -> void:
+	for n in tree.root.find_children("*", "CanvasLayer", true, false):
+		var s: Script = n.get_script()
+		if s != null and s.resource_path.ends_with("cutscene.gd") and not n.is_queued_for_deletion():
+			n.call("_close")
 
 func _close() -> void:
 	if not is_inside_tree():

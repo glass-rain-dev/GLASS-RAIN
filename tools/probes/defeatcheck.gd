@@ -34,10 +34,7 @@ func _scene() -> Node:
 	return null
 
 func _press_f() -> void:
-	var ev := InputEventKey.new()
-	ev.keycode = KEY_F
-	ev.pressed = true
-	root.push_input(ev)
+	load("res://scripts/cutscene.gd").skip_all(self)     # (no key skips a scene now)
 
 func _process(_d: float) -> bool:
 	var p := get_first_node_in_group("player")

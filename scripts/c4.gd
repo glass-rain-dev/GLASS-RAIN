@@ -4,8 +4,9 @@ extends Node3D
 # it blinking. It goes off when it is shot, when a blast reaches it (another
 # charge's too: they chain), or every one of them at once when G is held
 # (player.gd _c4_update). You carry at most MAX and have at most MAX down at
-# once; a run starts with MAX, and more come only from the rare brick a dead man
-# drops (c4pickup.gd, bot.gd C4_DROP_CHANCE). It hurts the garrison, DMG at its
+# once; a run starts with MAX, and one more comes for every PER_AMMO ammo cans
+# picked up (player.gd ammo_found; until 2026-12-07 only from a rare brick a
+# dead man dropped, cut, asked for: "completely remove the C4 drop"). It hurts the garrison, DMG at its
 # heart down to DMG_EDGE at REACH, and never you (as your grenades never do);
 # it throws you (LAUNCH_*): a rocket jump.
 
@@ -17,6 +18,7 @@ const Build = preload("res://scripts/build.gd")
 const Loot = preload("res://scripts/loot.gd")
 
 const MAX := 3
+const PER_AMMO := 6                # ammo cans picked up for a charge (asked for 2026-12-07)
 const DMG := 420.0                 # (a launcher round: 176)
 const DMG_EDGE := 80.0             # (33)
 const REACH := 7.5                 # (6.5)

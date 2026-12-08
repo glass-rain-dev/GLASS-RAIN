@@ -2031,19 +2031,20 @@ func _compose_breach() -> AudioStreamWAV:
 
 # ------------------------------------------------------------ 22 · AIR RAID
 # The city's (main.gd level 13): a war march in D minor at 128 over i-VI-III-VII
-# (D minor, B-flat, F, C). An air-raid siren winds up and down over a snare
-# march to open it; then a four-floor kick pumping a distorted saw bass in
+# (D minor, B-flat, F, C). Low strings held on the chord swell up and
+# back over a snare march and timpani to open it; then a four-floor kick pumping a distorted saw bass in
 # octave eighths, staccato strings in sixteenths, the march on the backbeat,
 # hats; then a brass line over it, grim and falling; a breakdown back to the
-# siren, the strings alone and a snare roll building; then all of it, the brass
+# pad, the strings alone and a snare roll building; then all of it, the brass
 # an octave up. A shell's impact on every section's downbeat. (Asked for
 # 2026-11-29: "the city needs theme music fitting it"; its first score, a drone
-# and far guns, read as no music at all.)
+# and far guns, read as no music at all. Its siren, in the opening and the
+# breakdown, came out 2026-12-07, asked for: "unbearable".)
 #
-#   bars 0-7    the siren, the march; the bass from bar 4
+#   bars 0-7    the pad, the timpani, the march; the bass from bar 4
 #   bars 8-15   the beat, the bass, the strings
 #   bars 16-23  the brass
-#   bars 24-27  the breakdown: the siren again, the strings, the roll
+#   bars 24-27  the breakdown: the pad again, the strings, the roll
 #   bars 28-31  everything, the brass an octave up
 func _compose_city() -> AudioStreamWAV:
 	var bpm := 128.0
@@ -2066,7 +2067,12 @@ func _compose_city() -> AudioStreamWAV:
 	var bass_lp := 0.0
 	var str_ph := 0.0
 	var str_lp := 0.0
-	var siren_ph := 0.0
+	var pad_f: Array = []                                      # the pad's voices by chord: root, fifth and octave from the third octave, the chord's third over it, and the root again a touch sharp
+	for c in 4:
+		var r2: float = roots[c] * 2.0
+		pad_f.append([r2, r2 * 1.4983, r2 * 2.0, r2 * 2.0 * pow(2.0, float(thirds[c]) / 12.0), r2 * 1.006])
+	var pad_ph := [0.0, 0.0, 0.0, 0.0, 0.0]
+	var pad_lp := 0.0
 	var brass_ph := [0.0, 0.0, 0.0]
 	var brass_lp := 0.0
 	var hat_lp := 0.0
@@ -2145,14 +2151,28 @@ func _compose_city() -> AudioStreamWAV:
 			if off >= 0.5:
 				var ht := (off - 0.5) * beat * 0.5
 				s += hp * exp(-ht * (12.0 if beat_i == 3 else 55.0)) * 0.08
-		# ---- the siren: winding up and down, in the opening and the breakdown ----
+		# ---- the pad and the timpani, in the opening and the breakdown (where an
+		# air-raid siren wound up and down until 2026-12-07): low strings held on
+		# the chord, swelling up and back every two bars, and a drum on one and
+		# three (on one alone in the breakdown) ----
 		if bi < 8 or (bi >= 24 and bi < 28):
 			var cyc := fposmod(t, bar * 2.0) / (bar * 2.0)
-			var sf := 280.0 + 520.0 * sin(PI * cyc) * sin(PI * cyc)
-			siren_ph += sf * (1.0 + 0.004 * sin(TAU * 6.0 * t)) * inv
-			siren_ph -= floorf(siren_ph)
-			var sv := sin(TAU * siren_ph) * 0.7 + sin(TAU * siren_ph * 3.0) * 0.12 + sin(TAU * siren_ph * 5.0) * 0.05
-			s += sv * (0.05 + 0.08 * sin(PI * cyc)) * (0.6 if bi >= 24 else 1.0)
+			var swell := sin(PI * cyc)
+			var pf: Array = pad_f[chord]
+			var pv := 0.0
+			for k in 5:
+				var ph: float = pad_ph[k] + float(pf[k]) * inv
+				ph -= floorf(ph)
+				pad_ph[k] = ph
+				pv += _saw(ph)
+			pad_lp += (0.07 + 0.12 * swell) * (pv / 5.0 - pad_lp)
+			s += pad_lp * (0.4 + 0.6 * swell) * (0.5 if bi < 8 else 0.3)
+			var half := fposmod(tb, beat * 2.0)
+			if bi < 8 or tb < beat * 2.0:
+				var tt := tb if bi >= 24 else half
+				var tf := root * 2.0 * (1.0 + 0.05 * exp(-tt * 18.0))
+				var hit := 0.3 if (bi >= 24 or tb < beat * 2.0) else 0.17
+				s += sin(TAU * tf * tt) * exp(-tt * 4.2) * minf(tt * 400.0, 1.0) * hit
 		# ---- the brass: from bar 16 (not in the breakdown), an octave up at the end ----
 		if (bi >= 16 and bi < 24) or bi >= 28:
 			var pb := fposmod(t / beat, 16.0)
@@ -2187,7 +2207,17 @@ func _compose_city() -> AudioStreamWAV:
 			lp += 0.05 * (_rng.randf_range(-1.0, 1.0) - lp)
 			var boom := sin(TAU * (40.0 + 70.0 * exp(-dt * 6.0)) * dt) * exp(-dt * 3.0) * 0.6 + lp * exp(-dt * 2.0) * 2.2
 			buf[i0 + k] += boom * minf(dt * 200.0, 1.0) * 0.32
-	return _finish(buf, 1.35, beat * 0.75, 0.16)
+	# the echo (_finish's, done here so that it comes before the seam is eased),
+	# then the loop's seam eased: the whole march cut straight into the pad and clicked
+	var echo := int(RATE * beat * 0.75)
+	for i in range(echo, n):
+		buf[i] += buf[i - echo] * 0.16
+	var ease := int(0.006 * RATE)
+	for k in ease:
+		var g := float(k) / float(ease)
+		buf[k] *= g
+		buf[n - 1 - k] *= g
+	return _finish(buf, 1.35)
 
 # --------------------------------------------------------------- 3 · RESPITE
 # The shop breather: 92 BPM lo-fi. Warm tremolo EP sevenths over a round bass,

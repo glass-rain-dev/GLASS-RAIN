@@ -99,6 +99,7 @@ var _hp_num: RichTextLabel     # the health in figures, out of the run's maximum
 var _hp_cap: Label
 var _kits_ui                   # Hud.Kits: the medkit pouch
 var _c4 := 0                   # C4 carried (c4.gd)
+var _c4_fill := 0              # ammo cans picked up toward the next charge (ammo_found)
 var _c4_ui                     # Hud.Charges
 var _c4_hold := -1.0           # how long G has been held (-1: it isn't)
 var _c4_fired := false         # ...and whether this hold has fired them
@@ -167,6 +168,8 @@ func _ready() -> void:
 	add_child(_cam)
 	_hand = Node3D.new()   # everything held: the melee swing animates this
 	_cam.add_child(_hand)
+	get_tree().node_added.connect(_held_layer)
+	_build_torch()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	set_process_unhandled_input(true)
 	_cam.current = true
@@ -178,6 +181,7 @@ func _ready() -> void:
 	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
 	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
 	_c4 = clampi(Main._saved_c4, 0, C4.MAX)
+	_c4_fill = clampi(Main._saved_c4_fill, 0, C4.PER_AMMO)
 	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX[Main.tier("adrenaline")])   # ADRENALINE's stacks come with you (since 2026-11-14)
 	_adren_t = Main._saved_adren.y if _adren_n > 0 else 0.0
 	_build_player_hud()
@@ -349,6 +353,7 @@ func _wish() -> float:
 
 func _exit_tree() -> void:
 	Main._rush = 1.0     # ADRENALINE's speed goes with the player who earned it
+	Engine.time_scale = 1.0   # (never leave the world stopped by a blow's hit-stop)
 
 # A kill (each soldier reports his own death): SKYHOOK III gives a jump back
 # while you are in the air, never past the most you can hold; LAST RESORT gives
@@ -377,21 +382,34 @@ func _update_kits() -> void:
 		_kits_ui.set_count(_medkits)
 
 # ---- C4 (c4.gd) ----
-# A brick picked up: false when you have no room (it stays where it is).
-func add_c4() -> bool:
-	if _c4 >= C4.MAX:
-		return false
-	_c4 += 1
+# An ammo can picked up (pickup.gd): every C4.PER_AMMO of them is a charge
+# (2026-12-07, asked for: "every 6 ammo boxes you pick up gives you 1 explosive
+# back"). Carrying all you can, the count waits full and the charge comes the
+# moment you throw one (_c4_bank), so no can is wasted.
+func ammo_found() -> void:
+	_c4_fill = mini(_c4_fill + 1, C4.PER_AMMO)
+	if _c4_fill >= C4.PER_AMMO and _c4 < C4.MAX:
+		_c4 += 1
+		_c4_fill = 0
+		Sfx.play_2d(self, "pickup", -3.0, 0.9)
 	Main._saved_c4 = _c4
+	Main._saved_c4_fill = _c4_fill
 	_update_c4()
-	return true
+
+# A charge waiting on a full count, paid once there is room for it.
+func _c4_bank() -> void:
+	if _c4_fill >= C4.PER_AMMO and _c4 < C4.MAX:
+		_c4 += 1
+		_c4_fill = 0
+		Main._saved_c4 = _c4
+		Main._saved_c4_fill = _c4_fill
 
 func _c4_down() -> Array:
 	return get_tree().get_nodes_in_group("c4").filter(func(c): return is_instance_valid(c) and not bool(c.get("_done")))
 
 func _update_c4() -> void:
 	if _c4_ui != null:
-		_c4_ui.set_count(_c4, _c4_down().size())
+		_c4_ui.set_count(_c4, _c4_down().size(), _c4_fill)
 
 # G: a tap throws a charge (one in hand, fewer than C4.MAX down); held for
 # C4_HOLD, every charge down goes off, a beat apart, nearest you last.
@@ -418,6 +436,7 @@ func _c4_update(delta: float) -> void:
 	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.MAX and _c4_anim < 0.0:
 		_c4 -= 1
 		Main._saved_c4 = _c4
+		_c4_bank()
 		_c4_anim = 0.0
 		_c4_thrown = false
 		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
@@ -537,6 +556,7 @@ func save_run_state() -> void:
 	Main._saved_hp = _hp
 	Main._saved_kits = _medkits
 	Main._saved_c4 = _c4
+	Main._saved_c4_fill = _c4_fill
 	if _weapon_idx >= 0 and _weapon_idx < _weapon_keys.size():
 		Main._saved_weapon = _weapon_keys[_weapon_idx]   # carry the equipped gun over
 	for i in _weapons.size():
@@ -608,20 +628,52 @@ func recoil_heat() -> float:
 # end of the whip, not on the key press, and the gun in hand decides what the
 # hit does (melee_strike). Timed in seconds, a part at a time: the windup and
 # the whip were halved 2026-11-05 (the hit lands 0.078 s after the press, from
-# 0.156, itself a quarter off 2026-11-03), the settle kept as it was. ----
+# 0.156, itself a quarter off 2026-11-03), the settle kept as it was.
+# Reworked 2026-12-08 (asked for: "a slightly more visceral punch for the melee
+# ... perhaps adding a small charge forward"): the swing charges you at the man
+# in your sights (_melee_begin), the blow is a sweep of rays (gun.gd
+# melee_strike), and a blow that lands stops the world for a moment
+# (_hitstop), punches the view, rebounds the gun and knocks him back. ----
 const MELEE_WIND := 0.0375            # the snap back
 const MELEE_WHIP := 0.051             # the whip across
 const MELEE_SETTLE := 0.163           # back to rest
-const MELEE_HIT := 0.078              # into the swing, the strike connects (four-fifths into the whip)
+const MELEE_HIT := 0.8                # how far into the whip the strike connects
 const MELEE_CD := 0.45
 const MELEE_WIND_P := Vector3(0.06, 0.03, 0.06)
 const MELEE_WIND_R := Vector3(0.16, -0.50, 0.38)     # muzzle up, swung right, canted
+const MELEE_COCK_P := Vector3(0.03, 0.02, 0.05)      # held cocked through a charge: drawn further back
+const MELEE_COCK_R := Vector3(0.1, -0.18, 0.12)
 const MELEE_STRIKE_P := Vector3(-0.07, -0.07, -0.30)
 const MELEE_STRIKE_R := Vector3(-0.38, 0.58, -0.32)  # muzzle down, swept left, forward
+const MELEE_REBOUND_P := Vector3(0.03, 0.04, 0.11)   # a blow that lands throws the gun back off him...
+const MELEE_REBOUND_R := Vector3(0.3, -0.24, 0.14)   # ...muzzle up and back the way it came
+# The charge: a swing finds the man nearest your sights within MELEE_CONE and
+# MELEE_REACH (a wall between rules him out) and drives you at him, to
+# MELEE_STOP short of him and at most MELEE_LUNGE, the swing held cocked until
+# you are there; with no one there you still step MELEE_STEP into it, on the
+# ground and only onto floor.
+const MELEE_REACH := 6.0
+const MELEE_CONE := 0.36              # radians off your sights
+const MELEE_STOP := 1.35
+const MELEE_LUNGE := 3.2
+const MELEE_STEP := 0.9
+const MELEE_COMING := 7.0             # m/s toward you: no charge at him
+const MELEE_LUNGE_T := 0.06           # the charge takes this, and...
+const MELEE_LUNGE_PER := 0.034        # ...this a metre (3.2 m in 0.17 s)
+const MELEE_HITSTOP := Vector2(0.05, 0.085)   # real seconds the world stands still as a blow lands: a man, a kill
+const MELEE_HITSTOP_SCALE := 0.04
 var _hand: Node3D
 var _melee_t := -1.0                  # time into the swing, or -1 when idle
 var _melee_cd := 0.0
 var _melee_hit := false
+var _melee_wind := MELEE_WIND         # this swing's windup: longer through a charge
+var _melee_conn := -1.0               # when into the swing it connected, or -1
+var _cock_amt := 0.0                  # how far the swing is drawn on past its windup
+var _lunge_t := 0.0                   # the charge's time left
+var _lunge_v := 0.0                   # its speed
+var _lunge_dir := Vector3.ZERO
+var _lunge_to: Node3D = null          # the man it is going for, or none
+var _hitstop_ms := 0
 
 func _melee_update(delta: float) -> void:
 	if unarmed:
@@ -631,37 +683,199 @@ func _melee_update(delta: float) -> void:
 		_melee_cd = MELEE_CD
 		_melee_t = 0.0
 		_melee_hit = false
-		Sfx.play_2d(self, "swing", -4.0, randf_range(0.95, 1.08))
+		_melee_conn = -1.0
+		_cock_amt = 0.0
+		_melee_begin()
 	if _melee_t < 0.0:
 		return
 	_melee_t += delta
 	var t := _melee_t
+	# a charge's swing whips the moment he is in the gun's reach (never sooner than
+	# an ordinary swing would), so the blow never lands later than one would
+	if t < _melee_wind and _melee_wind > MELEE_WIND and _melee_in_reach():
+		_melee_wind = maxf(MELEE_WIND, t)
+	var wind := _melee_wind
 	var p: Vector3
 	var r: Vector3
-	if t < MELEE_WIND:
-		var k := 1.0 - pow(1.0 - t / MELEE_WIND, 2.0)                 # snap back fast
-		p = MELEE_WIND_P * k
-		r = MELEE_WIND_R * k
-	elif t < MELEE_WIND + MELEE_WHIP:
-		var k := smoothstep(0.0, 1.0, (t - MELEE_WIND) / MELEE_WHIP)  # the whip
-		p = MELEE_WIND_P.lerp(MELEE_STRIKE_P, k)
-		r = MELEE_WIND_R.lerp(MELEE_STRIKE_R, k)
+	if t < wind:
+		var k := 1.0 - pow(1.0 - minf(t / MELEE_WIND, 1.0), 2.0)                 # snap back fast...
+		_cock_amt = smoothstep(MELEE_WIND, wind, t) if wind > MELEE_WIND else 0.0   # ...and draw on through the charge
+		p = MELEE_WIND_P * k + MELEE_COCK_P * _cock_amt
+		r = MELEE_WIND_R * k + MELEE_COCK_R * _cock_amt
+	elif t < wind + MELEE_WHIP:
+		var k := smoothstep(0.0, 1.0, (t - wind) / MELEE_WHIP)  # the whip
+		p = (MELEE_WIND_P + MELEE_COCK_P * _cock_amt).lerp(MELEE_STRIKE_P, k)
+		r = (MELEE_WIND_R + MELEE_COCK_R * _cock_amt).lerp(MELEE_STRIKE_R, k)
 	else:
-		var k := smoothstep(0.0, 1.0, (t - MELEE_WIND - MELEE_WHIP) / MELEE_SETTLE)   # settle
+		var k := smoothstep(0.0, 1.0, (t - wind - MELEE_WHIP) / MELEE_SETTLE)   # settle
 		p = MELEE_STRIKE_P.lerp(Vector3.ZERO, k)
 		r = MELEE_STRIKE_R.lerp(Vector3.ZERO, k)
+	if _melee_conn >= 0.0:
+		# it landed: the gun rebounds off him and the shock comes up your arms
+		var e := t - _melee_conn
+		var bk := minf(e / 0.03, 1.0) * exp(-e * 11.0)
+		p += MELEE_REBOUND_P * bk
+		r += MELEE_REBOUND_R * bk
 	_hand.position = p
 	_hand.rotation = r
-	if not _melee_hit and t >= MELEE_HIT:
+	if not _melee_hit and t >= wind + MELEE_WHIP * MELEE_HIT:
 		_melee_hit = true
-		add_recoil(-1.3, 0.9, 0.0, 0.0, 0.03)                         # the body follows the swing
-		if _weapon_idx < _weapons.size() and _weapons[_weapon_idx].has_method("melee_strike"):
-			if _weapons[_weapon_idx].melee_strike():
-				add_shake(0.05)                                        # it connected
-	if t >= MELEE_WIND + MELEE_WHIP + MELEE_SETTLE:
+		_melee_land()
+	if t >= wind + MELEE_WHIP + MELEE_SETTLE:
 		_melee_t = -1.0
 		_hand.position = Vector3.ZERO
 		_hand.rotation = Vector3.ZERO
+
+# The swing starts: the charge, if there is anyone to charge, else a step into it.
+func _melee_begin() -> void:
+	_melee_wind = MELEE_WIND
+	_lunge_to = _melee_target()
+	var dist := 0.0
+	var go := Vector3.ZERO
+	if _lunge_to != null:
+		go = _lunge_to.global_position - global_position
+		go.y = 0.0
+		dist = clampf(go.length() - MELEE_STOP, 0.0, MELEE_LUNGE)
+		go = go.normalized()
+		# a man already rushing you is let come (the Bad Man's charge): meeting
+		# him halfway only brings his blow in before yours
+		var tv = _lunge_to.get("velocity")
+		if tv is Vector3 and (tv as Vector3).dot(-go) > MELEE_COMING:
+			dist = 0.0
+	elif is_on_floor():
+		go = -_cam.global_basis.z
+		go.y = 0.0
+		go = go.normalized()
+		if go.length() > 0.5 and _melee_floor(go * 1.3):
+			dist = MELEE_STEP
+	if dist > 0.15:
+		_lunge_t = MELEE_LUNGE_T + MELEE_LUNGE_PER * dist
+		_lunge_v = dist / _lunge_t
+		_lunge_dir = go
+		# out of reach, the swing is held cocked until you arrive (or he is in
+		# reach sooner: _melee_update), the whip starting just before
+		if _lunge_to != null and not _melee_in_reach():
+			_melee_wind = maxf(MELEE_WIND, _lunge_t - MELEE_WHIP * 0.5)
+		_rc_roll -= 0.03 * minf(dist, 2.0)                                     # you lean into it
+		Sfx.play_2d(self, "pc_step%d" % randi_range(0, 3), -6.0, randf_range(0.9, 1.0))
+	Sfx.play_2d(self, "swing", -4.0 + minf(dist, 2.0), randf_range(0.95, 1.08) - 0.06 * minf(dist, 2.0))
+
+# The man the charge is going for is within the gun's own melee reach.
+func _melee_in_reach() -> bool:
+	if _lunge_to == null or not is_instance_valid(_lunge_to) or _weapon_idx >= _weapons.size():
+		return false
+	var reach = _weapons[_weapon_idx].get("_melee_range")
+	var at := _lunge_to.global_position + Vector3.UP * 1.1
+	return _cam.global_position.distance_to(at) <= (float(reach) if reach != null else 3.0) - 0.3
+
+# The man nearest your sights within the charge's cone and reach, with nothing
+# solid between, or none.
+func _melee_target() -> Node3D:
+	var eye := _cam.global_position
+	var fwd := -_cam.global_basis.z
+	var space := get_world_3d().direct_space_state
+	var best: Node3D = null
+	var best_s := INF
+	for n in get_tree().get_nodes_in_group("bots"):
+		var b := n as Node3D
+		if b == null or not b.is_visible_in_tree() or bool(b.get("_dead")):
+			continue
+		var at := b.global_position + Vector3.UP * 1.1
+		var to := at - eye
+		var d := to.length()
+		if d > MELEE_REACH or d < 0.3 or absf(to.y) > 2.2:
+			continue
+		var ang := fwd.angle_to(to)
+		if ang > MELEE_CONE:
+			continue
+		var s := ang * 4.0 + d * 0.25
+		if s >= best_s:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(eye, at, 1)
+		var ex: Array[RID] = [get_rid()]
+		if b is CollisionObject3D:
+			ex.append((b as CollisionObject3D).get_rid())
+		q.exclude = ex
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and not (hit.collider is Node and (hit.collider as Node).is_in_group("bots")):
+			continue
+		best = b
+		best_s = s
+	return best
+
+# Floor `off` ahead of you, not more than a step and a half down.
+func _melee_floor(off: Vector3) -> bool:
+	var a := global_position + off + Vector3.UP * 0.5
+	var q := PhysicsRayQueryParameters3D.create(a, a + Vector3.DOWN * 2.0, 1)
+	var ex: Array[RID] = [get_rid()]
+	q.exclude = ex
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+# The charge carries you (from the movement, after the steering): your feet are
+# its until you are there, then most of the speed is let go.
+func _lunge_tick(delta: float) -> void:
+	if _lunge_t <= 0.0:
+		return
+	_lunge_t -= delta
+	var arrived := false
+	if _lunge_to != null and is_instance_valid(_lunge_to):
+		var to := _lunge_to.global_position - global_position
+		to.y = 0.0
+		arrived = to.length() <= MELEE_STOP
+		if to.length() > 0.2:
+			_lunge_dir = to.normalized()      # (it follows him if he moves)
+	if _lunge_t <= 0.0 or arrived:
+		_lunge_t = 0.0
+		velocity.x = _lunge_dir.x * _lunge_v * 0.2
+		velocity.z = _lunge_dir.z * _lunge_v * 0.2
+	else:
+		velocity.x = _lunge_dir.x * _lunge_v
+		velocity.z = _lunge_dir.z * _lunge_v
+
+# The blow lands, or doesn't.
+func _melee_land() -> void:
+	_melee_punch(-1.1, 1.0)                                    # the body follows the swing
+	if _weapon_idx >= _weapons.size() or not _weapons[_weapon_idx].has_method("melee_strike"):
+		return
+	var w = _weapons[_weapon_idx]
+	var aim := Vector3.INF
+	if _lunge_to != null and is_instance_valid(_lunge_to) and not bool(_lunge_to.get("_dead")):
+		aim = _lunge_to.global_position + Vector3.UP * 1.1
+	if not w.melee_strike(aim):
+		return
+	_melee_conn = _melee_t
+	var kind: int = w.get("melee_hit_kind") if w.get("melee_hit_kind") != null else 0
+	if kind == 0:
+		add_shake(0.05)                                        # the world: a jar up the arms
+		_melee_punch(-0.5, -0.4)
+		return
+	add_shake(0.1 if kind == 2 else 0.08)
+	_melee_punch(-1.8, 1.3)                                    # the shock of it
+	_hitstop(MELEE_HITSTOP.y if kind == 2 else MELEE_HITSTOP.x)
+	if _lunge_t > 0.0:
+		_lunge_t = 0.0                                         # you stop dead on him
+		velocity.x *= 0.15
+		velocity.z *= 0.15
+
+# A kick to the view that springs back (the recoil's own channels).
+func _melee_punch(pitch_deg: float, yaw_deg: float) -> void:
+	var k := deg_to_rad(pitch_deg)
+	_cam.rotation.x = clampf(_cam.rotation.x + k, -_pitch_limit, _pitch_limit)
+	_rc_pitch += k
+	var ky := deg_to_rad(yaw_deg)
+	rotate_y(ky)
+	_rc_yaw += ky
+	_rc_roll += ky * 1.8
+
+# The world stands nearly still for `secs` of real time as a blow lands.
+func _hitstop(secs: float) -> void:
+	_hitstop_ms = Time.get_ticks_msec() + int(secs * 1000.0)
+	Engine.time_scale = MELEE_HITSTOP_SCALE
+	get_tree().create_timer(secs, true, false, true).timeout.connect(_hitstop_end)
+
+func _hitstop_end() -> void:
+	if Time.get_ticks_msec() >= _hitstop_ms - 3:
+		Engine.time_scale = 1.0
 
 # Spring the view back through the recovering part of the last kicks.
 func _recoil_settle(delta: float) -> void:
@@ -885,6 +1099,7 @@ func _build_player_hud() -> void:
 	vit.add_child(_kits_ui)
 	_c4_ui = Hud.Charges.new()
 	_c4_ui.most = C4.MAX
+	_c4_ui.per = C4.PER_AMMO
 	_c4_ui.position = Vector2(140.0, 86.0)
 	_c4_ui.size = Vector2(260.0, 16.0)
 	vit.add_child(_c4_ui)
@@ -1088,6 +1303,8 @@ func _physics_process(delta: float) -> void:
 		add_health(_hp_max * 0.25)
 		_update_kits()
 		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))
+	if Input.is_action_just_pressed("torch"):
+		_torch_toggle()
 	var want_crouch := Input.is_action_pressed("crouch") and not Main._noclip   # (flying, CROUCH is down)
 	_crouch_t = move_toward(_crouch_t, 1.0 if want_crouch else 0.0, CROUCH_LERP * delta)
 	var h := lerpf(STAND_HEIGHT, CROUCH_HEIGHT, _crouch_t)
@@ -1177,6 +1394,7 @@ func _physics_process(delta: float) -> void:
 			var a := 1.0 - exp(-accel * delta)
 			velocity.x = lerpf(velocity.x, wish.x * speed, a)
 			velocity.z = lerpf(velocity.z, wish.z * speed, a)
+	_lunge_tick(delta)
 	# DEATH FROM ABOVE II: on the way down you fall 30% slower (the rise is untouched)
 	var slow_fall := 0.7 if Main.tier("skyfall") >= 2 and velocity.y < 0.0 else 1.0
 	velocity.y -= GRAVITY * delta * slow_fall
@@ -1439,3 +1657,41 @@ func rearm() -> void:
 			_weapons[i].set_active(i == _weapon_idx)
 	if _player_hud != null:
 		_player_hud.visible = true
+
+# ---- the flashlight (2026-12-07, asked for: "can we get daybreak a damned
+# flashlight? i love the darkness but some of these maps are basically
+# impossible to traverse beyond a point, and i want him to have an option to see
+# somewhat at least"). T switches it (action "torch"), and it stays as you left
+# it from map to map (Main._torch_lit). A spot just right of and under the eye,
+# along where you look, throwing shadows so it reads as a light carried into a
+# room; what you hold (everything under the camera, on VIEW_LAYER) is neither
+# lit by it (beside it, it washed out) nor throws a shadow from it (your gun.s
+# shadow would lie across all you look at).
+const TORCH_RANGE := 34.0
+const TORCH_ANGLE := 25.0                    # (half the cone, degrees)
+const TORCH_ENERGY := 2.2
+const TORCH_COL := Color(0.93, 0.96, 1.0)
+const TORCH_FALL := 0.4                     # its falloff with distance, 1/d^0.4: 2.2 a metre off, 0.9 at 9 m, 0.6 at 25 (inverse square, 2.0, lit a wall a metre off white and nothing at 15 m)
+const TORCH_AT := Vector3(0.2, -0.16, 0.0)   # from the eye
+const VIEW_LAYER := 1 << 17                  # render layer 18: what you hold
+var _torch: SpotLight3D = null
+
+func _build_torch() -> void:
+	_torch = SpotLight3D.new()
+	Build.props(_torch, {position = TORCH_AT, spot_range = TORCH_RANGE, spot_angle = TORCH_ANGLE, spot_angle_attenuation = 0.9, spot_attenuation = TORCH_FALL,
+		light_energy = TORCH_ENERGY, light_color = TORCH_COL, light_specular = 0.35, shadow_enabled = true, shadow_blur = 1.5,
+		shadow_caster_mask = 0xFFFFF & ~VIEW_LAYER, light_cull_mask = 0xFFFFF & ~VIEW_LAYER, light_volumetric_fog_energy = 0.35,
+		visible = Main._torch_lit and Main._level != Main.LEVEL_VOID})
+	_cam.add_child(_torch)
+
+# What you hold goes on VIEW_LAYER as it is made (the guns, the hands, the C4 brick).
+func _held_layer(n: Node) -> void:
+	if n is GeometryInstance3D and _cam != null and _cam.is_ancestor_of(n):
+		(n as GeometryInstance3D).layers = VIEW_LAYER
+
+func _torch_toggle() -> void:
+	if _torch == null or Main._level == Main.LEVEL_VOID:
+		return
+	_torch.visible = not _torch.visible
+	Main._torch_lit = _torch.visible
+	Sfx.play_2d(self, "torch", -4.0, 1.12 if _torch.visible else 0.9)

@@ -28,6 +28,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Main = preload("res://scripts/main.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
 const Build = preload("res://scripts/build.gd")
+const TagYou = preload("res://scripts/tagyou.gd")
 
 const MAX_HP := 6864.0          # (30% up from 2640, then doubled 2026-11-03: he died far too fast)
 const HEADSHOT := 1.5          # a round in the face, as the soldiers take one
@@ -132,6 +133,7 @@ var _turn_t := 0.0             # the pause as it begins
 var _frown := false            # the grin turned over
 var _screamed := false          # the turn's scream given (_begin_phase2, "turning")
 var _hit_waiting := false       # ...and whether he was standing waiting when it landed (melee_struck)
+var _rushed := false            # this flurry came out of a rush (a charge), not your blow on him waiting: its first strike taunts you (tagyou.gd)
 var _taunt_wait := false       # came by pod: unseen until its hatch opens on him
 var _in_pod := false           # ...and then in it with you, until just before it opens
 var _intro_done := false
@@ -582,6 +584,13 @@ func _physics_process(delta: float) -> void:
 					_dash_out = _dash_room(ppos, _cling, _dash_to)
 				if _player.has_method("take_damage"):
 					_player.take_damage(HIT_DMG * (2.0 if _enraged else _charge_mult), ppos, self)
+				# a rush you did not stop: the first strike lands with his taunt
+				# across your eyes (tagyou.gd: the hint, never said as one, that a
+				# blow on him as he comes is the answer)
+				if _hit_n == 1 and _rushed:
+					_rushed = false
+					if not bool(_player.get("_dying")):
+						get_tree().current_scene.add_child(TagYou.new())
 				if _player.has_method("force_look"):
 					_player.force_look(to_global(Vector3(0.0, 2.2 + RISE, -0.2)))
 				if _player.has_method("add_shake"):
@@ -651,6 +660,7 @@ func _begin_charge(provoked := false) -> void:
 	if _state == "charging" or _state == "flurry" or _dead:
 		return
 	_state = "charging"
+	_rushed = true
 	_charge_mult = PROVOKED if provoked and not _enraged else 1.0
 	_charge_t = 999.0 if _enraged else CHARGE_TIMEOUT   # rage does not time out
 	_calm_t = 0.0
@@ -1030,6 +1040,7 @@ func melee_struck() -> void:
 # stun.)
 func _point_blank() -> void:
 	_state = "flurry"
+	_rushed = false
 	_charge_mult = 1.0
 	_calm_t = 0.0
 	_hit_n = 0

@@ -8,7 +8,8 @@ extends SceneTree
 # line as it comes up, and at the end whether you were given back (puppet,
 # armed, the HUD) and the wave ended (cleared, the card, the storm's count).
 # SHOTS=state@s,... (windowed, --audio-driver Dummy) photographs the scene s
-# into that state, to out/egret_<state>_<s>.png.
+# into that state, to out/egret_<state>_<s>.png. On the Rooftops it waits
+# for the block's tearing (main _roof_tear) to finish and prints it.
 var _t0 := 0
 var _hit := false
 var _d: Node = null
@@ -68,7 +69,7 @@ func _process(_dt: float) -> bool:
 	if not _hit:
 		p.set("_hp", 99999.0)
 		if c != null:
-			_key(KEY_F)                # (its own intro: not this probe's)
+			load("res://scripts/cutscene.gd").skip_all(self)                # (its own intro: not this probe's)
 			_skipped_intro = true
 			return false
 		if b == null or paused or t < 6.0 or str(b.get("_state")) != "fight" or not _skipped_intro:
@@ -132,7 +133,7 @@ func _process(_dt: float) -> bool:
 			if i >= 0 and i < ls.size():
 				print("EGRET   line %d/%d %s: %s" % [i + 1, ls.size(), str(ls[i]["who"]), str(ls[i]["text"]).substr(0, 60)])
 		if OS.get_environment("SKIP") == "1":
-			_key(KEY_F)
+			load("res://scripts/cutscene.gd").skip_all(self)
 		elif t > _tap:
 			_tap = t + _tap_every
 			_key(KEY_SPACE)
@@ -144,7 +145,14 @@ func _process(_dt: float) -> bool:
 			print("EGRET t %.1f: handed back | puppet %s, unarmed %s, hud %s, held %s | cleared %s, defeat pending %s, storm count %d, storm %s, boss alive %s" % [t,
 				str(p.get("puppet")), str(p.get("unarmed")), str(hud.visible) if hud != null else "-", str(ms.call("enemies_held")),
 				str(current_scene.get("_cleared")), str(current_scene.get("_defeat_pending")), int(ms.get("_storm")), _storm(), str(current_scene.get("_boss_alive"))])
+		var torn: bool = current_scene.get("_torn") == true
+		if torn and current_scene.get("_tear_done") != true and t < _done_t + 40.0:
+			return false
 		if t > _done_t + 3.0:
+			if torn:
+				var fr: Array = load("res://scripts/main.gd").get("_flood_rects")
+				print("EGRET t %.1f: the Rooftops torn in %.1f s | bits left %d, flooded roofs %d, signs %d, bridges %d" % [t, float(current_scene.get("_tear_t")),
+					(current_scene.get("_tear_bits") as Array).size(), fr.size(), (current_scene.get("_rt_signs") as Array).size(), (current_scene.get("_rt_bridges") as Array).size()])
 			var lbl := ""
 			for n in current_scene.find_children("*", "Label", true, false):
 				if (n as Label).is_visible_in_tree() and (n as Label).text.contains("PACIFIED"):

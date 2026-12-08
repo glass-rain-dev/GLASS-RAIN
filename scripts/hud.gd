@@ -384,21 +384,25 @@ class Kits extends Control:
 			draw_string(H.display(0), Vector2(kx, 12.5), "F", HORIZONTAL_ALIGNMENT_CENTER, 16.0, 14, Color(0.05, 0.05, 0.06))
 
 # The C4 carried (player.gd, c4.gd): a brick for each place, lit for each
-# charge carried, G while there is one to throw; and, while any are down, how
-# many and that holding G fires them.
+# charge carried, G while there is one to throw; under the bricks a strip of
+# `per` cells, one lit for each ammo can picked up toward the next charge
+# (2026-12-07); and, while any are down, how many and that holding G fires them.
 class Charges extends Control:
 	const H := preload("res://scripts/hud.gd")
 	var count := 0
 	var down := 0
 	var most := 3
+	var fill := 0
+	var per := 6
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(150.0, 16.0)
 
-	func set_count(n: int, live: int) -> void:
+	func set_count(n: int, live: int, cans := 0) -> void:
 		count = n
 		down = live
+		fill = cans
 		queue_redraw()
 
 	func _draw() -> void:
@@ -408,6 +412,12 @@ class Charges extends Control:
 			var lit := i < count
 			draw_rect(Rect2(x, 3.0, 18.0, 10.0), Color(1.0, 0.42, 0.24) if lit else Color(0.62, 0.66, 0.72, 0.3))
 			draw_rect(Rect2(x + 5.0, 0.0, 7.0, 3.0), Color(1.0, 0.42, 0.24) if lit else Color(0.62, 0.66, 0.72, 0.3))
+		# the cans toward the next charge, across under the bricks
+		var wide := float(most - 1) * step + 18.0
+		var cell := (wide - 2.0 * float(per - 1)) / float(per)
+		for i in per:
+			var on := i < fill
+			draw_rect(Rect2(float(i) * (cell + 2.0), 16.0, cell, 4.0), Color(1.0, 0.74, 0.2, 0.95) if on else Color(0.62, 0.66, 0.72, 0.22))
 		var kx := float(most) * step + 6.0
 		if count > 0 or down > 0:
 			var sb := StyleBoxFlat.new()

@@ -4,7 +4,7 @@ extends SceneTree
 #       again: gone, game on. ESC, MAIN MENU twice: back at the title.
 #  cut: the story's Bad Man intro: ESC brings the menu over it; clicks do not
 #       move the scene on and its typing holds; his music plays on; ESC back to
-#       the scene (still paused); F skips it, and does not spend a medkit.
+#       the scene (still paused); F neither skips it (no key does since 2026-12-07) nor spends a medkit.
 var _t0 := 0
 var _m: Node
 var _mode := ""
@@ -119,6 +119,10 @@ func _process(_d: float) -> bool:
 			_key(KEY_F); _step = 4; _mark = t
 		4:
 			var mu2 = _m.get("_music")
-			print("PAUSE cut: F: scene gone %s, paused %s, medkits %d (were 2), hp %.0f (was 50); his music mode %d, at %.2f" % [str(not is_instance_valid(_cut)), str(paused), int(p.get("_medkits")), float(p.get("_hp")), mu2.process_mode if is_instance_valid(mu2) else -1, _pos()])
+			print("PAUSE cut: F: scene still up %s, paused %s, medkits %d (were 2), hp %.0f (was 50); his music mode %d, at %.2f" % [str(is_instance_valid(_cut) and not _cut.is_queued_for_deletion()), str(paused), int(p.get("_medkits")), float(p.get("_hp")), mu2.process_mode if is_instance_valid(mu2) else -1, _pos()])
+			load("res://scripts/cutscene.gd").skip_all(self)
+			_step = 5; _mark = t
+		5:
+			print("PAUSE cut: skipped by the probe: scene gone %s, paused %s, medkits %d, hp %.0f" % [str(not is_instance_valid(_cut)), str(paused), int(p.get("_medkits")), float(p.get("_hp"))])
 			quit()
 	return false

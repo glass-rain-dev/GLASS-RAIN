@@ -18,7 +18,6 @@ const Projectile = preload("res://scripts/projectile.gd")
 const Shell = preload("res://scripts/shell.gd")
 const Pickup = preload("res://scripts/pickup.gd")
 const Healthkit = preload("res://scripts/healthkit.gd")
-const C4Pickup = preload("res://scripts/c4pickup.gd")
 const Main = preload("res://scripts/main.gd")   # run-state perks
 const Creep = preload("res://scripts/creep.gd")
 const Director = preload("res://scripts/director.gd")   # who gets the aimed shots
@@ -37,7 +36,6 @@ const WILDFIRE_BURN := 4.5         # ...for as long as a shotgun pellet would
 const FIRE_GROUND_TIME := 6.0      # ...and the ground where he falls burns this long
 const FIRE_GROUND_RADIUS := 2.4    # ...this wide, lighting whoever stands in it
 const HEALTH_DROP_CHANCE := 0.10   # chance to drop a healthkit on death
-const C4_DROP_CHANCE := 0.005      # ...and a brick of C4 (exceptionally rare: c4pickup.gd)
 
 const MAX_HP := 100.0
 const MOVE_SPEED := 4.6
@@ -95,6 +93,22 @@ const BRUTE_BLADE := -0.35
 const BRUTE_HANDLE_CARRY := Vector3(0.0, 0.2, -0.2)     # the left hand's grip on patrol (weapon space)
 const BRUTE_PITCH := Vector2(-0.30, 0.55)                # how far the hip hold tips down / up (the shell aims itself)
 const BRUTE_BRACE := 0.55                                # s before a shell that he leans in and sinks (the tell)
+# The elite brute (is_brute and is_elite; 2026-12-07, asked for: "an elite
+# variant of the brute ... start spawning in around wave 16ish"): the first
+# rank's heavy. Twice the brute's health under the first rank's black plate, his
+# helm taking more of a round (it rings), harder to stagger, and the Maul with
+# three barrels: a volley of EBRUTE_VOLLEY shells EBRUTE_VOLLEY_GAP apart, each
+# laid on you as it leaves, so a change of direction between them beats it.
+# Who is one: main.gd EBRUTE_*.
+const EBRUTE_HP := 900.0
+const EBRUTE_HEADSHOT := 1.2         # what a round in his helm is worth (a brute's: HEADSHOT, 1.5)
+const EBRUTE_STAGGER := 150.0        # what must land within a moment to stagger him (a brute: 45)
+const EBRUTE_VOLLEY := 3
+const EBRUTE_VOLLEY_GAP := 0.3       # between the shells of a volley
+const EBRUTE_FIRE_CD := 3.6          # a volley's first shell to the next (a brute's single: BRUTE_FIRE_CD)
+const EBRUTE_SHELL_DAMAGE := 32.0    # each (all three: 96; a brute's one: 45)
+const EBRUTE_SHELL_SPEED := 26.0
+const EBRUTE_BARRELS := [0.0, 0.13, -0.13]     # each shell's barrel, across the Maul (its muzzle space)
 # Runner variant: small, fast, fragile melee skirmisher that jumps
 const RUNNER_HP := 35.0
 const RUNNER_SCALE := 1.0          # a rifleman's height (0.85 until 2026-11-22: with the slim breacher's kit and the crouch he read as a child)
@@ -129,8 +143,8 @@ const RUNNER_LUNGE_TIME := 0.5
 const SUBOP_HP := 3528.0           # a miniboss: 28% of Wynard's 12600 (2026-12-01, asked for: 60% off the 8820 of 2026-11-29; 150 before that)
 const SUBOP_DROWNED_HP := 5040.0     # a drowned one, the tankier: 40% of Wynard's 12600 (2026-12-01: 60% off his whole; 480 before that)
 const SUBOP_SCALE := 1.0            # (Daybreak's build at the garrison's height: BODY_SCALE)
-const SUBOP_SPEED := 10.2           # living: quicker than your walk (9.98), slower than your sprint (18.06)
-const SUBOP_DROWNED_SPEED := 7.8
+const SUBOP_SPEED := 12.6           # living: quicker than your walk (9.98), slower than your sprint (18.06) (10.2 until 2026-12-07)
+const SUBOP_DROWNED_SPEED := 9.4    # (7.8 until 2026-12-07)
 const SUBOP_RANGE := Vector2(12.0, 30.0)   # the band he fights from...
 const SUBOP_IDEAL := 19.0           # ...where in it he wants to be (times his _aggr)
 const SUBOP_CLOSE := 9.0            # nearer than this he gives ground; under 0.7 of it he leaps back
@@ -141,13 +155,13 @@ const SUBOP_DROWNED_STAGGER := 650.0   # (120 until 2026-11-29)
 const SUBOP_JUMP := 9.0             # a jump's speed up (yours: 9.4)
 const SUBOP_LEAP_REACH := 12.0      # how far across he leaps to a place...
 const SUBOP_LEAP_RISE := 5.5        # ...how far up (a jump, and a second at the top of it)...
-const SUBOP_LEAP_FAST := 13.5       # ...and the most he goes across in the air
-const SUBOP_HOP := 8.5              # a hop aside, out of your sights: across...
-const SUBOP_HOP_UP := 6.5           # ...and up
+const SUBOP_LEAP_FAST := 17.0       # ...and the most he goes across in the air (13.5 until 2026-12-07: a flat leap over 10 m was never taken)
+const SUBOP_HOP := 11.0             # a hop aside, out of your sights: across... (8.5 until 2026-12-07)
+const SUBOP_HOP_UP := 6.0           # ...and up (6.5: lower and quicker now)
 const SUBOP_HOP_CD := Vector2(2.0, 3.4)   # between hops (a drowned one's 1.3 times)
 const SUBOP_HOP_ODDS := 1.8         # how likely a second, while your sights are on him
 const SUBOP_AIMED := 0.06           # rad: your sights this near him and he knows it
-const SUBOP_BACK := 12.0            # a leap back off you: across...
+const SUBOP_BACK := 14.0            # a leap back off you: across... (12 until 2026-12-07)
 const SUBOP_BACK_UP := 7.0          # ...and up (about 7 m, 13 with the second jump)
 const SUBOP_BURST := 3
 const SUBOP_BURST_GAP := 0.09
@@ -165,6 +179,24 @@ const SUBOP_CUT_CD := 1.6
 const SUBOP_CUT_TIME := 0.34        # the thrust: drawn back, driven in, recovered...
 const SUBOP_CUT_LAND := 0.12        # ...the blow landing this far into it
 const SUBOP_LUNGE := 5.5            # the step in behind it (m/s)
+# How he moves (2026-12-07, asked for: his leaps were a run in the air, "bicycle
+# kick jumps", and he moved in "fairly slow motion"; wanted "grace, speed, and
+# velocity ... arasaka cyberninja type movements"): off the ground a split leap,
+# tucked somersaults, a deep landing; on it dashes that leave afterimages, and at
+# his place bursts across your line and a plant, not a jog from side to side.
+const SUBOP_FLIP_ODDS := Vector3(0.35, 0.55, 0.45)   # a somersault on a single leap, a leap back, a hop (a second jump always turns one)
+const SUBOP_FLIP_T := 0.56           # the longest a somersault takes (sooner if he will land sooner)...
+const SUBOP_FLIP_MIN := 0.3          # ...and with less air than this left, none
+const SUBOP_DASH := 25.0             # a dash: m/s as it starts...
+const SUBOP_DASH_T := 0.24           # ...falling off over this (about 4.8 m; a drowned one's 0.8 of it)
+const SUBOP_DASH_ODDS := 0.5         # out of your sights: a dash on the floor rather than a hop
+const SUBOP_GHOST_EVERY := 0.035     # a dash leaves an afterimage of him this often...
+const SUBOP_GHOST_LIFE := 0.32       # ...each fading over this
+const SUBOP_RUSH := Vector2(0.3, 0.55)    # at his place: a burst across your line this long...
+const SUBOP_PLANT := Vector2(0.45, 1.1)   # ...then planted this long, aiming
+const SUBOP_CROUCH := 0.36           # how far a hard landing sinks his hips...
+const SUBOP_LAND_T := 0.42           # ...and how long he takes coming up out of it
+const SUBOP_TURN := 16.0             # how fast he turns onto you (a rifleman: 10)
 const SUBOP_TRACER := Color(0.86, 0.92, 1.0)
 const SUBOP_DROWNED_TRACER := Color(0.5, 0.78, 1.0)
 const SUBOP_VISOR := Color(0.9, 0.94, 1.0)            # the line in the helmet (Daybreak's: daybreak.gd VISOR, at 4)
@@ -340,7 +372,8 @@ const WALK_HEIGHT := 2.5              # ...and under any door
 var _flash: MeshInstance3D
 var _flash_light: OmniLight3D
 var _blob: MeshInstance3D      # contact shadow disc
-var _headgear := 0             # 0 covered helmet, 1 bare helmet, 2 none (rolled per soldier); 3 riot, 4 brute, 5 officer's cap, 7 the elite's helm, 8 the gunner's, 9 the marksman's hood, 10 the runner's helmet and night sight
+static var force_kit := -1        # (the probes: every man built after wears this kit, 0..2; bruteshot.gd KIT)
+var _headgear := 0             # 0 covered helmet, 1 bare helmet, 2 none (rolled per soldier); 3 riot, 4 brute, 5 officer's cap, 7 the elite's helm, 8 the gunner's, 9 the marksman's hood, 10 the runner's helmet and night sight, 12 the elite brute's, 13 the brute's gas hood, 14 the runner's hood, 15 the runner's goggles and respirator
 var _masked := false
 var _fx_t := 0.0
 var _can_see := false
@@ -359,7 +392,7 @@ var _has_target := false          # do we have any lead to chase?
 var _scan_base := 0.0
 var _scan_t := 0.0
 var is_brute := false             # set before add_child to spawn a brute
-var is_elite := false             # set before add_child: a rifleman (or a sentry) of the first rank: armoured, burst-firing
+var is_elite := false             # set before add_child: a rifleman (or a sentry) of the first rank: armoured, burst-firing; with is_brute, the elite brute (EBRUTE_*)
 var is_sentry := false            # set before add_child: holds position and snipes (battlements)
 var is_runner := false            # set before add_child: fast fragile melee skirmisher
 var is_gargoyle := false          # set before add_child: flying, evasive burst-firer
@@ -383,6 +416,20 @@ var _so_cut_t := 0.0              # ...time left on a bayonet thrust (0: none)
 var _so_cut_cd := 0.0
 var _so_cut_hit := false
 var _visor_mat: StandardMaterial3D = null   # ...the line in his helmet (it goes out as he dies)
+var _so_flip_t := -1.0             # ...how far into a somersault (<0: none)
+var _so_flip_len := 0.0
+var _so_flip_axis := Vector3.ZERO  # ...the world's axis he turns about
+var _so_flip_f := Transform3D.IDENTITY   # ...the turn as posed this frame (_pose: the pelvis, and the feet with it)
+var _so_land_y := 0.0              # ...the floor his leap comes down on
+var _so_vy := 0.0                  # ...how fast he was falling, the last tick in the air
+var _so_lead := 0                  # ...the leg that leads his leaps
+var _so_crouch_t := 9.0            # ...since he landed (he comes up out of the crouch)
+var _so_crouch_d := 0.0            # ...and how deep it was
+var _so_dash_t := 0.0              # ...a dash's time left, and its way
+var _so_dash_dir := Vector3.ZERO
+var _so_ghost_t := 0.0
+var _so_rush_t := 0.0              # ...at his place: a burst across your line's time left...
+var _so_plant_t := 0.0             # ...or how long more he stays planted
 var ambient := false              # set before add_child: the title screen's garrison, at ease (no player; never fights)
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch, it melts when it dies)
@@ -626,6 +673,9 @@ func _ready() -> void:
 		_hp = BRUTE_HP
 		_scale = BRUTE_SCALE
 		_base_col = Color(0.30, 0.10, 0.09)   # oxblood, showing only at his joints under the iron
+		if is_elite:
+			_hp = EBRUTE_HP
+			_base_col = Color(0.085, 0.09, 0.1)   # (the first rank's black serge under the plate)
 	elif is_runner:
 		_hp = RUNNER_HP
 		_scale = RUNNER_SCALE
@@ -837,6 +887,10 @@ func _build_visuals() -> void:
 		return
 	# ---- who this man is: his kit is rolled once, his body comes from the cache ----
 	var look := randi()
+	# his kit, of his type's three (below): the runner's and brute's even, the
+	# rifleman's the line's half the time (force_kit: the probes')
+	var kit3: int = (look / 29) % 3 if force_kit < 0 else force_kit
+	var kit4: int = [0, 0, 1, 2][(look / 29) % 4] if force_kit < 0 else force_kit
 	var vary := not (is_brute or is_warden or is_sniper or is_artillery or is_signaller or is_elite or is_runner or is_subop)
 	var headgear := 0            # 0 covered helmet, 1 bare helmet, 2 no helmet
 	var masked := false
@@ -845,7 +899,9 @@ func _build_visuals() -> void:
 		headgear = 0 if hr < 50 else (1 if hr < 72 else 2)
 		masked = (look / 100) % 100 < 45
 	elif is_brute:
-		headgear = 4                 # his own iron helm (soldier.gd _brute_head)
+		headgear = 12 if is_elite else 4   # his own iron helm (soldier.gd _brute_head); the elite brute's with a lit chevron for its slit
+		if not is_elite and kit3 == 1:
+			headgear = 13            # a gas hood under a steel pot (soldier.gd _brute_gas_head)
 		masked = false
 	elif is_warden:
 		headgear = 3                 # the riot helmet, its visor down
@@ -858,7 +914,9 @@ func _build_visuals() -> void:
 	elif is_elite:
 		headgear = 7                 # the closed helm, a lit chevron for its visor (soldier.gd _head)
 	elif is_runner:
-		headgear = 10                # his helmet, balaclava, jaw guard and four-tube night sight, lit (soldier.gd _head, _runner_kit)
+		# his helmet, balaclava, jaw guard and night sight (soldier.gd _head, _runner_kit);
+		# or a hood with goggles up; or the helmet bare with goggles and a respirator
+		headgear = [10, 14, 15][kit3]
 	elif is_subop:
 		headgear = 11                # Daybreak's helmet, the line round it (soldier.gd _daybreak_head)
 	_headgear = headgear
@@ -879,7 +937,7 @@ func _build_visuals() -> void:
 		lk["beard"] = false
 		lk["goggles"] = false
 		lk["ears"] = false
-	if is_elite:
+	if is_elite and not is_brute:
 		lk["elite"] = true           # (the plate over his kit: soldier.gd _elite_plate)
 		lk["cap"] = 0                # (one cached head)
 		lk["beard"] = false
@@ -888,11 +946,21 @@ func _build_visuals() -> void:
 		lk["beard"] = false
 		lk["goggles"] = false
 		lk["ears"] = false
+	# which of his type's kits he wears (2026-12-08, asked for: "some model variants for
+	# the base soldiers, runners, and brutes"): a plain rifleman's pack, an
+	# assaulter's kit or a porter's rucksack (soldier.gd _rifle_kit, _rifle_kit_b);
+	# a brute's shell case or a drum on his back (_brute_drum). A runner's is his head.
+	if _kind == "rifle" and not is_elite and not is_subop:
+		lk["kit"] = kit4
+	if is_brute and not is_elite and kit3 == 2:
+		lk["kit"] = 2
 	if is_brute:
 		lk["cap"] = 0                # (his helm ignores these: one cached head, not four)
 		lk["beard"] = false
 		lk["goggles"] = false
 		lk["ears"] = false
+		if is_elite:
+			lk["elite"] = true       # (the first rank's plate on the brute's body: soldier.gd _brute_torso, _brute_arms)
 	if is_subop:
 		# Daybreak's armour, head to foot (soldier.gd _daybreak_body), round the
 		# line's carbine (_build_weapon: his kind is still "rifle")
@@ -955,15 +1023,24 @@ func _build_visuals() -> void:
 	if is_brute:
 		# iron over oxblood: blackened, oiled plate, a darker helm, brass at the edges
 		_plate_col = Color(0.13, 0.12, 0.115)
+		if is_elite:
+			# the elite brute: the first rank's plate (a shade off black, with a
+			# sheen), its helm blacker, steel for the brass, and the rank's
+			# marks in bone white (soldier.gd _brute_torso, _brute_arms, _brute_head)
+			_plate_col = Color(0.115, 0.12, 0.14)
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.4)
 		if infested:
 			_plate_col = _plate_col.lerp(Color(0.2, 0.05, 0.05), 0.3)
-		_plate_mat = _rig_mat("plate", _plate_col, 1.6, 0.55, 0.5, 0.9)
+		_plate_mat = _rig_mat("plate", _plate_col, 1.6, 0.55, 0.5, 0.9) if not is_elite else _rig_mat("plate", _plate_col, 1.7, 0.34, 0.7, 0.8)
 		mats["gear"] = _plate_mat
 		mats["helm"] = _rig_mat("plate", Color(0.10, 0.095, 0.09), 1.8, 0.5, 0.55, 0.8)
 		mats["metal"] = _rig_mat("gunmetal", Color(0.44, 0.35, 0.22), 6.0, 0.35, 0.9, 0.4)
-	if is_elite:
+		if is_elite:
+			mats["helm"] = _rig_mat("plate", Color(0.085, 0.09, 0.1), 1.8, 0.32, 0.7, 0.8)
+			mats["metal"] = _rig_mat("gunmetal", Color(0.3, 0.31, 0.34), 6.0, 0.36, 0.85, 0.4)
+			mats["mark"] = Build.mat({albedo_color = Color(0.84, 0.82, 0.76), roughness = 0.6})
+	if is_elite and not is_brute:
 		# black plate over black serge, the kit under it black too, and the first
 		# rank's mark in bone white: a double chevron on the breast, a stripe over
 		# the crown. The plate flashes, burns and greys with him (_tint).
@@ -1269,6 +1346,17 @@ func _build_weapon(b) -> void:
 			for z in [-1.08, -1.14]:
 				b.rbox("dark", Vector3(0.19, 0.035, 0.035), Vector3(0.0, 0.0, z), Vector3.ZERO, 6.0, G)
 			b.cyl("dark", 0.05, 0.05, 0.012, Vector3(0.0, 0.0, -1.19), Vector3(90, 0, 0), G, 12)
+			if is_elite:
+				# the elite brute's (EBRUTE_*): two more barrels clamped either side
+				# of the first, each with its own brake, and a second drum: three
+				# shells to a volley, and it reads as one across a street
+				for sx in [1.0, -1.0]:
+					b.cyl("gun", 0.05, 0.05, 0.6, Vector3(sx * 0.13, 0.0, -0.78), Vector3(90, 0, 0), G, 12)
+					b.cyl("gun", 0.058, 0.062, 0.12, Vector3(sx * 0.13, 0.0, -1.13), Vector3(90, 0, 0), G, 12)
+					b.cyl("dark", 0.034, 0.034, 0.012, Vector3(sx * 0.13, 0.0, -1.19), Vector3(90, 0, 0), G, 10)
+				for z in [-0.58, -0.98]:
+					b.rbox("metal", Vector3(0.4, 0.05, 0.05), Vector3(0.0, 0.0, z), Vector3.ZERO, 6.0, G)
+				b.cyl("gear", 0.12, 0.12, 0.1, Vector3(0.0, -0.2, -0.46), Vector3(0, 0, 90), G, 16)
 			# (his armour - pauldrons, cuirass, collar - is his body's: soldier.gd _brute_*)
 		"runner":
 			b.on(Soldier.GUN)
@@ -1888,7 +1976,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		return
 	var head := false
 	if is_head_point(point):
-		amount *= ELITE_HEADSHOT if is_elite else HEADSHOT
+		amount *= (EBRUTE_HEADSHOT if is_brute else ELITE_HEADSHOT) if is_elite else HEADSHOT
 		head = true
 		get_tree().call_group("game", "note_headshot")
 		if is_elite and _helm_cd <= 0.0:
@@ -1993,10 +2081,6 @@ func _die() -> void:
 		var hk := Healthkit.new()
 		get_tree().current_scene.add_child(hk)
 		hk.global_position = drop + Vector3(0.5, 0.1, 0.0)
-	if randf() < C4_DROP_CHANCE and not infested and not drowned:
-		var ck := C4Pickup.new()
-		get_tree().current_scene.add_child(ck)
-		ck.global_position = drop + Vector3(-0.5, 0.1, 0.0)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 1.0, 0.0), "hit", -1.0, 0.7)
 	_shape.disabled = true
 	if _hitbox != null:
@@ -2563,6 +2647,8 @@ func _animate_lod(delta: float) -> void:
 	# second tick); a warden's pose also moves his shield, so he keeps his rate
 	if not is_warden and not _in_view():
 		every = maxi(every, 2 if d2 < 576.0 else 8)
+	elif is_subop:
+		every = 1        # (a SubOperative in view: his somersaults and dashes are seen whole)
 	if every > 1 and (Engine.get_physics_frames() + _anim_phase) % every != 0:
 		return
 	_animate(_anim_acc)
@@ -2648,6 +2734,12 @@ func _springs(delta: float) -> void:
 		_kick += _kickv * h
 
 func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
+	if is_subop and (_so_dash_t > 0.0 or _so_air or (not is_on_floor() and absf(velocity.y) > 2.5)):
+		if _so_dash_t > 0.0:
+			_so_dash_pose(delta, lv)
+		else:
+			_so_air_pose(delta, lv)
+		return
 	var hs := Vector2(lv.x, lv.z).length()
 	var run := clampf((hs - 2.6) / 4.0, 0.0, 1.0)
 	_spr = lerpf(_spr, clampf((hs - 3.4) / 3.6, 0.0, 1.0), 1.0 - exp(-6.0 * delta))
@@ -2664,7 +2756,7 @@ func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
 	# flight, the heel whipping up under the backside and the knee driving
 	# through high before the leg reaches for the ground again.
 	var walk_f := maxf(hs, turn * 1.1) / ((1.1 if is_brute else 0.9) + 0.33 * hs)   # a brute plods: fewer, longer steps
-	var f := lerpf(walk_f, 1.45 + 0.1 * hs, _spr)
+	var f := lerpf(walk_f, (1.62 if is_subop else 1.45) + 0.1 * hs, _spr)   # (a SubOperative's legs turn over quicker)
 	_gait = fposmod(_gait + f * delta, 1.0)
 	var stride := maxf(hs, turn * 1.1) / maxf(f, 0.01)
 	var duty := lerpf(minf(lerpf(0.62, 0.38, run), (0.8 if is_brute else 0.7) / maxf(stride, 0.01)), minf(0.75 / maxf(stride, 0.01), 0.42), _spr)
@@ -2677,6 +2769,8 @@ func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
 	# where the feet stand: a brute wide, and squared up to fire wider still, the
 	# right foot well back and braced
 	var fx := lerpf(0.13, 0.17, squared) if is_brute else 0.11
+	var crouch := _so_crouch() / SUBOP_CROUCH if is_subop else 0.0
+	fx += 0.07 * crouch                 # (a SubOperative come down: his feet wide, one back)
 	var fz := Vector2(0.15, -0.13) if is_brute else Vector2(0.08, -0.1)
 	var sink := 0.0            # a brute settling onto the leg that just landed
 	var air := absf(velocity.y) > 2.5 or _so_air
@@ -2715,10 +2809,10 @@ func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
 		var o := lerpf(wo, so, _spr)
 		var h := lerpf(wh, sh, _spr)
 		var spot := Vector3(fx * s, Soldier.ANKLE, (fz.x if side == 0 else fz.y) * squared)
+		if crouch > 0.0:
+			spot.z += (-0.14 if side == _so_lead else 0.2) * crouch
 		var fpos := spot + _stride * (o * _gait_w) + Vector3(0.0, h * _gait_w, 0.0)
-		if _so_air:
-			fpos += Vector3(0.0, 0.36, -0.08 if side == 0 else 0.1)   # a SubOperative's leap: the knees tucked, the right one leading
-		elif air:
+		if air:
 			fpos += Vector3(0.0, 0.22, 0.04)
 		if down and not _planted[side] and _gait_w > 0.35 and not air:
 			_footstep(hs)
@@ -2730,6 +2824,8 @@ func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
 	var drop := 0.025 + 0.035 * _ready_amt * (1.0 - run) + 0.04 * run - 0.015 * _spr + _dip
 	if is_brute:
 		drop += 0.035 + 0.02 * _brace     # bent-kneed under the weight; sinking before the shot
+	if is_subop:
+		drop += 0.05 * _spr + _so_crouch()   # low in his run; sunk into a landing, or a plant
 	if _rush:
 		drop += 0.015                     # a little lower on his knees than a rifleman (he rocked on the balls of his feet until 2026-11-21: goofy)
 	var ph := 0.96 - drop + lerpf(0.0, -0.022, _spr) * cos(TAU * 2.0 * (_gait - duty * 0.5)) * _gait_w
@@ -2810,8 +2906,10 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		lean -= 0.24 * _cut_k()                        # and he drives down into the cut
 	if is_subop:
 		lean -= 0.3 * _thrust_k()                      # a SubOperative: in behind the bayonet
-		if _so_air:
-			lean -= 0.08                               # ...and over his knees in a leap
+		lean -= 0.18 * _spr + 0.42 * _so_crouch() / SUBOP_CROUCH   # ...low in his run, over his knees as he lands
+		lean -= 0.38 * _so_tuck()                      # ...curled into a somersault
+		if _so_dash_t > 0.0:
+			lean -= 0.16                               # ...and down into a dash
 	if is_brute:
 		# the Maul's weight hangs out in front: he sits back against it, and in
 		# the beat before a shell leans in over it and sinks (the tell: the
@@ -2866,11 +2964,14 @@ func _aim_body() -> Vector3:
 # Pose the skeleton: the chain from the pelvis up, the head onto the target, the
 # weapon, then the limbs solved to reach.
 func _pose(delta: float) -> void:
-	var gp := Transform3D(Basis.from_euler(_pel_rot), _pel)
+	_so_flip_f = _so_flip_xf() if _so_flip_t >= 0.0 else Transform3D.IDENTITY
+	var gp := _so_flip_f * Transform3D(Basis.from_euler(_pel_rot), _pel)
 	var gs := gp * Transform3D(Basis.from_euler(_spine_rot), Soldier.OFFSET[Soldier.SPINE])
 	var gc := gs * Transform3D(Basis.from_euler(_chest_rot), Soldier.OFFSET[Soldier.CHEST])
 	# the head finds the target, or looks about while he patrols
 	var aim := _aim_body()
+	if _so_flip_t >= 0.0:
+		aim = aim.lerp(_so_flip_f * Vector3(0.0, 1.35, -6.0), _so_flip_w())   # (over in a somersault, the gun and his eyes go with him)
 	var gn0 := gc * Transform3D(Basis.IDENTITY, Soldier.OFFSET[Soldier.NECK])
 	var ll := gn0.basis.inverse() * (aim - gn0.origin - gn0.basis.y * 0.15)
 	var want := Vector2(clampf(atan2(ll.y, maxf(Vector2(ll.x, ll.z).length(), 0.001)), -0.7, 0.6),
@@ -3186,10 +3287,10 @@ func _leg(side: int, gp: Transform3D) -> void:
 		var sq := _ready_amt * (1.0 - _gait_w)
 		pole = Vector3(0.3 * s, 0.0, -1.0)
 		yaw = -(0.22 + (0.3 * sq if side == 0 else 0.0)) * s
-	var ik := _two_bone(gp * (_off[th] as Vector3), _feet[side], Soldier.THIGH, Soldier.SHIN, pole, true)
+	var ik := _two_bone(gp * (_off[th] as Vector3), _so_flip_f * (_feet[side] as Vector3), Soldier.THIGH, Soldier.SHIN, _so_flip_f.basis * pole, true)
 	var tb: Basis = ik[0]
 	var sb: Basis = ik[1]
-	var fb := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _toe[side])
+	var fb := _so_flip_f.basis * Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, _toe[side])
 	_limb_q[6 + side * 3] = (gp.basis.inverse() * tb).get_rotation_quaternion()
 	_limb_q[6 + side * 3 + 1] = (tb.inverse() * sb).get_rotation_quaternion()
 	_limb_q[6 + side * 3 + 2] = (sb.inverse() * fb).get_rotation_quaternion()
@@ -3258,10 +3359,34 @@ func _react(amount: float, point: Vector3) -> void:
 		_fire_t = maxf(_fire_t, 0.55)
 		_settle_t = 0.0
 
+# Your melee landed on him and he lived (gun.gd melee_strike, 2026-12-08): driven
+# back a step along `dir`, rocked, and the shot he was laying spoiled. A brute
+# gives half as far; a SubOperative or an elite brute barely gives and is not
+# put off his stride; a drone or gargoyle is only shoved.
+func melee_knock(dir: Vector3) -> void:
+	if _dead:
+		return
+	var heavy := is_subop or (is_brute and is_elite)
+	var push := 1.2 if heavy else (2.6 if is_brute else 5.2)
+	velocity.x += dir.x * push
+	velocity.z += dir.z * push
+	if is_gargoyle or heavy:
+		return
+	_stagger_t = maxf(_stagger_t, 0.55)
+	_dipv += 1.4
+	if _windup_t > 0.0:
+		_windup_t = 0.0
+		_flash.visible = false
+		_flash.scale = Vector3.ONE
+	_fire_t = maxf(_fire_t, 0.6)
+	_settle_t = 0.0
+
 # What must land on him within a moment to stagger him.
 func _stagger_at() -> float:
 	if is_subop:
 		return SUBOP_DROWNED_STAGGER if drowned else SUBOP_STAGGER
+	if is_elite and is_brute:
+		return EBRUTE_STAGGER
 	return ELITE_STAGGER if is_elite else 45.0
 
 # --------------------------------------------------------------- dying ------
@@ -3410,8 +3535,21 @@ func _engage(delta: float) -> void:
 	# an elite's burst (and a SubOperative's): the rounds after the first, on
 	# their own clock. Lose sight of you, or be staggered, and the rest of it is
 	# not fired.
-	if (is_elite or is_subop) and _burst_left > 0:
+	if is_brute and _burst_left > 0:
+		# an elite brute's volley: the shells after the first, a barrel at a
+		# time, each laid on you as it goes. Lose sight of you, or be staggered,
+		# and the rest of it is not fired.
 		_burst_t -= delta
+		if _burst_t <= 0.0:
+			if _can_see and _stagger_t <= 0.0 and not _maul:
+				_burst_t = EBRUTE_VOLLEY_GAP
+				_brute_fire(EBRUTE_VOLLEY - _burst_left)
+				_burst_left -= 1
+			else:
+				_burst_left = 0
+	elif (is_elite or is_subop) and _burst_left > 0:
+		if _so_flip_t < 0.0:
+			_burst_t -= delta                          # (a SubOperative fires the rest once he is over)
 		if _burst_t <= 0.0:
 			if _can_see and _stagger_t <= 0.0 and _reload_t < 0.0 and _rounds > 0:
 				_burst_t = SUBOP_BURST_GAP if is_subop else ELITE_BURST_GAP
@@ -3599,8 +3737,12 @@ func _engage(delta: float) -> void:
 				_maul_swing()
 		elif is_brute:
 			if dist < BRUTE_FIRE_RANGE:
-				_fire_t = BRUTE_FIRE_CD * randf_range(0.85, 1.2) * _rof_mul()
+				_fire_t = (EBRUTE_FIRE_CD if is_elite else BRUTE_FIRE_CD) * randf_range(0.85, 1.2) * _rof_mul()
 				_brute_fire()
+				if is_elite:
+					# the first of the volley: the rest follow on the burst's clock (_engage)
+					_burst_left = EBRUTE_VOLLEY - 1
+					_burst_t = EBRUTE_VOLLEY_GAP
 		elif _rush:
 			if dist <= RUNNER_MELEE_RANGE * _scale:
 				_fire_t = RUNNER_MELEE_CD * _rof_mul()
@@ -3640,7 +3782,7 @@ func _face_fight(delta: float, at: Vector3) -> void:
 			var cap := WARDEN_TURN * (0.35 if _stun_t > 0.0 else 1.0)
 			rotation.y += clampf(err * 8.0, -cap, cap) * delta
 		else:
-			rotation.y = lerp_angle(rotation.y, desired, 1.0 - exp(-10.0 * delta))
+			rotation.y = lerp_angle(rotation.y, desired, 1.0 - exp(-(SUBOP_TURN if is_subop else 10.0) * delta))
 		_aim_twist = clampf(wrapf(aim_yaw - rotation.y, -PI, PI), -MAX_TWIST, MAX_TWIST)
 
 # ---- the SubOperative (is_subop: see SUBOP_*) ----
@@ -3656,6 +3798,11 @@ func _subop_engage(delta: float, ppos: Vector3, dist: float) -> void:
 	_so_pick_t -= delta
 	_repath_t -= delta
 	_path_age += delta
+	_so_crouch_t += delta
+	if _so_flip_t >= 0.0:
+		_so_flip_t += delta
+		if _so_flip_t >= _so_flip_len:
+			_so_flip_t = -1.0
 	# off the ground with nothing under him (a hop that came off a rail and on
 	# over the roof's edge): he turns in the air back to where he last stood
 	if is_on_floor():
@@ -3676,12 +3823,34 @@ func _subop_engage(delta: float, ppos: Vector3, dist: float) -> void:
 	if _so_air:
 		# a leap or a hop carries him; a second jump at the top of the first
 		_so_air_t += delta
+		if not is_on_floor():
+			_so_vy = velocity.y
 		if _so_second > 0.0 and velocity.y <= 0.6:
 			velocity.y = _so_second
 			_so_second = 0.0
 			_so_kick()
+			_so_flip_start(1.0)                        # (over in a somersault off it)
 		if (is_on_floor() and _so_air_t > 0.12) or _so_air_t > 3.0:
 			_so_land()
+	elif _so_dash_t > 0.0:
+		# a dash carries him, falling off, leaving afterimages; it ends short if the
+		# floor ahead does, or a blow staggers him, and he skids into a crouch
+		_so_dash_t -= delta
+		var u := 1.0 - clampf(_so_dash_t / SUBOP_DASH_T, 0.0, 1.0)
+		var v := SUBOP_DASH * (0.8 if drowned else 1.0) * (1.0 - 0.65 * u * u)
+		if _stagger_t > 0.0 or not _so_floor_at(global_position + _so_dash_dir * 1.8, Vector3.ZERO, 1.0):
+			_so_dash_t = 0.0
+		velocity.x = _so_dash_dir.x * v
+		velocity.z = _so_dash_dir.z * v
+		_so_ghost_t -= delta
+		if _so_ghost_t <= 0.0:
+			_so_ghost_t = SUBOP_GHOST_EVERY
+			_so_ghost()
+		if _so_dash_t <= 0.0:
+			velocity.x *= 0.3
+			velocity.z *= 0.3
+			_so_crouch_t = 0.0
+			_so_crouch_d = SUBOP_CROUCH * 0.55
 	elif _so_cut_t > 0.0:
 		# into the thrust: the step in behind it carries him, slowing
 		var d := 1.0 - exp(-4.0 * delta)
@@ -3737,10 +3906,11 @@ func _subop_engage(delta: float, ppos: Vector3, dist: float) -> void:
 		velocity.x = off.x * 7.0
 		velocity.z = off.z * 7.0
 	_so_cut_tick(delta, dist, ppos)
-	_face_fight(delta, ppos)
+	if _so_flip_t < 0.0:
+		_face_fight(delta, ppos)                       # (over in a somersault, he turns with it, not onto you)
 	# the tell, then the burst (its later rounds: _engage); fired on the move,
-	# in the air, never in the thrust
-	if _windup_t > 0.0:
+	# in the air, never in the thrust or upside down
+	if _windup_t > 0.0 and _so_flip_t < 0.0:
 		_windup_t -= delta
 		_charge_glow(1.0 - clampf(_windup_t / SUBOP_WINDUP, 0.0, 1.0))
 		if _windup_t <= 0.0:
@@ -3751,7 +3921,7 @@ func _subop_engage(delta: float, ppos: Vector3, dist: float) -> void:
 				_flash.scale = Vector3.ONE
 	_fire_t -= delta
 	if _fire_t <= 0.0 and _can_see and dist < FIRE_RANGE and _windup_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0 \
-			and _burst_left <= 0 and _so_cut_t <= 0.0:
+			and _burst_left <= 0 and _so_cut_t <= 0.0 and _so_flip_t < 0.0:
 		_windup_t = SUBOP_WINDUP
 		_fire_t = (SUBOP_FIRE_INTERVAL + SUBOP_WINDUP) * randf_range(0.88, 1.15) * _rof_mul()
 
@@ -3760,14 +3930,14 @@ func _subop_engage(delta: float, ppos: Vector3, dist: float) -> void:
 # line, giving ground if you come on and pressing in if you fall back.
 func _so_move(delta: float, ppos: Vector3, dist: float) -> void:
 	var spd := (SUBOP_DROWNED_SPEED if drowned else SUBOP_SPEED) * _spd_var
-	var acc := 1.0 - exp(-10.0 * delta)
+	var acc := 1.0 - exp(-14.0 * delta)               # (quick off the mark and quick to stop: 10 until 2026-12-07)
 	if not _so_goal.is_finite():
 		_decel(delta)                                  # (no place yet: he stops where he is)
 		return
 	var to := _so_goal - global_position
 	var flat := Vector2(to.x, to.z).length()
 	if flat > 1.6 or absf(to.y) > 1.5:                 # (a place on the deck over his head is not reached)
-		if is_on_floor() and _jump_cd <= 0.0 and _stagger_t <= 0.0 and (to.y > 1.3 or (flat > 5.0 and randf() < 0.6 * delta)):
+		if is_on_floor() and _jump_cd <= 0.0 and _stagger_t <= 0.0 and (to.y > 1.3 or (flat > 5.0 and randf() < 0.9 * delta)):
 			if _so_leap_to(_so_goal):
 				return
 		if _repath_t <= 0.0:
@@ -3816,12 +3986,10 @@ func _so_move(delta: float, ppos: Vector3, dist: float) -> void:
 		else:
 			_decel(delta)
 		return
-	# there: never still, across your line, in and out with you
-	_strafe_t -= delta
-	if _strafe_t <= 0.0:
-		_strafe_t = randf_range(0.7, 1.6)
-		if randf() < 0.7:
-			_strafe_dir = -_strafe_dir
+	# there: never still for long, and never a jog from side to side (until
+	# 2026-12-07, at half his pace): a burst across your line, now and then a
+	# dash, then planted, aiming; giving ground if you come on and pressing in if
+	# you fall back
 	var tp := ppos - global_position
 	tp.y = 0.0
 	if tp.length() < 0.1:
@@ -3832,15 +4000,33 @@ func _so_move(delta: float, ppos: Vector3, dist: float) -> void:
 		radial = 1.0
 	elif dist < SUBOP_CLOSE + 3.0:
 		radial = -1.0
+	if _so_rush_t <= 0.0:
+		_so_plant_t -= delta
+		if _so_plant_t > 0.0:
+			var b := 1.0 - exp(-12.0 * delta)          # planted: his feet stop him, a short skid
+			velocity.x = lerpf(velocity.x, 0.0, b)
+			velocity.z = lerpf(velocity.z, 0.0, b)
+			return
+		_so_plant_t = randf_range(SUBOP_PLANT.x, SUBOP_PLANT.y)
+		if randf() < 0.7:
+			_strafe_dir = -_strafe_dir
+		var go := (Vector3(-tp.z, 0.0, tp.x) * _strafe_dir * 0.85 + tp * radial).normalized()
+		if randf() < SUBOP_DASH_ODDS * 0.5 and _so_dash(go):
+			return
+		_so_rush_t = randf_range(SUBOP_RUSH.x, SUBOP_RUSH.y)
+	_so_rush_t -= delta
 	var side := Vector3(-tp.z, 0.0, tp.x) * _strafe_dir
 	var wish := (side * 0.85 + tp * radial).normalized()
-	if not _so_floor_at(global_position + wish * 1.4, Vector3.ZERO, 1.0):       # (no step toward a drop: _ground_ahead allows 2.2 m)
+	if not _so_floor_at(global_position + wish * 1.8, Vector3.ZERO, 1.0):       # (no step toward a drop: _ground_ahead allows 2.2 m)
 		_strafe_dir = -_strafe_dir
 		wish = (-side * 0.85 + tp * radial).normalized()
-		if not _so_floor_at(global_position + wish * 1.4, Vector3.ZERO, 1.0):
+		if not _so_floor_at(global_position + wish * 1.8, Vector3.ZERO, 1.0):
 			wish = Vector3.ZERO
-	velocity.x = lerpf(velocity.x, wish.x * spd * 0.55, acc)
-	velocity.z = lerpf(velocity.z, wish.z * spd * 0.55, acc)
+	velocity.x = lerpf(velocity.x, wish.x * spd, acc)
+	velocity.z = lerpf(velocity.z, wish.z * spd, acc)
+	if _so_rush_t <= 0.0:
+		_so_crouch_t = 0.0                             # and he plants, sinking into it
+		_so_crouch_d = SUBOP_CROUCH * 0.4
 
 # Where to fight from: places on the navmesh about SUBOP_IDEAL off you, on his
 # side of you and round to your flanks, some looked for a storey or two up (the
@@ -4045,7 +4231,10 @@ func _so_leap_to(goal: Vector3) -> bool:
 		return false                                   # (nor from beside one, nor to beside one)
 	velocity = Vector3(d.x / span * across, SUBOP_JUMP, d.z / span * across)
 	_so_second = j2
+	_so_land_y = goal.y
 	_so_launch(1.2)
+	if j2 <= 0.0:
+		_so_flip_start(SUBOP_FLIP_ODDS.x)              # (with a second jump, it is off that: _subop_engage)
 	return true
 
 # Back off you through the air: straight away, or as near it as there is floor
@@ -4069,7 +4258,10 @@ func _so_leap_off(ppos: Vector3) -> bool:
 			var on := global_position + dir * SUBOP_BACK * (t + 0.45)
 			if randf() < 0.6 and _so_floor_at(on, dir * 2.0, 1.5) and _so_clear(land + chest, on + chest):
 				_so_second = SUBOP_JUMP * 0.7          # (and on again from the top of it)
+			_so_land_y = global_position.y
 			_so_launch(0.35)
+			if _so_second <= 0.0:
+				_so_flip_start(SUBOP_FLIP_ODDS.y)      # (back over, as a rule: he leaps away from you facing you)
 			return true
 	_jump_cd = 0.4                                     # (boxed in: he looks again in a moment)
 	return false
@@ -4081,6 +4273,9 @@ func _so_hop(ppos: Vector3) -> bool:
 	tp.y = 0.0
 	tp = tp.normalized()
 	var side := Vector3(-tp.z, 0.0, tp.x) * (1.0 if randf() < 0.5 else -1.0)
+	if randf() < SUBOP_DASH_ODDS and (_so_dash(side) or _so_dash(-side)):
+		_so_hop_cd = randf_range(SUBOP_HOP_CD.x, SUBOP_HOP_CD.y) * (1.3 if drowned else 1.0)
+		return true                                    # (or out of them along the floor, a blur)
 	var t := 2.0 * SUBOP_HOP_UP / GRAVITY
 	var chest := Vector3(0.0, 1.2 * _scale, 0.0)
 	var knee := Vector3(0.0, 0.55 * _scale, 0.0)
@@ -4093,7 +4288,10 @@ func _so_hop(ppos: Vector3) -> bool:
 			_so_second = 0.0
 			if randf() < 0.4 and _so_floor_at(global_position + s * SUBOP_HOP * (t + 0.4), s * 2.0, 1.5):
 				_so_second = SUBOP_JUMP * 0.7
+			_so_land_y = global_position.y
 			_so_launch(0.6)
+			if _so_second <= 0.0:
+				_so_flip_start(SUBOP_FLIP_ODDS.z)      # (a cartwheel through the air, going aside)
 			return true
 	return false
 
@@ -4101,7 +4299,16 @@ func _so_hop(ppos: Vector3) -> bool:
 func _so_launch(cd: float) -> void:
 	_so_air = true
 	_so_air_t = 0.0
+	_so_vy = velocity.y
 	_jump_cd = cd
+	_so_flip_t = -1.0
+	_so_dash_t = 0.0
+	# the leg that leads: the one on the side he is going, or turn about
+	var lf := global_transform.basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+	if absf(lf.x) > absf(lf.z) * 0.8:
+		_so_lead = 0 if lf.x > 0.0 else 1
+	else:
+		_so_lead = 1 - _so_lead
 	_so_kick()
 
 func _so_kick() -> void:
@@ -4110,12 +4317,168 @@ func _so_kick() -> void:
 func _so_land() -> void:
 	_so_air = false
 	_so_second = 0.0
-	_dipv += 1.4                                       # the knees take it...
+	_so_flip_t = -1.0
+	_so_crouch_t = 0.0                                 # the knees take it, deeper the harder he came down...
+	_so_crouch_d = SUBOP_CROUCH * clampf(-_so_vy / 11.0, 0.55, 1.0)
 	velocity.x *= 0.3                                  # ...and his feet stop him (carried on, he slid off the roof he leapt to)
 	velocity.z *= 0.3
 	_path_age = 9.0                                    # and a new road from where he came down (on the old one's next
 	_repath_t = 0.0                                    # corner, a stair under a gallery's edge, he walked off the gallery)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 0.2, 0.0), "so_land", -3.0, randf_range(0.9, 1.05) * (0.86 if drowned else 1.0))
+
+# Into a somersault, if he has the air for one (`odds`, a drowned one's 0.6 of
+# them): about the level axis across his flight, so front over going forward,
+# back over going backward and a cartwheel going aside; over within
+# SUBOP_FLIP_T and done a beat before he lands, or not begun.
+func _so_flip_start(odds: float) -> void:
+	if randf() >= odds * (0.6 if drowned else 1.0):
+		return
+	var hv := Vector3(velocity.x, 0.0, velocity.z)
+	if hv.length() < 1.5:
+		return
+	var h := maxf(global_position.y - _so_land_y, 0.0)
+	var vy := velocity.y
+	var t_land := (vy + sqrt(maxf(vy * vy + 2.0 * GRAVITY * h, 0.0))) / GRAVITY
+	var span := minf(SUBOP_FLIP_T, t_land - 0.1)
+	if span < SUBOP_FLIP_MIN:
+		return
+	_so_flip_axis = Vector3.UP.cross(hv.normalized())
+	_so_flip_len = span
+	_so_flip_t = 0.0
+
+func _so_flip_u() -> float:
+	return clampf(_so_flip_t / maxf(_so_flip_len, 0.01), 0.0, 1.0)
+
+# The somersault as posed this frame, in his rig's space: a whole turn about his
+# middle, quick through the middle of it and easing at each end (as a body
+# tucks and opens).
+func _so_flip_xf() -> Transform3D:
+	var ax := global_transform.basis.inverse() * _so_flip_axis
+	if ax.length() < 0.5:
+		return Transform3D.IDENTITY
+	var u := _so_flip_u()
+	var b := Basis(ax.normalized(), TAU * (u - sin(TAU * u) / TAU))
+	var pivot := Vector3(0.0, 0.95, 0.0)
+	return Transform3D(b, pivot - b * pivot)
+
+# How tucked he is (knees to his chest), and how far his gun and eyes have left
+# you for the turn.
+func _so_tuck() -> float:
+	if _so_flip_t < 0.0:
+		return 0.0
+	var u := _so_flip_u()
+	return smoothstep(0.0, 0.22, u) * (1.0 - smoothstep(0.72, 1.0, u))
+
+func _so_flip_w() -> float:
+	if _so_flip_t < 0.0:
+		return 0.0
+	var u := _so_flip_u()
+	return smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.84, 1.0, u))
+
+# How far his hips are sunk, landed or planted: down in a blink, up over
+# SUBOP_LAND_T.
+func _so_crouch() -> float:
+	if _so_crouch_t >= SUBOP_LAND_T:
+		return 0.0
+	var u := _so_crouch_t / SUBOP_LAND_T
+	return _so_crouch_d * smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.3, 1.0, u))
+
+# A dash along the floor (2026-12-07): SUBOP_DASH falling off over SUBOP_DASH_T,
+# low, leaving afterimages; only where there is floor the garrison walks all
+# the way, firm at its end, and nothing in the way at his knee or chest.
+func _so_dash(dir: Vector3) -> bool:
+	dir.y = 0.0
+	if dir.length() < 0.1 or not is_on_floor() or _stagger_t > 0.0:
+		return false
+	dir = dir.normalized()
+	var reach := SUBOP_DASH * SUBOP_DASH_T * 0.8 * (0.8 if drowned else 1.0)
+	var land := global_position + dir * reach
+	var chest := Vector3(0.0, 1.2 * _scale, 0.0)
+	var knee := Vector3(0.0, 0.55 * _scale, 0.0)
+	if not _so_clear(global_position + chest, land + chest) or not _so_clear(global_position + knee, land + knee):
+		return false
+	for f: float in [0.35, 0.7]:
+		if not _so_floor_at(global_position + dir * (reach * f), Vector3.ZERO, 1.0):
+			return false
+	if not _so_floor_at(land, dir * 1.5, 1.0) or not _so_firm(land):
+		return false
+	_so_dash_t = SUBOP_DASH_T
+	_so_dash_dir = dir
+	_so_ghost_t = 0.0
+	_jump_cd = maxf(_jump_cd, 0.35)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 1.0, 0.0), "so_dash", -2.0, randf_range(0.94, 1.06) * (0.86 if drowned else 1.0))
+	return true
+
+# An afterimage: his body as it is this moment, left behind in his visor's light
+# and fading (a copy of his skeleton and its skin, posed as he is, every surface
+# one cold glow).
+func _so_ghost() -> void:
+	if _sk == null or not _in_view():
+		return
+	var g := _sk.duplicate(0) as Skeleton3D
+	get_tree().current_scene.add_child(g)
+	g.global_transform = _sk.global_transform
+	for i in _sk.get_bone_count():
+		g.set_bone_pose_position(i, _sk.get_bone_pose_position(i))
+		g.set_bone_pose_rotation(i, _sk.get_bone_pose_rotation(i))
+	var col := SUBOP_DROWNED_VISOR if drowned else SUBOP_VISOR
+	var m: StandardMaterial3D = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD,
+		albedo_color = Color(col.r * 0.55, col.g * 0.6, col.b * 0.75, 0.3),
+		no_depth_test = false,
+	})
+	for c in g.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).material_override = m
+			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var tw := g.create_tween()
+	tw.tween_property(m, "albedo_color:a", 0.0, SUBOP_GHOST_LIFE).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(g.queue_free)
+
+# Off the ground (2026-12-07: his legs ran on in the air, a bicycle kick): rising,
+# a split leap, the leading knee driven up and the other leg stretched out behind
+# along his flight; falling, both legs reaching down for the floor; in a
+# somersault, tucked. Eased in from his stride, so the one flows into the other.
+func _so_air_pose(delta: float, lv: Vector3) -> void:
+	var hv := Vector3(lv.x, 0.0, lv.z)
+	var f := hv.normalized() if hv.length() > 0.8 else Vector3(0.0, 0.0, -1.0)
+	var up := smoothstep(-0.45, 0.35, clampf(velocity.y / SUBOP_JUMP, -1.0, 1.0))   # 1 rising, 0 coming down
+	var tk := _so_tuck()
+	var k := 1.0 - exp(-16.0 * delta)
+	for side in 2:
+		var s := 1.0 if side == 0 else -1.0
+		var lead := side == _so_lead
+		var base := Vector3(0.11 * s, Soldier.ANKLE, 0.0)
+		var rise_at := base + (f * 0.3 + Vector3(0.0, 0.42, 0.0) if lead else -f * 0.52 + Vector3(0.0, 0.3, 0.0))
+		var fall_at := base + (f * 0.16 + Vector3(0.0, 0.3, 0.0) if lead else -f * 0.06 + Vector3(0.0, 0.4, 0.0))   # (knees bent, ready to take it)
+		var at := fall_at.lerp(rise_at, up).lerp(Vector3(0.1 * s, 0.62, -0.1), tk)
+		_feet[side] = (_feet[side] as Vector3).lerp(at, k)
+		_toe[side] = lerpf(_toe[side], lerpf(lerpf(-0.35, -0.2 if lead else -1.05, up), -0.7, tk), k)
+		_planted[side] = false
+	_gait_w = lerpf(_gait_w, 0.0, k)
+	_spr = lerpf(_spr, 0.0, 1.0 - exp(-4.0 * delta))
+	_pel = _pel.lerp(Vector3(0.0, 0.95 - 0.05 * tk, 0.0), k)
+	# the hips pitched into his flight, banked into a flight aside
+	_pel_rot = _pel_rot.lerp(Vector3(0.16 * f.z * up, 0.0, -0.14 * f.x * up), k)
+
+# In a dash: low and wide, skating, the foot toward it out ahead and the other
+# trailing, the hips dropped and banked into it.
+func _so_dash_pose(delta: float, lv: Vector3) -> void:
+	var hv := Vector3(lv.x, 0.0, lv.z)
+	var f := hv.normalized() if hv.length() > 0.5 else Vector3(0.0, 0.0, -1.0)
+	var k := 1.0 - exp(-24.0 * delta)
+	for side in 2:
+		var s := 1.0 if side == 0 else -1.0
+		var lead := s * f.x > 0.0 if absf(f.x) > 0.3 else side == _so_lead
+		var at := Vector3(0.17 * s, Soldier.ANKLE, 0.0) + f * (0.34 if lead else -0.32)
+		_feet[side] = (_feet[side] as Vector3).lerp(at, k)
+		_toe[side] = lerpf(_toe[side], 0.0 if lead else -0.45, k)
+		_planted[side] = false
+	_gait_w = lerpf(_gait_w, 0.0, k)
+	_pel = _pel.lerp(Vector3(0.0, 0.66, 0.0), k)
+	_pel_rot = _pel_rot.lerp(Vector3(0.18 * f.z, 0.0, -0.2 * f.x), k)
 
 # The bayonet: within its reach and on his feet he drives it into you, a step
 # in behind it, the blow landing SUBOP_CUT_LAND in; then he leaps clear.
@@ -4131,7 +4494,7 @@ func _so_cut_tick(delta: float, dist: float, ppos: Vector3) -> void:
 			_jump_cd = 0.0                             # (and clear of you, next)
 		return
 	# (only when he can't leap clear of you this moment: the gun is what he wants)
-	if _so_cut_cd > 0.0 or dist > SUBOP_CUT_RANGE or _so_air or _stagger_t > 0.0 or not is_on_floor() or _jump_cd <= 0.0:
+	if _so_cut_cd > 0.0 or dist > SUBOP_CUT_RANGE or _so_air or _so_dash_t > 0.0 or _stagger_t > 0.0 or not is_on_floor() or _jump_cd <= 0.0:
 		return
 	_so_cut_t = SUBOP_CUT_TIME
 	_so_cut_hit = false
@@ -4331,15 +4694,23 @@ func _maul_k() -> float:
 		return lerpf(1.0, -1.0, smoothstep(0.42, 0.55, u))
 	return -1.0 + smoothstep(0.6, 1.0, u)
 
-func _brute_fire() -> void:
+# A shell out of the Maul (`i`: which of an elite brute's volley, out of which
+# of its three barrels).
+func _brute_fire(i := 0) -> void:
 	if _player == null:
 		return
 	_pose_now()
 	var from := _muzzle.global_position
-	var aim := _shot_dir(from, BRUTE_SHELL_SPEED, 0.012, 0.035)
+	var speed := BRUTE_SHELL_SPEED
+	var dmg := BRUTE_SHELL_DAMAGE
+	if is_elite:
+		from = _muzzle.global_transform * Vector3(float(EBRUTE_BARRELS[i % EBRUTE_VOLLEY]), 0.0, 0.0)
+		speed = EBRUTE_SHELL_SPEED
+		dmg = EBRUTE_SHELL_DAMAGE
+	var aim := _shot_dir(from, speed, 0.012, 0.035)
 	var shell := Projectile.new()
 	get_tree().current_scene.add_child(shell)
-	shell.setup(from, aim, self, BRUTE_SHELL_DAMAGE, BRUTE_SHELL_SPEED,
+	shell.setup(from, aim, self, dmg, speed,
 		PackedStringArray(["player"]), Color(1.0, 0.35, 0.18))
 	shell.scale = Vector3.ONE * 2.2
 	_gun_recoil = 0.5      # the muzzle kicks up and the breech drives back into his hip (_brute_hold)
@@ -5164,3 +5535,7 @@ class Hitbox extends StaticBody3D:
 	func melee_struck() -> void:
 		if body != null and is_instance_valid(body) and body.has_method("melee_struck"):
 			body.melee_struck()
+
+	func melee_knock(dir: Vector3) -> void:
+		if body != null and is_instance_valid(body) and body.has_method("melee_knock"):
+			body.melee_knock(dir)

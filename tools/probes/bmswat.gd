@@ -5,7 +5,11 @@ extends SceneTree
 #  flurry: swing once he is on you, flurrying: it lands, he is stunned, the blow is a swat's
 #  timed:  swing as he comes, timed to land as he arrives (his charge is 49.5 m/s)
 #  calm:   he stands waiting 2 m in front of you and you hit him: no stun, the
-#          flurry at once (since 2026-11-17)
+#          flurry at once (since 2026-11-17). (Set 2 m off you he is inside his
+#          trigger range and charges: this case no longer sets up.)
+#  pb:     his point-blank answer started outright (badman.gd _point_blank): its
+#          three strikes land, and no taunt comes with them (tagyou.gd)
+# Each prints how many taunts came (tagyou.gd: a rush's first strike only).
 var _t0 := 0
 var _m: Node
 var _b: Node3D
@@ -15,6 +19,7 @@ var _mode := ""
 var _hp0 := 0.0
 var _swung := false
 var _log := []
+var _tags := 0      # his taunts put up (tagyou.gd: on a rush's first strike, never a stopped one or the point-blank answer)
 func _init() -> void:
 	_mode = OS.get_environment("MODE")
 	var ms: Script = load("res://scripts/main.gd")
@@ -22,6 +27,9 @@ func _init() -> void:
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()
+	node_added.connect(func(n: Node) -> void:
+		if n.get_script() != null and (n.get_script() as Script).resource_path.ends_with("tagyou.gd"):
+			_tags += 1)
 func _act(a: String, down: bool) -> void:
 	var e := InputEventAction.new()
 	e.action = a
@@ -46,7 +54,12 @@ func _process(_d: float) -> bool:
 					if n != _b:
 						(n as Node).queue_free()
 				p.set_process_input(false)
-				if _mode == "calm":
+				if _mode == "pb":
+					var f0 := -p.global_basis.z
+					f0.y = 0.0
+					_b.global_position = p.global_position + f0.normalized() * 2.0
+					_b.call("_point_blank")
+				elif _mode == "calm":
 					var f := -p.global_basis.z
 					f.y = 0.0
 					_b.global_position = p.global_position + f.normalized() * 2.0
@@ -73,8 +86,11 @@ func _process(_d: float) -> bool:
 				_act("melee", true)
 				_act("melee", false)
 				_mark = t
+			if _mode == "pb" and t - _mark > 1.5:
+				print("SWAT pb: now %s; flurry strikes landed %d; taunts %d" % [str(_b.get("_state")), int(_b.get("_hit_n")), _tags])
+				quit()
 			if _swung and t - _mark > 0.6:
-				print("SWAT %s: %s -> now %s; he lost %.0f (a plain melee is 70, a swat 210); flurry strikes landed %d" % [_mode, str(_log), str(_b.get("_state")), _hp0 - float(_b.get("_hp")), int(_b.get("_hit_n"))])
+				print("SWAT %s: %s -> now %s; he lost %.0f (a plain melee is 70, a swat 210); flurry strikes landed %d; taunts %d" % [_mode, str(_log), str(_b.get("_state")), _hp0 - float(_b.get("_hp")), int(_b.get("_hit_n")), _tags])
 				quit()
 			elif t - _mark > 8.0:
 				print("SWAT %s: never swung (state %s, %.1f m)" % [_mode, st, dist]); quit()

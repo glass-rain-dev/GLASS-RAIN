@@ -9,7 +9,7 @@ extends SceneTree
 # no_ssr, ssao_high_half, fog_128, fog_64, msaa_off, fsr2, fsr2_70, shadow4k,
 # omni_dp, omni_off, voxelgi. To measure the full set the lean one came from:
 # BOTS=1 keeps the garrison (STG its stage, default 0), to weigh the soldiers.
-# HF_CASC=4 HF_SSIL=1 HF_SSR=1. SHOT=1 saves the frame to out/gpucost_L<LVL>_h<HIFI>_<CASE>.png.
+# HF_CASC=4 HF_SSIL=1 HF_SSR=1. TORCH=1 with your flashlight on. SHOT=1 saves the frame to out/gpucost_L<LVL>_h<HIFI>_<CASE>.png.
 var _t0 := 0
 var _m: Node
 var _phase := 0
@@ -27,6 +27,7 @@ func _init() -> void:
 	ms.set("_level", int(_env("LVL", "5")))
 	ms.set("_stage", int(_env("STG", "0")))
 	ms.set("_dbg_boss", "none")
+	ms.set("_torch_lit", OS.get_environment("TORCH") == "1")   # (TORCH=1: the flashlight on)
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()

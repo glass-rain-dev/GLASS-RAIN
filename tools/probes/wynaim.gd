@@ -9,6 +9,9 @@ extends SceneTree
 #   juke    sprint sideways from his tell, then back the other way once his
 #           lunge is inside JUKE m (default 8): the dodge he is built to allow
 #   late    stand until his lunge is inside JUKE m, then sprint sideways
+#   flee    sprint straight away from him from his first tell, and keep going
+#   hop     as juke, and jump each cut as it comes down (his side cuts are
+#           level sweeps: a jump clears them; the overhead and leaping cuts not)
 # The adds are taken away as they come, so every hit is his; you cannot die and
 # do not shoot him; HOT=1 stims him (his second phase). N trials (default 10).
 # Per trial: how the lunge ended (into the cuts, ran past, into a wall), how
@@ -38,6 +41,7 @@ var _hit_prev := false
 var _cut_open := 0.0
 var _last := ""
 var _tot := {}
+var _jump_hold := 0.0
 var _ready_t := 0.0
 
 func _init() -> void:
@@ -204,7 +208,22 @@ func _process(d: float) -> bool:
 			if st == "rush" and dist < _juke:
 				_flipped = true
 			go = _flipped
+		"hop":
+			go = st == "wind" or st == "rush" or _rush_t >= 0.0
+			if st == "rush" and dist < _juke:
+				_flipped = true
+			if _flipped:
+				dir = -side
+			if st == "swing" and not bool(_w.get("_swing_hit")):
+				var due := float(_w.call("_raise_time")) + 0.09 - float(_w.get("_swing_t"))
+				_jump_hold = 0.1 if due < 0.3 else _jump_hold
+		"flee":
+			go = st == "wind" or st == "rush" or _rush_t >= 0.0
+			dir = away
 	var want := _steer(dir, true) if go else {}
+	_jump_hold -= d
+	if _jump_hold > 0.0:
+		want["jump"] = true
 	for a in ["move_fwd", "move_back", "move_left", "move_right", "sprint", "jump"]:
 		_hold(a, bool(want.get(a, false)))
 	return false

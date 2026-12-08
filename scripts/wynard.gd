@@ -4,41 +4,53 @@ extends CharacterBody3D
 # rig plumbed into his spine, and a thermal greatsword whose edge runs hot. He
 # fights like a Souls boss: every state is a stance you can read from across
 # the arena, every attack is paid for with a tell before it and a window after
-# it, and nothing he does is fast except the moment the blade comes down.
+# it. Since 2026-12-07 (asked for: he was the easiest boss, "designed to be
+# telegraphed and evadeable") the tells are short, he pursues, he blocks
+# whenever he is not attacking (not always), and he fights in the air as well,
+# as befits a weapon to rival Daybreak. What each attack still leaves you: jump
+# his side cuts, change direction under a leaping one, flank the ward.
 #
 # The visor and the blade's edge say what he is doing:
 #
 #   KNEEL    on one knee, blade planted, head bowed. He gets up when you come
 #            close, when you shoot him, or when you keep him waiting.
-#   STALK    dull ember. A heavy walk at you (round walls, not into them), the
-#            blade dragging and sparking behind him. Shoot him from range and
-#            he stops and raises his guard.
+#   STALK    dull ember. A fighter's advance at you (round walls, not into
+#            them), the blade dragging and sparking behind him. Shoot him, or
+#            give him a moment, and the ward comes up (most times).
 #   GUARD    COLD BLUE. His left gauntlet throws a ward up in front of him and
-#            anything you put into it comes straight back, faster. He turns
-#            slowly: the flanks are the answer, but not for long (SPIN).
+#            anything you put into it comes straight back, faster. He keeps
+#            coming behind it, and attacks out of it a beat after it goes up
+#            if you are in reach. He turns slowly: the flanks are the answer,
+#            but not for long (SPIN).
 #   WIND     the edge climbing to white heat, the blade drawn back over his
 #            shoulder with a rising whine. This is your warning.
 #   RUSH     white-hot. A straight lunge that steers only a little once it is
 #            close, with a slab of black steel slamming up behind you. Sidestep
-#            late and he overshoots; overshoot him into a wall (his own slab
-#            counts) and he STAGGERS.
-#   SWING    white-hot. Two cuts (three once he is stimmed, the last a heavier
-#            overhead), each a slow raise, an instant slam, a heavy follow-through.
+#            late and he overshoots, and as often as not turns on you with a
+#            leaping cut; overshoot him into a wall (his own slab counts) and he
+#            STAGGERS, unless he plants a foot on it and springs off at you.
+#   SWING    white-hot. Two or three cuts (three or four stimmed, the last a
+#            heavier overhead), each a quick raise with a step in, an instant
+#            slam, a follow-through. The side cuts are level: jump them. Within
+#            reach he cuts at once, no lunge. Back off out of reach and the next
+#            cut comes through the air (the leaping cut, BOUND).
+#   SKYWARD  jump near him and he springs up and cuts you out of the air, down.
 #   SPIN     stay behind him and he plants, coils, and cuts a full circle. The
 #            coil is the tell: get out of reach.
 #   CLEAVE   keep away from him and he raises the blade straight up and drives
 #            it into the floor: a fissure of fire runs along the ground at you.
 #            Jump it, or step off its line.
-#   LEAP     (stimmed) he crouches and jumps to where you are going; a ring on
-#            the floor marks where he comes down.
-#   RECOVER  OPEN. After a combo, a whiffed lunge, a cleave or a landing: the
+#   LEAP     he crouches and jumps to where you are going, or up onto a ledge
+#            you stand on, somersaulting over the top; a ring on the floor marks
+#            where he comes down, blade first.
+#   RECOVER  OPEN. After a combo, a whiffed lunge, a cleave or a leap: the
 #            blade planted, the vents on his chest rig and his back thrown open
 #            on red-hot heat sinks, steaming. He cannot turn and takes more than
 #            double. The opening the fight is built around.
 #   STAGGER  OPEN, and for longer: he ran into a wall.
 #   RALLY    at half health he plants the blade, drives a stim into his neck and
 #            roars: a blast that throws you back, his veins lit, the edge on fire
-#            for good. Faster, longer combos, the leap, three fissures at once.
+#            for good. Faster, longer combos, more leaps, three fissures at once.
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Main = preload("res://scripts/main.gd")
@@ -67,60 +79,90 @@ const SHOULDER := Vector3(0.29, 0.66, 0.02)    # off the pelvis; x mirrored for 
 const GRIP2 := 0.16            # the off hand, this far down the grip from the lead hand
 
 # ---- timing: slow in, fast out, long after ----
-const STALK_SPEED := 2.6       # a heavy, deliberate walk (2.3 until 2026-11-14). Never a strafe, never a backpedal.
-const GUARD_MIN := 1.6
-const GUARD_MAX := 2.6
-const ENGAGE := 20.0           # inside this (and in sight) he winds up: the lunge covers ~22 m
-const PRESSURE_GUARD := 140.0  # damage taken mid-stalk before he stops and raises his guard
-const WIND_TIME := 0.9         # the tell: long, loud, unmissable
-const RUSH_SPEED := 21.5       # (19 until 2026-11-14, when he was made faster and surer)
-const RUSH_TURN_FAR := 4.2     # rad/s: on the way in he follows you...
-const RUSH_COMMIT := 7.0       # ...until he is this close, when the line is set...
-const RUSH_TURN := 0.6         # ...and bends only a little. Dodge inside this, not before.
-const RUSH_MAX := 1.25         # (about the run it was: he covers it faster)
-const LEAD_MAX := 0.8          # seconds ahead he aims: steady movement gets read, a juke does not
+const STALK_SPEED := 4.4       # a fighter's advance (2.6 until 2026-12-07; 2.3 until 2026-11-14). Never a strafe, never a backpedal.
+const GUARD_SPEED := 3.2       # the guarded advance: the ward up and still coming
+const GUARD_MIN := 1.0         # how long the ward stays up with nothing in reach...
+const GUARD_MAX := 2.8
+const GUARD_BEAT := Vector2(0.35, 0.9)   # ...and how soon he attacks out of it when there is
+const GUARD_ODDS := 0.75       # walking open a while, the ward comes back up this often (not always)...
+const OPEN_MIN := 0.6          # ...after this long open
+const OPEN_MAX := 1.6
+const GUARD_AFTER := 0.7       # back on his feet after an attack or an opening, the ward first this often
+const ENGAGE := 20.0           # inside this (and in sight) he winds up: the lunge covers ~26 m
+const PRESSURE_GUARD := 50.0   # damage taken walking open before the ward snaps up (140 until 2026-12-07)
+const WIND_TIME := 0.62        # the tell (0.9 until 2026-12-07)
+const RUSH_SPEED := 25.0       # (21.5 until 2026-12-07, 19 until 2026-11-14)
+const RUSH_TURN_FAR := 5.5     # rad/s: on the way in he follows you...
+const RUSH_COMMIT := 5.5       # ...until he is this close, when the line is set...
+const RUSH_TURN := 0.9         # ...and bends only a little. Dodge inside this, not before.
+const RUSH_MAX := 1.05
+const LEAD_MAX := 0.9          # seconds ahead he aims: steady movement gets read, a juke does not
+const PASS_TURN := 0.5         # run past you by a lunge, he turns on you with a leaping cut this often...
+const PASS_TURN_HOT := 0.8     # ...(stimmed)
+const WALL_SPRING := 0.4       # driven at a wall by a lunge, he springs off it at you this often...
+const WALL_SPRING_HOT := 0.7   # ...(stimmed), rather than going into it
 const REACH := 3.1 * SIZE
-const SWING_RAISE := 0.34      # the blade goes up: this is the tell for each cut
+const CLOSE_CUT := 1.2         # within REACH and this he cuts at once, no lunge: the raise is the only tell
+const SWING_RAISE := 0.27      # the blade goes up: this is the tell for each cut (0.34 until 2026-12-07)
 const SWING_SLAM := 0.09       # and comes down, all at once
-const SWING_FOLLOW := 0.28     # the weight carrying through
+const SWING_FOLLOW := 0.2      # the weight carrying through
 const SWING_DMG := 24.0
 const SWING_ARC := 0.0         # dot(facing, toward you) needed to be hit: his whole front half
 const SWING_REACH := 1.4       # past REACH the blade still finds you (a greatsword on a 2.6 m man)
-const OVERHEAD_RAISE := 0.5    # the stimmed third cut: a bigger raise...
+const SWING_TURN := 4.5        # rad/s he turns through a raise (3 until 2026-12-07)
+const SWING_OVER := 1.2        # a side cut is a level sweep: your feet this far over his, you have jumped it (not the overhead or the leaping cut)
+const OVERHEAD_RAISE := 0.4    # the stimmed last cut: a bigger raise...
 const OVERHEAD_DMG := 32.0     # ...for a heavier blow that reaches further and wider
-const STEP_IN := 8.0           # the lunging step he takes into each cut: backing off at a walk does not get you clear
+const STEP_IN := 8.0           # the lunging step he takes into each cut...
+const STEP_MAX := 11.0         # ...up to this, the further you have backed off: walking off does not get you clear, a sprint does
 const LUNGE_CUT := 0.12        # out of a lunge the first cut comes at once: sidestep the lunge, do not wait it out
-const RECOVER := 1.6           # the opening after a combo
-const WHIFF_RECOVER := 2.05    # a missed lunge leaves him further out of position
-const STAGGER := 3.0           # a lunge into a wall: the longest opening he gives
+const BOUND_TIME := 0.42       # the leaping cut: in the air this long, the blade over his head...
+const BOUND_APEX := 1.5        # ...this high...
+const BOUND_MAX := 12.0        # ...from as far as this: back off from his combination and the next cut comes through the air
+const BOUND_DMG := 28.0
+const RECOVER := 1.05          # the opening after a combo (1.6 until 2026-12-07)
+const WHIFF_RECOVER := 1.4     # a missed lunge leaves him further out of position
+const STAGGER := 2.2           # a lunge into a wall: the longest opening he gives
 # the spin: what he does about you standing behind him
 const SPIN_RANGE := 4.6 * SIZE        # inside this and out of his front...
-const SPIN_AFTER := 0.9        # ...for this long while he walks...
-const GUARD_FLANK := 1.3       # ...or this long while he guards, and he spins
-const SPIN_TELL := 0.55
+const SPIN_AFTER := 0.7        # ...for this long while he walks...
+const GUARD_FLANK := 1.0       # ...or this long while he guards, and he spins
+const SPIN_TELL := 0.42
 const SPIN_TIME := 0.38
-const SPIN_HOLD := 0.75
+const SPIN_HOLD := 0.5
 const SPIN_REACH := 5.5
 const SPIN_DMG := 22.0
 # the cleave: what he does about you keeping away
-const CLEAVE_AFTER := 3.0      # seconds kept beyond ENGAGE before he answers it
-const CLEAVE_CD := 7.0
-const CLEAVE_TELL := 0.85
-const CLEAVE_HOLD := 0.9       # the blade in the floor afterwards: open
+const CLEAVE_AFTER := 2.2      # seconds kept beyond ENGAGE before he answers it
+const CLEAVE_CD := 6.0
+const CLEAVE_TELL := 0.62
+const CLEAVE_HOLD := 0.6       # the blade in the floor afterwards: open
 const FISSURE_SPEED := 21.0
 const FISSURE_LEN := 38.0
 const FISSURE_DMG := 20.0
 const FISSURE_HALF := 1.7      # how close to its line the fissure burns you
 # the leap (stimmed)
-const LEAP_MIN := 12.0
+const LEAP_MIN := 9.0          # the leap: from this far (both halves of the fight since 2026-12-07)...
 const LEAP_MAX := 28.0
-const LEAP_CD := 8.0
-const LEAP_TELL := 0.6
-const LEAP_FLIGHT := 0.78
-const LEAP_APEX := 4.5         # flattened under a roof; with no headroom he lunges instead
-const LEAP_RADIUS := 5.0
+const LEAP_UP := 1.4           # ...or from any distance to you on a ledge this far over him
+const LEAP_CD := 9.0           # (x0.6 stimmed)
+const LEAP_TELL := 0.45
+const LEAP_FLIGHT := 0.9
+const LEAP_APEX := 6.0         # flattened under a roof; with no headroom he lunges instead
+const LEAP_RADIUS := 5.0       # (x1.2 stimmed)
 const LEAP_DMG := 26.0
-const LEAP_RECOVER := 1.25
+const LEAP_RECOVER := 0.8      # the blade in the floor where he came down: open (x0.75 stimmed)
+const FLIP_AT := 1.25          # the somersault turns him about this height
+
+const SKY_RANGE := 7.5         # the rising cut: you in the air within this of him...
+const SKY_MIN := 0.6           # ...your feet this far over his (on the way up)...
+const SKY_TOP := 7.0           # ...and no higher, and he springs up and meets you there
+const SKY_TELL := 0.12
+const SKY_RISE := 0.26
+const SKY_UNDER := 1.0         # his feet this far under yours at the top: the blade, not his body, meets you
+const SKY_DMG := 22.0
+const SKY_CD := 3.5            # (x0.7 stimmed)
+const SKY_SETTLE := 0.3
 # the rally
 const RALLY_TIME := 2.6
 const RALLY_PUSH := 9.0
@@ -130,12 +172,12 @@ const WAKE_WAIT := 9.0         # seconds after the hatch opens before he stops w
 const RISE_TIME := 1.9
 # stimmed: everything a little sooner
 const HOT_SPEED := 1.3
-const HOT_WIND := 0.72
-const HOT_RECOVER := 1.3
-const HOT_CLEAVE_TELL := 0.7
+const HOT_WIND := 0.46
+const HOT_RECOVER := 0.85
+const HOT_CLEAVE_TELL := 0.48
 
 # ---- what each state costs him when you hit it ----
-const COMMIT_MULT := 1.35      # winding, lunging, swinging: hittable, not helpless
+const COMMIT_MULT := 1.15      # winding, lunging, swinging: hittable, not helpless (1.35 until 2026-12-07, when he attacked half as often)
 const OPEN_MULT := 2.2         # recovering: punish him
 const RALLY_MULT := 0.25       # the stim going in: he shrugs most of it off
 const HEADSHOT := 1.5          # a round in the helmet, as the soldiers take one
@@ -195,10 +237,23 @@ var _behind_t := 0.0
 var _far_t := 0.0
 var _cleave_cd := 2.0
 var _leap_cd := 0.0
-var _leap_from := Vector3.ZERO
-var _leap_to := Vector3.ZERO
-var _leap_apex := LEAP_APEX
-var _leap_air := false
+var _combo := 2                # cuts in this combination
+var _bound := false            # this cut is a leaping one
+var _turn_back := false        # this lunge, missed, turns on you...
+var _spring := false           # ...and springs off a wall
+var _beat := 0.0               # in the guard this long before he attacks out of it
+var _open_t := 0.0             # walking open this long before the ward comes back up
+var _sky_cd := 0.0
+var _sky_phase := 0            # the rising cut: 0 coiled, 1 going up, 2 coming down, 3 landed
+var _plunged := false          # this opening is the leap's: the blade in point first
+var _flip_a := 0.0             # the somersault, posed
+var _air := false              # in a placed flight (_fly)
+var _fly_from := Vector3.ZERO
+var _fly_to := Vector3.ZERO
+var _fly_apex := 0.0
+var _fly_time := 1.0
+var _fly_t := 0.0
+var _fly_rise := false
 var _marker: MeshInstance3D
 var _add_t := 6.0
 var _t := 0.0
@@ -646,6 +701,7 @@ func _physics_process(delta: float) -> void:
 	_cleave_cd -= delta
 	_leap_cd -= delta
 	_wind_cd -= delta
+	_sky_cd -= delta
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player")
 		return
@@ -674,22 +730,25 @@ func _physics_process(delta: float) -> void:
 		_enter_rally()
 
 	# the model faces -Z, so -Z is what gets pointed at you. How fast he can turn
-	# depends on the stance: heavy in the guard (so flanking works), none at all
-	# when he is spent, none mid-cut
+	# depends on the stance: slower in the guard (so flanking works), none at all
+	# when he is spent, none once a cut is coming down
 	var turn := 0.0
 	var face := dir
 	match _state:
 		"stalk":
-			turn = 4.0 if _hot else 3.4
+			turn = 5.0 if _hot else 4.4
 			if not _lane:
 				face = _walk_dir           # going round something: he looks where he goes
 		"guard":
-			turn = 1.5
+			turn = 3.0 if _hot else 2.4
 		"wind":
-			turn = 6.0                 # he keeps the lunge on you through the whole tell
+			turn = 7.0                 # he keeps the lunge on you through the whole tell
 			face = _lead(dir, dist)
 		"swing":
-			turn = 3.0 if _swing_t < _raise_time() else 0.0
+			if _air:
+				turn = 12.0            # a leaping cut: squared up to you in the air
+			elif _swing_t < _raise_time():
+				turn = SWING_TURN * (1.25 if _hot else 1.0)
 			face = _cut_lead(dir)
 		"spin":
 			turn = 2.0 if _in < SPIN_TELL else 0.0
@@ -697,7 +756,9 @@ func _physics_process(delta: float) -> void:
 			turn = 2.5 if not _did else 0.0
 			face = _lead(dir, dist)
 		"leap":
-			turn = 3.0 if not _leap_air else 0.0
+			turn = 6.0 if not _air else 0.0
+		"skyward":
+			turn = 10.0 if _sky_phase < 2 else (4.0 if _sky_phase == 3 else 0.0)
 		"rise":
 			turn = 1.2
 	if _state == "rush":
@@ -709,7 +770,7 @@ func _physics_process(delta: float) -> void:
 		"kneel": _kneel(delta, dist)
 		"rise": _rise(delta)
 		"stalk": _stalk(delta, dir, dist)
-		"guard": _guard(delta, dist)
+		"guard": _guard(delta, dir, dist)
 		"wind": _wind(delta)
 		"rush": _rush(delta, dir, dist)
 		"swing": _swing(delta, dir, dist)
@@ -717,9 +778,10 @@ func _physics_process(delta: float) -> void:
 		"spin": _spin(delta, dir, dist)
 		"cleave": _cleave(delta, dir, dist)
 		"leap": _leap(delta)
+		"skyward": _skyward(delta)
 		"rally": _rally(delta, dir, dist)
 
-	if not (_state == "leap" and _leap_air):
+	if not _air:                       # (in the air his flight places him: _fly_step)
 		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
 		move_and_slide()
 		if _state == "rush":
@@ -796,12 +858,19 @@ func _enter_stalk() -> void:
 	_set_state("stalk")
 	_pressure = 0.0
 	_chain = 0
+	_plunged = false
+	_open_t = randf_range(OPEN_MIN, OPEN_MAX)
+
+# Back on his feet after something: the ward up first, most times, if he has you.
+func _resume() -> void:
+	_enter_stalk()
+	if _los and randf() < GUARD_AFTER:
+		_enter_guard()
 
 func _enter_guard() -> void:
 	_set_state("guard")
-	velocity.x = 0.0          # the plant is a snap, not a skid
-	velocity.z = 0.0
 	_dur = randf_range(GUARD_MIN, GUARD_MAX)
+	_beat = randf_range(GUARD_BEAT.x, GUARD_BEAT.y) * (0.7 if _hot else 1.0)
 	# the guard coming up is a sound you learn: the emitter's ring, then the ward
 	Sfx.play_3d(self, global_position, "wyn_clang", 0.0, 0.7)
 	Sfx.play_3d(self, global_position, "marker", 1.0, 0.7)
@@ -831,41 +900,68 @@ func _rise(delta: float) -> void:
 			_intro_done = true
 			Cutscene.play(get_tree(), Cutscene.wynard_intro())
 
-# Walking you down: straight at you, at a walk. He never strafes and never backs
-# off, so the only thing to read is how far away he is.
+# Walking you down, open: straight at you at a fighter's pace. He never strafes
+# and never backs off. Shot as he walks, or after a little while of it, the
+# ward comes up (most times: not always).
 func _stalk(delta: float, dir: Vector3, dist: float) -> void:
 	_walk_dir = _route(dir, delta)
 	var pace := STALK_SPEED * (HOT_SPEED if _hot else 1.0)
 	if not _los and dist > 40.0:
-		pace *= 1.8                    # out of sight and far off he hunts you at a jog; the walk is for when you can see it
+		pace *= 1.8                    # out of sight and far off he hunts you at a jog
 	var want := Vector3.ZERO if Main.enemies_held() else _walk_dir * pace
-	velocity.x = move_toward(velocity.x, want.x, 8.0 * delta)
-	velocity.z = move_toward(velocity.z, want.z, 8.0 * delta)
+	velocity.x = move_toward(velocity.x, want.x, 12.0 * delta)
+	velocity.z = move_toward(velocity.z, want.z, 12.0 * delta)
 	if Main.enemies_held():
 		return
+	_open_t -= delta
 	if _behind_t > SPIN_AFTER:
 		_enter_spin()
-	elif _hot and _los and _leap_cd <= 0.0 and dist > LEAP_MIN and dist < LEAP_MAX:
+	elif _attack(dir, dist):
+		pass
+	elif _pressure >= PRESSURE_GUARD:
+		_enter_guard()                 # you have been shooting him: the ward snaps up
+	elif _los and _open_t <= 0.0:
+		if randf() < GUARD_ODDS:
+			_enter_guard()
+		else:
+			_open_t = randf_range(OPEN_MIN, OPEN_MAX)
+
+# The guard: the blade upright, the ward lit, and still coming at you behind
+# it. Anything put into its face comes back. A beat after it goes up he
+# attacks out of it; with nothing in reach it holds a while, then drops.
+func _guard(delta: float, dir: Vector3, dist: float) -> void:
+	_walk_dir = _route(dir, delta)
+	var pace := GUARD_SPEED * (HOT_SPEED if _hot else 1.0)
+	var want := _walk_dir * pace if dist > REACH and not Main.enemies_held() else Vector3.ZERO
+	velocity.x = move_toward(velocity.x, want.x, 12.0 * delta)
+	velocity.z = move_toward(velocity.z, want.z, 12.0 * delta)
+	if Main.enemies_held():
+		return
+	if _behind_t > GUARD_FLANK:
+		_enter_spin()
+	elif _sky_ok(dist):
+		_enter_skyward()               # you jumped: the ward drops and he goes up after you
+	elif _in >= _beat and _attack(dir, dist):
+		pass
+	elif _in >= _dur:
+		_enter_stalk()
+
+# What he does with you in sight, walking or out of his guard: the first that fits.
+func _attack(dir: Vector3, dist: float) -> bool:
+	var front := (-global_transform.basis.z).dot(dir) > 0.25
+	if _sky_ok(dist):
+		_enter_skyward()
+	elif _lane and front and dist < REACH + CLOSE_CUT:
+		_begin_combo(false)            # at arm's length, no lunge: the raise is the only tell
+	elif _leap_ok(dist):
 		_enter_leap()
-	elif _lane and _wind_cd <= 0.0 and dist < ENGAGE and not (dist < SPIN_RANGE and (-global_transform.basis.z).dot(dir) < 0.25):
+	elif _lane and _wind_cd <= 0.0 and dist < ENGAGE and not (dist < SPIN_RANGE and not front):
 		_enter_wind()                  # (close behind him he turns, and then spins, instead)
 	elif _los and _far_t > CLEAVE_AFTER * (0.7 if _hot else 1.0) and _cleave_cd <= 0.0:
 		_enter_cleave()
-	elif _pressure >= PRESSURE_GUARD:
-		_enter_guard()     # you have been shooting him: he stops and puts the ward up
-
-# The guard: planted, blade upright, ward lit. He does not take a step until it drops.
-func _guard(delta: float, dist: float) -> void:
-	_plant(delta, 40.0)
-	if _behind_t > GUARD_FLANK:
-		_enter_spin()
-	elif _in >= _dur:
-		if _lane and dist < ENGAGE:
-			_enter_wind()
-		elif _los and _cleave_cd <= 0.0:
-			_enter_cleave()            # shooting him from range has an answer
-		else:
-			_enter_stalk()
+	else:
+		return false
+	return true
 
 # The tell. He stops dead and the blade climbs back over his shoulder.
 func _wind(delta: float) -> void:
@@ -878,6 +974,9 @@ func _begin_rush() -> void:
 	_rush_dir = -global_transform.basis.z
 	_rush_dir.y = 0.0
 	_rush_dir = _rush_dir.normalized()
+	# what he does if you make him miss is settled now: turn on you, and spring off a wall
+	_turn_back = randf() < (PASS_TURN_HOT if _hot else PASS_TURN)
+	_spring = randf() < (WALL_SPRING_HOT if _hot else WALL_SPRING)
 	if _chain == 0:
 		_summon_wall()
 	Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 0.8)
@@ -898,7 +997,9 @@ func _lead(dir: Vector3, dist: float) -> Vector3:
 
 # The lunge: track early, commit late. On the way in he follows you, so simply
 # strafing does not save you. Inside RUSH_COMMIT the line is set and barely
-# bends, so a sprint or slide out of it at that moment leaves him running past.
+# bends, so a sprint or slide out of it at that moment leaves him running past;
+# and then, as often as not, he turns on you with a leaping cut. Driven at a
+# wall he may plant a foot on it and come off it at you through the air.
 func _rush(delta: float, dir: Vector3, dist: float) -> void:
 	var aim := _lead(dir, dist)
 	var want := atan2(aim.x, aim.z)
@@ -910,21 +1011,52 @@ func _rush(delta: float, dir: Vector3, dist: float) -> void:
 		velocity = Vector3.ZERO            # the edge: he digs in rather than go over it
 		_open(WHIFF_RECOVER)
 		return
+	if _spring and _in > 0.12:
+		for y: float in [1.3, 0.5]:            # a wall, or a row of seats, or a crate: anything he would run into
+			var from := global_position + Vector3(0.0, y, 0.0)
+			var wall := _ray(from, from + _rush_dir * (1.1 + RUSH_SPEED * delta * 1.5))
+			if not wall.is_empty():
+				var n: Vector3 = wall.normal
+				if absf(n.y) < 0.6 and n.dot(_rush_dir) < -0.55 and _wall_spring(wall.position, n):
+					return
+				break
 	velocity.x = _rush_dir.x * RUSH_SPEED
 	velocity.z = _rush_dir.z * RUSH_SPEED
 	if dist <= REACH and (-global_transform.basis.z).dot(dir) > SWING_ARC:
-		_set_state("swing")
-		_swing_n = 0
-		_swing_t = maxf(_raise_time() - LUNGE_CUT, 0.0)   # (the lunge is the raise: the blade is already coming)
-		_swing_hit = false
+		_begin_combo(true)
+	elif _turn_back and _in > 0.2 and _rush_dir.dot(dir) < -0.1 and dist < BOUND_MAX:
+		velocity = Vector3.ZERO            # past you: he digs in and comes back at you
+		_begin_combo(false)
 	elif _in >= RUSH_MAX:
 		if _hot and _chain < 1 and randf() < 0.55:
 			_chain += 1                    # straight round and at you again, on a shorter tell
 			_set_state("wind")
-			_in = HOT_WIND - 0.5
+			_in = HOT_WIND - 0.4
 			Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.25)
 		else:
 			_open(WHIFF_RECOVER)           # he ran past you
+
+# A wall coming at him mid-lunge: a foot on it, and off it at you, the blade over
+# his head. Only if there is a way through the air to you; otherwise he hits it.
+func _wall_spring(at: Vector3, n: Vector3) -> bool:
+	var keep := global_position
+	var kin := _in
+	global_position = Vector3(at.x, global_position.y, at.z) + Vector3(n.x, 0.0, n.z).normalized() * 0.8
+	_set_state("swing")
+	_combo = randi_range(2, 3) if _hot else 2
+	_swing_n = 0
+	_swing_t = 0.0
+	_swing_hit = false
+	_bound = false
+	if not _try_bound(true):
+		global_position = keep
+		_state = "rush"
+		_in = kin
+		_spring = false            # (tried once a lunge)
+		return false
+	Sfx.play_3d(self, at, "wyn_slam", 0.0, 1.4)
+	Fx.impact(get_tree().current_scene, at, n, Color(0.4, 0.34, 0.3), 1.2)
+	return true
 
 func _ground_ahead(d: Vector3) -> bool:
 	var at := global_position + d * 1.8 + Vector3(0.0, 1.0, 0.0)
@@ -959,10 +1091,12 @@ func _enter_stagger(at: Vector3, n: Vector3) -> void:
 		_player.call("add_shake", clampf(0.2 - _player.global_position.distance_to(at) * 0.008, 0.03, 0.2))
 
 func _raise_time() -> float:
+	if _bound:
+		return _fly_time               # a leaping cut: the flight is the raise
 	return OVERHEAD_RAISE if _overhead() else SWING_RAISE
 
 func _overhead() -> bool:
-	return _hot and _swing_n == 2
+	return _hot and _swing_n == _combo - 1
 
 # Which way the cut coming down should be facing: at where you will be when it lands.
 func _cut_lead(dir: Vector3) -> Vector3:
@@ -970,16 +1104,66 @@ func _cut_lead(dir: Vector3) -> Vector3:
 	to.y = 0.0
 	return to.normalized() if to.length() > 0.3 else dir
 
-# The cuts. Each is a slow raise (he still turns to follow you), an instant slam
-# (he does not), and a heavy follow-through. The hit is decided the instant the
-# blade lands, so being out of his front arc by then is what dodging is. He
-# turns and steps toward where you will be when it lands, and out of a lunge he
-# digs in hard rather than skid on past you (both since 2026-11-14).
+# A combination of cuts: two or three (three or four stimmed, the last a heavier
+# overhead). Out of a lunge the first is already coming down; anywhere else the
+# raise is the tell, or, out of his reach, a leaping cut.
+func _begin_combo(lunged: bool) -> void:
+	_set_state("swing")
+	_combo = randi_range(3, 4) if _hot else randi_range(2, 3)
+	_swing_n = 0
+	_swing_hit = false
+	_bound = false
+	_swing_t = 0.0
+	if lunged:
+		_swing_t = maxf(_raise_time() - LUNGE_CUT, 0.0)   # (the lunge is the raise: the blade is already coming)
+	elif not _try_bound():
+		Sfx.play_3d(self, global_position, "wyn_charge", -3.0, 1.8)
+
+# The leaping cut: you are out of his reach, so the cut comes through the air,
+# the blade over his head, and down as he lands in front of you. Off a wall
+# (spring) it goes further and higher.
+func _try_bound(spring := false) -> bool:
+	var off := _player.global_position - global_position
+	var dy := off.y
+	off.y = 0.0
+	var d := off.length()
+	var far := BOUND_MAX + (3.0 if spring else 0.0)
+	if (d < REACH + 0.8 and not spring) or d > far or absf(dy) > 1.6:
+		return false
+	var t := BOUND_TIME * (1.2 if spring else 1.0)
+	var aim := _player.global_position + _pvel * t - global_position
+	aim.y = 0.0
+	if aim.length() < 0.1:
+		aim = off
+	var land := global_position + aim.normalized() * clampf(aim.length() - REACH * 0.55, 0.0, far)
+	var top := maxf(global_position.y, _player.global_position.y) + 2.0
+	var g := _ray(Vector3(land.x, top, land.z), Vector3(land.x, top - 6.0, land.z))
+	if g.is_empty():
+		return false
+	land.y = (g.position as Vector3).y
+	var apex := BOUND_APEX * (1.6 if spring else 1.0)
+	if not _arc_clear(global_position, land, apex):
+		return false
+	_fly(global_position, land, apex, t, false)
+	_bound = true
+	Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 0.95)
+	return true
+
+# The cuts. Each is a quick raise (he turns to follow you and steps in, further
+# the further you have backed off), an instant slam (he does not turn), and a
+# follow-through. The hit is decided the instant the blade lands, so being out of
+# his reach or his front by then is what dodging is. Back off out of reach and
+# the next cut comes through the air; jump them and he follows you up.
 func _swing(delta: float, dir: Vector3, dist: float) -> void:
 	_swing_t += delta
 	var raise := _raise_time()
-	if _swing_t < 0.3:
-		var want := _cut_lead(dir) * STEP_IN          # the lunging step into the cut
+	if _air:
+		if _fly_step(delta) >= 1.0:
+			_touch_down()
+			Sfx.play_3d(self, global_position, "wyn_step", 5.0, 0.8)
+			Fx.impact(get_tree().current_scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 1.0, false, false)
+	elif _swing_t < raise and not _bound:
+		var want := _cut_lead(dir) * clampf((dist - REACH * 0.5) / 0.3, STEP_IN, STEP_MAX)   # the lunging step into the cut
 		velocity.x = move_toward(velocity.x, want.x, 90.0 * delta)
 		velocity.z = move_toward(velocity.z, want.z, 90.0 * delta)
 	else:
@@ -988,11 +1172,12 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 		Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 1.1 if not _overhead() else 0.8)
 	if not _swing_hit and _swing_t >= raise + SWING_SLAM:
 		_swing_hit = true
-		var big := _overhead()
+		var big := _overhead() or _bound
 		var fwd := -global_transform.basis.z
 		var in_front := fwd.dot(dir) > (0.0 if big else SWING_ARC)
-		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and in_front and _player.has_method("take_damage"):
-			_player.call("take_damage", OVERHEAD_DMG if big else SWING_DMG, global_position, self)
+		var dy := _player.global_position.y - global_position.y
+		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and dy > -3.0 and dy < (3.0 if big else SWING_OVER) and in_front and _player.has_method("take_damage"):
+			_player.call("take_damage", BOUND_DMG if _bound else (OVERHEAD_DMG if big else SWING_DMG), global_position, self)
 			Sfx.play_3d(self, global_position, "hit", 3.0, 0.7)
 		else:
 			Sfx.play_3d(self, global_position + fwd * 2.0, "wyn_slam", 0.0 if big else -4.0, 1.25)
@@ -1004,14 +1189,21 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 		_swing_n += 1
 		_swing_t = 0.0
 		_swing_hit = false
-		if _swing_n >= (3 if _hot else 2):
+		_bound = false
+		if _swing_n >= _combo:
 			_open(HOT_RECOVER if _hot else RECOVER)
+		elif _sky_ok(dist):
+			_enter_skyward()               # you jumped his cuts: he follows you up
+		elif dist > BOUND_MAX:
+			_open((HOT_RECOVER if _hot else RECOVER) * 0.6)   # clear of the whole combination: a shorter opening
+		else:
+			_try_bound()
 
 # Spent. Blade in the floor, leaning on it, vents open and steaming. He cannot turn.
 func _recover(delta: float) -> void:
 	_plant(delta, 40.0 if _state == "recover" else 8.0)
 	if _in >= _dur:
-		_enter_stalk()
+		_resume()
 
 # You have been standing behind him: he plants, coils, and cuts a full circle.
 func _enter_spin() -> void:
@@ -1037,7 +1229,7 @@ func _spin(delta: float, dir: Vector3, dist: float) -> void:
 				if _player.has_method("launch"):
 					_player.call("launch", dir * 7.0 + Vector3(0.0, 3.0, 0.0))
 	elif _in >= SPIN_TELL + SPIN_TIME + SPIN_HOLD:
-		_enter_stalk()
+		_resume()
 
 # You have been keeping away from him: the blade goes up, and into the floor.
 func _enter_cleave() -> void:
@@ -1066,7 +1258,7 @@ func _cleave(delta: float, dir: Vector3, dist: float) -> void:
 		for a: float in ([-0.38, 0.0, 0.38] if _hot else [0.0]):
 			_fissure(at, aim.rotated(Vector3.UP, a))
 	elif _did and _in >= tell + CLEAVE_HOLD:
-		_enter_stalk()
+		_resume()
 
 func _fissure(at: Vector3, d: Vector3) -> void:
 	var f := Fissure.new()
@@ -1076,28 +1268,169 @@ func _fissure(at: Vector3, d: Vector3) -> void:
 	})
 	get_tree().current_scene.add_child(f)
 
-# Stimmed, he closes the distance from the air: a crouch, a jump to where you
-# are going, a ring on the floor where he will come down.
+# ---- in the air: his flights are placed, not simulated (the leap, the leaping
+# cut, the rising cut), along a clear arc checked before he leaves the ground ----
+
+func _fly(from: Vector3, to: Vector3, apex: float, secs: float, rise: bool) -> void:
+	_fly_from = from
+	_fly_to = to
+	_fly_apex = apex
+	_fly_time = secs
+	_fly_t = 0.0
+	_fly_rise = rise
+	_air = true
+	velocity = Vector3.ZERO
+
+# One step along the flight; how far along it he is, 0 to 1. An arc rises and
+# falls `apex` over the line; a rise slows into its top, as a jump does.
+func _fly_step(delta: float) -> float:
+	_fly_t += delta
+	var u := clampf(_fly_t / _fly_time, 0.0, 1.0)
+	var p := _fly_from.lerp(_fly_to, u)
+	if _fly_rise:
+		p.y = lerpf(_fly_from.y, _fly_to.y, 1.0 - (1.0 - u) * (1.0 - u))
+	else:
+		p.y += 4.0 * _fly_apex * u * (1.0 - u)
+	global_position = p
+	velocity = Vector3.ZERO
+	return u
+
+func _touch_down() -> void:
+	global_position = _fly_to + Vector3(0.0, 0.05, 0.0)
+	_air = false
+	velocity = Vector3.ZERO
+
+# Is there room for him all along an arc: his chest clear from point to point,
+# and his head clear over each?
+func _arc_clear(a: Vector3, b: Vector3, apex: float) -> bool:
+	var prev := a
+	for i in range(1, 5):
+		var u := float(i) / 4.0
+		var p := a.lerp(b, u) + Vector3(0.0, 4.0 * apex * u * (1.0 - u), 0.0)
+		if not _ray(prev + Vector3(0.0, 1.4, 0.0), p + Vector3(0.0, 1.4, 0.0)).is_empty():
+			return false
+		if not _ray(p + Vector3(0.0, 1.4, 0.0), p + Vector3(0.0, 2.9, 0.0)).is_empty():
+			return false
+		prev = p
+	return true
+
+# You in the air near him (a jump, a double jump, a charge's throw): he meets you there.
+func _sky_ok(dist: float) -> bool:
+	if _sky_cd > 0.0 or not _los or dist > SKY_RANGE:
+		return false
+	var pb := _player as CharacterBody3D
+	if pb == null or pb.is_on_floor():
+		return false
+	var dy := _player.global_position.y - global_position.y
+	return dy > SKY_MIN and dy < SKY_TOP
+
+func _enter_skyward() -> void:
+	_set_state("skyward")
+	_sky_phase = 0
+	_sky_cd = SKY_CD * (0.7 if _hot else 1.0)
+	_air = false
+	velocity.x = 0.0
+	velocity.z = 0.0
+	Sfx.play_3d(self, global_position, "wyn_charge", 1.0, 1.9)
+
+# The rising cut: a coil, a spring up to where you will be, the blade brought up
+# from under him through you at the top, and down again. You, it cuts out of
+# the air and throws at the floor.
+func _skyward(delta: float) -> void:
+	match _sky_phase:
+		0:
+			_plant(delta, 60.0)
+			if _in >= SKY_TELL * (0.8 if _hot else 1.0) and not _sky_launch():
+				_resume()
+		1:
+			if _fly_step(delta) >= 1.0:
+				_air = false
+				_sky_cut()
+				_sky_phase = 2
+				_in = 0.0
+				velocity = Vector3(0.0, -2.0, 0.0)
+		2:
+			if is_on_floor() and _in > 0.05:
+				_sky_phase = 3
+				_in = 0.0
+				Sfx.play_3d(self, global_position, "wyn_step", 5.0, 0.75)
+				Fx.impact(get_tree().current_scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 1.0, false, false)
+			elif _in > 3.0:
+				_resume()
+		_:
+			_plant(delta, 40.0)
+			if _in >= SKY_SETTLE:
+				_resume()
+
+func _sky_launch() -> bool:
+	var pb := _player as CharacterBody3D
+	var t := SKY_RISE
+	var pv: Vector3 = pb.velocity
+	var at := _player.global_position + Vector3(pv.x, 0.0, pv.z) * t
+	at.y += pv.y * t - 0.5 * 26.0 * t * t     # (your fall: player.gd's gravity)
+	var flat := at - global_position
+	flat.y = 0.0
+	var toward := flat.normalized() if flat.length() > 0.1 else -global_transform.basis.z
+	var to := at - toward * 1.5 - Vector3(0.0, SKY_UNDER, 0.0)
+	var run := to - global_position
+	run.y = 0.0
+	if run.length() > SKY_RANGE:
+		run = run.normalized() * SKY_RANGE
+	to = Vector3(global_position.x + run.x, clampf(to.y, global_position.y + 1.0, global_position.y + SKY_TOP), global_position.z + run.z)
+	if not _ray(global_position + Vector3(0.0, 1.4, 0.0), to + Vector3(0.0, 1.4, 0.0)).is_empty():
+		return false
+	if not _ray(to + Vector3(0.0, 0.3, 0.0), to + Vector3(0.0, 2.9, 0.0)).is_empty():
+		return false
+	if _ray(to + Vector3(0.0, 0.5, 0.0), Vector3(to.x, global_position.y - 1.5, to.z)).is_empty():
+		return false                   # nothing to come down on (you jumped a gap): he lets you go
+	_fly(global_position, to, 0.0, t, true)
+	_sky_phase = 1
+	_in = 0.0
+	Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 0.7)
+	return true
+
+func _sky_cut() -> void:
+	var off := _player.global_position - global_position
+	var flat := Vector2(off.x, off.z).length()
+	var fwd := -global_transform.basis.z
+	var toward := Vector3(off.x, 0.0, off.z).normalized() if flat > 0.1 else fwd
+	var chest := off.y + 1.0                   # your chest over his feet
+	Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 1.25)
+	if flat <= REACH + 0.6 and chest > 0.4 and chest < 4.8 and fwd.dot(toward) > -0.2:
+		_player.call("take_damage", SKY_DMG, global_position + Vector3(0.0, 2.0, 0.0), self)
+		Sfx.play_3d(self, _player.global_position, "hit", 3.0, 0.8)
+		_player.set("velocity", toward * 8.0 + Vector3(0.0, -14.0, 0.0))   # cut out of the air, down
+		if _player.has_method("add_shake"):
+			_player.call("add_shake", 0.2)
+
+# He closes from the air: from far off, or up onto a ledge you stand on. A crouch,
+# a jump to where you are going with a somersault at its top, a ring on the floor
+# where he comes down, and the blade driven into it point first.
+func _leap_ok(dist: float) -> bool:
+	if not _los or _leap_cd > 0.0 or dist > LEAP_MAX:
+		return false
+	var pb := _player as CharacterBody3D
+	var up := _player.global_position.y - global_position.y > LEAP_UP and pb != null and pb.is_on_floor()
+	return dist > LEAP_MIN or (up and dist > 3.0)
+
 func _enter_leap() -> void:
 	_set_state("leap")
-	_leap_air = false
+	_air = false
 	velocity.x = 0.0
 	velocity.z = 0.0
 	Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.35)
 
 func _leap(delta: float) -> void:
-	if not _leap_air:
+	if not _air:
 		_plant(delta, 40.0)
-		if _in >= LEAP_TELL and not _leap_launch():
+		if _in >= LEAP_TELL * (0.8 if _hot else 1.0) and not _leap_launch():
 			_leap_cd = 3.0
 			_enter_wind()              # no room to jump: he lunges instead
 		return
-	var u := _in / LEAP_FLIGHT
+	var u := _fly_step(delta)
 	if u >= 1.0:
 		_leap_land()
 		return
-	global_position = _leap_from.lerp(_leap_to, u) + Vector3(0.0, 4.0 * _leap_apex * u * (1.0 - u), 0.0)
-	velocity = Vector3.ZERO
 	if _marker != null:
 		_marker.scale = Vector3.ONE * lerpf(1.25, 1.0, u)
 		(_marker.mesh.surface_get_material(0) as StandardMaterial3D).albedo_color.a = 0.35 + 0.35 * absf(sin(_t * 14.0))
@@ -1126,19 +1459,15 @@ func _leap_launch() -> bool:
 		var up := _ray(p + Vector3(0.0, 1.0, 0.0), p + Vector3(0.0, LEAP_APEX + 2.6, 0.0))
 		if not up.is_empty():
 			apex = minf(apex, (up.position as Vector3).y - p.y - 2.5)
-	if apex < 1.0:
+	apex = maxf(apex, to.y - global_position.y + 1.2)    # (up onto a ledge, over its lip)
+	if apex < 1.0 or not _arc_clear(global_position, to, apex):
 		return false
-	if not _ray(global_position + Vector3(0.0, 1.5, 0.0), to + Vector3(0.0, 1.5, 0.0)).is_empty():
-		return false
-	_leap_from = global_position
-	_leap_to = to
-	_leap_apex = apex
-	_leap_air = true
-	_in = 0.0
-	_leap_cd = LEAP_CD
+	_fly(global_position, to, apex, LEAP_FLIGHT, false)
+	_leap_cd = LEAP_CD * (0.6 if _hot else 1.0)
 	_marker = MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	Build.props(tm, {inner_radius = LEAP_RADIUS - 0.3, outer_radius = LEAP_RADIUS, rings = 48, ring_segments = 6})
+	var r := LEAP_RADIUS * (1.2 if _hot else 1.0)
+	Build.props(tm, {inner_radius = r - 0.3, outer_radius = r, rings = 48, ring_segments = 6})
 	var mm := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_color = Color(1.0, 0.3, 0.08, 0.6),
@@ -1153,15 +1482,15 @@ func _leap_launch() -> bool:
 	return true
 
 func _leap_land() -> void:
-	global_position = _leap_to + Vector3(0.0, 0.05, 0.0)
-	_leap_air = false
+	_touch_down()
 	if _marker != null:
 		_marker.queue_free()
 		_marker = null
+	var r := LEAP_RADIUS * (1.2 if _hot else 1.0)
 	var off := _player.global_position - global_position
 	var d := Vector2(off.x, off.z).length()
-	if d < LEAP_RADIUS and absf(off.y) < 3.5:
-		_player.call("take_damage", lerpf(LEAP_DMG, 10.0, d / LEAP_RADIUS), global_position, self)
+	if d < r and absf(off.y) < 3.5:
+		_player.call("take_damage", lerpf(LEAP_DMG, 10.0, d / r), global_position, self)
 		if _player.has_method("launch"):
 			var out := Vector3(off.x, 0.0, off.z).normalized() if d > 0.1 else -global_transform.basis.z
 			_player.call("launch", out * 8.0 + Vector3(0.0, 4.0, 0.0))
@@ -1171,7 +1500,8 @@ func _leap_land() -> void:
 	Fx.impact(scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 2.6)
 	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 1.4)
 	Sfx.play_3d(self, global_position, "explosion", 0.0, 0.7)
-	_open(LEAP_RECOVER)
+	_open(LEAP_RECOVER * (0.75 if _hot else 1.0))
+	_plunged = true
 
 # Half his health gone: the blade into the floor, the stim into his neck, the roar.
 func _enter_rally() -> void:
@@ -1227,7 +1557,7 @@ func _vanish() -> void:
 	global_position = at + Vector3(0.0, 0.1, 0.0)
 	_home = at
 	velocity = Vector3.ZERO
-	_leap_air = false
+	_air = false
 	if _marker != null:
 		_marker.queue_free()
 		_marker = null
@@ -1348,7 +1678,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 						Sfx.play_3d(self, point, "impact", -2.0, 2.2)
 			"stalk":
 				_pressure += amount
-			"wind", "rush", "swing", "spin", "cleave", "leap", "rise":
+			"wind", "rush", "swing", "spin", "cleave", "leap", "skyward", "rise":
 				amount *= COMMIT_MULT
 			"rally":
 				amount *= RALLY_MULT
@@ -1391,9 +1721,11 @@ func _parry(amount: float, point: Vector3, src: Node3D) -> void:
 # it goes, and what kneels there afterwards is cold armour, smoking.
 func _die() -> void:
 	_dead = true
-	if _leap_air:
-		global_position = _leap_to
-		_leap_air = false
+	if _air or not is_on_floor():
+		# killed in the air: he comes down where he was, on whatever is under him
+		_air = false
+		var g := _ray(global_position + Vector3(0.0, 0.5, 0.0), global_position + Vector3(0.0, -30.0, 0.0))
+		global_position = (g.position as Vector3) if not g.is_empty() else _fly_to
 	if _marker != null:
 		_marker.queue_free()
 		_marker = null
@@ -1465,6 +1797,7 @@ func _animate(delta: float) -> void:
 	var look := true
 	var head_p := 0.0
 	var legs := 0.0
+	var flip := 0.0
 	var k := 1.0 - exp(-9.0 * delta)
 	var sp := Vector2(velocity.x, velocity.z).length()
 	match _state:
@@ -1516,6 +1849,7 @@ func _animate(delta: float) -> void:
 			hunch = -0.04
 			drop = 0.08
 			stance = Vector2(0.2, 0.18)
+			legs = clampf(sp / GUARD_SPEED, 0.0, 1.0)  # (still coming)
 		"wind":
 			var w := smoothstep(0.0, 1.0, clampf(_in / (HOT_WIND if _hot else WIND_TIME), 0.0, 1.0))
 			col = COL_EMBER.lerp(COL_BLAZE, w)
@@ -1545,7 +1879,7 @@ func _animate(delta: float) -> void:
 			glow = 1.0
 			two = 1.0
 			stance = Vector2(0.18, 0.25)
-			var big := _overhead()
+			var big := _overhead() or _bound
 			var raise := _raise_time()
 			# alternate sides so the cuts read as a combination
 			var side := 1.0 if _swing_n % 2 == 0 else -1.0
@@ -1577,6 +1911,10 @@ func _animate(delta: float) -> void:
 				hunch = 0.34
 				drop = 0.08
 				twist = -side * 0.4
+			if _air:
+				# a leaping cut: knees up under him at the top of the bound
+				tuck = 0.8 * sin(PI * clampf(_fly_t / maxf(_fly_time, 0.01), 0.0, 1.0))
+				lean = 0.12
 			k = 1.0 - exp(-60.0 * delta)    # the cut is posed exactly, not eased
 		"recover":
 			col = COL_SPENT
@@ -1589,6 +1927,12 @@ func _animate(delta: float) -> void:
 			hunch = 0.55
 			drop = 0.22
 			stance = Vector2(0.2, 0.15)
+			if _plunged:
+				# where the leap came down: the blade driven in point first, him low over it
+				hand = Vector3(0.02, 1.0, -0.6)
+				bdir = Vector3(0.0, -1.0, -0.06)
+				hunch = 0.45
+				drop = 0.34
 		"stagger":
 			col = COL_SPENT
 			glow = 0.05
@@ -1661,17 +2005,62 @@ func _animate(delta: float) -> void:
 			glow = 1.0
 			two = 1.0
 			roll = 1.5
-			if not _leap_air:
+			if not _air:
 				hand = Vector3(0.32, 1.0, 0.22)
 				bdir = Vector3(0.3, -0.3, 0.9)
 				drop = 0.30
 				hunch = 0.35
 				stance = Vector2(0.2, 0.1)
 			else:
-				hand = Vector3(0.04, 1.95, 0.1)
-				bdir = Vector3(0.0, 0.62, 0.78)
-				hunch = -0.1
-				tuck = 1.0
+				var u := clampf(_fly_t / maxf(_fly_time, 0.01), 0.0, 1.0)
+				if _fly_apex > 2.5:
+					flip = TAU * smoothstep(0.1, 0.7, u)    # a somersault over the top of the arc (none under a low roof)
+				if u < 0.72:
+					hand = Vector3(0.04, 1.55, -0.05)   # balled up, the blade laid along his back
+					bdir = Vector3(0.0, 0.35, 0.94)
+					hunch = 0.45
+					tuck = 1.0
+				else:
+					hand = Vector3(0.02, 1.3, -0.5)     # coming down: point first
+					bdir = Vector3(0.0, -1.0, -0.12)
+					roll = 0.0
+					hunch = 0.25
+					tuck = 0.25
+				k = 1.0 - exp(-24.0 * delta)
+		"skyward":
+			col = COL_BLAZE
+			glow = 1.0
+			two = 1.0
+			roll = 1.5
+			k = 1.0 - exp(-26.0 * delta)
+			match _sky_phase:
+				0:   # coiled low, the blade trailing low behind him
+					hand = Vector3(0.36, 0.70, 0.30)
+					bdir = Vector3(0.30, -0.40, 0.87)
+					drop = 0.36
+					hunch = 0.42
+					twist = 0.4
+					stance = Vector2(0.24, 0.22)
+				1:   # going up, the blade brought up from under him across his front
+					var r := smoothstep(0.35, 1.0, clampf(_fly_t / maxf(_fly_time, 0.01), 0.0, 1.0))
+					hand = Vector3(0.36, 0.85, 0.10).lerp(Vector3(-0.22, 1.95, -0.30), r)
+					bdir = Vector3(0.30, -0.55, -0.78).lerp(Vector3(-0.30, 0.86, -0.40), r)
+					twist = lerpf(0.4, -0.45, r)
+					hunch = lerpf(0.2, -0.25, r)
+					tuck = 0.6 * (1.0 - r)
+					lean = -0.08
+				2:   # the cut thrown, coming down
+					hand = Vector3(-0.22, 1.85, -0.25)
+					bdir = Vector3(-0.32, 0.80, -0.50)
+					twist = -0.45
+					hunch = -0.15
+					tuck = 0.3
+				_:   # down again
+					hand = Vector3(0.30, 1.0, -0.40)
+					bdir = Vector3(0.40, -0.60, -0.70)
+					drop = 0.28
+					hunch = 0.3
+					stance = Vector2(0.24, 0.18)
 		"rally":
 			col = COL_STIM if _did else COL_SPENT
 			glow = 1.0 if _did else 0.2
@@ -1762,13 +2151,17 @@ func _animate(delta: float) -> void:
 	var spd := walk.length()
 	var prev := _gait
 	if legs > 0.01:
-		_gait += minf(spd / 0.62 * PI, 15.0) * delta
+		_gait += minf(spd / 0.62 * PI, 24.0) * delta
 	if legs > 0.05 and int(prev / PI) != int(_gait / PI):
 		Sfx.play_3d(self, global_position, "wyn_step", 2.0 if _state == "stalk" else -2.0, randf_range(0.92, 1.05))
 	var bob := absf(cos(_gait)) * 0.03 * legs
 	_torso.position = Vector3(0.0, HIP_Y - _drop + bob, 0.0)
 	_torso.rotation = Vector3(-_hunch, _twist, sin(_gait) * 0.04 * legs)
-	_lean.rotation.x = -_lean_a
+	_flip_a = flip
+	# the lean pivots at his feet; the somersault turns him about his middle
+	var fb := Basis(Vector3.RIGHT, -_flip_a)
+	_lean.basis = Basis(Vector3.RIGHT, -_lean_a - _flip_a).scaled(Vector3.ONE * SIZE)
+	_lean.position = Vector3(0.0, FLIP_AT, 0.0) - fb * Vector3(0.0, FLIP_AT, 0.0)
 
 	# ---- the head: on you, unless he is bowed, reeling or roaring ----
 	var hy := 0.0

@@ -459,8 +459,8 @@ static func mesh_for(look: Dictionary, weapon: Callable) -> Dictionary:
 	var key := str(look)
 	if _cache.has(key):
 		return _cache[key]
-	var bkey := "body|%s|%s|%s|%s|%s" % [look.get("kind", ""), look.get("gun_rest", Vector3.ZERO), look.get("mag_rest", Vector3.ZERO), look.get("holster", true),
-		look.get("elite", false)]
+	var bkey := "body|%s|%s|%s|%s|%s|%s" % [look.get("kind", ""), look.get("gun_rest", Vector3.ZERO), look.get("mag_rest", Vector3.ZERO), look.get("holster", true),
+		look.get("elite", false), look.get("kit", 0)]
 	var hkey := "head|%s|%s|%s|%s|%s|%s" % [look.get("headgear", 0), look.get("masked", false), look.get("cap", 0),
 		look.get("goggles", false), look.get("ears", false), look.get("beard", false)]
 	var S: GDScript = load("res://scripts/soldier.gd")
@@ -506,8 +506,8 @@ func build_body(look: Dictionary) -> void:
 		return
 	if look.get("kind", "") == "brute":
 		_brute_legs()
-		_brute_torso()
-		_brute_arms()
+		_brute_torso(look.get("elite", false), look.get("kit", 0) == 2)
+		_brute_arms(look.get("elite", false))
 		return
 	_legs(look)
 	_torso(look)
@@ -623,22 +623,25 @@ func _torso(look: Dictionary) -> void:
 	rbox("web", Vector3(0.06, 0.12, 0.07), Vector3(0.218, 1.24, 0.02), Vector3(0, 0, -4), 5.0, C)       # dump pouch
 	# the cursed ember under the plate's top edge: what marks the garrison
 	ball("ember", 0.017, Vector3(0.0, 1.405, -0.172), C)
-	# a small pack on the back, its straps and its lid
-	rbox("gear", Vector3(0.27, 0.3, 0.09), Vector3(0.0, 1.26, 0.205), Vector3(4, 0, 0), 4.0, C)
-	rbox("gear", Vector3(0.25, 0.06, 0.1), Vector3(0.0, 1.41, 0.2), Vector3(4, 0, 0), 5.0, C)
-	for sx in [1.0, -1.0]:
-		rbox("strap", Vector3(0.03, 0.26, 0.012), Vector3(sx * 0.08, 1.26, 0.255), Vector3(4, 0, 0), 6.0, C)
+	# a small pack on the back, its straps and its lid (the plain rifleman's other
+	# kits carry something else there: _rifle_kit)
+	var kit: int = look.get("kit", 0) if look.get("kind", "") == "rifle" and not look.get("elite", false) else 0
+	if kit == 0:
+		rbox("gear", Vector3(0.27, 0.3, 0.09), Vector3(0.0, 1.26, 0.205), Vector3(4, 0, 0), 4.0, C)
+		rbox("gear", Vector3(0.25, 0.06, 0.1), Vector3(0.0, 1.41, 0.2), Vector3(4, 0, 0), 5.0, C)
+		for sx in [1.0, -1.0]:
+			rbox("strap", Vector3(0.03, 0.26, 0.012), Vector3(sx * 0.08, 1.26, 0.255), Vector3(4, 0, 0), 6.0, C)
 	# collar: a scarf or the vest's neck guard
 	band("web", Vector3(0.0, 1.505, 0.005), Vector3.UP, Vector2(0.075, 0.072), 0.04, Vector3.FORWARD, {CHEST: 0.6, NECK: 0.4}, 2.0)
 	if look.get("kind", "") == "rifle" and not look.get("elite", false):
-		_rifle_kit()
+		_rifle_kit(kit)
 
 # The plain rifleman's kit (2026-11-22, asked for: a visual and detail upgrade
 # for the mainline soldier): what a line infantryman carries, over the carrier
 # and pack _torso gives every rifleman. Only his (look kind "rifle", not the
 # elite): the elite's plate, the marksman's ghillie and the gunner's apron go
 # over the same places.
-func _rifle_kit() -> void:
+func _rifle_kit(kit := 0) -> void:
 	var C := {CHEST: 1.0}
 	var P := {PELVIS: 1.0}
 	body(CHEST)
@@ -649,15 +652,19 @@ func _rifle_kit() -> void:
 	rbox("rubber", Vector3(0.04, 0.078, 0.03), Vector3(-0.118, 1.418, -0.18), Vector3(-8, 0, 0), 5.0, C)
 	rbox("strap", Vector3(0.044, 0.014, 0.034), Vector3(-0.118, 1.44, -0.18), Vector3(-8, 0, 0), 6.0, C)
 	# the drinking tube off the pack, over the right shoulder, its bite valve at the plate
-	tube("rubber", [Vector3(0.09, 1.43, 0.2), Vector3(0.112, 1.505, 0.1), Vector3(0.116, 1.512, -0.02),
-			Vector3(0.11, 1.482, -0.13), Vector3(0.1, 1.42, -0.178)],
-		[Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.009, 0.009)],
-		Vector3.RIGHT, [C, C, C, C, C], 2.0, true, true, 6, 3)
+	if kit != 2:
+		tube("rubber", [Vector3(0.09, 1.43, 0.2), Vector3(0.112, 1.505, 0.1), Vector3(0.116, 1.512, -0.02),
+				Vector3(0.11, 1.482, -0.13), Vector3(0.1, 1.42, -0.178)],
+			[Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.008, 0.008), Vector2(0.009, 0.009)],
+			Vector3.RIGHT, [C, C, C, C, C], 2.0, true, true, 6, 3)
 	# a double magazine pouch on the left side, open-topped, the two mags showing
 	rbox("web", Vector3(0.05, 0.11, 0.078), Vector3(-0.236, 1.2, -0.09), Vector3(0, 0, 4), 5.0, C)
 	for mz in [-0.108, -0.072]:
 		rbox("gun", Vector3(0.024, 0.05, 0.033), Vector3(-0.238, 1.268, mz), Vector3(0, 0, 4), 6.0, C)
 		rbox("rubber", Vector3(0.026, 0.012, 0.035), Vector3(-0.238, 1.292, mz), Vector3(0, 0, 4), 6.0, C)   # its pull tab
+	if kit != 0:
+		_rifle_kit_b(kit)
+		return
 	# the pack: compression straps across it, a pocket each side, a bedroll strapped on top
 	for y in [1.17, 1.31]:
 		rbox("strap", Vector3(0.276, 0.016, 0.008), Vector3(0.0, y, 0.252), Vector3(4, 0, 0), 6.0, C)
@@ -672,6 +679,57 @@ func _rifle_kit() -> void:
 	body(PELVIS)
 	cyl("web", 0.045, 0.045, 0.13, Vector3(0.19, 0.935, 0.03), Vector3.ZERO, P, 12)
 	cyl("gun", 0.016, 0.016, 0.022, Vector3(0.19, 1.01, 0.03), Vector3.ZERO, P, 8)        # its cap
+	rbox("strap", Vector3(0.05, 0.02, 0.06), Vector3(0.19, 0.99, 0.03), Vector3.ZERO, 6.0, P)
+	body(CHEST)
+
+# The plain rifleman's other kits (2026-12-08, asked for: "some model variants
+# for the base soldiers"), rolled per man in bot.gd (look key "kit"): 0 the
+# line's (the small pack, its bedroll and canteen: _rifle_kit), 1 the
+# assaulter's, 2 the porter's. Each changes what stands off his back and
+# shoulders, so they read apart at range.
+func _rifle_kit_b(kit: int) -> void:
+	var C := {CHEST: 1.0}
+	var P := {PELVIS: 1.0}
+	body(CHEST)
+	if kit == 1:
+		# the assaulter: no pack, a flat water carrier on the back plate and a
+		# breaching bar slung across it, a collar of armour round the neck, a
+		# guard hung off the belt (and plates on his upper arms: _arms)
+		rbox("gear", Vector3(0.22, 0.25, 0.045), Vector3(0.0, 1.3, 0.19), Vector3(3, 0, 0), 5.0, C)
+		rbox("strap", Vector3(0.232, 0.016, 0.05), Vector3(0.0, 1.37, 0.19), Vector3(3, 0, 0), 6.0, C)
+		rbox("strap", Vector3(0.232, 0.016, 0.05), Vector3(0.0, 1.22, 0.192), Vector3(3, 0, 0), 6.0, C)
+		cyl("gun", 0.014, 0.014, 0.66, Vector3(0.0, 1.29, 0.236), Vector3(0, 0, 38), C, 8)          # the bar
+		rbox("gun", Vector3(0.024, 0.07, 0.045), Vector3(-0.21, 1.56, 0.236), Vector3(0, 0, 38), 6.0, C)    # its claw over the left shoulder
+		rbox("gun", Vector3(0.05, 0.026, 0.03), Vector3(0.212, 1.03, 0.236), Vector3(0, 0, -52), 6.0, C)    # its adze at the right hip
+		band("gear", Vector3(0.0, 1.505, 0.008), Vector3.UP, Vector2(0.104, 0.098), 0.075, Vector3.FORWARD, {CHEST: 0.7, NECK: 0.3}, 2.4)   # the collar
+		body(PELVIS)
+		var G := {PELVIS: 0.6, THIGH_R: 0.2, THIGH_L: 0.2}
+		rbox("gear", Vector3(0.15, 0.14, 0.028), Vector3(0.0, 0.88, -0.135), Vector3(10, 0, 0), 4.0, G)   # the groin guard
+		rbox("strap", Vector3(0.155, 0.014, 0.03), Vector3(0.0, 0.945, -0.128), Vector3(10, 0, 0), 6.0, G)
+		body(CHEST)
+		return
+	# the porter: a framed rucksack standing up past his shoulders, its lid
+	# strapped down, a bedroll across its top, a pocket each side and an
+	# entrenching tool down the right, padded straps over the carrier, and his
+	# canteen on the hip as the line's
+	rbox("gear", Vector3(0.32, 0.44, 0.19), Vector3(0.0, 1.31, 0.29), Vector3(5, 0, 0), 4.5, C)         # the sack
+	rbox("gear", Vector3(0.3, 0.075, 0.21), Vector3(0.0, 1.535, 0.305), Vector3(5, 0, 0), 4.0, C)       # its lid
+	for sx in [1.0, -1.0]:
+		rbox("strap", Vector3(0.024, 0.36, 0.012), Vector3(sx * 0.075, 1.36, 0.392), Vector3(5, 0, 0), 6.0, C)   # the lid's straps down its back
+		ball("metal", 0.008, Vector3(sx * 0.075, 1.2, 0.384), C)
+		rbox("web", Vector3(0.06, 0.2, 0.13), Vector3(sx * 0.19, 1.22, 0.285), Vector3(5, 0, 0), 5.0, C)        # a side pocket
+		rbox("web", Vector3(0.064, 0.035, 0.134), Vector3(sx * 0.19, 1.315, 0.287), Vector3(5, 0, 0), 6.0, C)   # its flap
+		cyl("metal", 0.009, 0.009, 0.5, Vector3(sx * 0.158, 1.32, 0.19), Vector3(5, 0, 0), C, 6)                # the frame
+		rbox("web", Vector3(0.066, 0.024, 0.3), Vector3(sx * 0.108, 1.5, 0.0), Vector3(0, 0, -sx * 8), 5.0, C)  # a padded strap over the shoulder...
+		rbox("web", Vector3(0.05, 0.2, 0.022), Vector3(sx * 0.115, 1.37, -0.18), Vector3(-4, 0, 0), 5.0, C)     # ...and down the front
+	cyl("cover", 0.06, 0.06, 0.4, Vector3(0.0, 1.63, 0.3), Vector3(0, 0, 90), C, 12)                      # the bedroll
+	for sx in [1.0, -1.0]:
+		band("strap", Vector3(sx * 0.13, 1.63, 0.3), Vector3.RIGHT, Vector2(0.063, 0.063), 0.018, Vector3.UP, C)
+	cyl("strap", 0.012, 0.012, 0.3, Vector3(0.232, 1.26, 0.33), Vector3(5, 0, 0), C, 6)                   # the tool's haft
+	rbox("gun", Vector3(0.012, 0.15, 0.12), Vector3(0.236, 1.47, 0.338), Vector3(5, 0, 0), 6.0, C)       # its blade, up
+	body(PELVIS)
+	cyl("web", 0.045, 0.045, 0.13, Vector3(0.19, 0.935, 0.03), Vector3.ZERO, P, 12)
+	cyl("gun", 0.016, 0.016, 0.022, Vector3(0.19, 1.01, 0.03), Vector3.ZERO, P, 8)
 	rbox("strap", Vector3(0.05, 0.02, 0.06), Vector3(0.19, 0.99, 0.03), Vector3.ZERO, 6.0, P)
 	body(CHEST)
 
@@ -695,7 +753,13 @@ func _arms(look: Dictionary) -> void:
 		if look.get("kind", "") != "runner":
 			rbox("gear", Vector3(0.15, 0.1, 0.16), Vector3(x + s * 0.012, 1.465, 0.0), Vector3(0, 0, -s * 18), 2.6, U, true)
 			rbox("strap", Vector3(0.12, 0.016, 0.14), Vector3(x + s * 0.006, 1.452, 0.0), Vector3(0, 0, -s * 18), 6.0, U)
-		if look.get("kind", "") == "rifle" and not look.get("elite", false):
+		var assault: bool = look.get("kind", "") == "rifle" and not look.get("elite", false) and look.get("kit", 0) == 1
+		if assault:
+			# the assaulter's arm armour: a plate round the upper arm under the shoulder's, on its strap
+			rbox("gear", Vector3(0.145, 0.12, 0.155), Vector3(x + s * 0.026, 1.365, 0.0), Vector3(0, 0, -s * 8), 3.0, U)
+			rbox("strap", Vector3(0.13, 0.014, 0.15), Vector3(x + s * 0.024, 1.302, 0.0), Vector3(0, 0, -s * 8), 6.0, U)
+			ball("metal", 0.007, Vector3(x + s * 0.1, 1.37, 0.0), U)
+		elif look.get("kind", "") == "rifle" and not look.get("elite", false):
 			# a pocket on the outside of the sleeve under the shoulder plate, its flap
 			rbox("cloth", Vector3(0.02, 0.085, 0.072), Vector3(x + s * 0.06, 1.345, 0.002), Vector3(0, 0, -s * 3), 5.0, U)
 			rbox("cloth", Vector3(0.024, 0.026, 0.076), Vector3(x + s * 0.062, 1.392, 0.002), Vector3(0, 0, -s * 3), 6.0, U)
@@ -1022,7 +1086,11 @@ func _runner_kit() -> void:
 # the plate and a rack of them on his back, their noses burning: the heavy who
 # shells you, read at thirty metres even with the Maul across his chest.
 
-func _brute_torso() -> void:
+# `elite`: the elite brute (bot.gd EBRUTE_*), the first rank's heavy: his
+# bandolier gives way to the rank's double chevron on the breastplate in bone
+# white (slot "mark"), another on the shell case on his back, and a plackart
+# over the belly lames.
+func _brute_torso(elite := false, drum := false) -> void:
 	var P := {PELVIS: 1.0}
 	var SP := {SPINE: 1.0}
 	var C := {CHEST: 1.0}
@@ -1053,13 +1121,23 @@ func _brute_torso() -> void:
 		rbox("gear", Vector3(0.06, 0.11, 0.17), Vector3(s * 0.118, 1.52, 0.025), Vector3(0, 0, s * 12), 5.0, C)
 	rbox("gear", Vector3(0.2, 0.06, 0.05), Vector3(0.0, 1.495, -0.1), Vector3(14, 0, 0), 5.0, C)
 	ball("ember", 0.026, Vector3(0.0, 1.445, -0.215), C)              # the garrison's ember, set in the plate
+	if elite:
+		rbox("gear", Vector3(0.3, 0.17, 0.035), Vector3(0.0, 1.09, -0.172), Vector3(-6, 0, 0), 4.0, SP)           # the plackart
+		for row in 2:
+			for sx in [1.0, -1.0]:
+				rbox("mark", Vector3(0.14, 0.03, 0.012), Vector3(sx * 0.068, 1.372 - 0.056 * float(row), -0.214), Vector3(-3, 0, sx * 28), 6.0, C)   # a bar of the chevron
+				rbox("mark", Vector3(0.12, 0.026, 0.012), Vector3(sx * 0.058, 1.33 - 0.05 * float(row), 0.322), Vector3(5, 0, sx * 28), 6.0, C)     # ...and of the one on his back
 	# a bandolier, left shoulder to right hip, four shells on it noses-up and burning
-	strap("strap", [Vector3(-0.17, 1.52, -0.05), Vector3(-0.12, 1.44, -0.222), Vector3(0.02, 1.27, -0.224), Vector3(0.15, 1.12, -0.172)],
-		0.03, 0.006, Vector3.FORWARD, C)
-	for i in 4:
-		var p := Vector3(-0.09, 1.40, -0.236).lerp(Vector3(0.10, 1.18, -0.232), float(i) / 3.0)
-		cyl("metal", 0.02, 0.02, 0.075, p, Vector3(0, 0, -49), C, 8)
-		ball("ember", 0.018, p + Vector3(0.755, 0.656, 0.0) * 0.045, C)
+	if not elite:
+		strap("strap", [Vector3(-0.17, 1.52, -0.05), Vector3(-0.12, 1.44, -0.222), Vector3(0.02, 1.27, -0.224), Vector3(0.15, 1.12, -0.172)],
+			0.03, 0.006, Vector3.FORWARD, C)
+		for i in 4:
+			var p := Vector3(-0.09, 1.40, -0.236).lerp(Vector3(0.10, 1.18, -0.232), float(i) / 3.0)
+			cyl("metal", 0.02, 0.02, 0.075, p, Vector3(0, 0, -49), C, 8)
+			ball("ember", 0.018, p + Vector3(0.755, 0.656, 0.0) * 0.045, C)
+	if drum:
+		_brute_drum()
+		return
 	# the shell case on his back, four more standing in it
 	rbox("gear", Vector3(0.34, 0.30, 0.15), Vector3(0.0, 1.28, 0.245), Vector3(5, 0, 0), 5.0, C)
 	for i in 4:
@@ -1067,7 +1145,9 @@ func _brute_torso() -> void:
 		cyl("metal", 0.026, 0.026, 0.12, Vector3(sx, 1.46, 0.25), Vector3(5, 0, 0), C, 8)
 		ball("ember", 0.024, Vector3(sx, 1.525, 0.255), C)
 
-func _brute_arms() -> void:
+# `elite`: a second plate over each pauldron, flared, its outer edge in bone,
+# and a guard standing up off it beside his neck.
+func _brute_arms(elite := false) -> void:
 	for s in [1.0, -1.0]:
 		var ua: int = UARM_R if s > 0.0 else UARM_L
 		var fa := ua + 1
@@ -1086,6 +1166,10 @@ func _brute_arms() -> void:
 		var PW := {ua: 0.65, CHEST: 0.35}
 		rbox("gear", Vector3(0.25, 0.17, 0.28), Vector3(s * 0.262, 1.475, 0.0), Vector3(0, 0, -s * 16), 2.4, PW, true)   # the dome
 		rbox("metal", Vector3(0.24, 0.018, 0.27), Vector3(s * 0.262, 1.471, 0.0), Vector3(0, 0, -s * 16), 6.0, PW)       # its brass lip
+		if elite:
+			rbox("gear", Vector3(0.3, 0.05, 0.32), Vector3(s * 0.29, 1.578, 0.0), Vector3(0, 0, -s * 20), 3.0, PW)        # the spaulder
+			rbox("mark", Vector3(0.024, 0.032, 0.31), Vector3(s * 0.428, 1.528, 0.0), Vector3(0, 0, -s * 20), 6.0, PW)   # its edge, in bone
+			rbox("gear", Vector3(0.026, 0.1, 0.25), Vector3(s * 0.172, 1.62, 0.0), Vector3(0, 0, -s * 8), 4.0, PW)        # the guard by his neck
 		band("gear", Vector3(x * 1.04, 1.40, 0.0), Vector3(s * 0.25, 1.0, 0.0), Vector2(0.112, 0.118), 0.055, Vector3.FORWARD, U, 2.6)   # its lames
 		band("gear", Vector3(x * 1.03, 1.345, 0.002), Vector3(s * 0.15, 1.0, 0.0), Vector2(0.104, 0.11), 0.05, Vector3.FORWARD, U, 2.6)
 		rbox("gear", Vector3(0.11, 0.11, 0.08), Vector3(x, ey, 0.062), Vector3.ZERO, 2.6, {ua: 0.5, fa: 0.5})            # elbow cop
@@ -1132,7 +1216,9 @@ func _brute_legs() -> void:
 # The brute's head (headgear 4): a bull neck, and an iron helm set low and
 # forward into his collar, its faceplate showing nothing of him but one
 # burning slit (it reads at thirty metres where two eye dots did not).
-func _brute_head() -> void:
+# `elite` (headgear 12, the elite brute's): the slit is a chevron, lit, under a
+# heavier brow, and a stripe of bone runs over the crown for the crest.
+func _brute_head(elite := false) -> void:
 	var HD := {HEAD: 1.0}
 	body(NECK)
 	tube("skin", [Vector3(0.0, 1.46, 0.012), Vector3(0.0, 1.52, 0.01), Vector3(0.0, 1.565, 0.0), Vector3(0.0, 1.60, -0.012)],
@@ -1145,13 +1231,69 @@ func _brute_head() -> void:
 		Vector3.FORWARD, [HD, HD], 2.4, false, false, 20, 1)                                                 # skirt: ears, nape
 	rbox("dark", Vector3(0.24, 0.02, 0.26), Vector3(0.0, -0.09, 0.006), Vector3.ZERO, 3.0, HD)               # the shadow inside it
 	rbox("helm", Vector3(0.2, 0.16, 0.045), Vector3(0.0, -0.045, -0.15), Vector3(-8, 0, 0), 6.0, HD)         # faceplate
-	rbox("helm", Vector3(0.25, 0.035, 0.07), Vector3(0.0, 0.006, -0.15), Vector3(-6, 0, 0), 5.0, HD)         # the brow over the slit
-	rbox("dark", Vector3(0.15, 0.024, 0.02), Vector3(0.0, -0.022, -0.172), Vector3(-8, 0, 0), 6.0, HD)       # the slit...
-	rbox("ember", Vector3(0.14, 0.016, 0.012), Vector3(0.0, -0.022, -0.18), Vector3(-8, 0, 0), 6.0, HD)      # ...his eyes burning in it
-	rbox("metal", Vector3(0.026, 0.03, 0.16), Vector3(0.0, 0.128, 0.0), Vector3.ZERO, 6.0, HD)               # crest ridge
+	if elite:
+		rbox("helm", Vector3(0.26, 0.045, 0.08), Vector3(0.0, 0.004, -0.152), Vector3(-6, 0, 0), 5.0, HD)       # the heavier brow
+		for ex in [1.0, -1.0]:
+			rbox("dark", Vector3(0.088, 0.026, 0.02), Vector3(ex * 0.043, -0.032, -0.172), Vector3(-8, 0, ex * 20), 6.0, HD)    # a slit of the chevron...
+			rbox("ember", Vector3(0.08, 0.016, 0.012), Vector3(ex * 0.043, -0.032, -0.18), Vector3(-8, 0, ex * 20), 6.0, HD)    # ...his eyes burning in it
+		rbox("mark", Vector3(0.03, 0.03, 0.29), Vector3(0.0, 0.13, 0.0), Vector3.ZERO, 6.0, HD)                 # the stripe over the crown
+	else:
+		rbox("helm", Vector3(0.25, 0.035, 0.07), Vector3(0.0, 0.006, -0.15), Vector3(-6, 0, 0), 5.0, HD)         # the brow over the slit
+		rbox("dark", Vector3(0.15, 0.024, 0.02), Vector3(0.0, -0.022, -0.172), Vector3(-8, 0, 0), 6.0, HD)       # the slit...
+		rbox("ember", Vector3(0.14, 0.016, 0.012), Vector3(0.0, -0.022, -0.18), Vector3(-8, 0, 0), 6.0, HD)      # ...his eyes burning in it
+		rbox("metal", Vector3(0.026, 0.03, 0.16), Vector3(0.0, 0.128, 0.0), Vector3.ZERO, 6.0, HD)               # crest ridge
 	for ex in [1.0, -1.0]:
 		ball("metal", 0.011, Vector3(ex * 0.07, -0.095, -0.165), HD)                                          # rivets
 	body(HEAD)
+
+# The brute's second head (headgear 13, 2026-12-08, asked for: model variants
+# for the brutes): his bull neck under a rubber gas hood, two round eyepieces
+# with his embers burning in them, a filter can on the snout and a steel pot
+# on top with a deep brim. Two lit eyes read where the iron helm's one slit does.
+func _brute_gas_head() -> void:
+	var HD := {HEAD: 1.0}
+	body(NECK)
+	tube("rubber", [Vector3(0.0, 1.46, 0.012), Vector3(0.0, 1.52, 0.01), Vector3(0.0, 1.565, 0.0), Vector3(0.0, 1.60, -0.012)],
+		[Vector2(0.097, 0.09), Vector2(0.09, 0.086), Vector2(0.085, 0.083), Vector2(0.08, 0.08)],
+		Vector3.FORWARD, [{CHEST: 0.5, NECK: 0.5}, {NECK: 1.0}, {NECK: 0.5, HEAD: 0.5}, HD], 2.0, false, false, 12)
+	body(HEAD)
+	frame = Transform3D(Basis.from_euler(Vector3(0.06, 0.0, 0.0)), Vector3(0.0, 1.665, -0.022))
+	rbox("rubber", Vector3(0.23, 0.26, 0.26), Vector3(0.0, -0.01, 0.0), Vector3.ZERO, 2.4, HD, false, 16, 10)   # the hood
+	rbox("rubber", Vector3(0.18, 0.15, 0.08), Vector3(0.0, -0.04, -0.11), Vector3(-6, 0, 0), 3.0, HD)          # the face piece
+	for ex in [1.0, -1.0]:
+		cyl("metal", 0.036, 0.036, 0.024, Vector3(ex * 0.05, 0.0, -0.128), Vector3(90, ex * -14, 0), HD, 14)      # an eyepiece's rim
+		cyl("lens", 0.029, 0.029, 0.026, Vector3(ex * 0.05, 0.0, -0.13), Vector3(90, ex * -14, 0), HD, 14)
+		ball("ember", 0.016, Vector3(ex * 0.052, 0.0, -0.139), HD)                                              # his eye burning in it
+	cyl("gun", 0.05, 0.055, 0.1, Vector3(0.0, -0.1, -0.17), Vector3(62, 0, 0), HD, 14)                         # the filter can
+	cyl("metal", 0.052, 0.052, 0.014, Vector3(0.0, -0.125, -0.214), Vector3(62, 0, 0), HD, 14)                 # its ring
+	cyl("dark", 0.036, 0.036, 0.004, Vector3(0.0, -0.13, -0.223), Vector3(62, 0, 0), HD, 12)                   # its mouth
+	rbox("helm", Vector3(0.262, 0.19, 0.282), Vector3(0.0, 0.035, 0.006), Vector3.ZERO, 2.3, HD, true, 16, 7)    # the pot, down on the hood
+	tube("helm", [Vector3(0.0, 0.022, 0.006), Vector3(0.0, 0.04, 0.006)], [Vector2(0.172, 0.186), Vector2(0.14, 0.153)],
+		Vector3.FORWARD, [HD, HD], 2.3, false, false, 22, 1)                                                   # its brim
+	rbox("dark", Vector3(0.33, 0.012, 0.36), Vector3(0.0, 0.026, 0.006), Vector3.ZERO, 2.3, HD)            # the shadow under it
+	tube("strap", [Vector3(0.0, 0.04, 0.006), Vector3(0.0, 0.06, 0.006)], [Vector2(0.134, 0.147), Vector2(0.131, 0.144)],
+		Vector3.FORWARD, [HD, HD], 2.3, false, false, 22, 1)                                                   # its band
+	for ex in [1.0, -1.0]:
+		strap("strap", [Vector3(ex * 0.12, 0.06, 0.0), Vector3(ex * 0.118, -0.05, -0.02), Vector3(ex * 0.08, -0.13, -0.08)], 0.012, 0.003, Vector3.RIGHT * ex, HD)
+	body(HEAD)
+
+# His third kit's load (look "kit" 2): the shell case gives way to an ammunition
+# drum on a frame across his back, banded in brass, its window lit by what
+# burns inside, two straps over his shoulders.
+func _brute_drum() -> void:
+	var C := {CHEST: 1.0}
+	cyl("gear", 0.2, 0.2, 0.34, Vector3(0.0, 1.3, 0.39), Vector3(0, 0, 90), C, 22)                        # the drum
+	for sx in [1.0, -1.0]:
+		cyl("metal", 0.205, 0.205, 0.025, Vector3(sx * 0.15, 1.3, 0.39), Vector3(0, 0, 90), C, 22)          # its bands
+		cyl("gear", 0.05, 0.05, 0.03, Vector3(sx * 0.18, 1.3, 0.39), Vector3(0, 0, 90), C, 12)              # the hub
+		rbox("metal", Vector3(0.03, 0.34, 0.03), Vector3(sx * 0.13, 1.3, 0.2), Vector3(4, 0, 0), 6.0, C)     # the frame's upright
+		rbox("strap", Vector3(0.05, 0.03, 0.3), Vector3(sx * 0.15, 1.52, 0.02), Vector3(0, 0, -sx * 10), 5.0, C)   # a strap over the shoulder
+	rbox("gear", Vector3(0.3, 0.05, 0.12), Vector3(0.0, 1.08, 0.33), Vector3.ZERO, 4.0, C)                # the shelf it sits on
+	rbox("dark", Vector3(0.12, 0.05, 0.02), Vector3(0.0, 1.47, 0.53), Vector3(-30, 0, 0), 6.0, C)          # the window...
+	rbox("ember", Vector3(0.1, 0.03, 0.012), Vector3(0.0, 1.472, 0.536), Vector3(-30, 0, 0), 6.0, C)       # ...lit
+	for k in 6:
+		var a := TAU * float(k) / 6.0 + 0.3
+		ball("metal", 0.011, Vector3(0.0, 1.3 + sin(a) * 0.2, 0.39 + cos(a) * 0.2), C)                       # rivets round its middle
 
 # -------------------------------------------------------------- daybreak ----
 # DAYBREAK, you (2026-11-21, asked for: "all grey-black armor, covering him
@@ -1345,16 +1487,20 @@ func _head(look: Dictionary) -> void:
 	var HD := {HEAD: 1.0}
 	var N := {NECK: 1.0}
 	var hg: int = look.get("headgear", 0)
-	if hg == 4:
-		_brute_head()
+	if hg == 4 or hg == 12:
+		_brute_head(hg == 12)
+		return
+	if hg == 13:
+		_brute_gas_head()
 		return
 	if hg == 11:
 		_daybreak_head()          # (Daybreak: his helmet, no face under it to build)
 		return
-	var masked: bool = look.get("masked", false)
-	# the runner's balaclava (headgear 10) is his face and neck themselves built in
-	# its cloth: laid over them as a shell, the nose and chin came through it
-	var face := "bala" if hg == 10 else "skin"
+	var masked: bool = look.get("masked", false) or hg == 15   # (the runner's third head has the respirator always)
+	# the runner's balaclava (headgear 10, and his other heads, 14 and 15) is his
+	# face and neck themselves built in its cloth: laid over them as a shell, the
+	# nose and chin came through it
+	var face := "bala" if hg == 10 or hg == 14 or hg == 15 else "skin"
 	body(NECK)
 	# a short, thick neck: trapezius sloping into it from the shoulders
 	tube(face, [Vector3(0.0, 1.47, 0.008), Vector3(0.0, 1.53, 0.004), Vector3(0.0, 1.585, 0.008), Vector3(0.0, 1.625, 0.014)],
@@ -1373,7 +1519,7 @@ func _head(look: Dictionary) -> void:
 		rbox("dark", Vector3(0.046, 0.026, 0.024), Vector3(ex * 0.034, 1.688, -0.088), Vector3(0, 0, ex * -6), 2.4, HD)   # socket
 		ball("ember", 0.0085, Vector3(ex * 0.034, 1.688, -0.1), HD)                                                 # the ember eye
 		rbox(face, Vector3(0.02, 0.05, 0.034), Vector3(ex * 0.085, 1.68, 0.006), Vector3(0, 0, ex * 8), 2.4, HD)   # ear
-	if hg != 10:
+	if face == "skin":
 		rbox("dark", Vector3(0.044, 0.008, 0.012), Vector3(0.0, 1.618, -0.08), Vector3.ZERO, 3.0, HD)          # mouth
 	if look.get("beard", false) and not masked:
 		# a black wrap pulled up over the jaw and chin
@@ -1570,6 +1716,49 @@ func _head(look: Dictionary) -> void:
 				rbox("helm", Vector3(0.012, 0.11, 0.03), Vector3(ex * 0.112, 1.69, -0.004), Vector3.ZERO, 4.0, HD)             # its hinge, up past the headset cup to the rail
 			for k in 3:
 				rbox("dark", Vector3(0.03, 0.006, 0.004), Vector3(0.0, 1.586 + 0.015 * float(k), -0.133), Vector3(-8, 0, 0), 6.0, HD)
+		14:
+			# the runner's second head (2026-12-08): no helmet, a hood of dark cloth
+			# over the balaclava, open round the face, goggles pushed up on its
+			# brow, a scarf wound round his neck
+			rbox("web", Vector3(0.212, 0.24, 0.236), Vector3(0.0, 1.716, 0.014), Vector3(-6, 0, 0), 2.2, HD, true, 14, 6)   # over the crown
+			for ex in [1.0, -1.0]:
+				rbox("web", Vector3(0.03, 0.17, 0.17), Vector3(ex * 0.099, 1.655, 0.03), Vector3(0, 0, ex * 5), 4.0, HD)       # down each side
+				rbox("web", Vector3(0.026, 0.15, 0.03), Vector3(ex * 0.092, 1.67, -0.06), Vector3(0, ex * -30, ex * 5), 4.0, HD)   # its edge round the face
+			rbox("web", Vector3(0.18, 0.17, 0.04), Vector3(0.0, 1.655, 0.104), Vector3(6, 0, 0), 4.0, HD)                  # down the back
+			body(NECK)
+			band("web", Vector3(0.0, 1.548, 0.006), Vector3.UP, Vector2(0.082, 0.08), 0.075, Vector3.FORWARD, {NECK: 0.6, CHEST: 0.4}, 2.2)   # the scarf
+			rbox("web", Vector3(0.07, 0.13, 0.025), Vector3(0.03, 1.47, -0.08), Vector3(-10, 0, -8), 4.0, {CHEST: 1.0})          # its end, hanging
+			body(HEAD)
+			tube("rubber", [Vector3(-0.106, 1.764, -0.02), Vector3(-0.066, 1.79, -0.09), Vector3(0.0, 1.8, -0.108),
+					Vector3(0.066, 1.79, -0.09), Vector3(0.106, 1.764, -0.02)],
+				[Vector2(0.014, 0.02), Vector2(0.015, 0.022), Vector2(0.015, 0.022), Vector2(0.015, 0.022), Vector2(0.014, 0.02)],
+				Vector3.UP, [HD, HD, HD, HD, HD], 3.0, false, false, 10, 2)                                              # the goggles' frame
+			for ex in [1.0, -1.0]:
+				rbox("lens", Vector3(0.05, 0.034, 0.012), Vector3(ex * 0.034, 1.8, -0.112), Vector3(-30, ex * 14, 0), 4.0, HD)
+			band("strap", Vector3(0.0, 1.765, 0.01), Vector3(0, 1, 0.3), Vector2(0.11, 0.122), 0.014, Vector3.FORWARD, HD)   # their strap round the hood
+		15:
+			# the runner's third head (2026-12-08): the breacher's helmet as his first
+			# without the night sight or the jaw guard, goggles down over his eyes
+			# (his embers burning through them) and a respirator (above: masked)
+			frame = Transform3D(Basis.from_euler(Vector3(0.14, 0.0, 0.0)), Vector3(0.0, 1.722, 0.006))
+			rbox("helm", Vector3(0.24, 0.25, 0.27), Vector3.ZERO, Vector3.ZERO, 2.25, HD, true, 16, 7)
+			tube("helm", [Vector3(0.0, -0.006, 0.0), Vector3(0.0, 0.012, 0.0)], [Vector2(0.123, 0.138), Vector2(0.121, 0.136)],
+				Vector3.FORWARD, [HD, HD], 2.25, false, false, 20, 1)
+			for ex in [1.0, -1.0]:
+				rbox("metal", Vector3(0.012, 0.026, 0.13), Vector3(ex * 0.118, 0.03, 0.0), Vector3(0, 0, ex * -14), 6.0, HD)
+			rbox("gun", Vector3(0.05, 0.03, 0.022), Vector3(0.0, 0.058, -0.132), Vector3(-30, 0, 0), 6.0, HD)                  # the mount, bare
+			rbox("gun", Vector3(0.09, 0.05, 0.045), Vector3(0.0, 0.05, 0.13), Vector3(25, 0, 0), 4.0, HD)
+			rbox("rubber", Vector3(0.096, 0.018, 0.049), Vector3(0.0, 0.05, 0.132), Vector3(25, 0, 0), 4.0, HD)
+			body(HEAD)
+			for ex in [1.0, -1.0]:
+				rbox("rubber", Vector3(0.034, 0.072, 0.066), Vector3(ex * 0.104, 1.68, 0.01), Vector3.ZERO, 3.0, HD)
+			tube("rubber", [Vector3(-0.1, 1.69, -0.04), Vector3(-0.064, 1.694, -0.098), Vector3(0.0, 1.698, -0.112),
+					Vector3(0.064, 1.694, -0.098), Vector3(0.1, 1.69, -0.04)],
+				[Vector2(0.018, 0.026), Vector2(0.019, 0.028), Vector2(0.019, 0.028), Vector2(0.019, 0.028), Vector2(0.018, 0.026)],
+				Vector3.UP, [HD, HD, HD, HD, HD], 3.0, false, false, 10, 2)                                              # the goggles' frame
+			for ex in [1.0, -1.0]:
+				rbox("lens", Vector3(0.052, 0.036, 0.012), Vector3(ex * 0.034, 1.694, -0.116), Vector3(-4, ex * 14, 0), 4.0, HD)
+				ball("ember", 0.009, Vector3(ex * 0.034, 1.694, -0.127), HD)                                           # his eyes through them
 		6:
 			# bare: hair cropped close to the skull and nothing over it (the
 			# Mangler's face, mangler.gd _face)

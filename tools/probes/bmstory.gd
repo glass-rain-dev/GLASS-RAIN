@@ -41,10 +41,7 @@ func _process(_d: float) -> bool:
 	if c != null and _skip_at < 0.0:
 		_skip_at = t + 1.0
 	if c != null and t > _skip_at and _skip_at > 0.0:
-		var ev := InputEventKey.new()
-		ev.keycode = KEY_F
-		ev.pressed = true
-		root.push_input(ev)
+		load("res://scripts/cutscene.gd").skip_all(self)
 		_skip_at = t + 1.0
 	if c == null:
 		_skip_at = -1.0

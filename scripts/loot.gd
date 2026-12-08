@@ -155,7 +155,7 @@ static func halo(col: Color, size := 1.9) -> MeshInstance3D:
 	Build.props(mi, {mesh = qm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	return mi
 
-# A charge of C4 (c4.gd, c4pickup.gd): a brick of the stuff in its olive film,
+# A charge of C4 (c4.gd, the throw in player.gd): a brick of the stuff in its olive film,
 # taped round twice, a detonator strapped on top with its two wires into the
 # brick and a stub antenna; the light on it is the charge's own (C4_LED).
 const C4_LED := Vector3(0.08, 0.164, -0.03)   # where the detonator's light sits (in the scaled model's space)

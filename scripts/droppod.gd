@@ -63,14 +63,8 @@ var _left := false
 var _broke := false                  # the roof over a roofed site has been broken through
 var _faced := false                  # on arrival, turned (if it had to be) to open onto clear ground
 var _crushed := false
-# A reserve's pod (2026-11-29, asked for: the held-back men "should arrive in
-# pods proper, with similar noise and impact" to yours): main _reserve_pods
-# drops it with `cargo`; it falls and slams in as yours does, and once its
-# hatch is down lets the men out one at a time at the ramp's foot
-# (main _pod_unload), then shuts and goes. Walking into it launches nothing.
-var enemy := false
-var cargo: Array = []
-var _unload_t := 0.0
+# (A reserve's men came down in a copy of this pod from 2026-11-29 to
+# 2026-12-07; they have their own now, dropshell.gd.)
 
 static var _mats := {}
 
@@ -460,18 +454,7 @@ func _process(delta: float) -> void:
 				_vent()
 			if _t > 1.6 and _t - delta <= 1.6:
 				_open()
-			if enemy:
-				if _door > 0.9:
-					_unload_t -= delta
-					if _unload_t <= 0.0 and not cargo.is_empty():
-						_unload_t = 0.35
-						var k: String = cargo.pop_back()
-						var at := to_global(Vector3(randf_range(-0.9, 0.9), 0.3, -(A + T + DOOR_H + 0.9)))
-						if main != null and is_instance_valid(main):
-							main.call("_pod_unload", k, at)
-					if cargo.is_empty() and _unload_t <= -1.2:
-						_leave()
-			elif _door > 0.95 and _inside_deep():
+			if _door > 0.95 and _inside_deep():
 				_seal()
 		SEALING:
 			# the hatch shuts; then the shaking, the red, the dark, and the shop
@@ -581,8 +564,6 @@ func _impact() -> void:
 	tf.tween_property(fl, "light_energy", 0.0, 0.35)
 	tf.tween_callback(fl.queue_free)
 	_lamp.light_energy = 1.9
-	if enemy:
-		return                                 # (a reserve's pod: no "your pod has landed")
 	_set_screen("DP-07  RESUPPLY\nSTEP INSIDE")
 	if main != null:
 		main.call("_pod_landed", self)

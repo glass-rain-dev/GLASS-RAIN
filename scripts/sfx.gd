@@ -26,7 +26,7 @@ const WARM := [
 	"smg_mag_out", "smg_mag_in", "smg_charge", "smg_bolt", "ar_shot", "ar_mag_out", "ar_mag_in", "ar_bolt", "at_shot", "sniper_shot", "at_bolt_open", "at_load", "at_bolt_close", "at_bolt_lock",
 	"lmg_shot", "lmg_cover_open", "lmg_cover_close", "lmg_box_off", "lmg_box_on", "lmg_belt", "lmg_charge", "gl_shot",
 	"gl_index", "gl_open", "gl_eject", "gl_load", "gl_close", "gl_case", "flesh", "gib",
-	"whistle", "en_step", "en_fall", "impact", "impact2", "impact3", "hit", "reload", "pickup", "pickup_ammo", "pickup_med", "kill", "heal", "sniper_bolt", "c4_plant", "c4_clacker", "swing", "so_jump", "so_land",
+	"whistle", "en_step", "en_fall", "impact", "impact2", "impact3", "hit", "reload", "pickup", "pickup_ammo", "pickup_med", "kill", "heal", "sniper_bolt", "c4_plant", "c4_clacker", "swing", "so_jump", "so_land", "so_dash", "melee_hit",
 	"shotgun", "marker", "aegis", "step", "pc_step0", "pc_step1", "pc_step2", "pc_step3", "pc_land", "pc_wet", "launch", "laugh", "heartbeat", "pod_door", "pod_rumble", "pod_hiss",
 	"pod_fall", "pod_impact", "pod_launch", "pod_warp", "rain", "surf",
 	"swamp", "wyn_step", "wyn_whoosh", "wyn_clang", "wyn_slam", "wyn_roar", "wyn_stim", "wyn_quake",
@@ -35,6 +35,7 @@ const WARM := [
 	"rain_up", "rain_dart", "rain_twitch", "rain_solid", "rain_tell_slam", "rain_slam", "rain_tell_spear", "rain_spear",
 	"rain_tell_barrage", "rain_shell", "rain_tell_summon", "rain_summon", "rain_tell_bolts", "rain_bolt", "rain_fall", "rain_scream",
 	"rain_hail_form", "rain_hail", "rain_death", "blade_out", "blade_hum", "stab", "end_swell", "sunder", "wind", "snow", "thunder",
+	"rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open",
 	"host_hum", "host_shriek", "host_burst", "host_death", "host_whip", "host_hiss", "host_spine", "host_squelch",
 	"host_cut", "host_burrow", "host_erupt", "host_spit", "host_step", "host_crouch", "host_wings",
 ]
@@ -171,6 +172,12 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"drone_rotor": s = _make_drone_rotor()
 		"drone_hit": s = _make_drone_hit()
 		"drone_fail": s = _make_drone_fail()
+		"rt_snap": s = _make_rt_snap()
+		"rt_groan": s = _make_rt_groan()
+		"rt_short": s = _make_rt_short()
+		"torch": s = _make_torch()
+		"bm_tag": s = _make_bm_tag()
+		"shell_open": s = _make_shell_open()
 		"drone_crash": s = _make_drone_crash()
 		"en_rifle": s = _make_en_rifle()
 		"en_step": s = _make_en_step()
@@ -190,6 +197,8 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"swing": s = _make_swing()
 		"so_jump": s = _make_so_jump()
 		"so_land": s = _make_so_land()
+		"so_dash": s = _make_so_dash()
+		"melee_hit": s = _make_melee_hit()
 		"shotgun": s = _make_shotgun()
 		"marker": s = _make_marker()
 		"aegis": s = _make_aegis()
@@ -282,11 +291,11 @@ const LEVEL := {
 	"lmg_cover_open": -15.0, "lmg_cover_close": -15.0, "lmg_box_off": -15.0, "lmg_box_on": -15.0,
 	"lmg_belt": -15.0, "lmg_charge": -15.0, "reload": -15.0, "nade_pin": -15.0,
 	"at_load": -15.0, "at_bolt_lock": -15.0, "at_bolt_open": -13.0, "at_bolt_close": -13.0,
-	"c4_plant": -14.0, "c4_clacker": -13.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
+	"c4_plant": -14.0, "c4_clacker": -13.0, "torch": -17.0, "bm_tag": -15.0, "shell_open": -10.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
 	# what tells you something: a pickup, a hit, a heal, a warning
 	"pickup_ammo": -13.0, "pickup_med": -13.0, "pickup": -13.0, "heal": -14.0, "marker": -16.0,
 	"aegis": -15.0, "heartbeat": -15.0, "nade_tick": -16.0, "sniper_bolt": -13.0, "sunder": -14.0,
-	"so_jump": -15.0, "so_land": -14.0,
+	"so_jump": -15.0, "so_land": -14.0, "so_dash": -15.0, "melee_hit": -9.0,
 }
 
 # The RMS of a buffer's loudest 100 ms, in dB under full scale.
@@ -816,6 +825,52 @@ static func _make_so_jump() -> AudioStreamWAV:
 	_knock(buf, _at(0.004), 1150.0, 0.3, 70.0, 0.5)
 	_knock(buf, _at(0.02), 1720.0, 0.2, 85.0, 0.45)
 	_puff(buf, _at(0.01), 0.3, 0.2, 0.35)
+	return _soft(buf)
+
+# A SubOperative's dash (2026-12-07): the air torn past him, its pitch swept up
+# and falling away, a servo's whine rising under it, his boots skating.
+# A melee blow landing on a man (2026-12-08): the stock driven into him, a
+# heavy low thud through the body, the crack of plate and bone under it, the
+# gun's steel ringing short, and the wet give of what it hit.
+static func _make_melee_hit() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.42))
+	_slap(buf, 0, 1.0, 58.0)                             # the weight of it, through him
+	_slap(buf, _at(0.004), 0.7, 92.0)
+	_knock(buf, 0, 118.0, 0.8, 24.0, 0.5, 5)            # the stock's body
+	var n := _at(0.018)
+	for j in n:                                          # the crack
+		buf[j] += _rng.randf_range(-1.0, 1.0) * pow(1.0 - float(j) / float(n), 2.0) * 0.8
+	for k in 7:                                          # crunch: plate and bone giving
+		var t := 0.002 + _rng.randf() * 0.03
+		_knock(buf, _at(t), _rng.randf_range(520.0, 1700.0), _rng.randf_range(0.15, 0.35), _rng.randf_range(90.0, 160.0), 0.4, 3)
+	_knock(buf, _at(0.003), 2450.0, 0.2, 70.0, 0.5, 4)  # the steel's ring, short
+	var lp := 0.0
+	var m := _at(0.2)
+	for j in m:                                          # the wet give
+		var t := float(j) / RATE
+		lp += 0.06 * (_rng.randf_range(-1.0, 1.0) - lp)
+		buf[_at(0.01) + j] += lp * 2.2 * exp(-t * 18.0)
+	return _soft(buf)
+
+static func _make_so_dash() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.36))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4417
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in buf.size():
+		var t := float(i) / RATE
+		var fc := 500.0 + 2600.0 * sin(PI * minf(t / 0.36 * 1.4, 1.0))
+		var w := TAU * fc / RATE
+		var r := 0.9
+		var y := rng.randf_range(-1.0, 1.0) * (1.0 - r) + 2.0 * r * cos(w) * y1 - r * r * y2
+		y2 = y1
+		y1 = y
+		buf[i] = y * smoothstep(0.0, 0.05, t) * exp(-maxf(t - 0.05, 0.0) * 11.0) * 2.2
+	_whine(buf, _at(0.005), 0.2, 1800.0, 3400.0, 0.12)
+	_slide(buf, _at(0.01), 0.22, 0.1, 2600.0)
 	return _soft(buf)
 
 # ...and coming down: his weight through the plate, a knock, a scuff.
@@ -4649,6 +4704,109 @@ static func _soft(buf: PackedFloat32Array) -> AudioStreamWAV:
 
 static func _at(t: float) -> int:
 	return int(t * RATE)
+
+# ---- the Rooftops torn (2026-12-07): what Rain's lightning breaks there ----
+
+# A plank bridge giving way: its timber groaning under the gale, the crack as it
+# goes, splinters running off the break, and the deck knocking away down the gap.
+static func _make_rt_snap() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(2.3))
+	_slide(buf, 0, 0.6, 0.35, 380.0)                    # the groan
+	_slide(buf, _at(0.15), 0.45, 0.25, 620.0)
+	var at := _at(0.55)
+	_knock(buf, at, 160.0, 1.0, 22.0, 0.55, 6)          # the beam's body as it cracks
+	_slap(buf, at, 0.9, 90.0)
+	var n := _at(0.04)
+	for j in n:                                          # the snap: a burst of bright noise
+		buf[at + j] += _rng.randf_range(-1.0, 1.0) * (1.0 - float(j) / float(n)) * 0.9
+	for k in 18:                                         # splinters
+		var t := 0.58 + pow(_rng.randf(), 1.5) * 0.6
+		_knock(buf, _at(t), _rng.randf_range(700.0, 2200.0), _rng.randf_range(0.12, 0.4) * (1.6 - t), _rng.randf_range(60.0, 140.0), 0.45, 4)
+	for k in 4:                                          # the deck knocking away down the tower
+		var t := 1.0 + float(k) * _rng.randf_range(0.2, 0.32)
+		_knock(buf, _at(t), _rng.randf_range(110.0, 180.0), 0.5 * pow(0.7, float(k)), 30.0, 0.5, 5)
+	return _soft(buf)
+
+# Steel letting go: a water tower's frame buckling under the gale, a long low
+# groan with the bolts popping in it and a leg folding, the frame rung by it.
+static func _make_rt_groan() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(2.6))
+	_slide(buf, 0, 1.6, 0.5, 170.0)
+	_slide(buf, _at(0.3), 1.4, 0.35, 260.0)
+	_slide(buf, _at(0.9), 1.2, 0.3, 120.0)
+	for k in 6:                                          # the bolts letting go
+		var t := 0.4 + float(k) * _rng.randf_range(0.15, 0.3)
+		_knock(buf, _at(t), _rng.randf_range(420.0, 900.0), 0.35, 45.0, 0.6, 5)
+	_knock(buf, _at(1.25), 72.0, 0.8, 5.0, 0.75, 6)     # a leg folding: the frame rung
+	return _soft(buf)
+
+# A neon sign shorting out: its transformer's buzz stuttering, crackling, a last
+# pop and the glass ticking as it dies.
+static func _make_rt_short() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.9))
+	var ph := 0.0
+	var on := true
+	var next := 0
+	for i in buf.size():
+		if i >= next:
+			on = _rng.randf() < 0.6
+			next = i + int(RATE * _rng.randf_range(0.01, 0.06))
+		var t := float(i) / RATE
+		ph = fmod(ph + 100.0 / RATE, 1.0)
+		var buzz := (ph * 2.0 - 1.0) * 0.5 + (0.4 if ph < 0.08 else 0.0)
+		buf[i] = (buzz * 0.35 + _rng.randf_range(-1.0, 1.0) * 0.12) * (1.0 if on else 0.06) * clampf(1.0 - t / 0.7, 0.0, 1.0)
+	for k in 12:
+		_pop(buf, _at(_rng.randf() * 0.65), _rng.randf_range(0.2, 0.6))
+	_pop(buf, _at(0.68), 0.9)
+	_knock(buf, _at(0.68), 1800.0, 0.3, 90.0, 0.5, 4)
+	return _soft(buf)
+
+# The flashlight's tail switch (player.gd): a thumb on the rubber cap, the
+# switch's spring giving, the contact snapping over. (Played higher on, lower off.)
+static func _make_torch() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.16))
+	_knock(buf, 0, 900.0, 0.22, 60.0, 0.25)            # (the thumb on the cap)
+	_knock(buf, _at(0.026), 3600.0, 0.5, 120.0, 0.5)   # the snap
+	_knock(buf, _at(0.027), 6100.0, 0.2, 150.0, 0.45)
+	_knock(buf, _at(0.03), 1400.0, 0.25, 80.0, 0.35)   # the body of the light
+	return _soft(buf)
+
+# A word of the Bad Man's taunt slamming up (tagyou.gd): a dead thud under a
+# burst of crushed static, his chip's grit, cut off short.
+static func _make_bm_tag() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.2))
+	_knock(buf, 0, 62.0, 0.7, 28.0, 0.15, 3)
+	_knock(buf, 0, 140.0, 0.3, 45.0, 0.2, 3)
+	var held := 0.0
+	var hold := int(RATE / 1900.0)
+	for i in _at(0.085):
+		if i % hold == 0:
+			held = _rng.randf_range(-1.0, 1.0)
+		var t := float(i) / RATE
+		buf[i] += snappedf(held, 0.25) * 0.28 * (1.0 - t / 0.085)
+	return _soft(buf)
+
+# A reserve's drop shell opening (dropshell.gd): its bolts going in a ragged
+# string, the charge under its tail, a rush of the gas, then its four petals
+# coming down on the ground about it close together, each a heavy plate
+# ringing (they fall open over 0.42 s).
+static func _make_shell_open() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(1.3))
+	for k in 5:
+		_knock(buf, _at(0.011 * float(k) + _rng.randf_range(0.0, 0.006)), 2300.0 + 260.0 * float(k), 0.5, 150.0, 0.5)
+	_knock(buf, _at(0.03), 52.0, 0.95, 16.0, 0.3, 3)
+	_puff(buf, _at(0.03), 0.5, 0.45, 0.4)
+	for k in 4:
+		var at := _at(0.42 + 0.028 * float(k) + _rng.randf_range(0.0, 0.014))
+		_knock(buf, at, 85.0 + 22.0 * float(k), 0.8, 20.0, 0.45, 5)
+		_knock(buf, at, 590.0 + 75.0 * float(k), 0.32, 28.0, 0.55, 5)
+	return _soft(buf)
 
 # ---- the SMG's reload: a polymer magazine in a steel well, a steel bolt ----
 

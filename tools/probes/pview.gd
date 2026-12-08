@@ -4,6 +4,9 @@ extends SceneTree
 # TWEAK=a,b,... takes things out to see past them: fog, ssr, glow, ssil, ssao,
 # refl, storm (the sun), omni (the lamps), matte, noemit, rain (every particle:
 # the weather's rain and snow, gusts), bright (the exposure x2.2, for a storm's dark).
+# STORM=n builds the map in that state of the storm; TEAR=s calls the storm up a
+# state (main storm_up_live: on the Rooftops, the block torn) and waits s seconds
+# before the pictures.
 const OUT := "res://tools/probes/out/"
 var _t0 := 0
 var _phase := 0
@@ -11,6 +14,7 @@ var _cam: Camera3D
 var _views: Array = []
 var _i := 0
 var _f := 0
+var _torn := false
 func _v3(s: String) -> Vector3:
 	var p := s.split(",")
 	return Vector3(float(p[0]), float(p[1]), float(p[2]))
@@ -21,6 +25,8 @@ func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", int(OS.get_environment("LVL")))
 	ms.set("_stage", 0)
+	if OS.get_environment("STORM") != "":
+		ms.set("_storm", int(OS.get_environment("STORM")))
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
 	_t0 = Time.get_ticks_msec()
@@ -33,10 +39,18 @@ func _process(_d: float) -> bool:
 			if n.is_in_group("player"):
 				n.set_physics_process(false)
 				n.set_process_input(false)
+		if OS.get_environment("TEAR") != "" and not _torn:
+			# (the storm called up first, and the tweaks after the wait: the new
+			# storm puts its own fog and rain in)
+			_torn = true
+			current_scene.call("storm_up_live")
+			_t0 = Time.get_ticks_msec()
+			_phase = 2
+			return false
 		var tw := OS.get_environment("TWEAK")
 		for we in current_scene.find_children("*", "WorldEnvironment", true, false):
 			var env: Environment = we.environment
-			if tw.contains("fog"): env.fog_enabled = false
+			if tw.contains("fog"): env.fog_enabled = false; env.volumetric_fog_enabled = false
 			if tw.contains("ssr"): env.ssr_enabled = false
 			if tw.contains("glow"): env.glow_enabled = false
 			if tw.contains("ssil"): env.ssil_enabled = false
@@ -75,6 +89,12 @@ func _process(_d: float) -> bool:
 		_cam.fov = 75.0
 		current_scene.add_child(_cam)
 		_phase = 1
+		return false
+	if _phase == 2:
+		if Time.get_ticks_msec() - _t0 < int(float(OS.get_environment("TEAR")) * 1000.0):
+			return false
+		_t0 = 0
+		_phase = 0
 		return false
 	var v: Array = _views[_i]
 	_cam.global_position = v[1]

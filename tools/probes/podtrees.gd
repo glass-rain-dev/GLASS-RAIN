@@ -5,7 +5,8 @@ extends SceneTree
 # each (_open_pod_sites, as a reserve does); for every site, and for every one
 # of the map's own POD_SITES and its arrival, prints the nearest tree main
 # recorded (_tree_at: its distance and the reach of its boughs) and BAD where
-# its boughs come inside the hull (main POD_HULL).
+# its boughs come inside the hull (main POD_HULL for yours, a reserve's drop
+# shell's dropshell.gd CLEAR for its sites).
 var _m: Node
 var _t0 := 0
 var _done := false
@@ -29,7 +30,7 @@ func _nearest(p: Vector3) -> Array:
 
 func _say(what: String, p: Vector3) -> int:
 	var n := _nearest(p)
-	var hull := float(_m.get("POD_HULL"))
+	var hull := float(_m.get("POD_HULL")) if what != "reserve" else float(load("res://scripts/dropshell.gd").CLEAR)
 	var bad := float(n[0]) < hull + float(n[1])
 	print("PODTREE %-9s (%6.1f, %5.1f, %6.1f): nearest tree %5.1f m off, boughs %.1f%s" % [what, p.x, p.y, p.z, float(n[0]), float(n[1]), "  BAD" if bad else ""])
 	return 1 if bad else 0
@@ -68,7 +69,8 @@ func _process(_d: float) -> bool:
 	for i in tries:
 		var at: Vector3 = ground[(i * 7919) % ground.size()]
 		pl.global_position = at + Vector3.UP * 0.2
-		for s: Vector3 in _m.call("_open_pod_sites", pl, ground, 4):
+		for site: Array in _m.call("_open_pod_sites", pl, ground, 4):
+			var s: Vector3 = site[0]
 			var key := Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
 			if seen.has(key):
 				continue

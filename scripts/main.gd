@@ -13,6 +13,7 @@ const MireKit = preload("res://scripts/mirekit.gd")     # the swamp's trees, wat
 const Hud = preload("res://scripts/hud.gd")             # the HUD's type, colour and pieces
 const ShoreKit = preload("res://scripts/shorekit.gd")   # the shoreline's sculpted ground, sea, rock, palms and wreck
 const DropPod = preload("res://scripts/droppod.gd")      # the shop: a steel room fired down from orbit
+const DropShell = preload("res://scripts/dropshell.gd")  # a reserve's men, fired in on a slant
 const SwapMenu = preload("res://scripts/swapmenu.gd")    # the story's trade, when a pick would overfill its slots
 const Cutscene = preload("res://scripts/cutscene.gd")
 const PauseMenu = preload("res://scripts/pausemenu.gd")  # ESC: everything stops; RESUME or MAIN MENU
@@ -76,7 +77,8 @@ const PLAYER_MAX_HP := 150.0       # keep in sync with MAX_HP in player.gd
 static var _saved_ammo := {}       # weapon key -> {mag, reserve} carried between maps
 static var _saved_hp := PLAYER_MAX_HP
 static var _saved_kits := 0        # stored medkits carried between maps
-static var _saved_c4 := 3          # C4 carried between maps (c4.gd): a run starts with 3, more only from the rare brick
+static var _saved_c4 := 3          # C4 carried between maps (c4.gd): a run starts with 3, one more for every C4.PER_AMMO ammo cans picked up
+static var _saved_c4_fill := 0     # ammo cans picked up toward the next charge (player.gd ammo_found)
 static var _saved_adren := Vector2.ZERO   # ADRENALINE's stacks (x) and the seconds left on them (y), carried between maps
 static var _saved_weapon := "pistol"   # the weapon you had out, carried between maps
 static var _pod_carry := {}        # the player's place in the drop pod across a change of scene ({}: none)
@@ -109,6 +111,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
 const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8]
+static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
 static var _wet_fn := Callable()      # ...or the map's own test, where its water stands at more than one level (the Stronghold's: its ditch and the hollows of its field)
@@ -971,8 +974,14 @@ func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
 	m.position = pos
 	m.rotation.y = rot_y
 	add_child(m)
+	var lamp: OmniLight3D = null
 	if not dark:
-		_omni(pos + Vector3(sin(rot_y) * 1.5, 0.0, cos(rot_y) * 1.5), col, 11.0, 1.7)
+		lamp = _omni(pos + Vector3(sin(rot_y) * 1.5, 0.0, cos(rot_y) * 1.5), col, 11.0, 1.7)
+	if _rt_live:
+		# (on a building's face: out is away from the block's middle, across its thin side)
+		var out := Vector3(signf(pos.x), 0.0, 0.0) if size.x < size.z else Vector3(0.0, 0.0, signf(pos.z))
+		_rt_signs.append({"mat": mat, "light": lamp, "pos": pos, "out": out, "col": col, "board": false,
+			"dark": _ty_hash(pos) < RT_DARK, "swing": false})
 
 # =============================== SHARED BUILD KIT ===============================
 # What every map's builder uses: input (_setup_input), the material set
@@ -1006,7 +1015,7 @@ const GRADE := {
 	9: [Color(0.99, 0.97, 1.03), Color(1.03, 1.0, 0.97), 1.05, 1.0],     # the Cathedral: rose light, violet shade
 	10: [Color(0.96, 1.02, 0.98), Color(1.03, 1.02, 0.94), 1.06, 0.98],  # the Mire: green murk, sallow light
 	12: [Color(0.95, 0.98, 1.06), Color(1.0, 1.0, 1.0), 1.06, 0.98],     # Breachsite: cold, the lamps red
-	13: [Color(0.97, 0.99, 1.03), Color(1.04, 1.0, 0.93), 1.05, 0.8],   # the city: dust-grey, the haze warm, the colour gone out of it
+	13: [Color(0.95, 0.99, 1.06), Color(1.0, 1.0, 1.03), 1.07, 1.12],   # the city: blue shade, a cold light, its colours kept
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -1103,6 +1112,7 @@ func _setup_input() -> void:
 		"interact": [KEY_E],
 		"heal": [KEY_F],
 		"c4": [KEY_G],
+		"torch": [KEY_T],
 		"reload": [KEY_R],
 		"pause": [KEY_ESCAPE],
 	}
@@ -3406,6 +3416,7 @@ func _begin_run() -> void:
 	_saved_hp = PLAYER_MAX_HP
 	_saved_kits = 0
 	_saved_c4 = 3
+	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_upgrades = {}
@@ -3425,6 +3436,7 @@ func _begin_boss_run(which: String) -> void:
 	_saved_hp = PLAYER_MAX_HP
 	_saved_kits = 3
 	_saved_c4 = 3
+	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_upgrades = {}
@@ -3481,9 +3493,12 @@ func _return_to_menu() -> void:
 	get_tree().reload_current_scene.call_deferred()
 
 # Enemy density for this stage: starts at ~0.2x a map's full garrison and climbs
-# past 1x on deep runs.
+# past 1x on deep runs. (0.13 a wave to 1.8 until 2026-12-07, asked for: a slight
+# cut that adds up over the run; about 7% fewer by wave 10, 8% from wave 14.)
+const DENSITY_STEP := 0.12
+const DENSITY_MAX := 1.65
 func _density() -> float:
-	return minf(0.2 + 0.13 * float(_stage), 1.8)
+	return minf(0.2 + DENSITY_STEP * float(_stage), DENSITY_MAX)
 
 # ---- boss stages: every 5th stage of the story the map
 # belongs to a boss (unless the debug menu said otherwise for the stage it
@@ -3643,6 +3658,8 @@ func storm_up_live() -> void:
 	for w in get_tree().get_nodes_in_group("storm"):
 		if is_instance_valid(w) and int(w.get("state")) < 4:
 			w.call("step_up", int(w.get("state")) + 1)
+	if _level == 2 and not _typhoon:
+		_roof_tear()      # (the Rooftops takes the storm's first blows there and then)
 
 # THE HOST took one of the garrison alive (host.gd _raise; asked for
 # 2026-11-29): he goes, and where he stood stands its own, what he was. One
@@ -3998,13 +4015,21 @@ func _drop_pod() -> void:
 	var sites: Array = POD_SITES[_level]
 	var best: Array = sites[0]
 	var bd := 1e12
+	var shells := get_tree().get_nodes_in_group("drop_shell")
 	for s in sites:
 		var d := Vector2(float((s[0] as Vector3).x) - from.x, float((s[0] as Vector3).z) - from.z).length()
 		var score := d if d > 14.0 else d + 1000.0          # never on your head
+		for sh: Node3D in shells:
+			if sh.global_position.distance_to(s[0]) < DropShell.CLEAR + 2.0:
+				score += 500.0                              # ...nor where a reserve's shell still stands
 		if score < bd:
 			bd = score
 			best = s
 	var at: Vector3 = best[0]
+	for sh: Node3D in shells:                               # (and if it must come down there, the shell is cleared off first)
+		if sh.global_position.distance_to(at) < DropShell.CLEAR + 2.0:
+			Fx.rubble(self, sh.global_position + Vector3(0.0, 0.5, 0.0), 1.6, Color(0.3, 0.31, 0.27))
+			sh.queue_free()
 	var to := Vector2(from.x - at.x, from.z - at.z)
 	var face := atan2(-to.x, -to.y) if to.length() > 0.5 else 0.0
 	# the hatch faces you, unless that side opens onto a wall or a drop: then
@@ -5095,6 +5120,7 @@ func _debug_deploy() -> void:
 	_saved_hp = player_max_hp()
 	_saved_kits = 3
 	_saved_c4 = 3
+	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_last_map = level
@@ -5607,6 +5633,7 @@ func _mark_taken(ped: Dictionary) -> void:
 # by plank bridges and scaffold stairs. Cores are solid; parapets, furniture and
 # A distant skyline rings the playfield.
 func _build_roof_level() -> void:
+	_rt_live = not _typhoon       # (what Rain's lightning will break is built as its own pieces: _roof_tear)
 	_setup_input()
 	_build_materials()
 	_build_environment(false)   # no street: below the roofline is void
@@ -5666,12 +5693,12 @@ func _build_roof_level() -> void:
 	_add_box(Vector3(0.3, 1.1, 30.0), Vector3(-4.85, 14.55, 5.0), brick)     # W rail
 	# plank bridges within each tier
 	# (the typhoon: A-B, B-C, D-E upper and G-H washed out, the rest each a rail torn: _rt_washed)
-	_roof_bridge(Vector3(-21.5, 14.0, -45.0), 19.0, true, _typhoon)   # A-B
-	_roof_bridge(Vector3(23.0, 14.0, -45.0), 22.0, true, _typhoon)    # B-C
-	_roof_bridge(Vector3(-15.0, 18.0, 14.0), 32.0, true, _typhoon)    # D-E upper (lands on the cabin roof)
-	_roof_bridge(Vector3(10.0, 14.0, -21.0), 24.0, false, false, _typhoon)   # B-E base
-	_roof_bridge(Vector3(-11.0, 11.0, 50.0), 14.0, true, _typhoon)    # G-H
-	_roof_bridge(Vector3(24.0, 11.0, 48.0), 20.0, true, false, _typhoon)     # H-F
+	_roof_bridge(Vector3(-21.5, 14.0, -45.0), 19.0, true, "washed")   # A-B
+	_roof_bridge(Vector3(23.0, 14.0, -45.0), 22.0, true, "washed")    # B-C
+	_roof_bridge(Vector3(-15.0, 18.0, 14.0), 32.0, true, "washed")    # D-E upper (lands on the cabin roof)
+	_roof_bridge(Vector3(10.0, 14.0, -21.0), 24.0, false, "torn")     # B-E base
+	_roof_bridge(Vector3(-11.0, 11.0, 50.0), 14.0, true, "washed")    # G-H
+	_roof_bridge(Vector3(24.0, 11.0, 48.0), 20.0, true, "torn")       # H-F
 	# F's west edge either side of the bridge's mouth: rails, as K's (2026-11-17)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 44.6), brick)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 51.4), brick)
@@ -5680,7 +5707,7 @@ func _build_roof_level() -> void:
 	# the mouth went off the edge beside it)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 46.6), brick)
 	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 53.4), brick)
-	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false, false, _typhoon)    # H -> E approach
+	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false, "torn")      # H -> E approach
 	# scaffold stairs linking the tiers (short blocks, nav-climbable)
 	_roof_steps(Vector3(10.0, 14.0, 1.8), 1.0, 9, 18.0)     # E base 14 -> E upper 18
 	_roof_steps(Vector3(10.0, 11.0, 25.5), -1.0, 7, 14.0)   # H approach 11 -> E base 14
@@ -5715,6 +5742,7 @@ func _build_roof_level() -> void:
 		_rooftops_typhoon(brick)
 	_fk.commit(self)
 	_fk = null
+	_rt_live = false
 	_city_backdrop()
 	_bake_nav()
 	_spawn_player(Vector3(-30.0, 12.4, 57.5), 0.0)   # on G, facing into the map
@@ -5732,6 +5760,10 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 	_water_tower(Vector3(-48.0, 18.0, 4.0), 3.0, 3.0)
 	if _typhoon:
 		_rt_fallen_tower(Vector3(48.0, 11.0, 50.0))   # (the typhoon: blown down)
+	elif _rt_live:
+		var keep = _rt_open()
+		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
+		_rt_tower = _rt_close(keep, Vector3(46.7, 11.0, 50.0))   # (turned about its west legs' feet: the way it goes over)
 	else:
 		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
 	# rooftop huts (CQC cover with a doorway)
@@ -5744,7 +5776,7 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 	# billboards facing inward — light, cover and navigation landmarks
 	_billboard(Vector3(45.0, 14.0, -33.0), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
 	_billboard(Vector3(-45.0, 18.0, 24.0), 9.0, 4.5, PI * 0.5, Color(0.3, 0.7, 1.0))
-	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4), _typhoon)   # (the typhoon: torn off its posts)
+	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4), "torn")   # (the typhoon: torn off its posts)
 	# antenna masts with red aircraft-warning lights on the tall roofs
 	_antenna(Vector3(-42.0, 18.0, 16.0), 8.0)
 	_antenna(Vector3(16.0, 18.0, 14.0), 7.0)
@@ -5906,9 +5938,12 @@ func _rooftop_hut(pos: Vector3, w: float, d: float, h: float, mat: StandardMater
 	_deco(Vector3(0.04, 0.04, 0.4), dish + Vector3(-0.2, 0.35, 0.0), dark, Vector3(0.0, 0.0, 55.0))
 
 # A lit billboard standing on a roof: two legs + a glowing panel.
-# `torn`: the Rooftops' typhoon has torn the hoarding half off its posts, and it
-# hangs forward off them, dark; half the rest are dark too (the power gone).
-func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, torn := false) -> void:
+# `fate` "torn": the Rooftops' typhoon has torn the hoarding half off its posts,
+# and it hangs forward off them, dark; half the rest are dark too (the power
+# gone). On the plain block the torn one's hoarding and face are built on a
+# hinge at the posts' tops, for Rain's lightning to tip it then (_roof_tear).
+func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, fate := "") -> void:
+	var torn := _typhoon and fate == "torn"
 	var dark := torn or (_typhoon and _level == 2 and _ty_hash(base) < RT_DARK)
 	var wa := Vector3(cos(rot_y), 0.0, -sin(rot_y))   # panel width axis
 	_add_box(Vector3(0.35, 3.0, 0.35), base + wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
@@ -5926,20 +5961,43 @@ func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, tor
 	# torn: tipped forward off its posts about its foot
 	var hinge := base + Vector3(0.0, 3.0, 0.0)
 	var tip := Basis(Vector3(cos(rot_y), 0.0, -sin(rot_y)), deg_to_rad(38.0)) if torn else Basis.IDENTITY
-	# A quad, for the same reason the cathedral glass is: a BoxMesh face only
-	# gets a sixth of the UV square, so the sign would show one corner of itself.
-	_box_at(Vector3(w + 0.3, h + 0.3, 0.22), Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(0.0, h * 0.5, 0.0)),
-		_mat_metal, false, false)   # hoarding behind the face
+	var swing := _rt_live and fate == "torn"
+	var pivot: Node3D = null
+	if swing:
+		pivot = Node3D.new()
+		pivot.position = hinge
+		add_child(pivot)
+		var hm := BoxMesh.new()
+		Build.props(hm, {size = Vector3(w + 0.3, h + 0.3, 0.22), material = _mat_metal})
+		var hb := MeshInstance3D.new()
+		Build.props(hb, {mesh = hm, transform = Transform3D(Basis(Vector3.UP, rot_y), Vector3(0.0, h * 0.5, 0.0))})
+		pivot.add_child(hb)
+	else:
+		# A quad, for the same reason the cathedral glass is: a BoxMesh face only
+		# gets a sixth of the UV square, so the sign would show one corner of itself.
+		_box_at(Vector3(w + 0.3, h + 0.3, 0.22), Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(0.0, h * 0.5, 0.0)),
+			_mat_metal, false, false)   # hoarding behind the face
 	var m := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(w, h)
 	qm.material = mat
 	m.mesh = qm
-	m.transform = Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(m)
+	if swing:
+		m.transform = Transform3D(Basis(Vector3.UP, rot_y), Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
+		pivot.add_child(m)
+	else:
+		m.transform = Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
+		add_child(m)
+	var lamp: OmniLight3D = null
 	if not dark:
-		_omni(base + Vector3(sin(rot_y) * 1.5, 3.0 + h * 0.5, cos(rot_y) * 1.5), col, 14.0, 1.6)
+		lamp = _omni(base + Vector3(sin(rot_y) * 1.5, 3.0 + h * 0.5, cos(rot_y) * 1.5), col, 14.0, 1.6)
+	if _rt_live:
+		var sg := {"mat": mat, "light": lamp, "pos": hinge + Vector3(0.0, h * 0.5, 0.0), "out": Vector3(sin(rot_y), 0.0, cos(rot_y)),
+			"col": col, "board": true, "dark": swing or _ty_hash(base) < RT_DARK, "swing": swing}
+		_rt_signs.append(sg)
+		if swing:
+			_rt_board = {"pivot": pivot, "axis": Vector3(cos(rot_y), 0.0, -sin(rot_y)), "sign": sg}
 
 # A slim antenna mast topped by a blinking-red aircraft-warning light.
 func _antenna(base: Vector3, h: float) -> void:
@@ -6267,12 +6325,25 @@ func _facade_windows(cx: float, cz: float, w: float, d: float, h: float, bottom 
 # A plank bridge across the gap between two roofs. Its deck lies flush with the
 # roofs it joins (its ends sunk into them): laid on top, each end was a 0.3 m
 # plank step that stopped anything without a step-up, the Bad Man among them.
-# `washed`: the Rooftops' typhoon has had it (_rt_washed); `torn`: it stands,
-# but a length of one rail is gone into the gap.
-func _roof_bridge(center: Vector3, length: float, along_x: bool, washed := false, torn := false) -> void:
-	if washed:
+# `fate` is what the storm does to it, "washed" out (_rt_washed) or a length of
+# one rail "torn" into the gap: on the typhoon's block it is built that way; on
+# the plain block it is built whole as a piece of its own, for Rain's lightning
+# to do it to there and then (_roof_tear).
+func _roof_bridge(center: Vector3, length: float, along_x: bool, fate := "") -> void:
+	if _typhoon and fate == "washed":
 		_rt_washed(center, length, along_x)
-		return
+	elif _rt_live:
+		var keep = _rt_open()
+		_plank_bridge(center, length, along_x, false)
+		_rt_bridges.append({"piece": _rt_close(keep), "at": center, "len": length, "x": along_x, "fate": fate})
+	else:
+		_plank_bridge(center, length, along_x, _typhoon and fate == "torn")
+
+# Where along a torn bridge its rail's gap is, from its middle.
+func _rt_gap(center: Vector3, length: float) -> float:
+	return lerpf(-length * 0.5 + 4.5, length * 0.5 - 4.5, _ty_hash(center))
+
+func _plank_bridge(center: Vector3, length: float, along_x: bool, torn: bool) -> void:
 	var deck := Vector3(length, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, length)
 	_add_box(deck, center + Vector3(0.0, -0.13, 0.0), _mat_wood)
 	var rail := Vector3(length, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, length)   # (waist high: nothing steps up onto it and off the side)
@@ -6281,7 +6352,7 @@ func _roof_bridge(center: Vector3, length: float, along_x: bool, washed := false
 		# the rail on its +side in two, a gap of GAP somewhere along it
 		var ax := Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)
 		var gap := 4.0
-		var g := lerpf(-length * 0.5 + 2.5 + gap * 0.5, length * 0.5 - 2.5 - gap * 0.5, _ty_hash(center))
+		var g := _rt_gap(center, length)
 		for part: Vector2 in [Vector2(-length * 0.5, g - gap * 0.5), Vector2(g + gap * 0.5, length * 0.5)]:
 			var ln := part.y - part.x
 			_add_box(Vector3(ln, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, ln), center + off + ax * (part.x + part.y) * 0.5, _mat_wood)
@@ -6378,8 +6449,6 @@ func _rt_fallen_tower(pos: Vector3) -> void:
 func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
 	_add_box(Vector3(11.5, 1.1, 0.3), Vector3(2.8, 14.55, -32.15), brick)     # B's north edge, west of the bridge's mouth (x 8.7..11.3)
 	_add_box(Vector3(1.4, 1.1, 0.3), Vector3(12.15, 14.55, -32.15), brick)    # ...and east of it
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7272
 	var m := _ty_water(Color(0.12, 0.14, 0.18), 1.0)
 	for p: Vector4 in RT_POOLS:
 		var plane := PlaneMesh.new()
@@ -6389,6 +6458,20 @@ func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
 		add_child(mi)
 	_flood_y = RT_POOL_Y          # (wet steps on the low roofs, inside them only: the bridges and ramps at 11 are dry)
 	_flood_rects = RT_POOLS.map(func(p: Vector4) -> Rect2: return Rect2(p.x - p.z * 0.5, p.y - p.w * 0.5, p.z, p.w))
+	var plan := _rt_plan()
+	for s: Array in plan["sheets"]:
+		_ty_sheet(s[0], RT_POOL_Y + 0.02, RT_POOL_Y - 30.0, s[1], s[2])
+	for b: Array in plan["litter"]:
+		_deco(b[0], b[1], b[2], b[3])
+
+# Where the storm sends the low roofs' water off their edges ([foot, width,
+# facing]) and what it strews over the block ([size, at, material, rot_deg]):
+# drawn the same every time, for the typhoon's block and for Rain's lightning
+# doing it to the plain one (_roof_tear).
+func _rt_plan() -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7272
+	var sheets := []
 	# the water off them, over their outer edges (which roof, which face of it:
 	# the way out, and where along it) and on down the towers into the dark
 	for d: Array in [[0, Vector2(0.0, 1.0), -36.0], [0, Vector2(-1.0, 0.0), 58.0], [1, Vector2(0.0, 1.0), 1.0], [1, Vector2(0.0, 1.0), 11.0],
@@ -6400,9 +6483,10 @@ func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
 			face.x = float(d[2])
 		else:
 			face.z = float(d[2])
-		_ty_sheet(face, RT_POOL_Y + 0.02, RT_POOL_Y - 30.0, rng.randf_range(1.4, 2.4), Vector3(out.x, 0.0, out.y))
+		sheets.append([face, rng.randf_range(1.4, 2.4), Vector3(out.x, 0.0, out.y)])
 	# what it tore loose: planks off the bridges, tin off the awnings, on every
 	# roof (afloat on the flooded ones)
+	var litter := []
 	var roofs := [Vector4(-45.0, -45.0, 30.0, 14.0), Vector4(0.0, -45.0, 26.0, 14.0), Vector4(45.0, -45.0, 24.0, 14.0),
 		Vector4(-45.0, 10.0, 28.0, 18.0), Vector4(2.0, -3.0, 10.0, 14.0), Vector4(47.0, 0.0, 22.0, 16.0),
 		Vector4(-45.0, -17.0, 12.0, 16.0), Vector4(-17.0, 30.0, 10.0, 12.5),
@@ -6415,9 +6499,469 @@ func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
 		at.y = (RT_POOL_Y + 0.02) if r.w == 11.0 else (r.w + 0.06)
 		var rot := Vector3(rng.randf_range(-3.0, 3.0), rng.randf() * 360.0, rng.randf_range(-3.0, 3.0))
 		if k % 3 == 0:
-			_deco(Vector3(1.7, 0.025, 0.95), at, tin, rot)
+			litter.append([Vector3(1.7, 0.025, 0.95), at, tin, rot])
 		else:
-			_deco(Vector3(rng.randf_range(1.6, 2.8), 0.06, 0.24), at, _mat_wood, rot)
+			litter.append([Vector3(rng.randf_range(1.6, 2.8), 0.06, 0.24), at, _mat_wood, rot])
+	return {"sheets": sheets, "litter": litter}
+
+# ---- THE ROOFTOPS TORN (2026-12-07, asked for: "when rain turns the weather up,
+# the rooftops map itself visibly takes damage to become a rough approximation
+# of the typhoon map ... visually communicate that it's this moment of
+# intensification that sets the typhoon maps in motion"). Egret's scene ends on
+# the Rooftops with THE RAIN calling the storm up (storm_up_live), and the plain
+# block takes its first blows there and then, over about twenty seconds: the
+# signs short out, half of them for good; the low roofs flood, puddles running
+# into one, and pour off their edges; the typhoon's litter blows in from
+# upwind; the four bridges the typhoon washes out shudder and break, nearest you
+# first, their middles gone into the gap (never one you stand on: it waits for
+# you to step off), and the three it tears lose their length of rail; H's
+# billboard tips forward off its posts; and F's water tower groans, topples and
+# crashes onto its roof. What each comes to is the typhoon's own (`_rt_washed`,
+# `_plank_bridge` torn, `_rt_fallen_tower`, `_rt_plan`), so the block ends as a
+# rough copy of the typhoon's. The plain block builds what will break as pieces
+# of its own (`_rt_live` while it builds: `_rt_open` / `_rt_close`, a FortKit
+# each, on a pivot), and the navmesh is baked again once it is all down.
+const RT_BUILT := 1 << 18    # weather.gd BUILT_LAYER: what the storm's cover map sees (the rain stops on it)
+var _rt_live := false        # the plain block building: what the storm will break is built as pieces of its own
+var _rt_bridges: Array = []  # {piece, at, len, x, fate}
+var _rt_tower := {}          # F's water tower: {pivot, body}, the pivot at its west legs' feet
+var _rt_board := {}          # H's billboard on its hinge: {pivot, axis, sign}
+var _rt_signs: Array = []    # every sign and billboard: {mat, light, pos, out, col, board, dark, swing}
+var _rt_water: ShaderMaterial = null
+var _torn := false           # the storm has started on it
+var _tear_done := false
+var _tear_t := 0.0
+var _tear_do: Array = []     # [time, Callable], in time order
+var _tear_bits: Array = []   # what is moving now, each a Dictionary with its "kind"
+
+# A piece of its own: the build's batch put by, a new one for the piece.
+func _rt_open():
+	var keep = _fk
+	_fk = FortKit.new(_navregion)
+	return keep
+
+# ...and closed: drawn under a pivot at `at` (what it turns about), its
+# collision on the navmesh's region as the rest is.
+func _rt_close(keep, at := Vector3.ZERO) -> Dictionary:
+	var kit = _fk
+	_fk = keep
+	var pivot := Node3D.new()
+	pivot.position = at
+	add_child(pivot)
+	var inner := Node3D.new()
+	inner.position = -at
+	pivot.add_child(inner)
+	kit.commit(inner)
+	if _torn:
+		for g in inner.get_children():
+			(g as GeometryInstance3D).layers |= RT_BUILT
+	return {"pivot": pivot, "body": kit.body}
+
+func _rt_drop(p: Dictionary) -> void:
+	for k in ["pivot", "body"]:
+		if is_instance_valid(p.get(k)):
+			(p[k] as Node).queue_free()
+
+func _rt_you() -> Node3D:
+	return get_tree().get_first_node_in_group("player") as Node3D
+
+func _rt_shake(at: Vector3, reach: float, most: float) -> void:
+	var pl := _rt_you()
+	if pl != null and pl.has_method("add_shake"):
+		pl.call("add_shake", clampf(1.0 - pl.global_position.distance_to(at) / reach, 0.0, 1.0) * most)
+
+func _tear_at(t: float, c: Callable) -> void:
+	var i := 0
+	while i < _tear_do.size() and float(_tear_do[i][0]) <= t:
+		i += 1
+	_tear_do.insert(i, [t, c])
+
+func _roof_tear() -> void:
+	if _torn:
+		return
+	_torn = true
+	_tear_t = 0.0
+	var pl := _rt_you()
+	var pp := pl.global_position if pl != null else Vector3.ZERO
+	# the power: every sign stutters as the strike comes through the block
+	for s: Dictionary in _rt_signs:
+		if not s["swing"]:
+			_tear_at(randf_range(0.15, 3.2), _rt_short.bind(s))
+	# the water: the low roofs fill, puddles running into one, and pour off their edges
+	var plan := _rt_plan()
+	for i in RT_POOLS.size():
+		_tear_at(0.8 + 1.1 * float(i), _rt_pool.bind(i))
+	var sheets: Array = plan["sheets"]
+	for k in sheets.size():                       # (two to a roof, in RT_POOLS' order)
+		_tear_at(0.8 + 1.1 * floorf(float(k) * 0.5) + 5.5 + randf() * 1.4, _rt_sheet.bind(sheets[k]))
+	# what it tears loose, blown in over the block from upwind
+	var litter: Array = plan["litter"]
+	for k in litter.size():
+		_tear_at(1.5 + 15.0 * float(k) / float(litter.size()) + randf() * 0.8, _rt_blow.bind(litter[k]))
+	# the bridges: the washed-out ones go nearest you first, and a length of rail off each of the rest
+	var washed := _rt_bridges.filter(func(b): return b["fate"] == "washed")
+	washed.sort_custom(func(a, b): return (a["at"] as Vector3).distance_to(pp) < (b["at"] as Vector3).distance_to(pp))
+	for i in washed.size():
+		_tear_at(1.8 + 2.8 * float(i), _rt_wash.bind(washed[i]))
+	var torn := _rt_bridges.filter(func(b): return b["fate"] == "torn")
+	for i in torn.size():
+		_tear_at(3.2 + 2.8 * float(i), _rt_tear_rail.bind(torn[i]))
+	if not _rt_board.is_empty():
+		_tear_at(3.6, _rt_tip)
+	if not _rt_tower.is_empty():
+		_tear_at(2.4 + 2.8 * float(washed.size()), _rt_topple)
+
+func _tear_tick(delta: float) -> void:
+	_tear_t += delta
+	while not _tear_do.is_empty() and float(_tear_do[0][0]) <= _tear_t:
+		var c: Callable = _tear_do.pop_front()[1]
+		c.call()
+	var i := _tear_bits.size() - 1
+	while i >= 0:
+		if not _tear_bit(_tear_bits[i], delta):
+			_tear_bits.remove_at(i)
+		i -= 1
+	if _tear_do.is_empty() and _tear_bits.is_empty():
+		_tear_done = true
+		_bake_nav()                  # (the bridges as they are now)
+
+# One moving thing a frame; false when it is done.
+func _tear_bit(b: Dictionary, delta: float) -> bool:
+	b["t"] = float(b["t"]) + delta
+	var t: float = b["t"]
+	match b["kind"]:
+		"sign":
+			var s: Dictionary = b["s"]
+			var mat: StandardMaterial3D = s["mat"]
+			if t >= float(b["len"]):
+				if s["dark"]:
+					_rt_dead(s)
+				else:
+					mat.emission_energy_multiplier = float(b["e0"])
+					if is_instance_valid(s["light"]):
+						(s["light"] as Light3D).visible = true
+				return false
+			b["flip"] = float(b["flip"]) - delta
+			if float(b["flip"]) <= 0.0:
+				b["flip"] = randf_range(0.03, 0.12)
+				var on := randf() < 0.45
+				mat.emission_energy_multiplier = float(b["e0"]) * (randf_range(0.8, 1.7) if on else 0.03)
+				if is_instance_valid(s["light"]):
+					(s["light"] as Light3D).visible = on
+				if s["dark"] and on and randf() < 0.5:
+					Fx.impact(get_tree().current_scene, (s["pos"] as Vector3) + (s["out"] as Vector3) * 0.2, s["out"], s["col"], 0.6, false, false)
+		"pool":
+			var u := clampf(t / float(b["len"]), 0.0, 1.0)
+			var k := 1.0 - (1.0 - u) * (1.0 - u)
+			var mis: Array = b["mis"]
+			for q in mis.size():
+				var e: Vector2 = b["ends"][q]
+				(mis[q] as Node3D).scale = Vector3(maxf(e.x * k, 0.02), 1.0, maxf(e.y * k, 0.02))
+			if u >= 1.0:
+				_rt_pool_full(int(b["i"]), mis)
+				return false
+		"sheet":
+			var mi: MeshInstance3D = b["mi"]
+			var u := clampf(t / 1.8, 0.0, 1.0)
+			var top: float = b["top"]
+			mi.scale = Vector3(1.0, maxf(u, 0.01), 1.0)
+			mi.position.y = top - (top - float(b["low"])) * u * 0.5
+			return u < 1.0
+		"blow":
+			var mi: MeshInstance3D = b["mi"]
+			var to: Transform3D = b["to"]
+			var u := clampf(t / float(b["len"]), 0.0, 1.0)
+			var at := (b["from"] as Vector3).lerp(to.origin, u) + Vector3.UP * sin(PI * u) * 1.6
+			mi.transform = Transform3D(Basis(b["axis"] as Vector3, (1.0 - u) * float(b["spins"]) * TAU) * to.basis, at)
+			if u >= 1.0:
+				mi.transform = to
+				mi.layers |= RT_BUILT
+				return false
+		"fall":
+			var mi: MeshInstance3D = b["mi"]
+			var v: Vector3 = b["v"]
+			v.y -= 14.0 * delta
+			b["v"] = v
+			mi.position += v * delta
+			var w: Vector3 = b["w"]
+			if w.length() > 0.01:
+				mi.basis = (Basis(w.normalized(), w.length() * delta) * mi.basis).orthonormalized()
+			if mi.position.y <= float(b["floor"]):
+				# down: is there still something under it, where it drifted to?
+				var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+					mi.position + Vector3.UP * 1.0, mi.position + Vector3.DOWN * 1.0, 1))
+				if hit.is_empty():
+					b["floor"] = -INF
+				else:
+					var bx := mi.basis.x
+					mi.transform = Transform3D(Basis(Vector3.UP, atan2(-bx.z, bx.x)), Vector3(mi.position.x, (hit.position as Vector3).y + float(b["lie"]), mi.position.z))
+					return false
+			if mi.position.y < -30.0 or t > 9.0:
+				mi.queue_free()
+				return false
+		"shake":
+			var pv: Node3D = b["piece"]["pivot"]
+			if not is_instance_valid(pv):
+				return false
+			if t >= float(b["len"]):
+				pv.position = b["rest"]
+				pv.rotation = Vector3.ZERO
+				(b["then"] as Callable).call()
+				return false
+			var a: float = b["amp"]
+			pv.position = (b["rest"] as Vector3) + Vector3(randf_range(-a, a), randf_range(-a, a) * 1.5, randf_range(-a, a))
+			pv.rotation = Vector3(randf_range(-a, a), 0.0, randf_range(-a, a)) * 0.2
+		"tip":
+			var pv: Node3D = _rt_board["pivot"]
+			var deg := 0.0
+			if t < 0.35:
+				deg = randf_range(-1.5, 1.5)
+			elif t < 1.0:
+				var u := (t - 0.35) / 0.65
+				deg = 44.0 * u * u
+			else:
+				if not b.get("hit", false):
+					b["hit"] = true
+					Sfx.play_3d(self, _rt_board["sign"]["pos"], "impact", 4.0, 0.6, 22.0)
+					_rt_shake(_rt_board["sign"]["pos"], 30.0, 0.08)
+				var s := t - 1.0
+				deg = 38.0 + 6.0 * cos(s * 11.0) * exp(-s * 3.5)
+			if t >= 2.4:
+				pv.basis = Basis(_rt_board["axis"] as Vector3, deg_to_rad(38.0))
+				return false
+			pv.basis = Basis(_rt_board["axis"] as Vector3, deg_to_rad(deg))
+		"topple":
+			var pv: Node3D = _rt_tower["pivot"]
+			if t < 1.3:
+				pv.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(randf_range(0.0, 1.8) * t / 1.3))
+				return true
+			if not b["freed"]:
+				b["freed"] = true
+				if is_instance_valid(_rt_tower["body"]):
+					(_rt_tower["body"] as Node).queue_free()
+				Sfx.play_3d(self, Vector3(46.7, 12.0, 50.0), "rt_snap", 4.0, 0.7, 26.0)   # (its legs going)
+			# a rod toppling: quicker the further over it is
+			b["w"] = float(b["w"]) + 2.4 * sin(float(b["ang"]) + 0.08) * delta
+			b["ang"] = float(b["ang"]) + float(b["w"]) * delta
+			if float(b["ang"]) >= deg_to_rad(79.0):
+				_rt_crash()
+				return false
+			pv.basis = Basis(Vector3(0.0, 0.0, 1.0), float(b["ang"]))     # (+ about z: over to the west, -x)
+	return true
+
+# A sign shorting: it stutters, sparks, and goes out or comes back.
+func _rt_short(s: Dictionary) -> void:
+	var mat: StandardMaterial3D = s["mat"]
+	_tear_bits.append({"kind": "sign", "s": s, "t": 0.0, "len": randf_range(0.7, 1.5), "e0": mat.emission_energy_multiplier, "flip": 0.0})
+	if s["dark"]:
+		Sfx.play_3d(self, s["pos"], "rt_short", 2.0, randf_range(0.9, 1.1), 14.0)
+
+# ...out for good, as the typhoon's dark ones are.
+func _rt_dead(s: Dictionary) -> void:
+	var mat: StandardMaterial3D = s["mat"]
+	Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false})
+	if not s["board"]:
+		mat.albedo_color = (s["col"] as Color).darkened(0.75)
+	if is_instance_valid(s["light"]):
+		(s["light"] as Node).queue_free()
+	s["light"] = null
+
+# A low roof filling: four puddles, one to a quarter of it, spreading till they
+# meet, then the typhoon's one sheet of water in their place.
+func _rt_pool(i: int) -> void:
+	if _rt_water == null:
+		_rt_water = _ty_water(Color(0.12, 0.14, 0.18), 1.0)
+	var p: Vector4 = RT_POOLS[i]
+	var lo := Vector2(p.x - (p.z - 0.7) * 0.5, p.y - (p.w - 0.7) * 0.5)
+	var hi := Vector2(p.x + (p.z - 0.7) * 0.5, p.y + (p.w - 0.7) * 0.5)
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = Vector2.ONE, material = _rt_water})
+	var mis := []
+	var ends := []
+	for q in 4:
+		var c := Vector2(p.x + (-0.25 if q % 2 == 0 else 0.25) * p.z, p.y + (-0.25 if q < 2 else 0.25) * p.w)
+		c += Vector2(_ty_hash(Vector3(c.x, 1.0, c.y)) - 0.5, _ty_hash(Vector3(c.y, 2.0, c.x)) - 0.5) * 3.0
+		var half := Vector2(p.z * 0.25 + 1.8, p.w * 0.25 + 1.8)
+		var a := Vector2(maxf(c.x - half.x, lo.x), maxf(c.y - half.y, lo.y))
+		var z := Vector2(minf(c.x + half.x, hi.x), minf(c.y + half.y, hi.y))
+		var mi := MeshInstance3D.new()
+		Build.props(mi, {mesh = plane, position = Vector3((a.x + z.x) * 0.5, RT_POOL_Y - 0.004 * float(q + 1), (a.y + z.y) * 0.5),
+			scale = Vector3(0.02, 1.0, 0.02), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		add_child(mi)
+		mis.append(mi)
+		ends.append(z - a)
+	_tear_bits.append({"kind": "pool", "i": i, "mis": mis, "ends": ends, "t": 0.0, "len": 7.5})
+
+func _rt_pool_full(i: int, puddles: Array) -> void:
+	for m in puddles:
+		(m as Node).queue_free()
+	var p: Vector4 = RT_POOLS[i]
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = Vector2(p.z - 0.7, p.w - 0.7), material = _rt_water})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = plane, position = Vector3(p.x, RT_POOL_Y, p.y), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+	mi.layers |= RT_BUILT
+	_flood_y = RT_POOL_Y           # (wet steps there from now on, as on the typhoon's)
+	_flood_rects.append(Rect2(p.x - p.z * 0.5, p.y - p.w * 0.5, p.z, p.w))
+
+# The water going over a roof's edge, the sheet run down from the top.
+func _rt_sheet(s: Array) -> void:
+	var top := RT_POOL_Y + 0.02
+	var low := RT_POOL_Y - 30.0
+	var mi := _ty_sheet(s[0], top, low, s[1], s[2])
+	mi.scale = Vector3(1.0, 0.01, 1.0)
+	mi.position.y = top
+	_tear_bits.append({"kind": "sheet", "mi": mi, "top": top, "low": low, "t": 0.0})
+
+# A plank or a sheet of tin blown in from upwind, tumbling, onto where the
+# typhoon's lies.
+func _rt_blow(b: Array) -> void:
+	var to := _euler_xf(b[3], b[1])
+	var from := to.origin - _gale_dir() * randf_range(14.0, 26.0) + Vector3(randf_range(-3.0, 3.0), randf_range(3.0, 7.0), randf_range(-3.0, 3.0))
+	var bm := BoxMesh.new()
+	Build.props(bm, {size = b[0], material = b[2]})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = bm, position = from, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+	_tear_bits.append({"kind": "blow", "mi": mi, "from": from, "to": to, "t": 0.0, "len": from.distance_to(to.origin) / randf_range(10.0, 15.0),
+		"axis": Vector3(randf_range(-1.0, 1.0), 1.0, randf_range(-1.0, 1.0)).normalized(), "spins": randf_range(1.5, 4.0)})
+
+# Something let go of, falling: onto whatever is under it, or into the gap.
+# Its thin side is y (laid flat when it lands).
+func _rt_fall(size: Vector3, xf: Transform3D, mat: Material, v: Vector3, spin: Vector3) -> void:
+	var bm := BoxMesh.new()
+	Build.props(bm, {size = size, material = mat})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = bm, transform = xf})
+	add_child(mi)
+	var floor := -INF
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
+		xf.origin + Vector3.DOWN * 0.6, xf.origin + Vector3.DOWN * 40.0, 1))
+	if not hit.is_empty():
+		floor = (hit.position as Vector3).y + size.y * 0.5
+	_tear_bits.append({"kind": "fall", "mi": mi, "v": v, "w": spin, "t": 0.0, "floor": floor, "lie": size.y * 0.5})
+
+# Splinters thrown off a breaking plank.
+func _rt_splinters(pos: Vector3, amount := 22) -> void:
+	var bm := BoxMesh.new()
+	Build.props(bm, {size = Vector3(0.05, 0.05, 0.45), material = _mat_wood})
+	var p := CPUParticles3D.new()
+	Build.props(p, {mesh = bm, amount = amount, lifetime = 2.2, one_shot = true, explosiveness = 0.92, local_coords = false,
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.6, direction = Vector3.UP, spread = 75.0,
+		gravity = Vector3(0.0, -14.0, 0.0) + _gale_dir() * 3.0, initial_velocity_min = 2.0, initial_velocity_max = 7.0,
+		particle_flag_rotate_y = true, angle_min = -180.0, angle_max = 180.0, angular_velocity_min = -360.0, angular_velocity_max = 360.0,
+		position = pos})
+	add_child(p)
+	p.emitting = true             # (once it is in the tree: before, it costs ~30 ms)
+	get_tree().create_timer(2.6, false).timeout.connect(p.queue_free)
+
+# Water thrown up where the tank came down in it.
+func _rt_spray(pos: Vector3) -> void:
+	var bm := BoxMesh.new()
+	Build.props(bm, {size = Vector3(0.07, 0.07, 0.07), material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
+		albedo_color = Color(0.62, 0.68, 0.76, 0.55), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})})
+	var p := CPUParticles3D.new()
+	Build.props(p, {mesh = bm, amount = 70, lifetime = 1.6, one_shot = true, explosiveness = 0.95, local_coords = false,
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 2.0, direction = Vector3.UP, spread = 55.0,
+		gravity = Vector3(0.0, -14.0, 0.0), initial_velocity_min = 3.0, initial_velocity_max = 9.0, position = pos})
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(2.0, false).timeout.connect(p.queue_free)
+
+func _rt_on(br: Dictionary) -> bool:
+	var pl := _rt_you()
+	if pl == null:
+		return false
+	var c: Vector3 = br["at"]
+	var half := Vector2(float(br["len"]) * 0.5 + 1.5, 2.8) if br["x"] else Vector2(2.8, float(br["len"]) * 0.5 + 1.5)
+	var d := pl.global_position - c
+	return absf(d.x) < half.x and absf(d.z) < half.y and absf(d.y) < 3.0
+
+# A bridge washed out: it shudders, then its middle goes into the gap (never
+# from under you: it waits for you to step off).
+func _rt_wash(br: Dictionary) -> void:
+	if _rt_on(br):
+		_tear_at(_tear_t + 1.0, _rt_wash.bind(br))
+		return
+	Sfx.play_3d(self, br["at"], "rt_snap", 6.0, randf_range(0.92, 1.05), 26.0)
+	_tear_bits.append({"kind": "shake", "piece": br["piece"], "rest": (br["piece"]["pivot"] as Node3D).position, "t": 0.0, "len": 0.55,
+		"amp": 0.05, "then": _rt_break.bind(br)})
+
+func _rt_break(br: Dictionary) -> void:
+	_rt_drop(br["piece"])
+	var c: Vector3 = br["at"]
+	var ln: float = br["len"]
+	var along: bool = br["x"]
+	var keep = _rt_open()
+	_rt_washed(c, ln, along)
+	_rt_close(keep)
+	# its middle, in lengths of deck and rail, down into the gap
+	var ax := Vector3(1.0, 0.0, 0.0) if along else Vector3(0.0, 0.0, 1.0)
+	var span := ln - 5.6
+	var n := maxi(2, int(span / 1.6))
+	var piece := span / float(n) * 0.92
+	var upright := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5) if along else Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5)
+	for k in n:
+		var f := (float(k) + 0.5) / float(n) - 0.5
+		var at := c + ax * f * span
+		var push := Vector3(randf_range(-0.8, 0.8), randf_range(-1.0, 0.6), randf_range(-0.8, 0.8)) + _gale_dir() * 0.8
+		var spin := Vector3(randf_range(-2.5, 2.5), randf_range(-1.0, 1.0), randf_range(-2.5, 2.5))
+		_rt_fall(Vector3(piece, 0.3, 2.6) if along else Vector3(2.6, 0.3, piece), Transform3D(Basis.IDENTITY, at + Vector3(0.0, -0.13, 0.0)),
+			_mat_wood, push, spin)
+		for sd: float in [1.0, -1.0]:
+			if randf() < 0.6:
+				var rail := Vector3(piece, 0.15, 1.0) if along else Vector3(1.0, 0.15, piece)
+				var off := Vector3(0.0, 0.52, 1.22 * sd) if along else Vector3(1.22 * sd, 0.52, 0.0)
+				_rt_fall(rail, Transform3D(upright, at + off), _mat_wood, push + off.normalized() * 0.6, spin * 1.4)
+	for sd: float in [1.0, -1.0]:
+		_rt_splinters(c + ax * sd * span * 0.5, 22)
+	_rt_shake(c, 40.0, 0.12)
+
+# A length of a bridge's rail torn off and away on the wind.
+func _rt_tear_rail(br: Dictionary) -> void:
+	_rt_drop(br["piece"])
+	var c: Vector3 = br["at"]
+	var along: bool = br["x"]
+	var keep = _rt_open()
+	_plank_bridge(c, br["len"], along, true)
+	_rt_close(keep)
+	var ax := Vector3(1.0, 0.0, 0.0) if along else Vector3(0.0, 0.0, 1.0)
+	var off := Vector3(0.0, 0.52, 1.22) if along else Vector3(1.22, 0.52, 0.0)
+	var at := c + off + ax * _rt_gap(c, br["len"])
+	var upright := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5) if along else Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5)
+	_rt_fall(Vector3(4.0, 0.15, 1.0) if along else Vector3(1.0, 0.15, 4.0), Transform3D(upright, at), _mat_wood,
+		_gale_dir() * randf_range(5.0, 8.0) + Vector3(off.x, 0.0, off.z).normalized() * 2.0 + Vector3.UP * 3.0,
+		Vector3(randf_range(-3.0, 3.0), randf_range(-2.0, 2.0), randf_range(-3.0, 3.0)))
+	Sfx.play_3d(self, at, "rt_snap", 0.0, 1.25, 20.0)
+	_rt_splinters(at, 10)
+
+# H's billboard: it shudders on its posts, goes over forward, and hangs there.
+func _rt_tip() -> void:
+	var sg: Dictionary = _rt_board["sign"]
+	Sfx.play_3d(self, sg["pos"], "rt_groan", 4.0, 1.35, 24.0)
+	_rt_short(sg)
+	_tear_bits.append({"kind": "tip", "t": 0.0})
+
+# F's water tower: a groan, its legs shudder, and over it goes (never onto you).
+func _rt_topple() -> void:
+	var pl := _rt_you()
+	if pl != null and Rect2(34.0, 42.0, 15.0, 16.0).has_point(Vector2(pl.global_position.x, pl.global_position.z)) and absf(pl.global_position.y - 12.0) < 5.0:
+		_tear_at(_tear_t + 1.5, _rt_topple)
+		return
+	Sfx.play_3d(self, Vector3(48.0, 15.0, 50.0), "rt_groan", 6.0, 0.9, 30.0)
+	_tear_bits.append({"kind": "topple", "t": 0.0, "ang": deg_to_rad(1.0), "w": 0.0, "freed": false})
+
+func _rt_crash() -> void:
+	_rt_drop(_rt_tower)
+	var keep = _rt_open()
+	_rt_fallen_tower(Vector3(48.0, 11.0, 50.0))
+	_rt_close(keep)
+	var tank := Vector3(44.4, 12.2, 51.2)
+	Fx.rubble(get_tree().current_scene, tank, 1.6, Color(0.36, 0.38, 0.4))
+	_rt_spray(tank + Vector3.DOWN * 1.0)
+	Sfx.play_3d(self, tank, "pod_impact", 4.0, 0.75, 40.0)
+	_rt_shake(tank, 45.0, 0.3)
 
 # A plank ramp from roof edge a up (or down) to roof edge b: a sloped deck on
 # its own stringers, a rail down each side, gentle enough that the garrison
@@ -9443,7 +9987,7 @@ void fragment() {
 # sheet on a map.
 var _fall_mat: ShaderMaterial = null
 
-func _ty_sheet(foot: Vector3, top: float, low: float, width: float, facing: Vector3) -> void:
+func _ty_sheet(foot: Vector3, top: float, low: float, width: float, facing: Vector3) -> MeshInstance3D:
 	if _fall_mat == null:
 		var sh := Shader.new()
 		sh.code = FALL_SHADER
@@ -9456,6 +10000,7 @@ func _ty_sheet(foot: Vector3, top: float, low: float, width: float, facing: Vect
 	Build.props(mi, {mesh = q, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		transform = Transform3D(Basis(Vector3.UP, atan2(facing.x, facing.z)), Vector3(foot.x, (top + low) * 0.5, foot.z))})
 	add_child(mi)
+	return mi
 
 func _ct_fall(r: Rect2, side: int, rng: RandomNumberGenerator) -> void:
 	var c := r.get_center()
@@ -13105,6 +13650,8 @@ func _process(delta: float) -> void:
 		_mire_tick(delta)
 	if _typhoon:
 		_ty_tick(delta)
+	if _torn and not _tear_done:
+		_tear_tick(delta)
 	if _level == 5:
 		_aud_flicker()
 	if _level == 12:
@@ -13405,7 +13952,7 @@ func _pool(kind: String, spots: Array) -> void:
 func _spawn_kind(kind: String, pos: Vector3) -> void:
 	match kind:
 		"brute":
-			_spawn_bot(pos, true)
+			_spawn_bot(pos, true, false, false, false, false, false, false, false, false, false, _ebrute_roll())
 		"sentry":
 			_spawn_bot(pos, false, true, false, false, false, false, false, false, false, false, _elite_roll())
 		"runner":
@@ -13445,6 +13992,31 @@ func _elite_roll() -> bool:
 	if share <= 0.0 or not (_elites == 0 or randf() < share):
 		return false
 	_elites += 1
+	return true
+
+# ---- THE ELITE BRUTES: the first rank's heavies ----
+# From wave EBRUTE_FROM (asked for 2026-12-07: "an elite variant of the brute
+# ... start spawning in around wave 16ish") some of each wave's brutes are elite
+# brutes (bot.gd is_brute and is_elite, EBRUTE_*: twice the health under the
+# first rank's plate, a three-shell volley): three in ten at first, two in three
+# by EBRUTE_BY and after. Man for man, as the elites: the muster pays a brute's
+# price for one. The first brute of a map from EBRUTE_FROM on is always one.
+# A boss's brutes (spawn_add) stay plain.
+const EBRUTE_FROM := 16
+const EBRUTE_BY := 24
+const EBRUTE_SHARE := Vector2(0.3, 0.65)
+var _ebrutes := 0                  # made so far on this map
+
+static func ebrute_share(wave: int) -> float:
+	if wave < EBRUTE_FROM:
+		return 0.0
+	return lerpf(EBRUTE_SHARE.x, EBRUTE_SHARE.y, clampf(float(wave - EBRUTE_FROM) / float(EBRUTE_BY - EBRUTE_FROM), 0.0, 1.0))
+
+func _ebrute_roll() -> bool:
+	var share := ebrute_share(_stage + 1)
+	if share <= 0.0 or not (_ebrutes == 0 or randf() < share):
+		return false
+	_ebrutes += 1
 	return true
 
 # Called last by every map's spawner, once it has given its pools: roll the
@@ -13533,6 +14105,9 @@ func _muster() -> void:
 			count[k] -= 1
 			want -= float(MUSTER_COST[k])
 	_reserve_t = randf_range(RESERVE_WAIT.x, RESERVE_WAIT.y)
+	if not _reserve.is_empty():
+		DropShell._mat("case")     # (its meshes and plating made now, at the load, not as the first one is fired)
+		DropShell._parts()
 	# no more on the field at once than the map's ALIVE_CAP: the rest (walkers
 	# and fliers only: the posts keep their posts) wait, and one comes in as each
 	# of the field falls
@@ -13751,11 +14326,13 @@ func _reserve_tick(delta: float) -> void:
 # The reserve by drop pod (2026-11-29, asked for: "they should arrive in pods
 # proper, with similar noise and impact to my own pod"): the walkers in it
 # (every kind but the drones, which still fly in) are split into pods of
-# RESERVE_POD_MEN, up to RESERVE_PODS, each fired down a beat after the last
-# onto open ground RESERVE_POD_DIST from you, its hatch turned toward you; they
-# fall and slam in as yours does (droppod.gd, `enemy`) and let the men out at
-# the ramp (_pod_unload). False if no pod would fit anywhere (a roof over the
-# whole map, or no clear ground): then they come on foot.
+# RESERVE_POD_MEN, up to RESERVE_PODS, each fired in a beat after the last
+# onto open ground RESERVE_POD_DIST from you, its gap turned toward you. Since
+# 2026-12-07 (asked for: "their own pods instead of reusing mine") a pod is a
+# drop shell (dropshell.gd): in on a slant down the line _open_pod_sites found
+# for it, it slams in with your pod's boom, opens, and lets the men out in
+# front of it (_pod_unload). False if no pod would fit anywhere (a roof over
+# the whole map, or no clear ground): then they come on foot.
 func _reserve_pods(pl: Node3D, ground: Array) -> bool:
 	var walkers: Array = []
 	var keep: Array = []
@@ -13778,22 +14355,21 @@ func _reserve_pods(pl: Node3D, ground: Array) -> bool:
 	for i in walkers.size():
 		(loads[i % sites.size()] as Array).append(walkers[i])
 	for i in sites.size():
-		var at: Vector3 = sites[i]
+		var at: Vector3 = sites[i][0]
+		var axis: Vector3 = sites[i][1]
 		var cargo: Array = loads[i]
 		var fire := func() -> void:
 			if not is_inside_tree() or _cleared or _ending:
 				_bots_alive -= cargo.size()
 				_update_enemy_label()
 				return
-			var pod := DropPod.new()
-			pod.main = self
-			pod.enemy = true
-			pod.cargo = cargo
-			add_child(pod)
-			pod.build()
+			var shell := DropShell.new()
+			shell.main = self
+			shell.cargo = cargo
+			add_child(shell)
 			var me := get_tree().get_first_node_in_group("player") as Node3D
 			var d := (me.global_position - at) if me != null else Vector3.FORWARD
-			pod.drop(Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.z)), at), false)
+			shell.drop(at, d, axis)
 		if i == 0:
 			fire.call()
 		else:
@@ -13801,8 +14377,10 @@ func _reserve_pods(pl: Node3D, ground: Array) -> bool:
 	return true
 
 # Where a reserve's pods can come down: open ground (the map's own landing sites
-# first, then its spawn spots) RESERVE_POD_DIST from you, the sky clear over it,
-# room for the hull (4.6 m round, 5 high), and 14 m between them; up to `n`.
+# first, then its spawn spots) RESERVE_POD_DIST from you, room for the casing
+# and its petals (DropShell.CLEAR round, 6 m high), a line in clear for its
+# whole flight (DropShell.line_in), and 14 m between them; up to `n`, each
+# [where, its line in].
 func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 	var space := get_world_3d().direct_space_state
 	var cands: Array = []
@@ -13813,7 +14391,7 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 	rest.shuffle()
 	cands.append_array(rest.slice(0, 60))
 	var cyl := CylinderShape3D.new()
-	Build.props(cyl, {radius = 4.6, height = 5.0})
+	Build.props(cyl, {radius = DropShell.CLEAR, height = 6.0})
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = cyl
 	q.collision_mask = 1
@@ -13832,8 +14410,8 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 		if d < RESERVE_POD_DIST.x or d > RESERVE_POD_DIST.y:
 			continue
 		var near := false
-		for o: Vector3 in out:
-			if o.distance_to(c) < 14.0:
+		for o: Array in out:
+			if (o[0] as Vector3).distance_to(c) < 14.0:
 				near = true
 				break
 		if near:
@@ -13846,17 +14424,15 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 		if g.is_empty() or (g.normal as Vector3).y < 0.85:
 			continue
 		var at: Vector3 = g.position
-		# the sky over it, open
-		var up := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 0.5, 0.0), at + Vector3(0.0, 150.0, 0.0))
-		up.collision_mask = 1
-		up.exclude = ex
-		if not space.intersect_ray(up).is_empty():
+		# room for the casing, and no tree in it
+		q.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, 3.3, 0.0))
+		if not space.intersect_shape(q, 1).is_empty() or _tree_near(at, DropShell.CLEAR):
 			continue
-		# room for the hull, and no tree in it
-		q.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, 2.85, 0.0))
-		if not space.intersect_shape(q, 1).is_empty() or _tree_near(at, POD_HULL):
+		# its line in, clear
+		var axis := DropShell.line_in(space, at, pl.global_position - at, ex)
+		if axis == Vector3.ZERO:
 			continue
-		out.append(at)
+		out.append([at, axis])
 	return out
 
 # The trees a pod must not come down on: where each stands and how far its
@@ -13864,7 +14440,7 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 # and the young pines, never do, so the shape test above never saw them and a
 # reserve's pod came down with a pine standing in it (2026-11-29).
 const POD_TREE_CELL := 8.0
-const POD_HULL := 4.2             # the pod's hull, round its middle, and a little over
+const POD_HULL := 4.2             # your pod's hull, round its middle, and a little over (a reserve's shell keeps DropShell.CLEAR)
 var _pod_trees := {}
 
 func _tree_at(p: Vector3, reach: float) -> void:
@@ -17738,16 +18314,25 @@ func _spawn_mire_bots() -> void:
 # (x -CITY_BLVD..CITY_BLVD, a tram line on it), a street either side
 # (CITY_SIDE), three cross streets (CITY_CROSS). The four blocks between them:
 # the square (north-west: paving, a dry fountain, a plinth with nothing on it,
-# sandbagged gun pits), the fallen block (north-east: it came down whole, a field
+# a sandbagged gun pit, the aid station), the fallen block (north-east: it came down whole, a field
 # of rubble mounds and wall stubs), the office (south-west: its corner building
 # gutted to its concrete frame, three floors and a roof you can climb), the car
 # park (south-east: three decks and a roof on ramps). Round the edge, terraces
 # of buildings to the boundary, some torn open, some down in the street. Every
 # street ends in a building fallen across it, rubble heaped higher than a man can
 # climb: the city goes on past them, seen, never reached (_city_far: towers to
-# the haze, smoke going up). Every surface is dusted grey (_city_mat,
-# CITY_SHADER) where it faces up and at its foot, and flecked with it everywhere.
-# The marksmen hold the roofs (_city_roofs).
+# the haze, smoke going up). The marksmen hold the roofs (_city_roofs).
+#
+# Since 2026-12-07 (asked for: the grey dust gave "the beige palette that every
+# city map in a first-person shooter game has"; "more of a evacuation site that's
+# had some damages in a city", "a much more bluish / blue-grayish sort of tinge",
+# the buildings "significantly higher") it is a city being evacuated under fire:
+# cold blue light and haze, painted fronts with their glass, shutters, awnings
+# and balconies, only a thin blue-grey dust where things face up (_city_mat,
+# CITY_SHADER), the terraces round the edge 7 to 13 storeys with bridges and
+# cables between the high roofs (_city_skyline), and what the evacuation left in
+# the streets (_city_evac: the queues, the pickup, the checkpoint, the aid
+# station).
 #
 # The terraces are solid: a building is one box to collide with (its front
 # pieces, recessed windows and all, are drawn only), so a whole street of them
@@ -17809,14 +18394,15 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	float m = texture(mac, wp.xz / 13.0 + vec2(wp.y * 0.031, 0.0)).r;
 	float nz = vn(wp.xz * 0.55 + wp.y * 0.37) * 0.6 + vn(wp.xz * 2.3 + wp.zy * 1.7) * 0.4;
-	// the dust: lying on whatever faces up, banked at the foot of a wall,
-	// and flecked over everything else (the spatter of the blasts)
+	// the dust: a light cold grime lying on whatever faces up, a little at the
+	// foot of a wall, a few flecks on the rest (2026-12-07: it was a thick
+	// beige over everything and drowned the city's colours)
 	float up = smoothstep(0.2, 0.85, nw.y);
 	float low = 1.0 - smoothstep(0.0, 2.4, wp.y);
 	float fleck = smoothstep(0.6, 0.8, vn(wp.xz * 6.0 + wp.yx * 4.7 + 13.0)) * 0.7 + smoothstep(0.72, 0.9, vn(wp.zy * 13.0 + wp.xy * 9.0)) * 0.5;
-	float cover = up * (0.5 + nz * 0.65) + low * (1.0 - up) * 0.5 * (0.45 + nz) + fleck * (1.0 - up) * 0.55;
+	float cover = up * (0.12 + nz * 0.45) + low * (1.0 - up) * 0.25 * (0.45 + nz) + fleck * (1.0 - up) * 0.16;
 	cover = clamp(cover, 0.0, 1.0) * dust;
-	vec3 dc = vec3(0.6, 0.585, 0.56) * (0.82 + 0.36 * nz);
+	vec3 dc = vec3(0.55, 0.6, 0.67) * (0.82 + 0.36 * nz);
 	vec3 base = a * tint * m;
 	ALBEDO = mix(base, dc, cover);
 	ROUGHNESS = mix(clamp(r * rough, 0.0, 1.0), 0.97, cover);
@@ -17860,57 +18446,97 @@ func _city_mat(tex, tint: Color, scl: Vector2, dust := 1.0, rough := 1.0, metal 
 func _city_materials() -> void:
 	_city_rng.seed = 13013
 	var w := Color.WHITE
+	# (2026-12-07, asked for: "a much more bluish / blue-grayish sort of tinge",
+	# "draw the color intensity up", "make things more distinguishable": the
+	# fronts are slate, powder blue, teal, white, a blue-black brick, a few red
+	# brick and ochre among them; what was left behind is painted and bright.)
 	_city = {
-		"brick": _city_mat(Tex.blocks(1301, Color(0.44, 0.31, 0.25), Color(0.42, 0.4, 0.37), 14, 7), w, Vector2(0.5, 0.5)),
-		"brick2": _city_mat(Tex.blocks(1302, Color(0.36, 0.29, 0.26), Color(0.37, 0.35, 0.32), 14, 7), w, Vector2(0.5, 0.5)),
-		"plaster": _city_mat(Tex.plaster(1303, Color(0.63, 0.58, 0.49), 0.35), w, Vector2(0.2, 0.2)),
-		"plaster2": _city_mat(Tex.plaster(1304, Color(0.55, 0.57, 0.55), 0.5), w, Vector2(0.2, 0.2)),
-		"stone": _city_mat(Tex.blocks(1305, Color(0.6, 0.57, 0.5), Color(0.47, 0.45, 0.41), 5, 3, 0.08, 0.05, 0.4), w, Vector2(0.28, 0.28)),
-		"concrete": _city_mat(Tex.panels(1306, Color(0.5, 0.5, 0.48), 3, 2, 0.6), w, Vector2(0.12, 0.12)),
-		"trim": _city_mat(null, Color(0.56, 0.54, 0.5), Vector2.ONE, 1.0, 0.9),
-		"dark": _city_mat(null, Color(0.018, 0.018, 0.02), Vector2.ONE, 0.0, 1.0),
-		"soot": _city_mat(null, Color(0.045, 0.043, 0.042), Vector2.ONE, 0.3, 1.0),
-		"asphalt": _city_mat(Tex.gravel(1307, Color(0.15, 0.15, 0.16), Color(0.29, 0.28, 0.27), 5), w, Vector2(0.32, 0.32), 0.75),
-		"paving": _city_mat(Tex.blocks(1308, Color(0.42, 0.41, 0.39), Color(0.28, 0.27, 0.26), 8, 8, 0.1, 0.06, 0.4, 0.0), w, Vector2(0.4, 0.4)),
-		"setts": _city_mat(Tex.blocks(1311, Color(0.36, 0.35, 0.34), Color(0.22, 0.21, 0.2), 10, 14, 0.18, 0.08, 0.5), w, Vector2(0.35, 0.35)),
-		"curb": _city_mat(null, Color(0.5, 0.49, 0.47), Vector2.ONE, 1.0, 0.9),
-		"rubble": _city_mat(Tex.gravel(1309, Color(0.36, 0.35, 0.33), Color(0.5, 0.48, 0.45), 3), w, Vector2(0.55, 0.55), 0.45, 1.0, 0.0, 1.4),
-		"rubble_b": _city_mat(Tex.gravel(1310, Color(0.38, 0.29, 0.24), Color(0.48, 0.44, 0.4), 3), w, Vector2(0.55, 0.55), 0.45, 1.0, 0.0, 1.4),
-		"metal": _city_mat(null, Color(0.2, 0.13, 0.09), Vector2.ONE, 0.7, 0.8, 0.35),
-		"steel": _city_mat(null, Color(0.12, 0.12, 0.13), Vector2.ONE, 0.5, 0.55, 0.6),
-		"tram": _city_mat(null, Color(0.24, 0.29, 0.24), Vector2.ONE, 0.75, 0.75, 0.2),
-		"bus": _city_mat(null, Color(0.36, 0.23, 0.14), Vector2.ONE, 0.75, 0.8, 0.25),
+		"brick": _city_mat(Tex.blocks(1301, Color(0.47, 0.25, 0.22), Color(0.56, 0.58, 0.61), 14, 7), w, Vector2(0.5, 0.5)),
+		"brick2": _city_mat(Tex.blocks(1302, Color(0.25, 0.29, 0.35), Color(0.5, 0.53, 0.57), 14, 7), w, Vector2(0.5, 0.5)),
+		"plaster": _city_mat(Tex.plaster(1303, Color(0.52, 0.64, 0.76), 0.25), w, Vector2(0.2, 0.2)),
+		"plaster2": _city_mat(Tex.plaster(1304, Color(0.36, 0.57, 0.57), 0.3), w, Vector2(0.2, 0.2)),
+		"plaster3": _city_mat(Tex.plaster(1315, Color(0.76, 0.79, 0.82), 0.22), w, Vector2(0.2, 0.2)),
+		"plaster4": _city_mat(Tex.plaster(1316, Color(0.35, 0.44, 0.58), 0.3), w, Vector2(0.2, 0.2)),
+		"plaster5": _city_mat(Tex.plaster(1317, Color(0.78, 0.66, 0.42), 0.28), w, Vector2(0.2, 0.2)),
+		"stone": _city_mat(Tex.blocks(1305, Color(0.6, 0.63, 0.66), Color(0.46, 0.48, 0.51), 5, 3, 0.08, 0.05, 0.4), w, Vector2(0.28, 0.28)),
+		"panel": _city_mat(Tex.panels(1318, Color(0.43, 0.51, 0.61), 6, 3, 0.3), w, Vector2(0.16, 0.16), 1.0, 0.7, 0.25),
+		"concrete": _city_mat(Tex.panels(1306, Color(0.5, 0.53, 0.57), 3, 2, 0.6), w, Vector2(0.12, 0.12)),
+		"trim": _city_mat(null, Color(0.72, 0.74, 0.77), Vector2.ONE, 1.0, 0.9),
+		"dark": _city_mat(null, Color(0.018, 0.02, 0.026), Vector2.ONE, 0.0, 1.0),
+		"soot": _city_mat(null, Color(0.045, 0.046, 0.05), Vector2.ONE, 0.3, 1.0),
+		"glass": _city_mat(null, Color(0.06, 0.1, 0.16), Vector2.ONE, 0.1, 0.06, 0.75),
+		"glass2": _city_mat(null, Color(0.05, 0.12, 0.13), Vector2.ONE, 0.1, 0.08, 0.7),
+		"shutter": _city_mat(Tex.panels(1319, Color(0.5, 0.54, 0.58), 16, 1, 0.4), w, Vector2(0.55, 0.55), 0.4, 0.7, 0.35),
+		"asphalt": _city_mat(Tex.gravel(1307, Color(0.13, 0.14, 0.16), Color(0.26, 0.27, 0.3), 5), w, Vector2(0.32, 0.32), 0.75),
+		"paving": _city_mat(Tex.blocks(1308, Color(0.45, 0.47, 0.5), Color(0.29, 0.3, 0.33), 8, 8, 0.1, 0.06, 0.4, 0.0), w, Vector2(0.4, 0.4)),
+		"setts": _city_mat(Tex.blocks(1311, Color(0.37, 0.39, 0.43), Color(0.21, 0.22, 0.25), 10, 14, 0.18, 0.08, 0.5), w, Vector2(0.35, 0.35)),
+		"curb": _city_mat(null, Color(0.58, 0.6, 0.63), Vector2.ONE, 1.0, 0.9),
+		"rubble": _city_mat(Tex.gravel(1309, Color(0.37, 0.39, 0.43), Color(0.52, 0.54, 0.58), 3), w, Vector2(0.55, 0.55), 0.45, 1.0, 0.0, 1.4),
+		"rubble_b": _city_mat(Tex.gravel(1310, Color(0.42, 0.27, 0.24), Color(0.5, 0.48, 0.5), 3), w, Vector2(0.55, 0.55), 0.45, 1.0, 0.0, 1.4),
+		"metal": _city_mat(null, Color(0.16, 0.12, 0.1), Vector2.ONE, 0.7, 0.8, 0.35),
+		"steel": _city_mat(null, Color(0.12, 0.13, 0.15), Vector2.ONE, 0.5, 0.55, 0.6),
+		"tram": _city_mat(null, Color(0.82, 0.58, 0.08), Vector2.ONE, 0.3, 0.5, 0.25),
+		"bus": _city_mat(null, Color(0.8, 0.81, 0.83), Vector2.ONE, 0.3, 0.45, 0.3),
+		"stripe": _city_mat(null, Color(0.06, 0.24, 0.6), Vector2.ONE, 0.2, 0.45, 0.3),
 		"char": _city_mat(Tex.charwood(1312), w, Vector2(0.6, 0.6), 0.45),
-		"sand": _city_mat(null, Color(0.44, 0.4, 0.32), Vector2.ONE, 0.9, 1.0),
-		"far": _city_mat(Tex.facade(1313, 6, 8, 0.03), Color(0.62, 0.6, 0.58), Vector2(1.0 / 21.0, 1.0 / 28.8), 0.35, 1.0),
-		"far2": _city_mat(Tex.facade(1314, 5, 10, 0.02), Color(0.5, 0.5, 0.52), Vector2(1.0 / 17.5, 1.0 / 36.0), 0.35, 1.0),
+		"bark": _city_mat(Tex.bark(1320, Color(0.2, 0.2, 0.21), 7), w, Vector2(0.6, 0.6), 0.3),
+		"sand": _city_mat(null, Color(0.44, 0.41, 0.33), Vector2.ONE, 0.9, 1.0),
+		"far": _city_mat(Tex.facade(1313, 6, 8, 0.03), Color(0.56, 0.63, 0.72), Vector2(1.0 / 21.0, 1.0 / 28.8), 0.2, 1.0),
+		"far2": _city_mat(Tex.facade(1314, 5, 10, 0.02), Color(0.45, 0.51, 0.6), Vector2(1.0 / 17.5, 1.0 / 36.0), 0.2, 1.0),
+		# what was left behind: paint, plastic, canvas
+		"rubber": _city_mat(null, Color(0.03, 0.03, 0.035), Vector2.ONE, 0.4, 0.9),
+		"hivis": _city_mat(null, Color(0.92, 0.33, 0.04), Vector2.ONE, 0.2, 0.6),
+		"hiyel": _city_mat(null, Color(0.9, 0.72, 0.08), Vector2.ONE, 0.2, 0.6),
+		"white": _city_mat(null, Color(0.84, 0.85, 0.87), Vector2.ONE, 0.25, 0.6),
+		"red": _city_mat(null, Color(0.68, 0.07, 0.06), Vector2.ONE, 0.2, 0.6),
+		"tent": _city_mat(Tex.cloth(1321), Color(0.86, 0.88, 0.9), Vector2(0.7, 0.7), 0.25),
+		"tarp": _city_mat(Tex.cloth(1322), Color(0.12, 0.34, 0.72), Vector2(0.7, 0.7), 0.25),
+		"olive": _city_mat(null, Color(0.24, 0.27, 0.2), Vector2.ONE, 0.5, 0.7, 0.2),
+		"canvas": _city_mat(Tex.cloth(1323), Color(0.4, 0.42, 0.3), Vector2(0.7, 0.7), 0.4),
+		"wood": _city_mat(null, Color(0.52, 0.42, 0.3), Vector2.ONE, 0.4, 1.0),
+		"card": _city_mat(null, Color(0.58, 0.46, 0.31), Vector2.ONE, 0.3, 1.0),
+		"water": _city_mat(null, Color(0.22, 0.45, 0.74), Vector2.ONE, 0.1, 0.2, 0.0),
+		"paint": _city_mat(null, Color(0.9, 0.72, 0.1), Vector2.ONE, 0.3, 0.8),
+		"sign": _city_mat(null, Color(0.05, 0.22, 0.55), Vector2.ONE, 0.2, 0.5, 0.2),
+		"paper": _city_mat(null, Color(0.86, 0.87, 0.88), Vector2.ONE, 0.0, 1.0),
 	}
+	# car paint, luggage and awnings draw on these
+	for e: Array in [["red", Color(0.55, 0.06, 0.05)], ["blue", Color(0.07, 0.19, 0.45)], ["white", Color(0.8, 0.81, 0.83)],
+			["yellow", Color(0.82, 0.58, 0.06)], ["green", Color(0.1, 0.3, 0.21)], ["silver", Color(0.52, 0.55, 0.58)],
+			["black", Color(0.04, 0.04, 0.05)], ["teal", Color(0.05, 0.37, 0.41)]]:
+		_city["car_" + str(e[0])] = _city_mat(null, e[1], Vector2.ONE, 0.25, 0.35, 0.5)
+	for e: Array in [["red", Color(0.66, 0.1, 0.08)], ["green", Color(0.07, 0.38, 0.25)], ["blue", Color(0.07, 0.25, 0.56)],
+			["yellow", Color(0.88, 0.64, 0.1)], ["white", Color(0.84, 0.86, 0.88)], ["teal", Color(0.04, 0.42, 0.45)]]:
+		_city["awn_" + str(e[0])] = _city_mat(Tex.cloth(1330), e[1], Vector2(0.8, 0.8), 0.2)
+	# the lamps left burning
+	_city["lamp"] = Build.mat({albedo_color = Color(1.0, 0.97, 0.9), emission_enabled = true, emission = Color(1.0, 0.95, 0.85), emission_energy_multiplier = 3.0})
+	_city["beacon"] = Build.mat({albedo_color = Color(1.0, 0.2, 0.1), emission_enabled = true, emission = Color(1.0, 0.15, 0.05), emission_energy_multiplier = 4.0})
 
 func _city_env() -> void:
 	var sun := DirectionalLight3D.new()
 	Build.props(sun, {
-		rotation = Vector3(deg_to_rad(-36.0), deg_to_rad(148.0), 0.0), light_color = Color(1.0, 0.9, 0.78),
-		light_energy = 1.9, shadow_enabled = true, directional_shadow_max_distance = 150.0, light_angular_distance = 2.6,
+		rotation = Vector3(deg_to_rad(-36.0), deg_to_rad(148.0), 0.0), light_color = Color(0.92, 0.95, 1.0),
+		light_energy = 2.15, shadow_enabled = true, directional_shadow_max_distance = 150.0, light_angular_distance = 2.6,
 		light_volumetric_fog_energy = 1.3,
 	})
 	add_child(sun)
 	var sky_mat := ProceduralSkyMaterial.new()
 	Build.props(sky_mat, {
-		sky_top_color = Color(0.44, 0.44, 0.46), sky_horizon_color = Color(0.68, 0.64, 0.57),
-		ground_bottom_color = Color(0.24, 0.23, 0.22), ground_horizon_color = Color(0.5, 0.47, 0.43),
-		sun_angle_max = 40.0, sky_curve = 0.12, sky_energy_multiplier = 0.95,
+		sky_top_color = Color(0.34, 0.45, 0.6), sky_horizon_color = Color(0.66, 0.72, 0.8),
+		ground_bottom_color = Color(0.18, 0.2, 0.24), ground_horizon_color = Color(0.44, 0.5, 0.58),
+		sun_angle_max = 40.0, sky_curve = 0.12, sky_energy_multiplier = 1.0,
 	})
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	Build.props(env, {
 		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_SKY,
-		ambient_light_energy = 1.05, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		ambient_light_energy = 1.15, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
 		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.6,
 		ssao_intensity = 1.4, glow_enabled = true, glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT,
-		glow_intensity = 0.4, glow_bloom = 0.04, fog_enabled = true, fog_light_color = Color(0.56, 0.53, 0.49),
-		fog_density = 0.0038, fog_sky_affect = 0.5, volumetric_fog_enabled = true, volumetric_fog_density = 0.0055,
-		volumetric_fog_albedo = Color(0.66, 0.63, 0.58), volumetric_fog_length = 80.0, volumetric_fog_ambient_inject = 0.25,
+		glow_intensity = 0.4, glow_bloom = 0.04, fog_enabled = true, fog_light_color = Color(0.5, 0.6, 0.72),
+		fog_density = 0.0032, fog_sky_affect = 0.5, volumetric_fog_enabled = true, volumetric_fog_density = 0.0045,
+		volumetric_fog_albedo = Color(0.62, 0.7, 0.8), volumetric_fog_length = 80.0, volumetric_fog_ambient_inject = 0.25,
 	})
 	_add_env(env)
 
@@ -17921,15 +18547,18 @@ func _build_city_level() -> void:
 	_city_env()
 	_new_navregion(AABB(Vector3(-CITY_X - 2.0, -1.5, -CITY_Z - 2.0), Vector3(CITY_X * 2.0 + 4.0, 36.0, CITY_Z * 2.0 + 4.0)))
 	_city_ty_fronts.clear()
+	_city_tops.clear()
 	_fk = FortKit.new(_navregion)
 	_city_ground()
 	_city_terraces()
+	_city_skyline()
 	_city_square()
 	_city_fallen()
 	_city_office()
 	_city_park()
 	_city_street_ends()
 	_city_streets()
+	_city_evac()
 	_fk.commit(self)
 	_fk = null
 	var far := FortKit.new(self)                       # (the city past the rubble: seen, never stood on, its own batch)
@@ -17987,13 +18616,13 @@ func _city_terraces() -> void:
 				continue
 			var r := _city_block(i, j)
 			var faces := (4 if i > 0 else 0) | (8 if i < 3 else 0) | (1 if j > 0 else 0) | (2 if j < 3 else 0)
-			var tall := Vector2i(4, 7) if (i == 0 or i == 3 or j == 0 or j == 3) else Vector2i(3, 5)
+			var tall := Vector2i(7, 13) if (i == 0 or i == 3 or j == 0 or j == 3) else Vector2i(5, 8)
 			_city_row(r, i == 0 or i == 3, faces, tall, 1000 + i * 37 + j * 11)
 	# the office's block: a row along the cross street west of the office, and
 	# one along the south cross street; the car park's: a row along the east street
-	_city_row(Rect2(-50.0, 6.0, 24.0, 14.0), false, 1 | 4, Vector2i(3, 5), 1201)
-	_city_row(Rect2(-50.0, 20.0, 40.0, 12.0), false, 2 | 4 | 8, Vector2i(3, 5), 1202)
-	_city_row(Rect2(43.0, 6.0, 7.0, 26.0), true, 1 | 2 | 8, Vector2i(3, 4), 1203)
+	_city_row(Rect2(-50.0, 6.0, 24.0, 14.0), false, 1 | 4, Vector2i(4, 7), 1201)
+	_city_row(Rect2(-50.0, 20.0, 40.0, 12.0), false, 2 | 4 | 8, Vector2i(5, 8), 1202)
+	_city_row(Rect2(43.0, 6.0, 7.0, 26.0), true, 1 | 2 | 8, Vector2i(4, 6), 1203)
 
 # A row of buildings filling `r`, split along z (`along_z`) or along x; the
 # row's street faces go to every building on them, its end faces only to the
@@ -18034,12 +18663,15 @@ func _city_row(r: Rect2, along_z: bool, faces: int, tall: Vector2i, sd: int) -> 
 func _city_building(r: Rect2, floors: int, faces: int, sd: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sd
-	var mat: Material = _city[["brick", "brick2", "plaster", "plaster2", "stone", "brick"][rng.randi() % 6]]
+	var mat: Material = _city[["plaster", "brick2", "plaster4", "plaster3", "plaster2", "brick", "panel", "stone", "plaster", "plaster4", "plaster5", "brick2"][rng.randi() % 12]]
 	var roll := rng.randf()
-	if roll < 0.13 and faces != 0:
+	# (2026-12-07: a city evacuated and hit, not one fought through street by
+	# street: one in twenty down, one in ten torn, one in six holed; it was
+	# one in eight, one in four and one in four)
+	if roll < 0.05 and faces != 0:
 		_city_down(r, floors, faces, mat, rng)
 		return
-	if roll < 0.37 and floors >= 3:
+	if roll < 0.15 and floors >= 3:
 		# torn: split across its long side, the far part broken off lower
 		var long_x := r.size.x >= r.size.y
 		var cut := rng.randf_range(0.35, 0.65)
@@ -18056,7 +18688,7 @@ func _city_building(r: Rect2, floors: int, faces: int, sd: int) -> void:
 			_city_mass(a, low, fa, mat, rng, true, false)
 			_city_mass(b, floors, fb, mat, rng, false, false)
 		return
-	_city_mass(r, floors, faces, mat, rng, false, roll < 0.6)
+	_city_mass(r, floors, faces, mat, rng, false, roll < 0.32)
 
 # A building's mass: one box to collide with, a front on each street face, a
 # plain wall on the rest, and a roof (a parapet round it, a tank, stacks, the
@@ -18102,13 +18734,16 @@ func _city_mass(r: Rect2, floors: int, faces: int, mat: Material, rng: RandomNum
 
 # A street front, its middle at the foot at `at`, facing `n`, `w` wide,
 # `floors` high: the ground floor's shopfronts (wide openings, a fascia over
-# them), then storeys of windows (a band under them, piers between, a band
-# over, the rooms dark behind, a sill under each, scorch over some); a cornice
-# if its top is whole. `hole` (bays, floors) is shelled through: no wall there,
-# its edge torn, the floors' broken ends across it.
+# them, shutters down over some, awnings out over most of a row), then storeys
+# of windows (a band under them, piers between, a band over, the rooms dark
+# behind, glass in most of them, a sill under each, scorch over some; on the
+# flats, balconies); a cornice if its top is whole. `hole` (bays, floors) is
+# shelled through: no wall there, its edge torn, the floors' broken ends across it.
 func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, sd: int, shop: bool, hole: Rect2i, cornice: bool) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sd
+	var xr := RandomNumberGenerator.new()             # (what the evacuation left: its own draws, so the old ones stand)
+	xr.seed = sd * 7 + 3
 	var u := Vector3.UP.cross(n)
 	var b := Basis(u, Vector3.UP, n)
 	var bays := maxi(1, int(round(w / 3.3)))
@@ -18123,6 +18758,16 @@ func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, 
 	var hy0 := float(hole.position.y) * CITY_STOREY + 0.9
 	var hy1 := float(hole.position.y + hole.size.y) * CITY_STOREY + 0.6
 	var holed := hole.size.x > 0
+	var gl: Material = _city["glass2"] if xr.randf() < 0.3 else _city["glass"]
+	# flats over the shops: balconies on a share of the rendered and clad fronts
+	var flats: bool = mat == _city["plaster"] or mat == _city["plaster3"] or mat == _city["plaster4"] or mat == _city["panel"] or mat == _city["plaster2"]
+	var balc: bool = flats and w >= 6.0 and xr.randf() < 0.45
+	var rail: Material = [_city["steel"], trim, gl, mat][xr.randi() % 4]
+	# the shops' awnings: a front has them over most of its shops or none
+	var awn_odds := 0.7 if xr.randf() < 0.55 else 0.0
+	var awn: Material = _city[["awn_red", "awn_green", "awn_blue", "awn_yellow", "awn_white", "awn_teal"][xr.randi() % 6]]
+	var striped := xr.randf() < 0.35
+	var hung: Array = ["awn_red", "awn_blue", "awn_yellow", "awn_white", "awn_teal", "awn_green"]
 	for k in floors:
 		var y0 := float(k) * CITY_STOREY
 		var y1 := y0 + CITY_STOREY
@@ -18148,6 +18793,31 @@ func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, 
 			_city_cf(at, b, s0, s1, y0 + sill, y0 + head, -t, 0.0, mat)
 		# the rooms behind, dark
 		_city_cf(at, b, left, -left, y0 + sill, y0 + head, -t - 0.3, -t, dark, false)
+		# the glass, still in most of them (2026-12-07: they were all blown out),
+		# laid in runs across the bays it is whole in (the piers hide the joins);
+		# the shops' left shuttered as they went, or smashed
+		var run0 := INF
+		for i in bays + 1:
+			var cx := left + (float(i) + 0.5) * bay
+			var whole := false
+			if i < bays and not (in_hole and cx > hs0 and cx < hs1):
+				if k == 0 and shop:
+					var pick := xr.randf()
+					if pick < 0.38:
+						var down := y0 + sill if xr.randf() < 0.6 else y0 + sill + xr.randf_range(0.9, 2.0)
+						_city_cf(at, b, cx - ow * 0.5 - 0.05, cx + ow * 0.5 + 0.05, down, y0 + head - 0.1, -0.24, -0.18, _city["shutter"], false)
+						_city_cf(at, b, cx - ow * 0.5 - 0.05, cx + ow * 0.5 + 0.05, y0 + head - 0.32, y0 + head, -0.2, 0.06, _city["steel"], false)
+						if down > y0 + sill + 0.1:
+							_city_cf(at, b, cx - ow * 0.5, cx + ow * 0.5, y0 + sill, down, -0.34, -0.32, gl, false)
+					else:
+						whole = pick < 0.75
+				else:
+					whole = xr.randf() > 0.14
+			if whole and run0 == INF:
+				run0 = left + float(i) * bay
+			elif not whole and run0 != INF:
+				_city_cf(at, b, run0, left + float(i) * bay, y0 + sill, y0 + head, -0.32, -0.3, gl, false)
+				run0 = INF
 		if k > 0:
 			if mat == _city["brick"] or mat == _city["brick2"] or mat == _city["stone"]:
 				_city_cf(at, b, left, -left, y0 - 0.09, y0 + 0.09, 0.0, 0.07, trim, false)      # a string course at each floor
@@ -18158,10 +18828,43 @@ func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, 
 				_city_cf(at, b, cx - ww * 0.5 - 0.08, cx + ww * 0.5 + 0.08, y0 + sill - 0.09, y0 + sill, -0.05, 0.1, trim, false)   # the sill
 				if rng.randf() < 0.22:
 					_city_cf(at, b, cx - ww * 0.5, cx + ww * 0.5, y0 + head, minf(y0 + head + rng.randf_range(0.6, 1.6), y1 + 0.8), 0.0, 0.012, _city["soot"], false)   # scorch up from it
+				if balc:
+					# a balcony: its slab, a rail round it; now and then a sheet
+					# or a blanket left over the rail
+					var a0 := cx - ww * 0.5 - 0.4
+					var a1 := cx + ww * 0.5 + 0.4
+					_city_cf(at, b, a0, a1, y0 - 0.02, y0 + 0.14, 0.0, 1.05, trim)
+					_city_cf(at, b, a0, a1, y0 + 0.14, y0 + 1.05, 0.98, 1.04, rail, false)
+					_city_cf(at, b, a0, a0 + 0.05, y0 + 0.14, y0 + 1.05, 0.0, 1.04, rail, false)
+					_city_cf(at, b, a1 - 0.05, a1, y0 + 0.14, y0 + 1.05, 0.0, 1.04, rail, false)
+					if xr.randf() < 0.16:
+						var hs := xr.randf_range(a0 + 0.1, a1 - 1.0)
+						_city_cf(at, b, hs, hs + xr.randf_range(0.7, 1.3), y0 + 1.05 - xr.randf_range(0.6, 1.4), y0 + 1.08, 1.04, 1.07, _city[hung[xr.randi() % hung.size()]], false)
 		elif shop:
 			_city_cf(at, b, left, -left, y0 + head - 0.05, y0 + head + 0.55, 0.0, 0.12, trim, false)                      # the fascia board
 			if rng.randf() < 0.4:
 				_city_cf(at, b, left, -left, y0 + head + 0.55, y0 + head + 1.6, 0.0, 0.012, _city["soot"], false)
+			# the awnings over the shops, out over the pavement (seen only: they
+			# start over the tallest man's head); one in five torn down and hanging
+			for i in bays:
+				var cx := left + (float(i) + 0.5) * bay
+				if xr.randf() >= awn_odds or (in_hole and cx > hs0 and cx < hs1):
+					continue
+				var torn := xr.randf() < 0.2
+				var ang := 1.15 if torn else 0.32
+				var deep := 1.35
+				var rot := b * Basis(Vector3.RIGHT, ang)
+				var root := at + b * Vector3(cx, y0 + head + 0.62, 0.12)
+				var mid := root + rot * Vector3(0.0, 0.0, deep * 0.5)
+				var span := ow + 0.3
+				if striped:
+					for s in 5:
+						var sm: Material = awn if s % 2 == 0 else _city["awn_white"]
+						_fk.box(Vector3(span / 5.0, 0.05, deep), Transform3D(rot, mid + b * Vector3(-span * 0.5 + span * (float(s) + 0.5) / 5.0, 0.0, 0.0)), sm, false, 0.0, true)
+				else:
+					_fk.box(Vector3(span, 0.05, deep), Transform3D(rot, mid), awn, false, 0.0, true)
+				if not torn:
+					_fk.box(Vector3(span, 0.28, 0.04), Transform3D(b, root + rot * Vector3(0.0, 0.0, deep) - Vector3(0.0, 0.14, 0.0)), awn, false, 0.0, false)   # its valance
 	if holed:
 		# into the hole: a deeper dark, the floors' broken ends across it, the edge torn
 		_city_cf(at, b, hs0, hs1, hy0, hy1, -t - 2.5, -t - 0.3, dark, false)
@@ -18249,12 +18952,64 @@ func _city_roof(r: Rect2, h: float, faces: int, rng: RandomNumberGenerator) -> v
 	if rng.randf() < 0.45:
 		var hp := Vector3(c.x + rng.randf_range(-0.2, 0.2) * r.size.x, h + 1.3, c.y + rng.randf_range(-0.2, 0.2) * r.size.y)
 		_fk.box(Vector3(2.4, 2.6, 2.6), Transform3D(Basis.IDENTITY, hp), conc, true, 0.0)
-	# the marksman's post, if it is under the haze's worst (24 m): over the street
+	# up high, where nobody goes (2026-12-07): a radio mast on some, a hoarding
+	# on others, and every roof recorded for the bridges between them
+	# (_city_skyline). Their own draws, so the posts below are as they were.
+	_city_tops.append([r, h])
+	var sr := RandomNumberGenerator.new()
+	sr.seed = int(c.x * 131.0 + c.y * 17.0 + h * 7.0)
+	if h >= 25.0 and sr.randf() < 0.4:
+		var mp := Vector3(c.x + sr.randf_range(-0.25, 0.25) * r.size.x, h, c.y + sr.randf_range(-0.25, 0.25) * r.size.y)
+		var mh := sr.randf_range(6.0, 12.0)
+		var legs: Array = []
+		for k in 3:
+			var la := TAU * float(k) / 3.0
+			legs.append(Vector3(cos(la), 0.0, sin(la)) * 0.4)
+			_fk.box(Vector3(0.07, mh, 0.07), Transform3D(Basis.IDENTITY, mp + legs[k] + Vector3(0.0, mh * 0.5, 0.0)), _city["steel"], false, 0.0)
+		var y := 1.2
+		while y < mh:
+			for k in 3:
+				var la: Vector3 = legs[k]
+				var lb: Vector3 = legs[(k + 1) % 3]
+				var mid := mp + (la + lb) * 0.5 + Vector3(0.0, y, 0.0)
+				_fk.box(Vector3(0.69, 0.04, 0.04), Transform3D(Basis(Vector3.UP, -atan2(lb.z - la.z, lb.x - la.x)), mid), _city["steel"], false, 0.0, false)
+			y += 1.2
+		for k in sr.randi_range(1, 3):
+			var da := sr.randf() * TAU
+			var dy := sr.randf_range(mh * 0.4, mh * 0.85)
+			_fk.cyl(0.55, 0.55, 0.08, Transform3D(Basis(Vector3.UP, da) * Basis(Vector3.RIGHT, PI * 0.5), mp + Vector3(sin(da) * 0.7, dy, cos(da) * 0.7)), _city["white"], false, 12, false)
+		_fk.box(Vector3(0.22, 0.22, 0.22), Transform3D(Basis.IDENTITY, mp + Vector3(0.0, mh + 0.1, 0.0)), _city["beacon"], false, 0.0, false)
+	elif h >= 21.0 and sr.randf() < 0.3:
+		# a hoarding over the street front facing most into the city: two panels
+		# of colour (nothing on them reads), on a steel frame
+		var best := 0
+		var bs := -INF
+		var inward := Vector3(-c.x, 0.0, -c.y).normalized()
+		for bit in [1, 2, 4, 8]:
+			var nb := [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT][[1, 2, 4, 8].find(bit)] as Vector3
+			if (faces & bit) and nb.dot(inward) > bs:
+				best = bit
+				bs = nb.dot(inward)
+		if best != 0:
+			var n := [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT][[1, 2, 4, 8].find(best)] as Vector3
+			var wide := minf(8.0, (r.size.x if (best == 1 or best == 2) else r.size.y) - 2.0)
+			var hb := Basis(Vector3.UP.cross(n), Vector3.UP, n)
+			var foot := Vector3(c.x + n.x * (r.size.x * 0.5 - 1.6), h, c.y + n.z * (r.size.y * 0.5 - 1.6))
+			for s: float in [-0.4, 0.0, 0.4]:
+				_fk.box(Vector3(0.18, 6.0, 0.18), Transform3D(hb, foot + hb * Vector3(s * wide, 3.0, -0.4)), _city["steel"], false, 0.0)
+			var ads: Array = ["awn_red", "awn_blue", "awn_yellow", "awn_white", "awn_teal", "car_black", "car_teal"]
+			var a0: Material = _city[ads[sr.randi() % ads.size()]]
+			var a1: Material = _city[ads[sr.randi() % ads.size()]]
+			_fk.box(Vector3(wide, 3.4, 0.12), Transform3D(hb, foot + hb * Vector3(0.0, 4.4, 0.0)), a0, false, 0.0)
+			_fk.box(Vector3(wide * sr.randf_range(0.3, 0.55), 3.4 * sr.randf_range(0.35, 0.7), 0.04), Transform3D(hb, foot + hb * Vector3(wide * sr.randf_range(-0.2, 0.2), 4.4 + sr.randf_range(-0.6, 0.6), 0.08)), a1, false, 0.0, false)
+			_fk.box(Vector3(wide + 0.2, 0.1, 0.5), Transform3D(hb, foot + hb * Vector3(0.0, 2.65, 0.15)), _city["steel"], false, 0.0, false)
+	# the marksman's post, if it is 30 m up or less (24 until the city was
+	# raised, 2026-12-07; past 30 he is lost in the haze): over the street
 	# front that looks most into the city, ROOF_POST back from its edge.
 	# (2026-11-29, asked for: over the widest front, 1.8 m back behind the
 	# parapet, a third of them looked out over the city's edge or saw only
 	# rooftops, and from the street you could neither hit them nor be hit.)
-	if h <= 24.0 and rng.randf() < 0.7:
+	if h <= 30.0 and rng.randf() < 0.7:
 		var best := 0
 		var bs := -INF
 		var inward := Vector3(-c.x, 0.0, -c.y).normalized()
@@ -18375,8 +19130,8 @@ func _city_chunks(c: Vector3, half: Vector2, h: float, n: int, rng: RandomNumber
 
 # The square: setts over it, a dry fountain in the middle (its basin wall to
 # get down behind, its column snapped), a plinth with only the feet left on it,
-# dead trees in their planters, two sandbagged gun pits, a burnt-out bus, a
-# kiosk, craters.
+# bare trees in their planters, a sandbagged gun pit, a coach left there, a
+# kiosk, two craters; the aid station over the rest of it (_city_evac).
 func _city_square() -> void:
 	var r := CITY_SQUARE.grow(2.5)
 	_box_at(Vector3(r.size.x, 0.1, r.size.y), Transform3D(Basis.IDENTITY, Vector3(r.get_center().x, 0.05, r.get_center().y)), _city["setts"], false, false)
@@ -18407,19 +19162,19 @@ func _city_square() -> void:
 	_city_sentries.append(pc + Vector3(0.0, 5.9, 0.0))
 	# dead trees in their planters round it
 	for p: Vector3 in [Vector3(-46.0, 0.0, -29.0), Vector3(-36.0, 0.0, -29.5), Vector3(-24.0, 0.0, -29.5), Vector3(-14.0, 0.0, -29.0),
-			Vector3(-14.0, 0.0, -9.0), Vector3(-24.0, 0.0, -8.5), Vector3(-48.0, 0.0, -20.0)]:
+			Vector3(-14.0, 0.0, -9.0), Vector3(-24.0, 0.0, -8.5)]:
 		_box_at(Vector3(1.6, 0.6, 1.6), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.3, 0.0)), stone, true)
 		_city_tree(p + Vector3(0.0, 0.6, 0.0), int(p.x * 7.0 + p.z))
-	_city_sandbags(Vector3(-19.0, 0.0, -14.0), 2.6, PI * 0.25, true)
 	_city_sandbags(Vector3(-40.0, 0.0, -25.0), 2.4, -PI * 0.7, true)
-	_city_bus(Vector3(-23.0, 0.0, -25.5), 0.35)
+	var cr := RandomNumberGenerator.new()
+	cr.seed = 1340
+	_city_coach(Vector3(-23.0, 0.1, -25.5), 0.35, cr)          # (the aid station round it: _city_evac)
 	# the kiosk, burnt to its frame
 	var kp := Vector3(-35.5, 0.0, -9.0)
 	_box_at(Vector3(3.0, 2.6, 2.6), Transform3D(Basis.IDENTITY, kp + Vector3(0.0, 1.3, 0.0)), _city["char"], true)
 	_box_at(Vector3(3.6, 0.15, 3.2), Transform3D(Basis(Vector3.BACK, 0.12), kp + Vector3(0.0, 2.8, 0.0)), _city["metal"], false)
 	_city_crater(Vector3(-17.0, 0.0, -24.0), 3.2, 41)
 	_city_crater(Vector3(-37.0, 0.0, -14.5), 2.6, 42)
-	_city_crater(Vector3(-27.0, 0.0, -9.0), 2.2, 43)
 
 # The fallen block: a whole block come down, heaps of it a man climbs, three
 # lengths of its fronts still standing (windows and all, solid), slabs leant up
@@ -18690,18 +19445,20 @@ func _city_park() -> void:
 			flights.append([foot, top, strip.y - strip.x, "park_ramp"])
 			_box_at(Vector3(strip.y - strip.x, 0.3, d.length() + 0.4), Transform3D(Basis.from_euler(Vector3(-atan2(d.y, Vector2(d.x, d.z).length()), atan2(d.x, d.z), 0.0)),
 				foot + d * 0.5 - Vector3(0.0, 0.15, 0.0)), conc, true)
-	# the cars left on it, burnt
+	# the cars left on it, parked and shut
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 13720
 	for c: Array in [[Vector3(17.0, 0.0, 18.5), 0.1], [Vector3(30.0, 0.0, 26.0), 1.5], [Vector3(22.0, lv, 25.5), 1.6], [Vector3(35.5, lv, 18.0), 0.05],
 			[Vector3(16.5, lv * 2.0, 20.0), -0.1], [Vector3(29.0, lv * 2.0, 27.0), 1.45], [Vector3(24.0, lv * 3.0, 19.0), 0.7]]:
-		_city_car(c[0], c[1])
+		_city_auto(c[0], c[1], ["silver", "blue", "red", "white", "black", "teal", "green"][prng.randi() % 7], prng, false)
 	for k in range(1, 3):
 		var y := lv * float(k) + 1.0
 		_city_sentries.append_array([Vector3(13.2, y, 20.0), Vector3(26.0, y, 29.0), Vector3(39.0, y, 22.0)])
 	_city_roofs.append_array([Vector3(13.3, lv * 3.0 + 1.0, 18.0), Vector3(20.0, lv * 3.0 + 1.0, 29.0), Vector3(38.8, lv * 3.0 + 1.0, 27.0)])
 
 # The streets: the tram line down the boulevard on its poles and wires (some
-# down), dead trees along it, lamps along the rest (some bent over), the wrecks
-# (cars, the tram off its rails across the boulevard), barricades at the
+# down), bare trees along it, lamps along the rest (some bent over), the cars
+# (most left whole, a few burnt out), the tram off its rails across the boulevard, barricades at the
 # crossings (sandbags, steel hedgehogs, concrete blocks), craters, fires.
 func _city_streets() -> void:
 	var steel: Material = _city["steel"]
@@ -18741,12 +19498,16 @@ func _city_streets() -> void:
 				_city_lamp(Vector3(lx, 0.1, zs + side * 5.0), -side, rng, true)
 			side = -side
 			lx += 19.0
-	# the wrecks
-	for c: Array in [[Vector3(-4.5, 0.0, 47.0), 0.25], [Vector3(5.5, 0.0, -50.0), -0.3], [Vector3(-6.5, 0.0, -20.0), 0.05], [Vector3(6.0, 0.0, 9.0), 2.9],
-			[Vector3(-58.5, 0.0, -58.0), 0.0], [Vector3(-53.0, 0.0, 20.0), 3.0], [Vector3(54.0, 0.0, 47.0), 0.4], [Vector3(58.5, 0.0, -17.0), 3.1],
-			[Vector3(-30.0, 0.0, 40.0), 1.62], [Vector3(-70.0, 0.0, -36.0), 1.5], [Vector3(30.0, 0.0, -40.5), 1.3], [Vector3(72.0, 0.0, 2.5), 1.57],
-			[Vector3(20.0, 0.0, 2.0), 1.9], [Vector3(-40.0, 0.0, -2.0), 1.5], [Vector3(44.0, 0.0, 39.5), 1.6], [Vector3(-6.5, 0.0, 52.0), 0.1]]:
+	# the wrecks: a few burnt out where shells found them, the rest left whole
+	# with their doors open (the queues themselves: _city_evac)
+	for c: Array in [[Vector3(-58.5, 0.0, -58.0), 0.0], [Vector3(58.5, 0.0, -17.0), 3.1], [Vector3(-4.5, 0.0, 47.0), 0.25], [Vector3(5.5, 0.0, -50.0), -0.3],
+			[Vector3(-70.0, 0.0, -36.0), 1.5]]:
 		_city_car(c[0], c[1], rng.randf() < 0.12)
+	var er := RandomNumberGenerator.new()
+	er.seed = 13710
+	for c: Array in [[Vector3(-53.0, 0.0, 20.0), 3.0], [Vector3(54.0, 0.0, 47.0), 0.4], [Vector3(30.0, 0.0, -40.5), 1.3], [Vector3(72.0, 0.0, 2.5), 1.57],
+			[Vector3(20.0, 0.0, 2.0), 1.9], [Vector3(-40.0, 0.0, -2.0), 1.5], [Vector3(44.0, 0.0, 39.5), 1.6], [Vector3(6.0, 0.0, 9.0), 2.9]]:
+		_city_auto(c[0], c[1], ["red", "blue", "white", "silver", "green", "teal", "yellow", "black"][er.randi() % 8], er)
 	_city_tram(Vector3(1.0, 0.0, 24.0), 0.55)
 	# the barricades at the crossings
 	_city_sandbags(Vector3(-3.0, 0.0, -31.5), 3.0, PI, false)
@@ -18788,16 +19549,6 @@ func _city_car(p: Vector3, yaw: float, over := false) -> void:
 			_cyl_at(0.31, 0.31, 0.16, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), at + b * Vector3(s * 0.86, 0.3, e * 1.42)), _city["steel"], false, 10, false)
 	_box_at(Vector3(1.66, 0.07, 1.95), Transform3D(b * Basis(Vector3.BACK, 0.04), at + b * Vector3(0.0, 1.34, 0.2)), m, false)
 
-# The bus, burnt out, its windows a dark band.
-func _city_bus(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_box_at(Vector3(2.5, 2.0, 10.8), Transform3D(b, p + Vector3(0.0, 1.35, 0.0)), _city["bus"], true)
-	_box_at(Vector3(2.52, 0.9, 10.2), Transform3D(b, p + b * Vector3(0.0, 2.75, -0.1)), _city["dark"], false)
-	_box_at(Vector3(2.45, 0.12, 10.6), Transform3D(b * Basis(Vector3.BACK, 0.05), p + b * Vector3(0.0, 3.26, 0.0)), _city["bus"], false)
-	for s: float in [-1.0, 1.0]:
-		for e: float in [-1.0, 1.0]:
-			_cyl_at(0.48, 0.48, 0.25, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 1.1, 0.48, e * 3.6)), _city["steel"], false, 12, false)
-
 # The tram, thrown off its rails across the boulevard and settled leaning.
 func _city_tram(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, 0.12)
@@ -18809,13 +19560,14 @@ func _city_tram(p: Vector3, yaw: float) -> void:
 	for e: float in [-1.0, 1.0]:
 		_box_at(Vector3(1.8, 0.5, 2.6), Transform3D(b, p + b * Vector3(0.0, 0.25, e * 4.5)), _city["steel"], false)
 
-# A tree in the street, burnt to a trunk and a few limbs.
+# A tree in the street, bare for the winter: a trunk, limbs, twigs off them.
+# (Burnt to a trunk and a few limbs until 2026-12-07.)
 func _city_tree(p: Vector3, sd: int) -> void:
 	_tree_at(p, 2.5)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sd
 	var h := rng.randf_range(3.6, 6.0)
-	var char: Material = _city["char"]
+	var char: Material = _city["bark"]
 	if _typhoon and _ty_hash(p) < CITY_TY_SNAPPED:
 		# (the typhoon: snapped off low, its top down in the flood, down the wind)
 		var snap := 1.2 + 1.0 * _ty_hash(p + Vector3(0.0, 3.0, 0.0))
@@ -18825,13 +19577,19 @@ func _city_tree(p: Vector3, sd: int) -> void:
 		var top := h - snap
 		_cyl_at(0.19, 0.11, top, Transform3D(lie, p + Vector3(0.0, 0.22, 0.0) + g * (top * 0.5 + 0.35)), char, false, 8)
 		return
-	_cyl_at(0.24, 0.12, h, Transform3D(Basis(Vector3.BACK, rng.randf_range(-0.08, 0.08)), p + Vector3(0.0, h * 0.5, 0.0)), char, true, 8)
-	for k in rng.randi_range(2, 5):
+	h += 1.6
+	_cyl_at(0.24, 0.1, h, Transform3D(Basis(Vector3.BACK, rng.randf_range(-0.06, 0.06)), p + Vector3(0.0, h * 0.5, 0.0)), char, true, 8)
+	for k in rng.randi_range(4, 7):
 		var a := rng.randf() * TAU
-		var l := rng.randf_range(0.9, 2.2)
-		var at := p + Vector3(0.0, h * rng.randf_range(0.55, 0.95), 0.0)
-		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, rng.randf_range(0.5, 1.1))
-		_cyl_at(0.08, 0.03, l, Transform3D(tilt, at + tilt * Vector3(0.0, l * 0.5, 0.0)), char, false, 6, true)
+		var l := rng.randf_range(1.4, 2.8)
+		var at := p + Vector3(0.0, h * rng.randf_range(0.42, 0.9), 0.0)
+		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, rng.randf_range(0.45, 0.95))
+		_cyl_at(0.08, 0.025, l, Transform3D(tilt, at + tilt * Vector3(0.0, l * 0.5, 0.0)), char, false, 6, true)
+		for j in rng.randi_range(2, 3):
+			var u := rng.randf_range(0.45, 0.95)
+			var tl := rng.randf_range(0.5, 1.1)
+			var tw := tilt * Basis(Vector3.UP, rng.randf_range(-1.6, 1.6)) * Basis(Vector3.RIGHT, rng.randf_range(0.3, 0.7))
+			_cyl_at(0.03, 0.01, tl, Transform3D(tw, at + tilt * Vector3(0.0, l * u, 0.0) + tw * Vector3(0.0, tl * 0.5, 0.0)), char, false, 4, false)
 
 # A street lamp, its arm over the road (`face`: which way across, on x or z);
 # one in five bent over by a blast.
@@ -18963,6 +19721,554 @@ func _city_street_ends() -> void:
 					at + Vector3(rng.randf_range(-1.5, 1.5), 1.5, 0.0)), _city["steel"], false, 0.0)
 		k += 1
 
+# ---- THE EVACUATION (2026-12-07, asked for: "more of a evacuation site that's
+# had some damages in a city, as opposed to just the Syrian civil war"; "more
+# tools indicating there was a rapid evacuation from this area"). No lore and
+# nothing written: what people left as they went. The cars queued north up the
+# boulevard and both side streets, their doors left open (_city_auto); two
+# coaches at the pickup in the south cross street, their holds open, crowd
+# barriers along the kerb, a relief tent, the luggage dropped round them
+# (_city_coach, _city_rack); the checkpoint at the north crossing where the
+# queue stopped (a booth, its boom left up, red and white water barriers, the
+# army's truck, cones); the aid station in the square (a medical tent, a
+# relief tent, a canopy over cots, an ambulance, pallets of water); floodlight
+# towers left burning on their generators (_city_floodlight), loudspeaker
+# poles, route signs and arrows painted up the roads, zebra crossings,
+# belongings and paper all over the streets (_city_strew). Only the big things
+# collide (cars, coaches, the truck, the tents, the barriers, the booth, the
+# light towers); the rest is seen only.
+const CITY_ITEM_COLS := ["car_red", "car_blue", "car_black", "car_silver", "awn_green", "awn_yellow", "awn_teal", "car_teal", "awn_red", "car_white", "awn_blue"]
+var _city_tops: Array = []            # every whole roof, [rect, height], for _city_skyline
+
+func _city_evac() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13700
+	var paints := ["red", "blue", "white", "yellow", "green", "silver", "black", "teal", "white", "silver", "blue", "red"]
+	# the queues, all facing north: the boulevard's west lane, a few in its
+	# east one, both side streets (gaps kept at the crossings, the barricades,
+	# the craters, the pod's ground)
+	for q: Array in [[-5.4, [41.0, 29.5, 22.5, 5.5, -8.5, -15.0, -21.5, -28.0]], [5.2, [45.5, -11.5]],
+			[-58.4, [50.0, 43.0, 28.0, 13.5, -8.0, -15.0, -50.0]], [58.2, [52.0, 40.0, 6.0, -3.0, -10.0, -24.0, -50.0]]]:
+		for z: float in q[1]:
+			var p := Vector3(float(q[0]) + rng.randf_range(-0.35, 0.35), 0.0, z + rng.randf_range(-0.6, 0.6))
+			_city_auto(p, rng.randf_range(-0.1, 0.1), paints[rng.randi() % paints.size()], rng)
+	for c: Array in [[Vector3(24.0, 0.0, 40.5), 1.57], [Vector3(14.5, 0.0, 36.2), 1.5], [Vector3(-20.0, 0.0, -36.5), 1.62], [Vector3(-28.0, 0.0, -40.0), 1.5]]:
+		_city_auto(c[0], c[1], paints[rng.randi() % paints.size()], rng)
+	# the pickup in the south cross street
+	_city_coach(Vector3(-22.0, 0.0, 39.6), PI * 0.5, rng)
+	_city_coach(Vector3(-37.5, 0.0, 39.8), PI * 0.5 + 0.04, rng)
+	_city_tent(Vector3(-47.5, 0.0, 37.2), 0.0, 4.0, 3.2, _city["tarp"], false)
+	var x := -45.0
+	var k := 0
+	while x < -14.0:
+		if k % 3 != 2:
+			_city_rack(Vector3(x, 0.0, 35.1), rng.randf_range(-0.05, 0.05), rng.randf() < 0.2, rng)
+		x += 2.3
+		k += 1
+	_city_speaker(Vector3(-29.5, 0.1, 34.0))
+	_city_floodlight(Vector3(-13.0, 0.0, 37.5), PI * 0.5)
+	_city_strew(Rect2(-46.0, 33.0, 32.0, 4.8), 45, rng)
+	# the checkpoint at the north crossing
+	_city_booth(Vector3(6.6, 0.0, -29.4))
+	_city_boom(Vector3(4.4, 0.0, -30.8))
+	for z: float in [-25.0, -27.4, -29.8]:
+		_city_jersey(Vector3(1.5, 0.0, z), 0.0, z > -26.0 or z < -29.0)
+	for z: float in [-35.2, -37.6, -40.0]:
+		_city_jersey(Vector3(-10.6, 0.0, z), 0.0, z > -38.0)
+	_city_truck(Vector3(4.0, 0.0, -19.5), PI - 0.06)
+	_city_floodlight(Vector3(9.3, 0.1, -32.0), PI)
+	for cx: float in [-9.2, -8.2, -7.2]:
+		_city_cone(Vector3(cx, 0.0, -30.6), rng)
+	_city_speaker(Vector3(-9.0, 0.1, -26.5))
+	_city_strew(Rect2(-9.0, -34.0, 18.0, 12.0), 30, rng)
+	# the aid station in the square
+	_city_tent(Vector3(-18.5, 0.1, -13.5), 0.0, 6.5, 4.2, _city["tent"], true)
+	_city_tent(Vector3(-46.5, 0.1, -21.0), PI * 0.5, 6.5, 4.2, _city["tarp"], false)
+	_city_canopy(Vector3(-27.5, 0.1, -10.5), _city["tent"], rng)
+	_box_at(Vector3(1.2, 1.0, 0.8), Transform3D(Basis(Vector3.UP, 0.2), Vector3(-23.3, 0.6, -13.5)), _city["hiyel"], true)    # its generator
+	_city_van(Vector3(-12.2, 0.1, -23.8), 0.05)
+	_city_floodlight(Vector3(-12.2, 0.1, -16.8), 0.0)
+	_city_pallet(Vector3(-44.2, 0.1, -16.3), true, rng)
+	_city_pallet(Vector3(-48.5, 0.1, -15.8), false, rng)
+	_city_pallet(Vector3(-13.6, 0.1, -12.4), true, rng)
+	_city_speaker(Vector3(-11.0, 0.1, -31.0))
+	_city_strew(Rect2(-48.0, -31.0, 36.0, 24.0), 28, rng)
+	# the way out, signed and painted up the roads
+	for s: Vector3 in [Vector3(9.3, 0.1, 52.0), Vector3(-9.3, 0.1, 21.5), Vector3(9.3, 0.1, -25.5), Vector3(-61.3, 0.1, 40.0), Vector3(61.3, 0.1, -6.0)]:
+		_city_sign(s)
+	for a: Vector3 in [Vector3(4.6, 0.0, 60.0), Vector3(-4.6, 0.0, 62.5), Vector3(4.6, 0.0, 31.0), Vector3(4.6, 0.0, -5.0), Vector3(4.6, 0.0, -45.0),
+			Vector3(-4.6, 0.0, -50.0), Vector3(4.6, 0.0, -60.0), Vector3(-56.0, 0.0, 56.0), Vector3(-56.0, 0.0, -5.0), Vector3(56.0, 0.0, 56.0), Vector3(56.0, 0.0, -5.0)]:
+		_city_arrow(a)
+	for zs: float in CITY_CROSS:
+		for e: float in [-1.0, 1.0]:
+			_city_zebra(Vector3(0.0, 0.0, zs + e * 7.6), 15.0)
+			for xs: float in CITY_SIDE:
+				_city_zebra(Vector3(xs, 0.0, zs + e * 7.6), 7.0)
+	# what was dropped all down the streets, and the paper over all of it
+	var streets := [Rect2(-7.5, -64.0, 15.0, 128.0), Rect2(-59.5, -64.0, 7.0, 128.0), Rect2(52.5, -64.0, 7.0, 128.0),
+		Rect2(-78.0, -41.5, 156.0, 7.0), Rect2(-78.0, -3.5, 156.0, 7.0), Rect2(-78.0, 34.5, 156.0, 7.0)]
+	for r: Rect2 in streets:
+		_city_strew(r, int(r.get_area() / 110.0), rng)
+	for i in 380:
+		var r: Rect2 = streets[rng.randi() % streets.size()] if i % 5 != 0 else CITY_SQUARE
+		var p := Vector3(rng.randf_range(r.position.x, r.end.x), 0.0, rng.randf_range(r.position.y, r.end.y))
+		p.y = _city_ground_y(p.x, p.z) + 0.006
+		_fk.box(Vector3(0.21, 0.006, 0.3), Transform3D(Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.1, 0.1)), p), _city["paper"], false, 0.0, false)
+
+# How high the ground is under (x, z): a pavement or the square's setts 0.1, the road 0.
+func _city_ground_y(x: float, z: float) -> float:
+	for i in 4:
+		for j in 4:
+			if _city_block(i, j).grow(2.5).has_point(Vector2(x, z)):
+				return 0.1
+	return 0.0
+
+# A car left in the queue: painted and whole, its glass in, its doors flung
+# open on one side or both as they got out, some with the boot up, the roof
+# rack loaded; a bag dropped by an open door now and then. `open` false: parked
+# and shut (the car park's).
+func _city_auto(p: Vector3, yaw: float, paint: String, rng: RandomNumberGenerator, open := true) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var pm: Material = _city["car_" + paint]
+	var gl: Material = _city["glass"]
+	# (solid to 1.15 m; under a deck, to 1.6, so its roof bakes no island of navmesh with 1.9 m over it)
+	var ch := 1.6 if CITY_PARK.has_point(Vector2(p.x, p.z)) else 1.15
+	_fk.collide_box(Vector3(1.9, ch, 4.5), Transform3D(b, p + Vector3(0.0, ch * 0.5, 0.0)))
+	_box_at(Vector3(1.84, 0.56, 4.36), Transform3D(b, p + b * Vector3(0.0, 0.66, 0.0)), pm, false)
+	_box_at(Vector3(1.78, 0.12, 1.15), Transform3D(b * Basis(Vector3.RIGHT, 0.07), p + b * Vector3(0.0, 0.96, -1.55)), pm, false)
+	_box_at(Vector3(1.62, 0.48, 2.1), Transform3D(b, p + b * Vector3(0.0, 1.17, 0.2)), gl, false)
+	_box_at(Vector3(1.66, 0.08, 1.85), Transform3D(b, p + b * Vector3(0.0, 1.44, 0.25)), pm, false)
+	for s: float in [-1.0, 1.0]:
+		for e: float in [-1.0, 1.0]:
+			_box_at(Vector3(0.08, 0.5, 0.08), Transform3D(b * Basis(Vector3.RIGHT, e * 0.38), p + b * Vector3(s * 0.79, 1.17, 0.2 + e * 1.0)), pm, false, false)
+			var wx := Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.84, 0.33, e * 1.42))
+			_cyl_at(0.33, 0.33, 0.22, wx, _city["rubber"], false, 12, false)
+			_cyl_at(0.19, 0.19, 0.24, wx, _city["steel"], false, 8, false)
+		_box_at(Vector3(0.36, 0.12, 0.05), Transform3D(b, p + b * Vector3(s * 0.6, 0.8, -2.19)), _city["white"], false, false)
+		_box_at(Vector3(0.36, 0.12, 0.05), Transform3D(b, p + b * Vector3(s * 0.6, 0.82, 2.19)), _city["red"], false, false)
+	if open and rng.randf() < 0.35:
+		var lid := b * Basis(Vector3.RIGHT, -1.15)
+		_box_at(Vector3(1.7, 0.06, 0.85), Transform3D(lid, p + b * Vector3(0.0, 0.98, 1.32) + lid * Vector3(0.0, 0.0, 0.42)), pm, false, false)
+		_city_item(p + b * Vector3(0.0, 0.94, 1.7), rng, 1)
+	else:
+		_box_at(Vector3(1.76, 0.1, 0.8), Transform3D(b, p + b * Vector3(0.0, 0.97, 1.75)), pm, false)
+	if open and rng.randf() < 0.25:
+		for s: float in [-0.6, 0.6]:
+			_box_at(Vector3(0.05, 0.06, 1.5), Transform3D(b, p + b * Vector3(s, 1.51, 0.25)), _city["steel"], false, false)
+		for j in rng.randi_range(1, 2):
+			_city_item(p + b * Vector3(rng.randf_range(-0.3, 0.3), 1.54, -0.2 + float(j) * 0.6), rng, [1, 2, 8][rng.randi() % 3])
+	if not open:
+		return
+	for s: float in [-1.0, 1.0]:
+		for d in 2:
+			if rng.randf() > (0.7 if d == 0 else 0.35):
+				continue
+			var hinge := p + b * Vector3(s * 0.93, 0.0, -0.85 if d == 0 else 0.2)
+			var db := b * Basis(Vector3.UP, s * rng.randf_range(0.6, 1.15))
+			_box_at(Vector3(0.06, 0.58, 1.0), Transform3D(db, hinge + db * Vector3(0.0, 0.66, 0.5)), pm, false, false)
+			_box_at(Vector3(0.04, 0.44, 0.86), Transform3D(db, hinge + db * Vector3(0.0, 1.17, 0.46)), gl, false, false)
+			if rng.randf() < 0.4:
+				_city_item(hinge + b * Vector3(s * rng.randf_range(0.9, 1.6), 0.0, rng.randf_range(0.2, 1.0)), rng)
+
+# A coach left at the pickup: white, a blue band, its door open, its hold's
+# doors swung up and the luggage still round it.
+func _city_coach(p: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var body: Material = _city["bus"]
+	_fk.collide_box(Vector3(2.6, 3.3, 12.1), Transform3D(b, p + Vector3(0.0, 1.65, 0.0)))
+	_box_at(Vector3(2.55, 1.5, 12.0), Transform3D(b, p + b * Vector3(0.0, 1.15, 0.0)), body, false)
+	_box_at(Vector3(2.5, 1.05, 11.7), Transform3D(b, p + b * Vector3(0.0, 2.42, 0.05)), _city["glass"], false)
+	_box_at(Vector3(2.55, 0.32, 11.9), Transform3D(b, p + b * Vector3(0.0, 3.1, 0.05)), body, false)
+	_box_at(Vector3(2.58, 0.24, 11.96), Transform3D(b, p + b * Vector3(0.0, 1.5, 0.0)), _city["stripe"], false, false)
+	var z := -4.6
+	while z < 5.9:
+		for s: float in [-1.0, 1.0]:
+			_box_at(Vector3(0.05, 1.05, 0.12), Transform3D(b, p + b * Vector3(s * 1.255, 2.42, z)), body, false, false)
+		z += 1.45
+	for wz: float in [-3.9, 3.4, 4.6]:
+		for s: float in [-1.0, 1.0]:
+			_cyl_at(0.52, 0.52, 0.3, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 1.12, 0.52, wz)), _city["rubber"], false, 12, false)
+	# the door, open (on its +x side), and the hold's doors swung up
+	_box_at(Vector3(0.05, 2.3, 1.0), Transform3D(b, p + b * Vector3(1.28, 1.55, -4.85)), _city["dark"], false, false)
+	_box_at(Vector3(0.04, 2.1, 0.48), Transform3D(b * Basis(Vector3.UP, 1.3), p + b * Vector3(1.45, 1.5, -5.3)), _city["glass"], false, false)
+	for hz: float in [-1.7, 1.7]:
+		_box_at(Vector3(0.04, 0.85, 2.9), Transform3D(b, p + b * Vector3(1.27, 0.85, hz)), _city["dark"], false, false)
+		var lift := b * Basis(Vector3.BACK, rng.randf_range(1.15, 1.45))
+		_box_at(Vector3(0.05, 0.9, 2.95), Transform3D(lift, p + b * Vector3(1.28, 1.3, hz) + lift * Vector3(0.0, -0.45, 0.0)), body, false, false)
+		for j in rng.randi_range(2, 4):
+			_city_item(p + b * Vector3(rng.randf_range(1.6, 3.2), 0.0, hz + rng.randf_range(-1.4, 1.4)), rng)
+
+# The army's truck: a cab, a canvas tilt over the bed, its back rolled up.
+func _city_truck(p: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var ol: Material = _city["olive"]
+	_fk.collide_box(Vector3(2.5, 3.2, 7.4), Transform3D(b, p + Vector3(0.0, 1.6, 0.0)))
+	_box_at(Vector3(1.2, 0.4, 7.0), Transform3D(b, p + b * Vector3(0.0, 0.75, 0.0)), _city["steel"], false)
+	_box_at(Vector3(2.3, 0.9, 0.85), Transform3D(b, p + b * Vector3(0.0, 1.35, -3.27)), ol, false)
+	_box_at(Vector3(2.4, 1.6, 1.7), Transform3D(b, p + b * Vector3(0.0, 1.8, -2.05)), ol, false)
+	_box_at(Vector3(2.2, 0.6, 0.06), Transform3D(b * Basis(Vector3.RIGHT, 0.1), p + b * Vector3(0.0, 2.2, -2.92)), _city["glass"], false, false)
+	_box_at(Vector3(2.45, 0.25, 4.8), Transform3D(b, p + b * Vector3(0.0, 1.1, 1.3)), ol, false)
+	_box_at(Vector3(2.4, 1.45, 4.6), Transform3D(b, p + b * Vector3(0.0, 2.0, 1.35)), _city["canvas"], false)
+	_box_at(Vector3(2.15, 0.22, 4.6), Transform3D(b, p + b * Vector3(0.0, 2.82, 1.35)), _city["canvas"], false)
+	_box_at(Vector3(2.2, 1.2, 0.04), Transform3D(b, p + b * Vector3(0.0, 1.85, 3.66)), _city["dark"], false, false)
+	_cyl_at(0.13, 0.13, 2.3, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(0.0, 2.55, 3.66)), _city["canvas"], false, 8, false)
+	for wz: float in [-2.6, 1.5, 2.8]:
+		for s: float in [-1.0, 1.0]:
+			_cyl_at(0.52, 0.52, 0.36, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 1.04, 0.52, wz)), _city["rubber"], false, 12, false)
+
+# The ambulance at the aid station: white, a red band and crosses, its light
+# bar, its back doors open.
+func _city_van(p: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var wh: Material = _city["bus"]
+	var red: Material = _city["red"]
+	_fk.collide_box(Vector3(2.2, 2.9, 5.6), Transform3D(b, p + Vector3(0.0, 1.45, 0.0)))
+	_box_at(Vector3(2.1, 2.3, 3.6), Transform3D(b, p + b * Vector3(0.0, 1.65, 1.0)), wh, false)
+	_box_at(Vector3(2.0, 1.1, 1.9), Transform3D(b, p + b * Vector3(0.0, 1.05, -1.75)), wh, false)
+	_box_at(Vector3(1.9, 0.6, 1.4), Transform3D(b * Basis(Vector3.RIGHT, -0.25), p + b * Vector3(0.0, 1.85, -1.55)), _city["glass"], false)
+	_box_at(Vector3(2.12, 0.28, 5.3), Transform3D(b, p + b * Vector3(0.0, 1.25, 0.1)), red, false, false)
+	for s: float in [-1.0, 1.0]:
+		_box_at(Vector3(0.02, 0.7, 0.22), Transform3D(b, p + b * Vector3(s * 1.06, 2.15, 1.3)), red, false, false)
+		_box_at(Vector3(0.02, 0.22, 0.7), Transform3D(b, p + b * Vector3(s * 1.06, 2.15, 1.3)), red, false, false)
+		for wz: float in [-1.8, 1.9]:
+			_cyl_at(0.4, 0.4, 0.26, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.95, 0.4, wz)), _city["rubber"], false, 12, false)
+		# the back doors, swung open
+		var hinge := p + b * Vector3(s * 1.05, 0.0, 2.8)
+		var db := b * Basis(Vector3.UP, s * 1.9)
+		_box_at(Vector3(0.05, 1.95, 1.0), Transform3D(db, hinge + db * Vector3(0.0, 1.55, -0.5)), wh, false, false)
+	_box_at(Vector3(1.9, 1.9, 0.04), Transform3D(b, p + b * Vector3(0.0, 1.6, 2.79)), _city["dark"], false, false)
+	_box_at(Vector3(1.4, 0.14, 0.3), Transform3D(b, p + b * Vector3(0.0, 2.86, -0.65)), _city["beacon"], false, false)
+
+# A tent, its walls `mat` canvas, a ridged roof over them; a red cross on its
+# sides and roof (`cross`). Solid (nobody stands in it, and the spawns keep out).
+func _city_tent(p: Vector3, yaw: float, wl: float, dp: float, mat: Material, cross: bool) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	_fk.collide_box(Vector3(wl, 2.95, dp), Transform3D(b, p + Vector3(0.0, 1.475, 0.0)))
+	_no_spawn.append([p, maxf(wl, dp) * 0.6])
+	var eave := 1.9
+	var ridge := 3.3
+	_box_at(Vector3(wl, eave, dp), Transform3D(b, p + Vector3(0.0, eave * 0.5, 0.0)), mat, false)
+	var v := PackedVector3Array()
+	var nm := PackedVector3Array()
+	var hx := wl * 0.5 + 0.12
+	var hz := dp * 0.5 + 0.25
+	var e0 := eave - 0.15
+	for sx: float in [-1.0, 1.0]:
+		_city_tri(v, nm, Vector3(sx * wl * 0.5, eave, -dp * 0.5), Vector3(sx * wl * 0.5, eave, dp * 0.5), Vector3(sx * wl * 0.5, ridge, 0.0), Vector3(sx, 0.0, 0.0))
+	for sz: float in [-1.0, 1.0]:
+		var out := Vector3(0.0, hz, sz * (ridge - e0)).normalized()
+		_city_tri(v, nm, Vector3(-hx, e0, sz * hz), Vector3(hx, e0, sz * hz), Vector3(hx, ridge, 0.0), out)
+		_city_tri(v, nm, Vector3(-hx, e0, sz * hz), Vector3(hx, ridge, 0.0), Vector3(-hx, ridge, 0.0), out)
+		if cross:
+			var red: Material = _city["red"]
+			var fb := b * Basis(Vector3.RIGHT, out, Vector3.RIGHT.cross(out))
+			var mid := p + b * (Vector3(0.0, (e0 + ridge) * 0.5, sz * hz * 0.5) + out * 0.03)
+			_box_at(Vector3(1.3, 0.02, 0.4), Transform3D(fb, mid), red, false, false)
+			_box_at(Vector3(0.4, 0.02, 1.3), Transform3D(fb, mid), red, false, false)
+			_box_at(Vector3(0.9, 0.26, 0.02), Transform3D(b, p + b * Vector3(wl * 0.25, 1.05, sz * (dp * 0.5 + 0.012))), red, false, false)
+			_box_at(Vector3(0.26, 0.9, 0.02), Transform3D(b, p + b * Vector3(wl * 0.25, 1.05, sz * (dp * 0.5 + 0.012))), red, false, false)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nm
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	_fk.arrays(arr, Transform3D(b, p), mat)
+	_box_at(Vector3(0.03, 1.7, 1.1), Transform3D(b, p + b * Vector3(wl * 0.5 + 0.015, 0.85, 0.0)), _city["dark"], false, false)    # its way in
+
+# One triangle into a hand-built mesh, wound to face `out` (Godot's front faces are clockwise).
+func _city_tri(v: PackedVector3Array, nm: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
+	var rh := (b - a).cross(c - a)
+	var n := rh.normalized() if rh.dot(out) > 0.0 else -rh.normalized()
+	if rh.dot(out) > 0.0:
+		v.append_array([a, c, b])
+	else:
+		v.append_array([a, b, c])
+	nm.append_array([n, n, n])
+
+# A canopy on four legs over three cots, its roof over the tallest man's head.
+func _city_canopy(p: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
+	var h := 1.7
+	for s: float in [-1.0, 1.0]:
+		for e: float in [-1.0, 1.0]:
+			_box_at(Vector3(0.06, 3.0, 0.06), Transform3D(Basis.IDENTITY, p + Vector3(s * h, 1.5, e * h)), _city["steel"], false, false)
+	var v := PackedVector3Array()
+	var nm := PackedVector3Array()
+	var top := Vector3(0.0, 3.65, 0.0)
+	var cs := [Vector3(-h, 3.0, -h), Vector3(h, 3.0, -h), Vector3(h, 3.0, h), Vector3(-h, 3.0, h)]
+	for i in 4:
+		var a: Vector3 = cs[i]
+		var c: Vector3 = cs[(i + 1) % 4]
+		var mid := (a + c) * 0.5
+		var out := Vector3(mid.x, 0.0, mid.z).normalized() + Vector3.UP
+		_city_tri(v, nm, a, c, top, out)
+		_city_tri(v, nm, a, top, c, -out)       # (and from under it)
+		var d := c - a
+		_box_at(Vector3(absf(d.x) + 0.06, 0.25, absf(d.z) + 0.06), Transform3D(Basis.IDENTITY, p + mid + Vector3(0.0, -0.12, 0.0)), mat, false, false)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nm
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	_fk.arrays(arr, Transform3D(Basis.IDENTITY, p), mat)
+	for i in 3:
+		var cp := p + Vector3(-1.1 + float(i) * 1.1, 0.0, rng.randf_range(-0.2, 0.2))
+		var cb := Basis(Vector3.UP, rng.randf_range(-0.12, 0.12))
+		_box_at(Vector3(0.7, 0.05, 1.9), Transform3D(cb, cp + Vector3(0.0, 0.45, 0.0)), _city["olive"], false, false)
+		for s: float in [-1.0, 1.0]:
+			for e: float in [-1.0, 1.0]:
+				_box_at(Vector3(0.04, 0.45, 0.04), Transform3D(cb, cp + cb * Vector3(s * 0.32, 0.22, e * 0.88)), _city["steel"], false, false)
+		var bl: Material = _city["hivis"] if rng.randf() < 0.4 else _city["car_silver"]
+		_box_at(Vector3(0.72, 0.06, rng.randf_range(0.9, 1.6)), Transform3D(cb * Basis(Vector3.UP, rng.randf_range(-0.3, 0.3)), cp + Vector3(0.0, 0.5, 0.2)), bl, false, false)
+
+# A light tower on its trailer (yellow), left running: four lamps on a mast, lit.
+func _city_floodlight(p: Vector3, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	_fk.collide_box(Vector3(1.3, 1.3, 2.3), Transform3D(b, p + Vector3(0.0, 0.65, 0.0)))
+	_box_at(Vector3(1.3, 0.9, 2.3), Transform3D(b, p + b * Vector3(0.0, 0.85, 0.0)), _city["hiyel"], false)
+	for s: float in [-1.0, 1.0]:
+		_cyl_at(0.3, 0.3, 0.2, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.72, 0.3, 0.2)), _city["rubber"], false, 10, false)
+	_box_at(Vector3(0.08, 0.3, 0.9), Transform3D(b, p + b * Vector3(0.0, 0.45, -1.55)), _city["steel"], false, false)
+	_cyl_at(0.09, 0.07, 6.6, Transform3D(b, p + b * Vector3(0.0, 4.6, 0.6)), _city["steel"], false, 8)
+	var top := p + b * Vector3(0.0, 7.9, 0.6)
+	_box_at(Vector3(1.7, 0.1, 0.1), Transform3D(b, top), _city["steel"], false, false)
+	for i in 4:
+		var hb := b * Basis(Vector3.RIGHT, 0.55)
+		_box_at(Vector3(0.36, 0.3, 0.16), Transform3D(hb, top + b * Vector3(-0.6 + float(i) * 0.4, 0.2 if i % 2 == 0 else -0.15, -0.12)), _city["lamp"], false, false)
+	_omni(top + b * Vector3(0.0, -0.6, -1.5), Color(0.92, 0.96, 1.0), 16.0, 1.3)
+
+# A loudspeaker pole: its horns turned three ways.
+func _city_speaker(p: Vector3) -> void:
+	_cyl_at(0.08, 0.06, 6.2, Transform3D(Basis.IDENTITY, p + Vector3(0.0, 3.1, 0.0)), _city["steel"], false, 8)
+	for i in 3:
+		var a := TAU * float(i) / 3.0 + 0.4
+		var hb := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, PI * 0.5 + 0.3)
+		_cyl_at(0.06, 0.3, 0.55, Transform3D(hb, p + Vector3(0.0, 5.8, 0.0) + hb * Vector3(0.0, 0.32, 0.0)), _city["white"], false, 10, false)
+	_box_at(Vector3(0.3, 0.4, 0.2), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 2.6, 0.12)), _city["steel"], false, false)
+
+# A route sign on its post: an arrow straight on (north), blue and white.
+func _city_sign(p: Vector3) -> void:
+	_box_at(Vector3(0.07, 2.7, 0.07), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 1.35, 0.0)), _city["steel"], false, false)
+	_box_at(Vector3(0.9, 0.7, 0.04), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 2.45, 0.05)), _city["sign"], false)
+	var at := p + Vector3(0.0, 2.45, 0.075)
+	_box_at(Vector3(0.11, 0.38, 0.01), Transform3D(Basis.IDENTITY, at + Vector3(0.0, -0.06, 0.0)), _city["white"], false, false)
+	for s: float in [-1.0, 1.0]:
+		_box_at(Vector3(0.09, 0.25, 0.01), Transform3D(Basis(Vector3.BACK, s * 0.75), at + Vector3(s * 0.07, 0.13, 0.0)), _city["white"], false, false)
+
+# An arrow painted on the road, pointing north.
+func _city_arrow(p: Vector3) -> void:
+	var paint: Material = _city["paint"]
+	_box_at(Vector3(0.4, 0.024, 2.6), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.012, 0.6)), paint, false, false)
+	for s: float in [-1.0, 1.0]:
+		var ab := Basis(Vector3.UP, s * 0.55)
+		_box_at(Vector3(0.36, 0.024, 1.4), Transform3D(ab, p + Vector3(0.0, 0.012, -1.6) + ab * Vector3(0.0, 0.0, 0.7)), paint, false, false)
+
+# A zebra crossing across a north-south road, `width` across, at c.
+func _city_zebra(c: Vector3, width: float) -> void:
+	for i in int(width):
+		_box_at(Vector3(0.5, 0.024, 3.0), Transform3D(Basis.IDENTITY, c + Vector3(-width * 0.5 + 0.5 + float(i), 0.012, 0.0)), _city["white"], false, false)
+
+# Crowd barriers along the kerb: a steel rack on its feet (`down`: knocked flat).
+func _city_rack(p: Vector3, yaw: float, down: bool, rng: RandomNumberGenerator) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	if down:
+		b = b * Basis(Vector3.RIGHT, PI * 0.5 * (1.0 if rng.randf() < 0.5 else -1.0))
+		p += Vector3(0.0, 0.03, 0.0)
+	else:
+		_fk.collide_box(Vector3(2.2, 1.1, 0.12), Transform3D(b, p + Vector3(0.0, 0.55, 0.0)))
+	var st: Material = _city["car_silver"]
+	for y: float in [0.15, 1.08]:
+		_box_at(Vector3(2.2, 0.04, 0.04), Transform3D(b, p + b * Vector3(0.0, y, 0.0)), st, false, false)
+	for i in 11:
+		_box_at(Vector3(0.025, 0.95, 0.025), Transform3D(b, p + b * Vector3(-1.0 + float(i) * 0.2, 0.6, 0.0)), st, false, false)
+	if not down:
+		for s: float in [-1.0, 1.0]:
+			_box_at(Vector3(0.05, 0.04, 0.6), Transform3D(b, p + b * Vector3(s * 1.0, 0.02, 0.0)), st, false, false)
+
+# A water-filled barrier, red or white plastic: chest-high cover.
+func _city_jersey(p: Vector3, yaw: float, red: bool) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var m: Material = _city["red"] if red else _city["white"]
+	_fk.collide_box(Vector3(0.6, 0.95, 1.9), Transform3D(b, p + Vector3(0.0, 0.475, 0.0)))
+	_box_at(Vector3(0.6, 0.45, 1.9), Transform3D(b, p + b * Vector3(0.0, 0.225, 0.0)), m, false)
+	_box_at(Vector3(0.36, 0.5, 1.84), Transform3D(b, p + b * Vector3(0.0, 0.7, 0.0)), m, false)
+	_cyl_at(0.07, 0.07, 0.05, Transform3D(b, p + b * Vector3(0.0, 0.97, 0.5)), _city["rubber"], false, 8, false)
+
+# A traffic cone (some knocked over).
+func _city_cone(p: Vector3, rng: RandomNumberGenerator) -> void:
+	var b := Basis.IDENTITY
+	var lift := 0.0
+	if rng.randf() < 0.3:
+		b = Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.BACK, PI * 0.5 - 0.15)
+		lift = 0.17
+	_box_at(Vector3(0.4, 0.04, 0.4), Transform3D(b, p + Vector3(0.0, 0.02 + lift, 0.0)), _city["rubber"], false, false)
+	_cyl_at(0.16, 0.03, 0.68, Transform3D(b, p + Vector3(0.0, lift, 0.0) + b * Vector3(0.0, 0.38, 0.0)), _city["hivis"], false, 10, false)
+	_cyl_at(0.105, 0.085, 0.1, Transform3D(b, p + Vector3(0.0, lift, 0.0) + b * Vector3(0.0, 0.45, 0.0)), _city["white"], false, 10, false)
+
+# The checkpoint's booth: white, a band of glass round it.
+func _city_booth(p: Vector3) -> void:
+	_fk.collide_box(Vector3(1.8, 2.7, 1.8), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 1.35, 0.0)))
+	_box_at(Vector3(1.8, 1.1, 1.8), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.55, 0.0)), _city["white"], false)
+	_box_at(Vector3(1.76, 1.0, 1.76), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 1.6, 0.0)), _city["glass"], false)
+	_box_at(Vector3(2.2, 0.18, 2.2), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 2.2, 0.0)), _city["white"], false)
+	_box_at(Vector3(1.86, 0.2, 1.86), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 1.0, 0.0)), _city["hivis"], false, false)
+
+# The boom across the east lane, left raised: its post, its arm striped red and white.
+func _city_boom(p: Vector3) -> void:
+	_box_at(Vector3(0.3, 1.05, 0.3), Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.52, 0.0)), _city["white"], true)
+	var ab := Basis(Vector3.BACK, PI - 1.25)
+	var pivot := p + Vector3(0.0, 1.05, 0.0)
+	for i in 5:
+		_box_at(Vector3(1.0, 0.1, 0.1), Transform3D(ab, pivot + ab * Vector3(0.5 + float(i), 0.0, 0.0)), _city["red"] if i % 2 == 0 else _city["white"], false, false)
+	_box_at(Vector3(0.5, 0.3, 0.2), Transform3D(ab, pivot + ab * Vector3(-0.35, 0.0, 0.0)), _city["steel"], false, false)
+
+# A pallet of water (blue packs) or of boxes, some of its load fallen off.
+func _city_pallet(p: Vector3, water: bool, rng: RandomNumberGenerator) -> void:
+	var b := Basis(Vector3.UP, rng.randf_range(-0.3, 0.3))
+	_fk.collide_box(Vector3(1.2, 1.2, 1.2), Transform3D(b, p + Vector3(0.0, 0.6, 0.0)))
+	_box_at(Vector3(1.2, 0.14, 1.2), Transform3D(b, p + Vector3(0.0, 0.07, 0.0)), _city["wood"], false)
+	var load: Material = _city["water"] if water else _city["card"]
+	for i in 3:
+		_box_at(Vector3(1.16, 0.33, 1.16), Transform3D(b * Basis(Vector3.UP, rng.randf_range(-0.04, 0.04)), p + Vector3(0.0, 0.31 + float(i) * 0.34, 0.0)), load, false)
+	for j in rng.randi_range(1, 3):
+		_box_at(Vector3(0.38, 0.33, 0.27), Transform3D(Basis(Vector3.UP, rng.randf() * TAU), p + b * Vector3(rng.randf_range(-1.2, 1.2), 0.17, rng.randf_range(0.9, 1.4))), load, false, false)
+
+# `n` belongings dropped over `r` (on whatever ground is there).
+func _city_strew(r: Rect2, n: int, rng: RandomNumberGenerator) -> void:
+	for i in n:
+		var x := rng.randf_range(r.position.x, r.end.x)
+		var z := rng.randf_range(r.position.y, r.end.y)
+		_city_item(Vector3(x, _city_ground_y(x, z), z), rng)
+
+# One thing left behind: a suitcase stood up or on its side (burst, its
+# clothes out of it), a holdall, a rucksack, boxes, a blanket, a pram, a
+# bicycle on its side, a bundle tied in a cloth.
+func _city_item(p: Vector3, rng: RandomNumberGenerator, kind := -1) -> void:
+	if kind < 0:
+		kind = [0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 7, 8][rng.randi() % 15]
+	var yb := Basis(Vector3.UP, rng.randf() * TAU)
+	var col: Material = _city[CITY_ITEM_COLS[rng.randi() % CITY_ITEM_COLS.size()]]
+	match kind:
+		0:
+			_fk.box(Vector3(0.44, 0.64, 0.24), Transform3D(yb, p + Vector3(0.0, 0.32, 0.0)), col, false, -1.0, false)
+			_fk.box(Vector3(0.2, 0.1, 0.03), Transform3D(yb, p + Vector3(0.0, 0.69, 0.0)), _city["rubber"], false, 0.0, false)
+		1:
+			_fk.box(Vector3(0.64, 0.24, 0.44), Transform3D(yb, p + Vector3(0.0, 0.12, 0.0)), col, false, -1.0, false)
+			if rng.randf() < 0.4:
+				var c2: Material = _city[CITY_ITEM_COLS[rng.randi() % CITY_ITEM_COLS.size()]]
+				_fk.box(Vector3(0.7, 0.04, 0.5), Transform3D(yb * Basis(Vector3.UP, rng.randf_range(-0.5, 0.5)), p + yb * Vector3(0.35, 0.02, 0.32)), c2, false, 0.0, false)
+		2:
+			_fk.cyl(0.17, 0.17, 0.62, Transform3D(yb * Basis(Vector3.BACK, PI * 0.5), p + Vector3(0.0, 0.16, 0.0)), col, false, 10, false)
+		3:
+			_fk.box(Vector3(0.34, 0.46, 0.22), Transform3D(yb * Basis(Vector3.RIGHT, rng.randf_range(-1.4, 0.0)), p + Vector3(0.0, 0.18, 0.0)), col, false, -1.0, false)
+		4:
+			var s := rng.randf_range(0.35, 0.6)
+			_fk.box(Vector3(s, s * 0.8, s), Transform3D(yb, p + Vector3(0.0, s * 0.4, 0.0)), _city["card"], false, 0.0, false)
+			if rng.randf() < 0.4:
+				_fk.box(Vector3(s * 0.8, s * 0.6, s * 0.8), Transform3D(yb * Basis(Vector3.UP, 0.4), p + Vector3(0.0, s * 1.1, 0.0)), _city["card"], false, 0.0, false)
+		5:
+			_fk.box(Vector3(rng.randf_range(1.0, 1.6), 0.03, rng.randf_range(0.7, 1.2)), Transform3D(yb, p + Vector3(0.0, 0.015, 0.0)), col, false, 0.0, false)
+		6:
+			_fk.box(Vector3(0.5, 0.36, 0.8), Transform3D(yb, p + Vector3(0.0, 0.62, 0.0)), col, false, -1.0, false)
+			_fk.box(Vector3(0.5, 0.3, 0.32), Transform3D(yb * Basis(Vector3.RIGHT, -0.5), p + yb * Vector3(0.0, 0.88, -0.3)), col, false, 0.0, false)
+			for s: float in [-1.0, 1.0]:
+				for e: float in [-1.0, 1.0]:
+					_fk.cyl(0.13, 0.13, 0.04, Transform3D(yb * Basis(Vector3.BACK, PI * 0.5), p + yb * Vector3(s * 0.25, 0.13, e * 0.3)), _city["rubber"], false, 8, false)
+				_fk.box(Vector3(0.03, 0.03, 0.46), Transform3D(yb * Basis(Vector3.RIGHT, -1.07), p + yb * Vector3(s * 0.22, 0.8, 0.51)), _city["steel"], false, 0.0, false)
+			_fk.box(Vector3(0.46, 0.03, 0.03), Transform3D(yb, p + yb * Vector3(0.0, 1.0, 0.62)), _city["steel"], false, 0.0, false)
+		7:
+			for s: float in [-1.0, 1.0]:
+				_fk.cyl(0.33, 0.33, 0.03, Transform3D(yb, p + yb * Vector3(s * 0.52, 0.03, 0.0)), _city["rubber"], false, 14, false)
+			_fk.box(Vector3(1.0, 0.03, 0.03), Transform3D(yb, p + yb * Vector3(0.0, 0.06, -0.05)), col, false, 0.0, false)
+			_fk.box(Vector3(0.6, 0.03, 0.03), Transform3D(yb * Basis(Vector3.UP, 0.6), p + yb * Vector3(-0.1, 0.06, 0.12)), col, false, 0.0, false)
+		_:
+			_fk.box(Vector3(0.5, 0.36, 0.45), Transform3D(yb * Basis(Vector3.BACK, 0.2), p + Vector3(0.0, 0.2, 0.0)), col, false, -1.0, false)
+
+# The roofs over the streets, joined (2026-12-07, asked for: the buildings
+# raised so "you can imagine ... there's probably a place similar to rooftops
+# up there"): plank bridges with rails across a street between two roofs near
+# one height, and cables strung over the streets. Seen only: nobody gets up there.
+func _city_skyline() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1377
+	var cands: Array = []
+	for i in _city_tops.size():
+		for j in _city_tops.size():
+			var a: Rect2 = _city_tops[i][0]
+			var bb: Rect2 = _city_tops[j][0]
+			var ha: float = _city_tops[i][1]
+			var hb: float = _city_tops[j][1]
+			if i == j or minf(ha, hb) < 21.0 or absf(ha - hb) > 5.0:
+				continue
+			var gx := bb.position.x - a.end.x
+			var oz := minf(a.end.y, bb.end.y) - maxf(a.position.y, bb.position.y)
+			if gx >= 9.0 and gx <= 24.0 and oz >= 4.0:
+				var z := (maxf(a.position.y, bb.position.y) + minf(a.end.y, bb.end.y)) * 0.5
+				cands.append([Vector3(a.end.x, ha, z), Vector3(bb.position.x, hb, z)])
+			var gz := bb.position.y - a.end.y
+			var ox := minf(a.end.x, bb.end.x) - maxf(a.position.x, bb.position.x)
+			if gz >= 9.0 and gz <= 24.0 and ox >= 4.0:
+				var cx := (maxf(a.position.x, bb.position.x) + minf(a.end.x, bb.end.x)) * 0.5
+				cands.append([Vector3(cx, ha, a.end.y), Vector3(cx, hb, bb.position.y)])
+	for i in range(cands.size() - 1, 0, -1):
+		var j := rng.randi() % (i + 1)
+		var tmp: Variant = cands[i]
+		cands[i] = cands[j]
+		cands[j] = tmp
+	var laid: Array = []
+	var wires := 0
+	for cnd: Array in cands:
+		var mid: Vector3 = (cnd[0] + cnd[1]) * 0.5
+		var near := false
+		for l: Vector3 in laid:
+			if Vector2(l.x - mid.x, l.z - mid.z).length() < 24.0:
+				near = true
+				break
+		if near:
+			if wires < 14 and rng.randf() < 0.35:
+				_city_wire(cnd[0] + Vector3(0.0, rng.randf_range(1.2, 3.0), 0.0), cnd[1] + Vector3(0.0, rng.randf_range(1.2, 3.0), 0.0), rng.randf_range(0.8, 2.2))
+				wires += 1
+			continue
+		if laid.size() < 8:
+			laid.append(mid)
+			_city_bridge(cnd[0], cnd[1], rng)
+
+# A plank bridge from roof edge a to roof edge b (each at its roof's height),
+# over their parapets: slats (a few gone), two stringers, posts and rails.
+func _city_bridge(a: Vector3, bpt: Vector3, rng: RandomNumberGenerator) -> void:
+	var p0 := a + Vector3(0.0, 1.08, 0.0)
+	var p1 := bpt + Vector3(0.0, 1.08, 0.0)
+	var dir := (p1 - p0).normalized()
+	p0 -= Vector3(dir.x, 0.0, dir.z) * 0.6
+	p1 += Vector3(dir.x, 0.0, dir.z) * 0.6
+	var d := p1 - p0
+	var length := d.length()
+	var bb := Basis(Vector3.UP, atan2(d.x, d.z)) * Basis(Vector3.RIGHT, -atan2(d.y, Vector2(d.x, d.z).length()))
+	var wood: Material = _city["wood"]
+	var mid := (p0 + p1) * 0.5
+	for s: float in [-0.65, 0.65]:
+		_fk.box(Vector3(0.12, 0.18, length), Transform3D(bb, mid + bb * Vector3(s, -0.12, 0.0)), wood, false, 0.0)
+		_fk.box(Vector3(0.05, 0.05, length), Transform3D(bb, mid + bb * Vector3(s * 1.77, 1.0, 0.0)), _city["steel"], false, 0.0, false)
+	var z := -length * 0.5 + 0.15
+	while z < length * 0.5:
+		if rng.randf() > 0.08:
+			_fk.box(Vector3(1.6, 0.05, 0.24), Transform3D(bb * Basis(Vector3.UP, rng.randf_range(-0.04, 0.04)), mid + bb * Vector3(0.0, 0.0, z)), wood, false, 0.0)
+		z += 0.32
+	z = -length * 0.5 + 0.3
+	while z < length * 0.5:
+		for s: float in [-1.15, 1.15]:
+			_fk.box(Vector3(0.05, 1.0, 0.05), Transform3D(bb, mid + bb * Vector3(s, 0.5, z)), _city["steel"], false, 0.0, false)
+		z += 1.7
+
+# A cable sagging between two points.
+func _city_wire(a: Vector3, bpt: Vector3, sag: float) -> void:
+	var prev := a
+	for i in range(1, 9):
+		var t := float(i) / 8.0
+		var p := a.lerp(bpt, t) - Vector3(0.0, sag * 4.0 * t * (1.0 - t), 0.0)
+		var d := p - prev
+		_fk.box(Vector3(0.035, 0.035, d.length()), Transform3D(Basis(Vector3.UP, atan2(d.x, d.z)) * Basis(Vector3.RIGHT, -atan2(d.y, Vector2(d.x, d.z).length())), (p + prev) * 0.5), _city["steel"], false, 0.0, false)
+		prev = p
+
 # ---- THE CITY'S TYPHOON (2026-12-06, asked for: "a typhoon variant for the
 # remaining maps that dont have one already"). Level 13 with `_typhoon` set:
 # the same city, built by its own builders, which ask `_typhoon` where the
@@ -18982,7 +20288,7 @@ const CITY_TY_SNAPPED := 0.5                  # the share of the boulevard's tre
 var _city_ty_fronts: Array = []               # [its foot's middle, facing, width, height] of every whole street front
 
 func _city_typhoon() -> void:
-	_ty_flood(Vector3.ZERO, Vector2(520.0, 520.0), Color(0.3, 0.3, 0.29), 1.2, Color(0.07, 0.068, 0.062), Color(0.17, 0.16, 0.14), 0.06)
+	_ty_flood(Vector3.ZERO, Vector2(520.0, 520.0), Color(0.26, 0.3, 0.35), 1.2, Color(0.055, 0.065, 0.08), Color(0.13, 0.15, 0.18), 0.06)
 	# water over the gutters, pouring off the tops of the fronts into the street
 	for f: Array in _city_ty_fronts:
 		var at: Vector3 = f[0]
@@ -19046,7 +20352,7 @@ func _city_far(far: FortKit) -> void:
 			_: p = Vector3(CITY_X + 8.0 + out, 0.0, along * 0.8)
 		var w := rng.randf_range(12.0, 28.0)
 		var d := rng.randf_range(12.0, 24.0)
-		var h := rng.randf_range(14.0, 30.0) + out * rng.randf_range(0.0, 0.25)
+		var h := rng.randf_range(26.0, 56.0) + out * rng.randf_range(0.0, 0.35)
 		var m: Material = mats[rng.randi() % 2]
 		far.box(Vector3(w, h, d), Transform3D(Basis(Vector3.UP, rng.randf_range(-0.05, 0.05)), p + Vector3(0.0, h * 0.5, 0.0)), m, false, 0.0, false)
 		if rng.randf() < 0.45:
@@ -19067,7 +20373,7 @@ func _city_smoke() -> void:
 	q.material = mat
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.12, 1.0])
-	grad.colors = PackedColorArray([Color(0.16, 0.15, 0.14, 0.0), Color(0.2, 0.19, 0.18, 0.85), Color(0.42, 0.41, 0.4, 0.0)])
+	grad.colors = PackedColorArray([Color(0.15, 0.16, 0.18, 0.0), Color(0.19, 0.2, 0.23, 0.85), Color(0.42, 0.45, 0.5, 0.0)])
 	var curve := Curve.new()
 	curve.add_point(Vector2(0.0, 0.25))
 	curve.add_point(Vector2(1.0, 1.0))
@@ -19092,7 +20398,7 @@ func _city_ash() -> void:
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.74, 0.72, 0.69, 0.6), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
+		albedo_color = Color(0.72, 0.76, 0.82, 0.5), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
 	})
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE
@@ -19100,7 +20406,7 @@ func _city_ash() -> void:
 	var p := CPUParticles3D.new()
 	pl.add_child(p)
 	Build.props(p, {
-		mesh = q, amount = 600, lifetime = 10.0, preprocess = 10.0, local_coords = false, position = Vector3(0.0, 12.0, 0.0),
+		mesh = q, amount = 300, lifetime = 10.0, preprocess = 10.0, local_coords = false, position = Vector3(0.0, 12.0, 0.0),
 		emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(28.0, 5.0, 28.0), direction = Vector3(0.2, -1.0, 0.1),
 		spread = 35.0, gravity = Vector3(0.15, -0.5, 0.05), initial_velocity_min = 0.3, initial_velocity_max = 1.1,
 		scale_amount_min = 0.02, scale_amount_max = 0.05,
@@ -20400,7 +21706,7 @@ func _build_hud() -> void:
 				out.append("[b][color=#ffa947]%s[/color][/b] %s" % [p[0], p[1]])
 			return "    ".join(out)
 		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["C", "crouch"], ["SHIFT+C", "slide"], ["V", "melee"]]) \
-			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["F", "medkit"], ["G", "C4 (hold: detonate)"]])
+			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"]])
 		layer.add_child(hint)
 		var ht := hint.create_tween()
 		ht.tween_interval(9.0)
