@@ -4488,6 +4488,9 @@ func _build_menu() -> void:
 	tr.offset_right = 74.0 + 430.0
 	tr.offset_bottom = 113.0
 	layer.add_child(tr)
+	# a newer version on GitHub, and UPDATE AVAILABLE under the hairline;
+	# this version in the corner (updates.gd)
+	layer.add_child(load("res://scripts/updates.gd").new())
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	Build.props(vb, {anchor_top = 0.34, offset_left = 66.0, offset_right = 66.0 + 380.0})

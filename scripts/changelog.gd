@@ -24,6 +24,7 @@ const NOTES := [
 		"Riflemen now come in three kits: the line's small pack (half of them), an assaulter's (no pack, a breaching bar across his back, arm and neck armour, a groin guard) or a porter's framed rucksack with a bedroll.",
 		"Runners now have three heads: the helmet and night sight, a hood with goggles pushed up and a scarf, or the helmet bare with goggles down and a respirator.",
 		"Brutes now come three ways: the iron helm and shell case, a gas hood with two lit eyepieces under a steel pot, or an ammunition drum on his back. Elite brutes are unchanged.",
+		"Title screen: the game's version in the bottom right corner (the date and number of the latest patch note), and a flashing UPDATE AVAILABLE under the title when GitHub has a newer version; it opens the game's GitHub page. Checked once a session; nothing shows while the repository is private or you are offline.",
 	]],
 	["07 DEC 2026", "STRAYS AND THE RAISED", [
 		"Soldiers and drones that end up where you can't reach them (outside a map's walls, far off the walkable ground for 8 s, or a drone over 100 m above you) are set down again out of your sight, so a wave can't be left with one you can never kill.",
