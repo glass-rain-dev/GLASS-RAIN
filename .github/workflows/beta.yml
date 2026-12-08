@@ -1,0 +1,128 @@
+# The beta build: every push to main is exported into one self-contained
+# GLASS_RAIN.exe (the game's data inside it) and put on the release tagged
+# `beta` in place of the last, so there is only ever the current one. The game's
+# update check (scripts/updates.gd) reads that release: its name starts with
+# the version (the patch notes' top entry, tools/version.gd), its notes end with
+# the commit it was built from, which is also stamped into the exe
+# (scripts/build_stamp.gd). Pushes that change only notes, docs or probes don't
+# build. Godot 4.4, its Windows export templates and rcedit (which puts the icon
+# into the exe) are fetched once and kept in the Actions cache.
+
+name: beta build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "tools/probes/**"
+      - "extras/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT: /c/godot/Godot_v4.4-stable_win64_console.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot (cached)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: C:\godot
+          key: godot-4.4-stable-win64-templates-rcedit2
+
+      - name: Fetch Godot 4.4, its Windows templates and rcedit
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $base = "https://github.com/godotengine/godot/releases/download/4.4-stable"
+          New-Item -ItemType Directory -Force C:\godot | Out-Null
+          Invoke-WebRequest "$base/Godot_v4.4-stable_win64.exe.zip" -OutFile C:\godot\godot.zip
+          Expand-Archive C:\godot\godot.zip -DestinationPath C:\godot
+          Remove-Item C:\godot\godot.zip
+          # self-contained: its settings and templates live in editor_data beside it
+          New-Item -ItemType File -Force C:\godot\._sc_ | Out-Null
+          Invoke-WebRequest "$base/Godot_v4.4-stable_export_templates.tpz" -OutFile C:\godot\t.zip
+          $tpl = "C:\godot\editor_data\export_templates\4.4.stable"
+          New-Item -ItemType Directory -Force $tpl | Out-Null
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $z = [IO.Compression.ZipFile]::OpenRead("C:\godot\t.zip")
+          foreach ($e in $z.Entries) {
+            if ($e.FullName -match '^templates/(windows_(debug|release)_x86_64(_console)?\.exe|version\.txt)$') {
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($e, "$tpl\$($e.Name)", $true)
+            }
+          }
+          $z.Dispose()
+          Remove-Item C:\godot\t.zip
+          Invoke-WebRequest "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile C:\godot\rcedit.exe
+          Get-ChildItem -Recurse -File C:\godot | Select-Object FullName, Length | Format-Table -AutoSize
+
+      - name: Point Godot at rcedit
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force C:\godot\editor_data | Out-Null
+          Set-Content -Path C:\godot\editor_data\editor_settings-4.4.tres -Value @(
+            '[gd_resource type="EditorSettings" format=3]',
+            '',
+            '[resource]',
+            'export/windows/rcedit = "C:/godot/rcedit.exe"'
+          )
+
+      - name: Stamp the commit into the build
+        shell: bash
+        run: |
+          sed -i "s/^const COMMIT := \"\"\r\?$/const COMMIT := \"$GITHUB_SHA\"/" scripts/build_stamp.gd
+          grep -q "$GITHUB_SHA" scripts/build_stamp.gd
+
+      - name: Import
+        shell: bash
+        run: |
+          mkdir -p build && touch build/.gdignore
+          "$GODOT" --headless --path . --import || true
+
+      - name: Version
+        id: ver
+        shell: bash
+        run: |
+          "$GODOT" --headless --path . --script res://tools/version.gd -- "$(pwd -W)/build/notes.md" | tee build/version.txt
+          VER=$(grep '^VERSION ' build/version.txt | cut -d' ' -f2 | tr -d '\r')
+          TITLE=$(grep '^TITLE ' build/version.txt | cut -d' ' -f2- | tr -d '\r')
+          test -n "$VER"
+          echo "name=$VER  ·  $TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Export
+        shell: bash
+        run: |
+          "$GODOT" --headless --path . --export-release "Windows Desktop" "$(pwd -W)/build/GLASS_RAIN.exe"
+          ls -la build
+          test -s build/GLASS_RAIN.exe
+          test ! -e build/GLASS_RAIN.pck
+
+      - name: Publish to the beta release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.ver.outputs.name }}
+        run: |
+          printf '\n<!-- build: %s -->\n' "$GITHUB_SHA" >> build/notes.md
+          git tag -f beta "$GITHUB_SHA"
+          git push -f origin refs/tags/beta
+          if gh release view beta >/dev/null 2>&1; then
+            gh release upload beta build/GLASS_RAIN.exe --clobber
+            gh release edit beta --title "$NAME" --notes-file build/notes.md
+          else
+            gh release create beta build/GLASS_RAIN.exe --title "$NAME" --notes-file build/notes.md --verify-tag
+          fi

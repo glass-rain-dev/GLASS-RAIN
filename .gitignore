@@ -9,3 +9,5 @@ export/
 # Windows clutter
 Thumbs.db
 desktop.ini
+# builds (the beta build's, .github/workflows/beta.yml)
+build/

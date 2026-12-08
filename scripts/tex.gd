@@ -28,7 +28,7 @@ const GRIME := Color(0.085, 0.088, 0.098)
 # map keeps another's textures alive). Every builder that returns a trio opens
 # with `_key` / `_hit` / `_got` and returns through `_keep`.
 const CACHE_DIR := "user://texcache"
-const CACHE_VER := "1"     # (bump to throw the cache away where this file cannot be read, an export)
+const CACHE_VER := "1"     # (bump to throw the whole cache away anywhere)
 static var _ready_dir := false
 static var _live := {}     # key -> [WeakRef albedo, normal, rough]
 static var _last := {}     # the trio _hit just found, for _got
@@ -36,7 +36,14 @@ static var _last := {}     # the trio _hit just found, for _got
 static func _key(name: String, args: Array) -> String:
 	if not _ready_dir:
 		_ready_dir = true
-		var src := FileAccess.get_file_as_string("res://scripts/tex.gd").md5_text() + CACHE_VER
+		# this file's text; in an export (its scripts compiled) there is none, and
+		# the game's version stands in (the patch notes' top entry, updates.gd), so a
+		# build that updates itself throws away textures an older one baked
+		var txt := FileAccess.get_file_as_string("res://scripts/tex.gd")
+		if txt == "":
+			var n: Array = load("res://scripts/changelog.gd").NOTES[0]
+			txt = "%s|%d" % [n[0], (n[2] as Array).size()]
+		var src := txt.md5_text() + CACHE_VER
 		DirAccess.make_dir_recursive_absolute(CACHE_DIR)
 		if FileAccess.get_file_as_string(CACHE_DIR + "/src.txt") != src:
 			for f in DirAccess.get_files_at(CACHE_DIR):
