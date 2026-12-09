@@ -38,7 +38,7 @@ const SPEAKERS := {
 	"rain": {"name": "RAIN", "col": Color(0.52, 0.82, 1.0), "side": 1, "portrait": "res://portraits/rain.res"},
 	"magdelaine": {"name": "MAGDELAINE", "col": Color(0.8, 0.66, 1.0), "side": 1, "portrait": null},
 	"racquel": {"name": "DR. RACQUEL", "col": Color(0.86, 0.92, 0.74), "side": 1, "portrait": null},
-	"mission": {"name": "MISSION", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
+	"mission": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": null},   # (crimson, 2026-12-08, asked for; her words too, not whitened)
 	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
 }
 const TYPE_RATE := 52.0             # letters a second
@@ -199,7 +199,7 @@ func _next() -> void:
 	_name.text = sp["name"]
 	_name.add_theme_color_override("font_color", col)
 	_text.text = str(line.get("text", ""))
-	_text.add_theme_color_override("font_color", col.lerp(Color(1.0, 1.0, 1.0), 0.25))
+	_text.add_theme_color_override("font_color", sp.get("text_col", col.lerp(Color(1.0, 1.0, 1.0), 0.25)))
 	_text.visible_characters = 0
 	_typed = 0.0
 	_cut = float(line.get("cut", -1.0))
