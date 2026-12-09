@@ -4518,8 +4518,21 @@ func _graphics_label() -> String:
 
 func _build_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	# the menu is up at once over black; the scene behind it takes a couple of
-	# seconds to build, and fades up when it has
+	# a still LOADING card over black while the scene behind the menu is built (5 to
+	# 11 s, the game held the while: drawn over it, the menu sat frozen on black);
+	# then the menu, and the scene fades up under it
+	_menu_loading = CanvasLayer.new()
+	_menu_loading.layer = 2
+	add_child(_menu_loading)
+	var card := ColorRect.new()
+	Build.props(card, {color = Color(0.0, 0.0, 0.0, 1.0), anchor_right = 1.0, anchor_bottom = 1.0})
+	_menu_loading.add_child(card)
+	var ld := Hud.label("LOADING....", 30, Color(0.88, 0.9, 0.94), Hud.display(3))
+	Build.props(ld, {
+		anchor_right = 1.0, anchor_bottom = 1.0,
+		horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER, vertical_alignment = VERTICAL_ALIGNMENT_CENTER,
+	})
+	_menu_loading.add_child(ld)
 	var curtain_layer := CanvasLayer.new()
 	curtain_layer.layer = 0
 	add_child(curtain_layer)
@@ -4531,6 +4544,7 @@ func _build_menu() -> void:
 	curtain_layer.add_child(curtain)
 	var layer := CanvasLayer.new()
 	layer.layer = 1
+	layer.visible = false
 	add_child(layer)
 	# the menu sits down the left over a shade, so the scene carries the rest
 	var shade := TextureRect.new()
@@ -4650,9 +4664,13 @@ func _build_menu() -> void:
 	if not is_inside_tree():
 		return
 	_menu_backdrop()
+	await get_tree().process_frame      # (its first frame compiles its pipelines: still under the card)
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
+	_menu_loading.queue_free()
+	_menu_loading = null
+	layer.visible = true
 	create_tween().tween_property(curtain, "color:a", 0.0, 1.8).set_trans(Tween.TRANS_SINE)
 
 # ACT II: there is nothing to start yet (2026-11-17: the button is there, the
@@ -4702,6 +4720,7 @@ var _menu_look := Vector3(-36.0, 1.4, 15.0)
 var _menu_sway := 1.0            # how far the drift carries the camera (hung off a building: 1)
 
 var _menu_cam: Camera3D
+var _menu_loading: CanvasLayer   # the LOADING card, up until the backdrop is built (_build_menu)
 var _menu_t := 0.0
 
 func _menu_backdrop() -> void:

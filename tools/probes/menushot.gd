@@ -4,13 +4,17 @@ extends SceneTree
 # SECS how long after boot (default 8), NOUI=1 hides the menu's layers for a
 # clean picture, EYE=x,y,z and LOOK=x,y,z move the camera (a framing tried out
 # without an edit). Saves out/menu_<scene>.png and prints when the backdrop
-# came up, the frame time then, and how many men stand in it.
+# came up, the frame time then, and how many men stand in it. LOAD=1 also
+# photographs the LOADING card shown while the backdrop is built
+# (out/menu_loading.png) and prints when it went and whether the menu was up.
 const OUT := "res://tools/probes/out/"
 var _t0 := 0
 var _m: Node
 var _done := false
 var _up := -1.0
 var _hid := 0
+var _card := 0
+var _card_gone := false
 
 func _v3(s: String) -> Vector3:
 	var p := s.split(",")
@@ -28,6 +32,20 @@ func _process(delta: float) -> bool:
 	if _done:
 		return false
 	var t := float(Time.get_ticks_msec() - _t0) * 0.001
+	var card: CanvasLayer = _m.get("_menu_loading")
+	if OS.get_environment("LOAD") == "1":
+		if card != null:
+			_card += 1
+			if _card == 2:
+				get_root().get_texture().get_image().save_png(OUT + "menu_loading.png")
+				print("MENUSHOT the card up at %.1f s, out/menu_loading.png" % t)
+		elif _card > 0 and not _card_gone:
+			_card_gone = true
+			var menu_up := false
+			for c in _m.get_children():
+				if c is CanvasLayer and (c as CanvasLayer).layer == 1:
+					menu_up = (c as CanvasLayer).visible
+			print("MENUSHOT the card gone at %.1f s, the menu up: %s" % [t, str(menu_up)])
 	var cam: Camera3D = _m.get("_menu_cam")
 	if cam != null and _up < 0.0:
 		_up = t

@@ -21,6 +21,7 @@ const NOTES := [
 		"Stronghold: the saplings on the wall walks and bastions are gone.",
 		"C4: ammo cans no longer count toward a charge while you carry the most you can (the count waited full and paid out when you threw one).",
 		"Title screen: two more backdrops, picked at random (never the same twice running): a burnt room in the Homestead looking out into the snowbound wood, and Wynard knelt motionless on the Auditorium's stage with soldiers stood round him. The penthouse is still one of the three.",
+		"Title screen: a LOADING card shows over black while the backdrop is built, instead of the menu frozen over black.",
 	]],
 	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; SMG; KITS; C4 MODS", [
 		"SubOperatives move faster: run 12.6 m/s (was 10.2), drowned 9.4 (was 7.8); quicker to start, stop and turn.",
