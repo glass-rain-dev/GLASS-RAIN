@@ -1036,6 +1036,60 @@ static func plate(sd: int) -> Dictionary:
 			p += 1
 	return _keep(ck, _pack(alb, hgt, rgh, 1.6))
 
+# Steel left out for years (2026-12-09: the Stronghold's leftovers were one flat
+# orange): its last paint, faded and chalky, flaking off in patches (`bare`, 0 to
+# 1, how much has gone) over rust mottled from near black to orange and pitted,
+# a dark lifted rim where the paint breaks, and rust run down through what paint
+# is left in thin streaks (a noise along x only, so they run straight down).
+static func rusted(sd: int, paint: Color, bare := 0.5) -> Dictionary:
+	var ck := _key("rusted", [sd, paint, bare])
+	if _hit(ck):
+		return _got(ck)
+	var grain := _layer(sd + 5, 0.34, 2)
+	var blot := _layer(sd + 23, 0.028, 4)
+	var mott := _layer(sd + 41, 0.09, 3)
+	var fine := _layer(sd + 71, 0.55, 1)
+	var run := _layer(sd + 83, 0.04, 2)
+	var dark := Color(0.11, 0.065, 0.045)
+	var orange := Color(0.32, 0.165, 0.075)
+	var brown := Color(0.2, 0.11, 0.06)
+	var cut := lerpf(0.66, 0.30, bare)           # the blot level past which the paint has gone
+	var n := SIZE * SIZE * 3
+	var alb := PackedByteArray(); alb.resize(n)
+	var hgt := PackedByteArray(); hgt.resize(n)
+	var rgh := PackedByteArray(); rgh.resize(n)
+	var i := 0
+	var p := 0
+	for py in SIZE:
+		for px in SIZE:
+			var g := float(grain[p]) / 255.0
+			var m := float(mott[p]) / 255.0
+			var bl := float(blot[p]) / 255.0 + (g - 0.5) * 0.07
+			var t := clampf((bl - cut) / 0.045, 0.0, 1.0)            # 0 paint .. 1 rust
+			t = maxf(t, clampf((g - lerpf(0.97, 0.86, bare)) * 20.0, 0.0, 1.0) * clampf((bl - cut + 0.16) * 8.0, 0.0, 1.0))   # chips, near the patches
+			var halo := clampf((bl - cut + 0.07) / 0.07, 0.0, 1.0) * (1.0 - t)   # the paint bubbled brown round a patch
+			var rim := 1.0 - absf(t - 0.5) * 2.0
+			var rust := dark.lerp(orange, clampf(m * 1.4 - 0.25, 0.0, 1.0)) * (0.82 + (g - 0.5) * 0.4)
+			var col := float(fine[px]) / 255.0
+			var streak := clampf((col - 0.6) * 4.0, 0.0, 1.0) * clampf((float(run[p]) / 255.0 - 0.42) * 3.0, 0.0, 1.0)
+			var pc := paint * (0.9 + (g - 0.5) * 0.14 + (m - 0.5) * 0.16)
+			pc = pc.lerp(Color(0.3, 0.15, 0.07), streak * 0.6)
+			pc = pc.lerp(brown, halo * 0.45)
+			var c := pc.lerp(rust, t) * (1.0 - rim * 0.3)
+			var h := lerpf(0.62, 0.42, t) + (g - 0.5) * lerpf(0.04, 0.18, t) + rim * 0.05
+			var r := lerpf(0.6, 0.95, t) + (g - 0.5) * 0.08 + streak * 0.1
+			if t > 0.5 and g < 0.12:
+				c *= 0.6                                              # a pit
+				h -= 0.14
+			_put(alb, i, c)
+			var hb := int(clampf(h, 0.0, 1.0) * 255.0)
+			hgt[i] = hb; hgt[i + 1] = hb; hgt[i + 2] = hb
+			var rb := int(clampf(r, 0.0, 1.0) * 255.0)
+			rgh[i] = rb; rgh[i + 1] = rb; rgh[i + 2] = rb
+			i += 3
+			p += 1
+	return _keep(ck, _pack(alb, hgt, rgh, 2.4))
+
 # Skin: soft mottling in two scales, a fine pore stipple, and a slight warm-cool
 # tint drift so a face is not one flat colour under the ember eyes.
 static func skin(sd: int) -> Dictionary:

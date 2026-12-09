@@ -37,6 +37,8 @@ func _init() -> void:
 	get_root().add_child(m); current_scene = m
 	_t0 = Time.get_ticks_msec()
 func _process(_d: float) -> bool:
+	if OS.get_environment("MENU") != "" and current_scene != null and current_scene.get("_menu_loading") != null:
+		_t0 = Time.get_ticks_msec()          # (from the LOADING card's going: main.gd `_warm_up`)
 	var s := float(Time.get_ticks_msec() - _t0) / 1000.0
 	if OS.get_environment("MENU") != "":
 		if s > 5.0 and _step == 0:

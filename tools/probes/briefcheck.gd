@@ -29,6 +29,8 @@ func _process(_d: float) -> bool:
 		_t0 = Time.get_ticks_msec()       # (from the first frame: the boot itself is long)
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
 	var c := _scene()
+	if _frame == 40:
+		print("BRIEF HUD at frame 40 (the run's built by now): %s" % _hud())
 	if _frame <= 3 or (_frame % 30 == 0 and t < 4.0):
 		var dim := -1.0
 		var veil := -1.0
@@ -42,7 +44,7 @@ func _process(_d: float) -> bool:
 				if (r as ColorRect).anchor_right == 1.0 and (r as ColorRect).anchor_bottom == 1.0:
 					dim = (r as ColorRect).color.a
 					break
-		print("BRIEF frame %d t %.2f: scene %s, black %.2f, veil %.2f, typed %d, paused %s" % [_frame, t, str(c != null), dim, veil, typed, str(paused)])
+		print("BRIEF frame %d t %.2f: scene %s, black %.2f, veil %.2f, typed %d, paused %s, %s" % [_frame, t, str(c != null), dim, veil, typed, str(paused), _hud()])
 	if _skipped < 0.0 and t > 2.0 and c != null:
 		load("res://scripts/cutscene.gd").skip_all(self)
 		_skipped = t
@@ -55,7 +57,22 @@ func _process(_d: float) -> bool:
 						lift = (r as ColorRect).color.a
 		print("BRIEF after skip t +%.2f: scene %s, lifting black %.2f, paused %s" % [t - _skipped, str(c != null), lift, str(paused)])
 	if _skipped > 0.0 and t > _skipped + 1.5:
-		print("BRIEF done: paused %s, cutscene gone %s" % [str(paused), str(c == null)])
+		print("BRIEF done: paused %s, cutscene gone %s, %s" % [str(paused), str(c == null), _hud()])
 		quit()
 		return true
 	return false
+
+# The HUD's layers (1 to 100, cutscene.gd HUD_TOP) shown of those there, and
+# whether the camera draws what you hold (player.gd VIEW_LAYER): a scene puts
+# both away while it is up.
+func _hud() -> String:
+	var shown := 0
+	var all := 0
+	for n in get_root().find_children("*", "CanvasLayer", true, false):
+		var cl := n as CanvasLayer
+		if cl.layer >= 1 and cl.layer <= 100:
+			all += 1
+			if cl.visible:
+				shown += 1
+	var cam := get_root().get_camera_3d()
+	return "hud %d of %d shown, gun drawn %s" % [shown, all, str(cam != null and (cam.cull_mask & (1 << 17)) != 0)]

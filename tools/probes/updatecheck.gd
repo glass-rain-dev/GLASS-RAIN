@@ -66,6 +66,9 @@ func _process(_d: float) -> bool:
 			quit()
 		return false
 	if _shot:
+		if current_scene != null and current_scene.get("_menu_loading") != null:
+			_t0 = Time.get_ticks_msec()      # (from the LOADING card's going: main.gd `_warm_up`)
+			return false
 		if s > 6.0:
 			get_root().get_texture().get_image().save_png("res://tools/probes/out/update%s.png" % ("" if OS.get_environment("STATE") == "" else "_" + OS.get_environment("STATE")))
 			print("UPD shot")

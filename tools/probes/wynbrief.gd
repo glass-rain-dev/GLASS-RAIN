@@ -60,7 +60,8 @@ func _process(_d: float) -> bool:
 		_skip = t + 0.3                 # (the game comes back a few frames after the scene goes)
 		return false
 	if _skip > 0.0 and c == null and t > _skip and _seen:
-		print("WYNB after skip: paused %s, his state %s, intro done %s" % [str(paused), str(w.get("_state")), str(w.get("_intro_done"))])
+		var bar: Variant = current_scene.get("_boss_bar_layer")
+		print("WYNB after skip: paused %s, his state %s, intro done %s, his bar shown %s" % [str(paused), str(w.get("_state")), str(w.get("_intro_done")), str(bar != null and (bar as CanvasLayer).visible)])
 		quit()
 		return true
 	if t > 30.0:

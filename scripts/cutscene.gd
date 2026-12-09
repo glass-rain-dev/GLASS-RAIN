@@ -66,6 +66,10 @@ var _music: Node                    # its own music (music.gd track 18), playing
 var _under: Node                    # or, in a boss fight, the fight's music kept playing through it
 var _under_mode := Node.PROCESS_MODE_INHERIT
 var _cut := -1.0                     # a line that breaks off ("cut": s): on to the next this long after it is typed out
+var _hidden: Array = []              # the HUD's layers, put away while the scene is up
+var _cam: Camera3D                   # the camera the gun in your hands was taken off
+const HELD := 1 << 17                # player.gd VIEW_LAYER: what you hold
+const HUD_TOP := 100                 # layers up to this are the fight's (the HUD, the guns', the boss bars, the cards)
 
 # Put a cutscene up over whatever is going on.
 static func play(tree: SceneTree, the_lines: Array, over_black := false) -> Node:
@@ -81,6 +85,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_was_paused = get_tree().paused
 	get_tree().paused = true          # (the level's music stops with everything else)
+	_hide_hud()
 	var game := get_tree().get_first_node_in_group("game")
 	var under = game.get("_music") if game != null and (bool(game.get("_boss_alive")) or bool(game.get("_defeat_music"))) else null
 	if is_instance_valid(under) and (under as Node).is_inside_tree() and not (under as Node).is_queued_for_deletion():
@@ -278,8 +283,57 @@ func _close() -> void:
 	_resume_later(get_tree(), _was_paused, _under, _under_mode)
 	if black and get_parent() != null:
 		_lift(get_parent())
+	_show_hud()
 	finished.emit()
 	queue_free()
+
+func _exit_tree() -> void:
+	_show_hud()
+
+# Nothing of the fight shows through the scene's dim (2026-12-09, asked for: the
+# health, ammo, map name and crosshair read through it, and the gun stood in the
+# middle of the picture): every layer of the HUD is put away while it is up,
+# and any made while it is (the briefing comes up before the run's HUD is
+# built), and the gun is taken off the camera. Left alone: the storm's frost and
+# flash and anything under the HUD (the world's), and the layers over the cards
+# (Egret's scene's white and black at 110, the pause menu, the console).
+func _hide_hud() -> void:
+	for cl in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		_hide_one(cl)
+	get_tree().node_added.connect(_on_added)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and cam.cull_mask & HELD:
+		cam.cull_mask &= ~HELD
+		_cam = cam
+
+func _on_added(n: Node) -> void:
+	if n is CanvasLayer:
+		_hide_one.call_deferred(n)        # (once its _ready has set its layer)
+
+func _hide_one(n) -> void:
+	if not is_instance_valid(n) or n == self or not (n is CanvasLayer) or not (n as Node).is_inside_tree():
+		return
+	var cl := n as CanvasLayer
+	if not cl.visible or cl.layer < 1 or cl.layer > HUD_TOP or _hidden.has(cl):
+		return
+	var a := cl.get_parent()
+	while a != null:
+		if a.is_in_group("storm"):
+			return
+		a = a.get_parent()
+	cl.visible = false
+	_hidden.append(cl)
+
+func _show_hud() -> void:
+	if get_tree() != null and get_tree().node_added.is_connected(_on_added):
+		get_tree().node_added.disconnect(_on_added)
+	for cl in _hidden:
+		if is_instance_valid(cl):
+			(cl as CanvasLayer).visible = true
+	_hidden.clear()
+	if is_instance_valid(_cam):
+		_cam.cull_mask |= HELD
+	_cam = null
 
 # Over black: the black stays a moment as the scene goes, then lifts off the
 # room over most of a second.

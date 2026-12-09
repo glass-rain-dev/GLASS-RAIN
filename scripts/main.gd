@@ -1806,13 +1806,14 @@ func _fort_ruin() -> void:
 # the keep, and out on the mountains a mast and a line of pylons.
 func _fort_modern(rng: RandomNumberGenerator) -> void:
 	var rust: Material = _fm["rust"]
+	var galv: Material = _fm["galv"]
 	var conc: Material = _fm["concrete"]
 	# warning signs where the road comes up to the walls
 	for s in [[Vector3(-8.5, 0.0, 131.0), 0.25], [Vector3(8.5, 0.0, 129.5), -0.2], [Vector3(-6.4, 0.0, 97.5), 0.1]]:
 		var at: Vector3 = s[0]
 		at.y = _fort_h(at.x, at.z)
 		var b := Basis(Vector3.UP, float(s[1]))
-		_fk.box(Vector3(0.1, 2.2, 0.1), Transform3D(b.rotated(Vector3.FORWARD, rng.randf_range(-0.08, 0.08)), at + Vector3(0.0, 1.1, 0.0)), rust, false, 0.0)
+		_fk.box(Vector3(0.1, 2.2, 0.1), Transform3D(b.rotated(Vector3.FORWARD, rng.randf_range(-0.08, 0.08)), at + Vector3(0.0, 1.1, 0.0)), galv, false, 0.0)
 		_fk.box(Vector3(1.6, 1.0, 0.04), Transform3D(b, at + Vector3(0.0, 2.0, 0.06)), _fm["sign"], false, 0.0)
 		var l := Label3D.new()
 		Build.props(l, {
@@ -1821,39 +1822,44 @@ func _fort_modern(rng: RandomNumberGenerator) -> void:
 			transform = Transform3D(b, at + Vector3(0.0, 2.0, 0.09)),
 		})
 		add_child(l)
-	# a car left at the roadside long ago, on its rims, the paint gone to rust
-	for c in [[Vector3(-19.0, 0.0, 124.0), 0.5], [Vector3(64.0, 0.0, 128.0), -1.2]]:
+	# two cars left at the roadside long ago (`_fort_car`): a green one, its door
+	# hanging open, and a cream one with its bonnet up
+	for c in [[Vector3(-19.0, 0.0, 124.0), 0.5, "car_a", true], [Vector3(64.0, 0.0, 128.0), -1.2, "car_b", false]]:
 		var at: Vector3 = c[0]
 		at.y = _fort_h(at.x, at.z)
-		var b := Basis(Vector3.UP, float(c[1])).rotated(Vector3.BACK, 0.05)
-		_fk.box(Vector3(1.8, 0.75, 4.4), Transform3D(b, at + Vector3(0.0, 0.62, 0.0)), rust, true, 0.12)
-		_fk.box(Vector3(1.55, 0.6, 2.2), Transform3D(b, at + b * Vector3(0.0, 1.27, -0.2)), rust, false, 0.15)
-		_fk.box(Vector3(1.45, 0.42, 2.0), Transform3D(b, at + b * Vector3(0.0, 1.3, -0.2)), _fm["dark"], false, 0.0)   # no glass left
-		for wx in [-0.92, 0.92]:
-			for wz in [-1.35, 1.35]:
-				_fk.cyl(0.33, 0.33, 0.22, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), at + b * Vector3(wx, 0.3, wz)), _fm["dark"], false, 10)
+		# (laid on the slope: pitched and rolled to the ground under its wheels)
+		var yb := Basis(Vector3.UP, float(c[1]))
+		var gh := func(p: Vector3) -> float: return _fort_h(p.x, p.z)
+		var hf: float = gh.call(at + yb.z * 1.4)
+		var hb: float = gh.call(at - yb.z * 1.4)
+		var hr: float = gh.call(at + yb.x * 0.8)
+		var hl: float = gh.call(at - yb.x * 0.8)
+		at.y = (hf + hb + hr + hl) * 0.25
+		var lay := yb * Basis(Vector3.RIGHT, -atan2(hf - hb, 2.8)) * Basis(Vector3.BACK, atan2(hr - hl, 1.6) + 0.04)
+		_fort_car(Transform3D(lay, at), c[2], c[3])
 	# dead floodlights on the south bastions, a cable hanging off each
 	for bx in [-97.0, 97.0]:
 		var base := Vector3(bx, 28.6, 97.0)
-		_fk.box(Vector3(0.35, 9.0, 0.35), Transform3D(Basis.IDENTITY, base + Vector3(0.0, 4.5, 0.0)), rust, false, 0.0)
+		_fk.box(Vector3(0.35, 9.0, 0.35), Transform3D(Basis.IDENTITY, base + Vector3(0.0, 4.5, 0.0)), galv, false, 0.0)
 		for y in [2.0, 4.5, 7.0]:
-			_fk.box(Vector3(1.1, 0.08, 0.08), Transform3D(Basis(Vector3.UP, 0.6), base + Vector3(0.0, y, 0.0)), rust, false, 0.0)
-		_fk.box(Vector3(2.6, 0.12, 0.3), Transform3D(Basis.IDENTITY, base + Vector3(0.0, 9.0, 0.0)), rust, false, 0.0)
+			_fk.box(Vector3(1.1, 0.08, 0.08), Transform3D(Basis(Vector3.UP, 0.6), base + Vector3(0.0, y, 0.0)), galv, false, 0.0)
+		_fk.box(Vector3(2.6, 0.12, 0.3), Transform3D(Basis.IDENTITY, base + Vector3(0.0, 9.0, 0.0)), galv, false, 0.0)
 		for lx in [-1.0, 0.0, 1.0]:
 			var lamp := Transform3D(Basis(Vector3.RIGHT, -0.45), base + Vector3(lx, 9.35, 0.25))
-			_fk.box(Vector3(0.7, 0.5, 0.25), lamp, rust, false, 0.04)
+			_fk.box(Vector3(0.7, 0.5, 0.25), lamp, galv, false, 0.04)
 			_fk.box(Vector3(0.6, 0.4, 0.02), lamp.translated_local(Vector3(0.0, 0.0, 0.13)), _fm["dark"], false, 0.0)
+			_fk.box(Vector3(0.2, 0.06, 0.3), lamp.translated_local(Vector3(0.0, -0.3, -0.02)), galv, false, 0.0)
 		_fk.cyl(0.03, 0.03, 8.0, Transform3D(Basis(Vector3.BACK, 0.12), base + Vector3(0.3, 4.6, -0.2)), _fm["dark"], false, 4)
-	# scaffolding on the keep's south face, over the shear wall: rusted tubes,
+	# scaffolding on the keep's south face, over the shear wall: tubes rusting,
 	# planks gone grey, a tarp torn off one bay
 	for xi in 6:
 		var x := -8.75 + float(xi) * 3.5
-		_fk.box(Vector3(0.1, 26.0, 0.1), Transform3D(Basis.IDENTITY, Vector3(x, 32.0, 12.9)), rust, false, 0.0)
-		_fk.box(Vector3(0.1, 26.0, 0.1), Transform3D(Basis.IDENTITY, Vector3(x, 32.0, 14.3)), rust, false, 0.0)
+		_fk.box(Vector3(0.1, 26.0, 0.1), Transform3D(Basis.IDENTITY, Vector3(x, 32.0, 12.9)), galv, false, 0.0)
+		_fk.box(Vector3(0.1, 26.0, 0.1), Transform3D(Basis.IDENTITY, Vector3(x, 32.0, 14.3)), galv, false, 0.0)
 	for yi in 7:
 		var y := 21.0 + float(yi) * 3.8
 		for z in [12.9, 14.3]:
-			_fk.box(Vector3(17.6, 0.08, 0.08), Transform3D(Basis.IDENTITY, Vector3(0.0, y, z)), rust, false, 0.0)
+			_fk.box(Vector3(17.6, 0.08, 0.08), Transform3D(Basis.IDENTITY, Vector3(0.0, y, z)), galv, false, 0.0)
 		if yi % 2 == 1:
 			_fk.box(Vector3(16.5, 0.06, 1.3), Transform3D(Basis.IDENTITY, Vector3(0.0, y + 0.05, 13.6)), _mat_wood, false, 0.0)
 	_fk.box(Vector3(3.4, 7.0, 0.04), Transform3D(Basis(Vector3.FORWARD, 0.06), Vector3(-3.5, 35.5, 14.45)), _fm["tarp"], false, 0.0, false)
@@ -1868,10 +1874,10 @@ func _fort_modern(rng: RandomNumberGenerator) -> void:
 		var face := Basis(Vector3.UP, atan2(q.x, q.y))
 		for k in 4:
 			var lean := Basis(Vector3.UP, PI * 0.5 * float(k) + PI * 0.25).rotated(Vector3.UP, 0.0)
-			_fk.box(Vector3(0.8, 46.0, 0.8), Transform3D(face * lean * Basis(Vector3.RIGHT, 0.09), at + face * lean * Vector3(0.0, 23.0, 3.4)), rust, false, 0.0, false)
+			_fk.box(Vector3(0.8, 46.0, 0.8), Transform3D(face * lean * Basis(Vector3.RIGHT, 0.09), at + face * lean * Vector3(0.0, 23.0, 3.4)), galv, false, 0.0, false)
 		for y in [14.0, 26.0, 36.0]:
-			_fk.box(Vector3(9.0 - y * 0.12, 0.5, 9.0 - y * 0.12), Transform3D(face, at + Vector3(0.0, y, 0.0)), rust, false, 0.0, false)
-		_fk.box(Vector3(22.0, 0.8, 1.0), Transform3D(face, at + Vector3(0.0, 40.0, 0.0)), rust, false, 0.0, false)
+			_fk.box(Vector3(9.0 - y * 0.12, 0.5, 9.0 - y * 0.12), Transform3D(face, at + Vector3(0.0, y, 0.0)), galv, false, 0.0, false)
+		_fk.box(Vector3(22.0, 0.8, 1.0), Transform3D(face, at + Vector3(0.0, 40.0, 0.0)), galv, false, 0.0, false)
 		tops.append(at + face * Vector3(-10.5, 39.0, 0.0))
 		tops.append(at + face * Vector3(10.5, 39.0, 0.0))
 	for i in range(0, tops.size() - 2, 2):
@@ -1879,9 +1885,9 @@ func _fort_modern(rng: RandomNumberGenerator) -> void:
 			_fort_cable(tops[i + side], tops[i + 2 + side], 14.0)
 	var mq := Vector2(-260.0, 330.0)
 	var mg := _fort_hill_h(mq)
-	_fk.box(Vector3(1.2, 60.0, 1.2), Transform3D(Basis.IDENTITY, Vector3(mq.x, mg + 28.0, mq.y)), rust, false, 0.0, false)
+	_fk.box(Vector3(1.2, 60.0, 1.2), Transform3D(Basis.IDENTITY, Vector3(mq.x, mg + 28.0, mq.y)), galv, false, 0.0, false)
 	for y in [20.0, 38.0, 52.0]:
-		_fk.box(Vector3(5.0, 0.4, 0.4), Transform3D(Basis(Vector3.UP, 0.4), Vector3(mq.x, mg + y, mq.y)), rust, false, 0.0, false)
+		_fk.box(Vector3(5.0, 0.4, 0.4), Transform3D(Basis(Vector3.UP, 0.4), Vector3(mq.x, mg + y, mq.y)), galv, false, 0.0, false)
 	var beacon := MeshInstance3D.new()
 	var bs := SphereMesh.new()
 	bs.radius = 1.4
@@ -1896,12 +1902,29 @@ func _fort_modern(rng: RandomNumberGenerator) -> void:
 	var tw := beacon.create_tween().set_loops()
 	tw.tween_property(beacon, "visible", false, 0.0).set_delay(0.35)
 	tw.tween_property(beacon, "visible", true, 0.0).set_delay(1.6)
-	# a lamp post by the road at the edge of the camp, leaning, its head long dark
-	var post := Transform3D(Basis(Vector3.BACK, 0.12), Vector3(-7.2, 3.0, 137.5))
-	_fk.box(Vector3(0.6, 0.5, 0.6), Transform3D(Basis.IDENTITY, Vector3(-7.0, 0.25, 137.5)), conc, false, 0.05)
-	_fk.cyl(0.09, 0.12, 6.0, post, rust, false, 8)
-	_fk.box(Vector3(1.4, 0.12, 0.3), post.translated_local(Vector3(0.6, 3.0, 0.0)), rust, false, 0.0)
-	_fk.box(Vector3(0.5, 0.18, 0.32), post.translated_local(Vector3(1.25, 2.9, 0.0)), _fm["dark"], false, 0.03)
+	# a street lamp by the road at the edge of the camp, leaning, its head long
+	# dark: a tapered steel pole 7 m on its footing's flange, the access door at
+	# its foot, the arm out over the road and the lamp's head with its lens broken out
+	var foot := Vector3(-7.0, 0.0, 137.5)
+	foot.y = _fort_h(foot.x, foot.z)
+	_fk.box(Vector3(0.62, 0.42, 0.62), Transform3D(Basis.IDENTITY, foot + Vector3(0.0, 0.11, 0.0)), conc, false, 0.05)
+	var post := Transform3D(Basis(Vector3.BACK, 0.12), foot + Vector3(0.0, 0.32, 0.0))
+	_fk.box(Vector3(0.36, 0.03, 0.36), post.translated_local(Vector3(0.0, 0.015, 0.0)), galv, false, 0.01)
+	for k in 4:
+		var bolt := Basis(Vector3.UP, PI * 0.5 * float(k) + PI * 0.25) * Vector3(0.0, 0.0, 0.2)
+		_fk.cyl(0.02, 0.02, 0.06, post.translated_local(bolt + Vector3(0.0, 0.05, 0.0)), rust, false, 6)
+	_fk.cyl(0.065, 0.11, 7.0, post.translated_local(Vector3(0.0, 3.5, 0.0)), galv, false, 10)
+	_fk.cyl(0.13, 0.13, 0.12, post.translated_local(Vector3(0.0, 0.08, 0.0)), galv, false, 10)
+	_fk.box(Vector3(0.1, 0.32, 0.02), post.translated_local(Vector3(0.0, 0.7, 0.105)), rust, false, 0.0)
+	var top := post * Vector3(0.0, 6.95, 0.0)
+	var bend := post * Vector3(0.45, 7.25, 0.0)
+	var reach := post * Vector3(1.6, 7.35, 0.0)
+	_fort_rod(top, bend, 0.11, galv)
+	_fort_rod(bend, reach, 0.1, galv)
+	var head := Transform3D(post.basis * Basis(Vector3.BACK, 0.08), reach + post.basis * Vector3(0.38, -0.02, 0.0))
+	_fk.box(Vector3(0.8, 0.13, 0.34), head, galv, false, 0.05)
+	_fk.box(Vector3(0.62, 0.08, 0.28), head.translated_local(Vector3(0.04, 0.08, 0.0)), galv, false, 0.04)
+	_fk.box(Vector3(0.58, 0.03, 0.24), head.translated_local(Vector3(0.05, -0.07, 0.0)), _fm["dark"], false, 0.0)
 
 # A cable hung between two points, sagging `sag` at its middle, in short straight runs.
 func _fort_cable(a: Vector3, b: Vector3, sag: float) -> void:
@@ -1914,6 +1937,252 @@ func _fort_cable(a: Vector3, b: Vector3, sag: float) -> void:
 		var d := p - prev
 		_fk.box(Vector3(0.12, 0.12, d.length()), Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), mid), _fm["dark"], false, 0.0, false)
 		prev = p
+
+# ---- THE STRONGHOLD'S LEFTOVERS (2026-12-09, asked for: they were boxes in one
+# flat orange, and "properly scale": real sizes, as the City's cars, with what
+# was oversized brought down). A saloon left at the roadside, down on its rims
+# (`_fort_car`: its body lofted once a session, `_fort_car_body`, and merged into
+# the map's batch), the camp's shields of corrugated iron on a timber frame and
+# an axle (`_fort_mantlet`), its 200 l drums (`_fort_drum`), and its containers'
+# corner posts, rails, castings, doors and bars (`_fort_container`). Their
+# materials are `_fort_materials`' (Tex.rusted, Tex.ribbed).
+static var _car_body: Array = []
+
+# A bar from `a` to `c`, `t` thick, seen only.
+func _fort_rod(a: Vector3, c: Vector3, t: float, mat: Material) -> void:
+	var d := c - a
+	if d.length() < 0.01:
+		return
+	_fk.box(Vector3(t, d.length(), t), Transform3D(_basis_along(d), (a + c) * 0.5), mat, false, 0.0)
+
+# A height along a table of [x, height] (x rising), straight between its rows.
+static func _fort_prof(t: Array, x: float) -> float:
+	if x <= float(t[0][0]):
+		return float(t[0][1])
+	for k in range(1, t.size()):
+		if x <= float(t[k][0]):
+			var f := (x - float(t[k - 1][0])) / (float(t[k][0]) - float(t[k - 1][0]))
+			return lerpf(float(t[k - 1][1]), float(t[k][1]), f)
+	return float(t[t.size() - 1][1])
+
+# The body of an old saloon, 4.5 m long and 1.8 wide, its belt at 0.9 (the
+# greenhouse is built over it), in its own space (+z its nose, its floor on 0):
+# a ring of 14 points every 10 cm along it, the sides rounding in at the
+# shoulder, the nose and tail rounded in plan and in profile, the wheel arches
+# cut out of its foot. Smooth-shaded, the ends flat: arrays for FortKit.arrays.
+static func _fort_car_body() -> Array:
+	if not _car_body.is_empty():
+		return _car_body
+	var prof := [[-2.25, 0.6], [-2.15, 0.76], [-2.0, 0.84], [-1.0, 0.88], [-0.95, 0.9], [0.8, 0.9], [0.9, 0.86], [1.9, 0.8], [2.1, 0.74], [2.25, 0.58]]
+	var rings: Array = []
+	var z := -2.25
+	while z <= 2.2501:
+		var top := _fort_prof(prof, z)
+		var bot := 0.24 + clampf((absf(z) - 1.95) / 0.3, 0.0, 1.0) * 0.12
+		for zc: float in [-1.38, 1.38]:
+			var dz := z - zc
+			if absf(dz) < 0.44:
+				bot = maxf(bot, 0.3 + sqrt(0.44 * 0.44 - dz * dz))
+		var e := clampf((absf(z) - 1.7) / 0.55, 0.0, 1.0)
+		var w := 0.9 * sqrt(1.0 - e * e * 0.3)
+		var r := minf(0.16, (top - bot) * 0.4)
+		var right: Array = [Vector3(w - 0.05, bot, z), Vector3(w, bot + 0.05, z), Vector3(w, top - r, z)]
+		for k in [1, 2]:
+			var a := deg_to_rad(30.0 * float(k))
+			right.append(Vector3(w - r + r * cos(a), top - r + r * sin(a), z))
+		right.append(Vector3(w - r, top, z))
+		var ring: Array = right.duplicate()
+		ring.append(Vector3(0.0, top + 0.02, z))
+		for k in range(right.size() - 1, -1, -1):
+			var q: Vector3 = right[k]
+			ring.append(Vector3(-q.x, q.y, q.z))
+		ring.append(Vector3(0.0, bot, z))
+		rings.append(ring)
+		z += 0.1
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# (wound as FortKit._tri winds: a front is clockwise seen from `out`)
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, out: Vector3) -> void:
+		if (b - a).cross(c - a).dot(out) > 0.0:
+			var s := b
+			b = c
+			c = s
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+	var nr: int = (rings[0] as Array).size()
+	var cen: Array = []
+	for rr: Array in rings:
+		var c := Vector3.ZERO
+		for q: Vector3 in rr:
+			c += q
+		cen.append(c / float(nr))
+	st.set_smooth_group(0)
+	for i in rings.size() - 1:
+		var r0: Array = rings[i]
+		var r1: Array = rings[i + 1]
+		var mid: Vector3 = ((cen[i] as Vector3) + (cen[i + 1] as Vector3)) * 0.5
+		for k in nr:
+			var a: Vector3 = r0[k]
+			var b: Vector3 = r0[(k + 1) % nr]
+			var c: Vector3 = r1[k]
+			var d: Vector3 = r1[(k + 1) % nr]
+			var out := (a + b + c + d) * 0.25 - mid
+			tri.call(a, b, c, out)
+			tri.call(b, d, c, out)
+	st.set_smooth_group(1)                       # (the ends flat, not smoothed into the sides)
+	for end in [0, rings.size() - 1]:
+		var rr: Array = rings[end]
+		var out := Vector3(0.0, 0.0, -1.0 if end == 0 else 1.0)
+		for k in nr:
+			tri.call(cen[end], rr[k], rr[(k + 1) % nr], out)
+	st.generate_normals()
+	st.index()
+	_car_body = st.commit_to_arrays()
+	return _car_body
+
+# A saloon left at the roadside long ago, in what is left of its paint (`paint`,
+# a material of `_fm`), down on its rims, the glass gone, the seats' frames and
+# the wheel through the empty windows; `open` hangs the driver's door open, else
+# its bonnet is up over the engine. `lay` is where its floor's middle lies.
+func _fort_car(lay: Transform3D, paint: String, open: bool) -> void:
+	var xf := lay.translated_local(Vector3(0.0, -0.05, 0.0))     # (sunk on its rims)
+	var pm: Material = _fm[paint]
+	var dark: Material = _fm["dark"]
+	var steel: Material = _fm["galv"]
+	var rust: Material = _fm["rust"]
+	_fk.arrays(_fort_car_body(), xf, pm)
+	_fk.collide_box(Vector3(1.8, 0.95, 4.5), xf.translated_local(Vector3(0.0, 0.48, 0.0)))
+	# the cab: its floor dark, the roof on six pillars, the dash, the wheel, the seats' backs
+	_fk.box(Vector3(1.62, 0.02, 1.74), xf.translated_local(Vector3(0.0, 0.905, -0.12)), dark, false, 0.0)
+	_fk.box(Vector3(1.5, 0.06, 1.02), xf.translated_local(Vector3(0.0, 1.41, -0.12)), pm, false, 0.03)
+	_fk.box(Vector3(1.52, 0.05, 0.09), xf.translated_local(Vector3(0.0, 0.92, 0.8)), pm, false, 0.02)
+	for s: float in [-1.0, 1.0]:
+		_fort_rod(xf * Vector3(s * 0.8, 0.9, 0.8), xf * Vector3(s * 0.72, 1.4, 0.38), 0.07, pm)
+		_fort_rod(xf * Vector3(s * 0.8, 0.9, -0.12), xf * Vector3(s * 0.74, 1.4, -0.12), 0.08, pm)
+		_fort_rod(xf * Vector3(s * 0.8, 0.9, -1.0), xf * Vector3(s * 0.72, 1.4, -0.62), 0.12, pm)
+		_fk.box(Vector3(0.5, 0.5, 0.09), xf * Transform3D(Basis(Vector3.RIGHT, -0.22), Vector3(s * 0.38, 1.08, -0.08)), rust, false, 0.03)
+	_fk.box(Vector3(1.4, 0.42, 0.09), xf * Transform3D(Basis(Vector3.RIGHT, -0.18), Vector3(0.0, 1.06, -0.86)), rust, false, 0.03)
+	_fk.box(Vector3(1.52, 0.12, 0.26), xf.translated_local(Vector3(0.0, 0.97, 0.64)), dark, false, 0.03)
+	_fk.cyl(0.19, 0.19, 0.03, xf * Transform3D(Basis(Vector3.RIGHT, 1.15), Vector3(-0.38, 1.1, 0.48)), dark, false, 12)
+	# the ends: bumpers wrapped round the corners, the grille, the lamps' empty sockets
+	for e: float in [-1.0, 1.0]:
+		_fk.box(Vector3(1.6, 0.12, 0.1), xf.translated_local(Vector3(0.0, 0.36, e * 2.28)), steel, false, 0.03)
+		for s: float in [-1.0, 1.0]:
+			_fk.box(Vector3(0.1, 0.12, 0.34), xf * Transform3D(Basis(Vector3.UP, s * e * 0.5), Vector3(s * 0.83, 0.36, e * 2.17)), steel, false, 0.03)
+			_fk.cyl(0.085, 0.085, 0.03, xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * 0.56, 0.53, e * 2.245)), dark, false, 10)
+	_fk.box(Vector3(0.86, 0.13, 0.03), xf.translated_local(Vector3(0.0, 0.48, 2.255)), dark, false, 0.0)
+	# the doors' seams and handles
+	for s: float in [-1.0, 1.0]:
+		for sz: float in [0.8, -0.12, -0.98]:
+			_fk.box(Vector3(0.012, 0.5, 0.025), xf.translated_local(Vector3(s * 0.903, 0.6, sz)), dark, false, 0.0)
+		for sz: float in [0.62, -0.3]:
+			_fk.box(Vector3(0.03, 0.03, 0.13), xf.translated_local(Vector3(s * 0.915, 0.78, sz)), steel, false, 0.0)
+	# down on its rims: the tyres rotted flat, the wheel wells dark
+	for e: float in [-1.0, 1.0]:
+		_fk.box(Vector3(1.5, 0.4, 0.84), xf.translated_local(Vector3(0.0, 0.52, e * 1.38)), dark, false, 0.0)
+		for s: float in [-1.0, 1.0]:
+			var w := xf * Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(s * 0.8, 0.27, e * 1.38))
+			_fk.cyl(0.3, 0.3, 0.19, w, _fm["rubber"], false, 14)
+			_fk.cyl(0.2, 0.2, 0.21, w, rust, false, 12)
+			_fk.cyl(0.08, 0.08, 0.23, w, steel, false, 8)
+	if open:
+		# the driver's door hanging open off its front hinge, the cab dark behind it
+		_fk.box(Vector3(0.02, 0.52, 0.86), xf.translated_local(Vector3(-0.906, 0.6, 0.34)), dark, false, 0.0)
+		var door := xf * Transform3D(Basis(Vector3.UP, 0.96), Vector3(-0.92, 0.0, 0.79))
+		_fk.box(Vector3(0.06, 0.56, 0.88), door.translated_local(Vector3(-0.03, 0.6, -0.44)), pm, false, 0.02)
+		_fort_rod(door * Vector3(-0.03, 0.88, -0.86), door * Vector3(-0.03, 1.32, -0.86), 0.05, pm)
+	else:
+		# the bonnet up on its hinge at the scuttle, the engine under it
+		_fk.box(Vector3(1.4, 0.02, 1.0), xf.translated_local(Vector3(0.0, 0.845, 1.36)), dark, false, 0.0)
+		_fk.box(Vector3(0.62, 0.24, 0.55), xf.translated_local(Vector3(0.0, 0.92, 1.3)), rust, false, 0.05)
+		var lid := xf * Transform3D(Basis(Vector3.RIGHT, -0.62), Vector3(0.0, 0.88, 0.84))
+		_fk.box(Vector3(1.48, 0.04, 1.04), lid.translated_local(Vector3(0.0, 0.02, 0.52)), pm, false, 0.02)
+
+# One of the camp's shields: a sheet of corrugated iron on a timber frame, leaned
+# back on two stays, on an axle between two steel cart wheels (2.9 m by 1.9: it
+# was a 4.2 m board); `down`, blown over on its face (the typhoon), one wheel off
+# and lying beside it. `o` is its foot on the ground, its face to `b`'s -z.
+func _fort_mantlet(o: Vector3, b: Basis, down: bool) -> void:
+	var W := 2.9
+	var H := 1.9
+	var at0 := Transform3D(b, o)
+	var at := at0
+	if down:
+		at = at0 * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-96.0)), Vector3(0.0, 0.06, 0.0))
+	var fr := at * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(10.0)), Vector3(0.0, 0.22, 0.0))   # the sheet's own: y up it, +z its back
+	var wood := _mat_wood
+	var rust: Material = _fm["rust"]
+	_fk.box(Vector3(W, H, 0.04), fr.translated_local(Vector3(0.0, H * 0.5, 0.0)), _fm["sheet"], false, 0.0)
+	_fk.collide_box(Vector3(W, H, 0.24), fr.translated_local(Vector3(0.0, H * 0.5, 0.08)))
+	var ux := W * 0.5 - 0.2
+	for x: float in [-ux, ux]:
+		_fk.box(Vector3(0.12, H + 0.18, 0.12), fr.translated_local(Vector3(x, H * 0.5 - 0.09, 0.09)), wood, false)
+	for y: float in [0.12, H * 0.5, H - 0.12]:
+		_fk.box(Vector3(W - 0.12, 0.12, 0.1), fr.translated_local(Vector3(0.0, y, 0.1)), wood, false)
+	_fort_rod(fr * Vector3(-ux, 0.2, 0.12), fr * Vector3(ux, H - 0.2, 0.12), 0.1, wood)
+	for x: float in [-ux, -ux * 0.33, ux * 0.33, ux]:        # (its bolts through the iron into the frame)
+		for y: float in [0.12, H - 0.12]:
+			_fk.cyl(0.025, 0.025, 0.03, fr * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x, y, -0.03)), rust, false, 6)
+	# the axle and its wheels (in the typhoon one stays on it, in the air)
+	var axle := Basis(Vector3.BACK, PI * 0.5)
+	_fk.cyl(0.045, 0.045, W + 0.4, at * Transform3D(axle, Vector3(0.0, 0.42, 0.22)), rust, false, 8)
+	for s: float in ([-1.0] if down else [-1.0, 1.0]):
+		var w := at * Transform3D(axle, Vector3(s * (W * 0.5 + 0.17), 0.42, 0.22))
+		_fk.cyl(0.42, 0.42, 0.12, w, _fm["rubber"], false, 16)
+		_fk.cyl(0.35, 0.35, 0.13, w, rust, false, 14)
+		_fk.cyl(0.11, 0.11, 0.2, w, rust, false, 8)
+	if down:
+		_fk.cyl(0.42, 0.42, 0.12, at0.translated_local(Vector3(W * 0.5 + 0.9, 0.06, 0.7)), _fm["rubber"], false, 16)
+		_fk.cyl(0.35, 0.35, 0.13, at0.translated_local(Vector3(W * 0.5 + 0.9, 0.065, 0.7)), rust, false, 14)
+		_fort_rod(at0 * Vector3(0.4, 0.06, 0.9), at0 * Vector3(2.3, 0.08, 1.5), 0.1, wood)
+		return
+	for x: float in [-ux * 0.7, ux * 0.7]:                       # the stays, down to the ground behind it
+		_fort_rod(fr * Vector3(x, H * 0.78, 0.14), at * Vector3(x * 1.1, 0.0, 1.45), 0.1, wood)
+
+# A 200 l plastic drum: 0.58 across and 0.9 tall (they were a metre across and
+# 1.3 tall), its two rolling hoops, the rim and the bungs in its lid; `xf` its
+# foot, its axis its y.
+func _fort_drum(xf: Transform3D, collide := true) -> void:
+	var m: Material = _fm["blue"]
+	_fk.cyl(0.29, 0.29, 0.9, xf.translated_local(Vector3(0.0, 0.45, 0.0)), m, collide, 14)
+	for y: float in [0.3, 0.6]:
+		_fk.cyl(0.302, 0.302, 0.05, xf.translated_local(Vector3(0.0, y, 0.0)), m, false, 14)
+	_fk.cyl(0.293, 0.293, 0.04, xf.translated_local(Vector3(0.0, 0.89, 0.0)), m, false, 14)
+	for bx: float in [-0.14, 0.15]:
+		_fk.cyl(0.035, 0.035, 0.03, xf.translated_local(Vector3(bx, 0.91, 0.06)), m, false, 8)
+
+# A shipping container's steel (2.44 by 2.59, `len` long, `mat` its paint over
+# the ribbed sides): the body, its corner posts and castings, its rails top and
+# bottom, and at its +z end two doors, the left shut on its locking bars and
+# the right swung `swing` (radians) open off its hinge, the dark inside behind
+# it (0: both shut). `xf` is its floor's middle.
+func _fort_container(xf: Transform3D, len: float, mat: Material, swing: float) -> void:
+	var rust: Material = _fm["rust"]
+	var hz := len * 0.5
+	_fk.box(Vector3(2.36, 2.5, len - 0.1), xf.translated_local(Vector3(0.0, 1.295, 0.0)), mat, false, 0.02)
+	for sx: float in [-1.14, 1.14]:
+		for sz: float in [-hz + 0.08, hz - 0.08]:
+			_fk.box(Vector3(0.16, 2.59, 0.16), xf.translated_local(Vector3(sx, 1.295, sz)), mat, false, 0.02)
+			for y: float in [0.09, 2.5]:
+				_fk.box(Vector3(0.2, 0.18, 0.2), xf.translated_local(Vector3(sx, y, sz)), rust, false, 0.02)
+		for y: float in [0.08, 2.51]:
+			_fk.box(Vector3(0.14, 0.16, len - 0.24), xf.translated_local(Vector3(sx, y, 0.0)), mat, false, 0.02)
+	for sz: float in [-hz + 0.08, hz - 0.08]:
+		for y: float in [0.08, 2.51]:
+			_fk.box(Vector3(2.12, 0.16, 0.14), xf.translated_local(Vector3(0.0, y, sz)), mat, false, 0.02)
+	var dz := hz - 0.02
+	var door := func(d: Transform3D, sgn: float) -> void:
+		_fk.box(Vector3(1.08, 2.26, 0.04), d.translated_local(Vector3(sgn * 0.55, 1.3, 0.0)), mat, false, 0.01)
+		for bx: float in [0.27, 0.83]:
+			_fk.cyl(0.025, 0.025, 2.3, d.translated_local(Vector3(sgn * bx, 1.3, 0.05)), rust, false, 6)
+			_fk.box(Vector3(0.05, 0.22, 0.05), d.translated_local(Vector3(sgn * (bx + 0.08), 1.05, 0.07)), rust, false, 0.0)
+	door.call(xf.translated_local(Vector3(-1.1, 0.0, dz)), 1.0)
+	if swing <= 0.0:
+		door.call(xf.translated_local(Vector3(1.1, 0.0, dz)), -1.0)
+		return
+	_fk.box(Vector3(1.06, 2.26, 0.03), xf.translated_local(Vector3(0.56, 1.3, dz - 0.03)), _fm["dark"], false, 0.0)
+	door.call(xf * Transform3D(Basis(Vector3.UP, swing), Vector3(1.1, 0.0, dz)), -1.0)
 
 # ---- THE STRONGHOLD'S TYPHOON (2026-12-02, asked for: "typhoon variants for
 # fortress and homestead", after the Cathedral's, the Catacombs' and the
@@ -2279,16 +2548,26 @@ func _fort_materials() -> void:
 	var rock := _tex_surf(Tex.gravel(315, Color(0.38, 0.38, 0.35), Color(0.52, 0.52, 0.48), 1), 0.35, 0.0, 1.4)
 	var moss := _surf(Color(0.15, 0.25, 0.09), 1.0, 0.0, 1.0)
 	var stain := _surf(Color(0.1, 0.11, 0.1), 0.3, 0.0, 1.0)   # where the wet runs down
-	var rust := _tex_surf(Tex.plate(316), 0.8, 0.35, 0.8)
-	rust.albedo_color = Color(0.62, 0.33, 0.17)
-	rust.roughness = 0.9
+	# The leftovers of the last war (2026-12-09, asked for: they were one flat
+	# orange): steel gone to rust through what paint it had (Tex.rusted), the posts'
+	# and the floodlights' and the scaffold's galvanized grey with rust coming
+	# through, the cars' last paint, the containers' (painted corrugated steel),
+	# the camp's shields' corrugated iron, old tyres
+	var rust := _tex_surf(Tex.rusted(316, Color(0.24, 0.23, 0.21), 0.85), 0.7, 0.4, 1.0)
+	var galv := _tex_surf(Tex.rusted(319, Color(0.46, 0.47, 0.45), 0.1), 0.6, 0.55, 0.8)
+	var car_a := _tex_surf(Tex.rusted(320, Color(0.25, 0.34, 0.29), 0.3), 0.45, 0.35, 1.0)    # bottle green
+	var car_b := _tex_surf(Tex.rusted(321, Color(0.5, 0.48, 0.41), 0.28), 0.45, 0.35, 1.0)     # cream
+	var cont_a := _tex_surf(Tex.ribbed(322, Color(0.16, 0.26, 0.28), 16, Color(0.3, 0.15, 0.07), 0.5), 0.22, 0.35, 1.0)
+	var cont_b := _tex_surf(Tex.ribbed(323, Color(0.31, 0.13, 0.1), 16, Color(0.3, 0.15, 0.07), 0.55), 0.22, 0.35, 1.0)
+	var sheet := _tex_surf(Tex.ribbed(324, Color(0.36, 0.37, 0.35), 10, Color(0.3, 0.16, 0.07), 0.3), 0.5, 0.45, 1.2)
+	var rubber := _surf(Color(0.045, 0.045, 0.045), 0.88, 0.0, 1.0)
 	var conc := _surf(Color(0.47, 0.47, 0.45), 0.95, 0.0, 0.4)
 	var sign_m := _surf(Color(0.82, 0.8, 0.72), 0.7, 0.0, 1.0)
 	var tarp := _surf(Color(0.12, 0.24, 0.44), 0.6, 0.0, 1.0)
 	tarp.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var puddle := Build.mat({albedo_color = Color(0.05, 0.055, 0.06), roughness = 0.04, metallic = 0.2})
 	var olive := _tex_surf(Tex.planks(317, Color(0.2, 0.23, 0.15), Color(0.08, 0.09, 0.06), 5, 1), 0.6)
-	var blue := _surf(Color(0.1, 0.24, 0.5), 0.45, 0.0, 1.0)
+	var blue := _surf(Color(0.12, 0.24, 0.4), 0.6, 0.0, 1.0)    # (plastic drums, the sun's faded them)
 	_fm = {
 		"trim": _tex_surf(Tex.blocks(307, Color(0.5, 0.51, 0.46), Color(0.31, 0.32, 0.29), 2, 1, 0.08, 0.05, 0.3, 0.5), 0.45),
 		"slate": _tex_surf(Tex.shingles(308, Color(0.14, 0.16, 0.15), 12, 9), 0.45),
@@ -2299,6 +2578,7 @@ func _fort_materials() -> void:
 		"dark": dark, "glow": glow, "gold": gold, "canvas": canvas, "rock": rock,
 		"lamp": lamp, "moss": moss, "stain": stain, "rust": rust, "concrete": conc, "sign": sign_m,
 		"tarp": tarp, "puddle": puddle, "olive": olive, "blue": blue,
+		"galv": galv, "car_a": car_a, "car_b": car_b, "cont_a": cont_a, "cont_b": cont_b, "sheet": sheet, "rubber": rubber,
 	}
 	(_fm["cobble"] as StandardMaterial3D).roughness = 0.45      # (the road, wet)
 
@@ -2379,27 +2659,13 @@ func _fort_grounds() -> void:
 func _fort_camp() -> void:
 	var wood := _mat_wood
 	_fk.frame = Transform3D(Basis.IDENTITY, Vector3(0.0, FORT_CAMP_Y, 0.0))   # (all of it on the camp's terrace)
-	# mantlets: a planked shield on two wheels, propped from behind
+	# mantlets: corrugated iron on a timber frame and an axle, propped from behind
+	# (`_fort_mantlet`; in the typhoon every other one is blown over on its face)
 	var mi := 0
 	for m in [[Vector3(-10.5, 0.0, 143.2), 22.0], [Vector3(15.0, 0.0, 140.0), -10.0], [Vector3(-27.0, 0.0, 141.0), 12.0],
 			[Vector3(33.0, 0.0, 145.0), -20.0], [Vector3(-45.0, 0.0, 146.0), 25.0]]:
-		var b := Basis(Vector3.UP, deg_to_rad(float(m[1])))
-		var o: Vector3 = m[0]
 		mi += 1
-		if _typhoon and mi % 2 == 1:
-			# (the typhoon: blown over on its face, a wheel off and lying by it)
-			_fk.box(Vector3(4.2, 2.5, 0.22), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-86.0)), o + b * Vector3(0.0, 0.2, -1.25)), _fm["rust"])
-			_fk.box(Vector3(0.16, 2.6, 0.16), Transform3D(b * Basis(Vector3.FORWARD, deg_to_rad(84.0)), o + b * Vector3(0.4, 0.1, 0.9)), wood, false)
-			_fk.cyl(0.5, 0.5, 0.24, Transform3D(b * Basis(Vector3.FORWARD, PI * 0.5), o + b * Vector3(-1.8, 0.5, 0.25)), _fm["dark"], false, 12)
-			_fk.cyl(0.5, 0.5, 0.24, Transform3D(Basis(Vector3.RIGHT, 0.12), o + b * Vector3(2.9, 0.12, 1.6)), _fm["dark"], false, 12)
-			continue
-		# (a sheet of corrugated iron bolted over the old planking now, and tyres)
-		_fk.box(Vector3(4.2, 2.5, 0.22), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-10.0)), o + b * Vector3(0.0, 1.35, 0.0)), _fm["rust"])
-		for sx in [-1.6, 0.0, 1.6]:
-			_fk.box(Vector3(0.16, 2.6, 0.16), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-10.0)), o + b * Vector3(sx, 1.35, -0.16)), wood, false)
-		for sx in [-1.8, 1.8]:
-			_fk.cyl(0.5, 0.5, 0.24, Transform3D(b * Basis(Vector3.FORWARD, PI * 0.5), o + b * Vector3(sx, 0.5, 0.25)), _fm["dark"], false, 12)
-			_fk.box(Vector3(0.14, 0.14, 2.1), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(40.0)), o + b * Vector3(sx * 0.7, 0.75, 0.95)), wood, false)
+		_fort_mantlet(m[0], Basis(Vector3.UP, deg_to_rad(float(m[1]))), _typhoon and mi % 2 == 1)
 	# the stake line, in clumps with the road and gaps left open
 	for cx in [-38.0, -24.0, -14.0, 14.0, 24.0, 40.0]:
 		for k in 4:
@@ -2445,42 +2711,48 @@ func _fort_camp() -> void:
 			c += Vector3(1.9, -1.2, 1.4)
 			cb = Basis(Vector3.UP, 0.7) * Basis(Vector3.FORWARD, 0.55)
 		_fk.box(Vector3(1.2, 1.2, 1.2), Transform3D(cb, c + Vector3(0.0, 0.6 + (0.2 if cb.y.y < 0.95 else 0.0), 0.0)), _fm["olive"])
-	for c: Vector3 in [Vector3(-16.0, 0.0, 154.5), Vector3(-15.0, 0.0, 155.4), Vector3(18.5, 0.0, 151.0)]:
+	# drums (`_fort_drum`) in two huddles, one of each on its side
+	var lie := func(yaw: float) -> Basis:
+		return Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, PI * 0.5)
+	var di := 0
+	for d: Array in [[Vector3(-16.0, 0.0, 154.5), 0.0], [Vector3(-15.38, 0.0, 154.65), 0.0], [Vector3(-15.7, 0.0, 155.08), 0.0],
+			[Vector3(-16.35, 0.0, 155.05), 0.0], [Vector3(-17.0, 0.29, 154.4), 0.5],
+			[Vector3(18.5, 0.0, 151.0), 0.0], [Vector3(19.1, 0.0, 150.8), 0.0], [Vector3(18.6, 0.29, 152.0), -0.3]]:
+		var c: Vector3 = d[0]
+		var on_side := c.y > 0.1
+		di += 1
 		if _typhoon:
 			# (the typhoon: over on their sides and rolled away down the wind)
 			var w := _gale_dir()
-			var rb := Basis(Vector3.UP, atan2(w.x, w.z) + 0.6 * float(int(c.x) % 2)) * Basis(Vector3.RIGHT, PI * 0.5)
-			var rp := c + w * (2.0 + absf(c.z - 154.0)) + Vector3(0.0, 0.5, 0.0)
-			_fk.cyl(0.5, 0.5, 1.3, Transform3D(rb, rp), _fm["blue"], true, 12)
-			for y in [-0.4, 0.4]:
-				_fk.cyl(0.52, 0.52, 0.06, Transform3D(rb, rp + rb.y * y), _fm["blue"], false, 12)
+			# (each rolled its own way off the huddle: strung out down the wind, 1.2 m apart across it)
+			var rb: Basis = lie.call(atan2(w.x, w.z) + PI * 0.5 + 0.35 * float(di % 3 - 1))
+			var rp := Vector3(c.x, 0.29, c.z) + w * (2.0 + absf(c.z - 154.0) + float(di) * 1.3) + Vector3(-w.z, 0.0, w.x) * (float(di % 3) - 1.0) * 1.2
+			_fort_drum(Transform3D(rb, rp - rb.y * 0.45))
 			continue
-		_fk.cyl(0.5, 0.5, 1.3, Transform3D(Basis.IDENTITY, c + Vector3(0.0, 0.65, 0.0)), _fm["blue"], true, 12)
-		for y in [0.25, 1.05]:
-			_fk.cyl(0.52, 0.52, 0.06, Transform3D(Basis.IDENTITY, c + Vector3(0.0, y, 0.0)), _fm["blue"], false, 12)
+		if on_side:
+			var rb: Basis = lie.call(float(d[1]))
+			_fort_drum(Transform3D(rb, c - rb.y * 0.45))
+		else:
+			_fort_drum(Transform3D(Basis(Vector3.UP, c.x + c.z), c))
 	_brazier(Vector3(-12.0, FORT_CAMP_Y, 151.0), 0.9)
 	# where the trebuchet stood: two shipping containers, one dumped on the
 	# other, the paint long gone to rust, a door hanging open (the same room
 	# the trebuchet's frame took)
 	var tb := Basis(Vector3.UP, deg_to_rad(-8.0))
 	var to := Vector3(36.0, 0.0, 157.0)
-	var rust: Material = _fm["rust"]
-	_fk.box(Vector3(2.44, 2.6, 6.06), Transform3D(tb, to + Vector3(0.0, 1.3, 0.0)), rust, false, 0.04)
+	# (`_fort_container`: the lower one faded teal, a door swung open; the upper
+	# oxblood, shut; both 20 ft, 6.06 m)
+	_fort_container(Transform3D(tb, to), 6.06, _fm["cont_a"], 1.9)
 	var top := tb * Basis(Vector3.UP, deg_to_rad(9.0))
 	if _typhoon:
 		# (the typhoon: the top one blown off, on its side down the wind of the other)
 		var ob := Basis(Vector3.UP, deg_to_rad(-30.0)) * Basis(Vector3.FORWARD, PI * 0.5)
 		var op := to + Vector3(4.6, 1.22, 2.4)
-		_fk.box(Vector3(2.44, 2.6, 5.4), Transform3D(ob, op), rust, false, 0.04)
-		_fk.collide_box(Vector3(2.6, 2.5, 5.5), Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), op))
+		_fort_container(Transform3D(ob, op - ob * Vector3(0.0, 1.295, 0.0)), 6.06, _fm["cont_b"], 0.0)
+		_fk.collide_box(Vector3(2.6, 2.5, 6.2), Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), op))
 		_fk.collide_box(Vector3(2.6, 2.7, 6.2), Transform3D(tb, to + Vector3(0.0, 1.35, 0.0)))
 	else:
-		_fk.box(Vector3(2.44, 2.6, 5.4), Transform3D(top, to + Vector3(0.25, 3.92, 0.3)), rust, false, 0.04)
-	for k in 9:                                  # the corrugations down its side
-		for sx in [-1.24, 1.24]:
-			_fk.box(Vector3(0.05, 2.4, 0.18), Transform3D(tb, to + tb * Vector3(sx, 1.3, -2.6 + float(k) * 0.65)), rust, false, 0.0)
-	_fk.box(Vector3(2.3, 2.45, 0.04), Transform3D(tb, to + tb * Vector3(0.0, 1.3, 3.04)), _fm["dark"], false, 0.0)
-	_fk.box(Vector3(1.15, 2.45, 0.06), Transform3D(tb * Basis(Vector3.UP, deg_to_rad(-70.0)), to + tb * Vector3(1.6, 1.3, 3.5)), rust, false, 0.0)
+		_fort_container(Transform3D(top, to + Vector3(0.25, 2.61, 0.3)), 6.06, _fm["cont_b"], 0.0)
 	if not _typhoon:
 		_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)))
 	_fk.frame = Transform3D.IDENTITY
@@ -23530,7 +23802,7 @@ func _build_hud() -> void:
 		Build.props(hint, {
 			mouse_filter = Control.MOUSE_FILTER_IGNORE, bbcode_enabled = true, fit_content = true,
 			scroll_active = false, autowrap_mode = TextServer.AUTOWRAP_OFF, position = Vector2(34.0, 22.0),
-			size = Vector2(600.0, 44.0),
+			size = Vector2(420.0, 66.0),
 		})
 		hint.add_theme_font_override("normal_font", Hud.caption(1))
 		hint.add_theme_font_override("bold_font", Hud.display(1))
@@ -23545,8 +23817,10 @@ func _build_hud() -> void:
 			for p: Array in pairs:
 				out.append("[b][color=#ffa947]%s[/color][/b] %s" % [p[0], p[1]])
 			return "    ".join(out)
-		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["C", "crouch"], ["SHIFT+C", "slide"], ["V", "melee"]]) \
-			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"]])
+		# three short lines: in two, the second ran under the count's hairline at 16:10 (2026-12-09)
+		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["C", "crouch"], ["SHIFT+C", "slide"]]) \
+			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["V", "melee"]]) \
+			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"]])
 		layer.add_child(hint)
 		var ht := hint.create_tween()
 		ht.tween_interval(9.0)
