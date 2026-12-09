@@ -459,6 +459,60 @@ static func mesh_for(look: Dictionary, weapon: Callable) -> Dictionary:
 	var key := str(look)
 	if _cache.has(key):
 		return _cache[key]
+	var out := _put_together(look, weapon)
+	if not OS.get_environment("NOLOD") == "1":
+		var im := _importer(out["mesh"])
+		im.generate_lods(25.0, 60.0, [])
+		out["mesh"] = im.get_mesh()
+	_cache[key] = out
+	return out
+
+# Behind the title's LOADING card (main.gd `_warm_up`, 2026-12-09): every look
+# put together on the main thread (warm_look, the pieces and the join), then
+# their LODs, most of the cost, made on the worker pool all at once (warm_lods),
+# and each into the cache as mesh_for would have left it (warm_done).
+static var _lod_jobs: Array = []     # [key, ImporterMesh, slots]
+static var _lod_keys := {}
+
+static func warm_look(look: Dictionary, weapon: Callable) -> void:
+	var key := str(look)
+	if _cache.has(key) or _lod_keys.has(key):
+		return
+	var out := _put_together(look, weapon)
+	if OS.get_environment("NOLOD") == "1":
+		_cache[key] = out
+		return
+	_lod_keys[key] = true
+	_lod_jobs.append([key, _importer(out["mesh"]), out["slots"]])
+
+static func warm_lods() -> int:
+	if _lod_jobs.is_empty():
+		return -1
+	return WorkerThreadPool.add_group_task(_lod_one, _lod_jobs.size(), maxi(1, OS.get_processor_count() - 4), true, "soldier lods")   # (four threads left for the physics)
+
+static func _lod_one(i: int) -> void:
+	(_lod_jobs[i][1] as ImporterMesh).generate_lods(25.0, 60.0, [])
+
+# True once warm_lods' task is done (or there was none), its looks then cached.
+static func warm_done(task: int) -> bool:
+	if task >= 0:
+		if not WorkerThreadPool.is_group_task_completed(task):
+			return false
+		WorkerThreadPool.wait_for_group_task_completion(task)
+	for j: Array in _lod_jobs:
+		_cache[j[0]] = {"mesh": (j[1] as ImporterMesh).get_mesh(), "slots": j[2]}
+	_lod_jobs.clear()
+	_lod_keys.clear()
+	return true
+
+static func _importer(mesh: ArrayMesh) -> ImporterMesh:
+	var im := ImporterMesh.new()
+	for i in mesh.get_surface_count():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(i))
+	return im
+
+# A look's body and head, built or from _pieces, joined into one mesh (no LODs).
+static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 	var bkey := "body|%s|%s|%s|%s|%s|%s" % [look.get("kind", ""), look.get("gun_rest", Vector3.ZERO), look.get("mag_rest", Vector3.ZERO), look.get("holster", true),
 		look.get("elite", false), look.get("kit", 0)]
 	var hkey := "head|%s|%s|%s|%s|%s|%s" % [look.get("headgear", 0), look.get("masked", false), look.get("cap", 0),
@@ -487,15 +541,7 @@ static func mesh_for(look: Dictionary, weapon: Callable) -> Dictionary:
 		if not body.has(slot):
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, head[slot])
 			slots.append(slot)
-	if not OS.get_environment("NOLOD") == "1":
-		var im := ImporterMesh.new()
-		for i in mesh.get_surface_count():
-			im.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(i))
-		im.generate_lods(25.0, 60.0, [])
-		mesh = im.get_mesh()
-	var out := {"mesh": mesh, "slots": slots}
-	_cache[key] = out
-	return out
+	return {"mesh": mesh, "slots": slots}
 
 # ------------------------------------------------------------------ body ----
 

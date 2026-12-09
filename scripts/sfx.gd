@@ -51,6 +51,15 @@ static func prewarm(tree: SceneTree) -> void:
 	tree.root.add_child.call_deferred(guard)
 	_warm_task = WorkerThreadPool.add_task(_warm_all, false, "sfx prewarm")
 
+# Whether prewarm has made every sound (true if it never ran): the title's
+# LOADING card waits for it (main.gd `_warm_up`).
+static var _warmed := false
+static func warmed() -> bool:
+	if _warmed or _warm_task < 0:
+		return true
+	_warmed = WorkerThreadPool.is_task_completed(_warm_task)
+	return _warmed
+
 static func _warm_all() -> void:
 	for n: String in WARM:
 		if _warm_stop:

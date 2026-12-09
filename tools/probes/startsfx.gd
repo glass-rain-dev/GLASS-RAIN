@@ -1,11 +1,13 @@
 extends SceneTree
 # Every sound that starts as a new story game begins (headless): boots the title
-# screen, presses STORY MODE (main._begin_run) after a moment, and prints each
+# screen, presses STORY MODE (main._begin_run) a moment after the LOADING card
+# has gone (main.gd `_warm_up`: a player can't press it sooner), and prints each
 # sound effect or music track as it starts playing, with the time since the
 # press; SKIP=s skips the briefing (cutscene.gd `skip_all`: no key does) that many seconds in; SECS how
 # long to listen (default 12); DEPLOY=s works the pod's hatch control that many
 # seconds in (down to the first map).
 var _t0 := -1
+var _up := -1             # when the LOADING card went
 var _m: Node
 var _seen := {}
 var _skipped := false
@@ -24,7 +26,11 @@ func _name_of(st: AudioStream) -> String:
 func _process(_d: float) -> bool:
 	var now := Time.get_ticks_msec()
 	if _t0 < 0:
-		if now > 2500 and current_scene != null:
+		if current_scene != null and current_scene.get("_menu_loading") != null:
+			_up = -1
+		elif _up < 0 and current_scene != null:
+			_up = now
+		if _up > 0 and now > _up + 1000 and current_scene != null:
 			current_scene.call("_begin_run")
 			_t0 = now
 			print("PRESS story mode")

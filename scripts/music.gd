@@ -42,11 +42,24 @@ static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
 const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
 
+# Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
+# asked for: what would be warmed in play warmed there instead). One at a time
+# they take about a minute on this laptop; spread over the worker pool, about
+# as long as the slowest (the Cathedral's, 7 s). Each is composed on a
+# detached instance of its own, so no two share an _rng; the slowest first.
+const SLOWEST := [9, 1, 20, 19, 16, 22, 24, 17, 15, 6, 13, 4]
+static var _batch_task := -1
+static var _batch_ids: Array = []
+static var _batch_with: Array = []   # the instance composing each
+static var _batch_out: Array = []    # what each came out as, set on its worker
+static var _batch_mx := Mutex.new()
+
 var track := 0
 var _player: AudioStreamPlayer
 var _rng := RandomNumberGenerator.new()   # private, so composing off-thread never races the game's global randf
 
 func _ready() -> void:
+	set_process(false)
 	if self == _composer:
 		return   # the composer sits in the tree only so it can be waited on at quit
 	_player = AudioStreamPlayer.new()
@@ -57,17 +70,29 @@ func _ready() -> void:
 		_start(_cache[track])
 		return
 	_waiting.append(self)
+	if _batch_task >= 0:
+		set_process(true)      # (warm_all's work collected, and this one started, once it is done)
 	_queue_first(track)
 	_warm_next()
 
+# Waiting on a track warm_all is composing (the title left before it was done):
+# its work collected once it is, which starts this one.
+func _process(_d: float) -> void:
+	if warmed():
+		set_process(false)
+
 func _exit_tree() -> void:
 	_waiting.erase(self)
-	if self == _composer and _task >= 0:
+	if self == _composer and (_task >= 0 or _batch_task >= 0):
 		# quitting with a render in flight: the scripting layer is torn down
 		# right after the tree, and a worker still inside GDScript then crashes
 		_abort = true
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+		if _task >= 0:
+			WorkerThreadPool.wait_for_task_completion(_task)
+			_task = -1
+		if _batch_task >= 0:
+			WorkerThreadPool.wait_for_group_task_completion(_batch_task)
+			_batch_task = -1
 
 # Put `id` at the head of the queue (unless it is already composing) and make
 # sure every other uncached track follows it, the cathedral first because it is
@@ -78,6 +103,8 @@ func _exit_tree() -> void:
 # menu and the shop are where a hitch does not matter, so that is where the run
 # gets warmed — and entering a map drops whatever is still pending.
 static func _queue_first(id: int) -> void:
+	if _batch_ids.has(id):
+		return                  # (warm_all is on it)
 	var calm := id == -1 or id == 3
 	if not calm and id != 18:     # (a cutscene's own theme is no new map: it drops nothing)
 		_queue.clear()
@@ -96,13 +123,76 @@ static func _queue_first(id: int) -> void:
 	var rest := [18, 9]    # (18 first, so a cutscene is never silent: the story opens on one; then the slow one)
 	rest.append_array(ALL_TRACKS)
 	for t in rest:
-		if not _cache.has(t) and t != _busy_id and not _queue.has(t):
+		if not _cache.has(t) and t != _busy_id and not _queue.has(t) and not _batch_ids.has(t):
 			_queue.append(t)
+
+# Every track not yet composed, at once (above). The one the queue's composer
+# is on is left to it.
+static func warm_all() -> void:
+	if _batch_task >= 0:
+		return
+	var order := SLOWEST.duplicate()
+	for t in ALL_TRACKS:
+		if not order.has(t):
+			order.append(t)
+	for t in order:
+		if not _cache.has(t) and t != _busy_id:
+			_batch_ids.append(t)
+			_queue.erase(t)
+	if _batch_ids.is_empty():
+		return
+	if _composer == null:      # (the guard that waits for the work at quit)
+		_composer = Node.new()
+		_composer.set_script(load("res://scripts/music.gd"))
+		(Engine.get_main_loop() as SceneTree).root.call_deferred("add_child", _composer)
+	for t in _batch_ids:
+		var n := Node.new()
+		n.set_script(load("res://scripts/music.gd"))
+		_batch_with.append(n)
+		_batch_out.append(null)
+	# at low priority, about a third of the pool: composing scales badly past a
+	# few threads (musicwarm.gd, on 20: 4 threads 21 s, 8 16 s, 16 40 s, low
+	# priority 16.6 s; one at a time about a minute). Env MT threads, MP=1 high
+	# priority, for the probe.
+	var n := int(OS.get_environment("MT")) if OS.get_environment("MT") != "" else -1
+	_batch_task = WorkerThreadPool.add_group_task(_batch_one, _batch_ids.size(), n, OS.get_environment("MP") == "1", "music warm")
+
+static func _batch_one(i: int) -> void:
+	var m: Node = _batch_with[i]
+	(m.get("_rng") as RandomNumberGenerator).randomize()
+	var stream = m.call("_compose_for", _batch_ids[i])
+	_batch_mx.lock()
+	_batch_out[i] = stream
+	_batch_mx.unlock()
+
+# Whether warm_all is done (true if it never ran); once it is, its tracks go
+# into the cache and anything waiting on one starts.
+static func warmed() -> bool:
+	if _batch_task < 0:
+		return true
+	if not WorkerThreadPool.is_group_task_completed(_batch_task):
+		return false
+	WorkerThreadPool.wait_for_group_task_completion(_batch_task)
+	_batch_task = -1
+	for i in _batch_ids.size():
+		var stream = _batch_out[i]
+		if stream != null:
+			_cache[_batch_ids[i]] = stream
+			for w in _waiting.duplicate():
+				if is_instance_valid(w) and w.track == _batch_ids[i] and w.is_inside_tree():
+					w._start(stream)
+					_waiting.erase(w)
+		(_batch_with[i] as Node).free()
+	_batch_ids.clear()
+	_batch_with.clear()
+	_batch_out.clear()
+	_warm_next()
+	return true
 
 static func _warm_next() -> void:
 	if _busy_id != 99:
 		return
-	while not _queue.is_empty() and _cache.has(_queue[0]):
+	while not _queue.is_empty() and (_cache.has(_queue[0]) or _batch_ids.has(_queue[0])):
 		_queue.pop_front()
 	if _queue.is_empty():
 		return

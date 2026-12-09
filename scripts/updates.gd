@@ -54,6 +54,7 @@ const MONTHS := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", 
 const FAKE := "{\"tag_name\": \"beta\", \"name\": \"2099.12.31.2  ·  31 DEC 2099  ·  A TEST UPDATE\", \"html_url\": \"https://github.com/glass-rain-dev/GLASS-RAIN/releases/tag/beta\", \"body\": \"notes\\n\\n<!-- build: 0123456789abcdef0123456789abcdef01234567 -->\", \"assets\": []}"
 
 static var _checked := false     # GitHub has answered (or failed to) this session
+var _ask_wait := false             # asked only once the menu is up: under the title's LOADING card, with every core at work (main.gd `_warm_up`), the handshake failed now and then
 static var _latest := {}         # the release when it is newer: version, commit, name, page, url (its exe), size
 static var _state := ""          # "" offered, "down" downloading, "ready" downloaded, "failed"
 static var _dl: Download         # the download, while there is one
@@ -93,6 +94,12 @@ func _ready() -> void:
 	if OS.get_environment("UPDATE_FAKE") == "1":
 		_heard(FAKE)
 		return
+	if is_visible_in_tree():
+		_ask()
+	else:
+		_ask_wait = true
+
+func _ask() -> void:
 	var http := HTTPRequest.new()
 	http.timeout = TIMEOUT
 	add_child(http)
@@ -160,6 +167,9 @@ func _show() -> void:
 	_refresh()
 
 func _process(_d: float) -> void:
+	if _ask_wait and is_visible_in_tree():
+		_ask_wait = false
+		_ask()
 	if _state == "down" and _dl != null:
 		if _dl.done:
 			_state = "ready" if _dl.ok and _whole() else "failed"

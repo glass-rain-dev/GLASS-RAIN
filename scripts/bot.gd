@@ -906,85 +906,16 @@ func _build_visuals() -> void:
 		return
 	# ---- who this man is: his kit is rolled once, his body comes from the cache ----
 	var look := randi()
-	# his kit, of his type's three (below): the runner's and brute's even, the
+	# his kit, of his type's three (_look_of): the runner's and brute's even, the
 	# rifleman's the line's half the time (force_kit: the probes')
-	var kit3: int = (look / 29) % 3 if force_kit < 0 else force_kit
-	var kit4: int = [0, 0, 1, 2][(look / 29) % 4] if force_kit < 0 else force_kit
-	var vary := not (is_brute or is_warden or is_sniper or is_artillery or is_signaller or is_elite or is_runner or is_subop)
-	var headgear := 0            # 0 covered helmet, 1 bare helmet, 2 no helmet
-	var masked := false
-	if vary:
-		var hr := look % 100
-		headgear = 0 if hr < 50 else (1 if hr < 72 else 2)
-		masked = (look / 100) % 100 < 45
-	elif is_brute:
-		headgear = 12 if is_elite else 4   # his own iron helm (soldier.gd _brute_head); the elite brute's with a lit chevron for its slit
-		if not is_elite and kit3 == 1:
-			headgear = 13            # a gas hood under a steel pot (soldier.gd _brute_gas_head)
-		masked = false
-	elif is_warden:
-		headgear = 3                 # the riot helmet, its visor down
-	elif is_sniper:
-		headgear = 9                 # the hood, a hollow for a face, one lit lens (soldier.gd _head, _marksman_kit)
-	elif is_signaller:
-		headgear = 5                 # an officer's peaked cap (soldier.gd _head)
-	elif is_artillery:
-		headgear = 8                 # the gunner's brimmed helmet, ear defenders and goggles (soldier.gd _head)
-	elif is_elite:
-		headgear = 7                 # the closed helm, a lit chevron for its visor (soldier.gd _head)
-	elif is_runner:
-		# his helmet, balaclava, jaw guard and night sight (soldier.gd _head, _runner_kit);
-		# or a hood with goggles up; or the helmet bare with goggles and a respirator
-		headgear = [10, 14, 15][kit3]
-	elif is_subop:
-		headgear = 11                # Daybreak's helmet, the line round it (soldier.gd _daybreak_head)
-	_headgear = headgear
-	_masked = masked
-	_kind = _kind_name()
-	var lk := {"kind": _kind, "headgear": headgear, "masked": masked, "cap": (look / 3) % 2,
-		"goggles": headgear < 2 and (look / 11) % 3 == 0, "ears": headgear < 2 and (look / 13) % 2 == 0,
-		"holster": _kind != "runner", "beard": (look / 17) % 3 == 0, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
-	if is_signaller:
-		lk["cap"] = 0                # (his cap ignores the roll: two cached heads, with and without the wrap)
-	if is_artillery:
-		lk["cap"] = 0                # (one cached head: the wrap over his mouth always)
-		lk["beard"] = true
-		lk["goggles"] = false
-		lk["ears"] = false
-	if is_sniper:
-		lk["cap"] = 0                # (one cached head: the hood ignores the rolls)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
-	if is_elite and not is_brute:
-		lk["elite"] = true           # (the plate over his kit: soldier.gd _elite_plate)
-		lk["cap"] = 0                # (one cached head)
-		lk["beard"] = false
-	if is_runner:
-		lk["cap"] = 0                # (one cached head: his helmet ignores the rolls)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
-	# which of his type's kits he wears (2026-12-08, asked for: "some model variants for
-	# the base soldiers, runners, and brutes"): a plain rifleman's pack, an
-	# assaulter's kit or a porter's rucksack (soldier.gd _rifle_kit, _rifle_kit_b);
-	# a brute's shell case or a drum on his back (_brute_drum). A runner's is his head.
-	if _kind == "rifle" and not is_elite and not is_subop:
-		lk["kit"] = kit4
-	if is_brute and not is_elite and kit3 == 2:
-		lk["kit"] = 2
-	if is_brute:
-		lk["cap"] = 0                # (his helm ignores these: one cached head, not four)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
-		if is_elite:
-			lk["elite"] = true       # (the first rank's plate on the brute's body: soldier.gd _brute_torso, _brute_arms)
-	if is_subop:
-		# Daybreak's armour, head to foot (soldier.gd _daybreak_body), round the
-		# line's carbine (_build_weapon: his kind is still "rifle")
-		lk = {"kind": "daybreak", "headgear": 11, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
+	var lk := _look_of({
+		"kit3": (look / 29) % 3 if force_kit < 0 else force_kit,
+		"kit4": [0, 0, 1, 2][(look / 29) % 4] if force_kit < 0 else force_kit,
+		"hr": look % 100, "masked": (look / 100) % 100 < 45, "cap": (look / 3) % 2,
+		"goggles": (look / 11) % 3 == 0, "ears": (look / 13) % 2 == 0, "beard": (look / 17) % 3 == 0,
+	})
 	var built: Dictionary = Soldier.mesh_for(lk, _build_weapon)
+
 
 	# ---- materials: baked textures, tinted through albedo_color ----
 	# The tint is doing double duty. It is the garment colour, and it is also how
@@ -1218,6 +1149,120 @@ func _build_visuals() -> void:
 		_build_glint()
 	if is_warden:
 		_build_warden_shield()
+
+# What he wears, from his rolls (`r`: kit3, kit4, hr, masked, cap, goggles, ears,
+# beard; _build_visuals rolls them, warm_jobs walks every one): the key
+# soldier.gd caches his mesh under. Sets his _headgear, _masked and _kind.
+func _look_of(r: Dictionary) -> Dictionary:
+	var kit3: int = r["kit3"]
+	var kit4: int = r["kit4"]
+	var vary := not (is_brute or is_warden or is_sniper or is_artillery or is_signaller or is_elite or is_runner or is_subop)
+	var headgear := 0            # 0 covered helmet, 1 bare helmet, 2 no helmet
+	var masked := false
+	if vary:
+		var hr: int = r["hr"]
+		headgear = 0 if hr < 50 else (1 if hr < 72 else 2)
+		masked = r["masked"]
+	elif is_brute:
+		headgear = 12 if is_elite else 4   # his own iron helm (soldier.gd _brute_head); the elite brute's with a lit chevron for its slit
+		if not is_elite and kit3 == 1:
+			headgear = 13            # a gas hood under a steel pot (soldier.gd _brute_gas_head)
+		masked = false
+	elif is_warden:
+		headgear = 3                 # the riot helmet, its visor down
+	elif is_sniper:
+		headgear = 9                 # the hood, a hollow for a face, one lit lens (soldier.gd _head, _marksman_kit)
+	elif is_signaller:
+		headgear = 5                 # an officer's peaked cap (soldier.gd _head)
+	elif is_artillery:
+		headgear = 8                 # the gunner's brimmed helmet, ear defenders and goggles (soldier.gd _head)
+	elif is_elite:
+		headgear = 7                 # the closed helm, a lit chevron for its visor (soldier.gd _head)
+	elif is_runner:
+		# his helmet, balaclava, jaw guard and night sight (soldier.gd _head, _runner_kit);
+		# or a hood with goggles up; or the helmet bare with goggles and a respirator
+		headgear = [10, 14, 15][kit3]
+	elif is_subop:
+		headgear = 11                # Daybreak's helmet, the line round it (soldier.gd _daybreak_head)
+	_headgear = headgear
+	_masked = masked
+	_kind = _kind_name()
+	var lk := {"kind": _kind, "headgear": headgear, "masked": masked, "cap": r["cap"],
+		"goggles": headgear < 2 and r["goggles"], "ears": headgear < 2 and r["ears"],
+		"holster": _kind != "runner", "beard": r["beard"], "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
+	if is_signaller:
+		lk["cap"] = 0                # (his cap ignores the roll: two cached heads, with and without the wrap)
+	if is_artillery:
+		lk["cap"] = 0                # (one cached head: the wrap over his mouth always)
+		lk["beard"] = true
+		lk["goggles"] = false
+		lk["ears"] = false
+	if is_sniper:
+		lk["cap"] = 0                # (one cached head: the hood ignores the rolls)
+		lk["beard"] = false
+		lk["goggles"] = false
+		lk["ears"] = false
+	if is_elite and not is_brute:
+		lk["elite"] = true           # (the plate over his kit: soldier.gd _elite_plate)
+		lk["cap"] = 0                # (one cached head)
+		lk["beard"] = false
+	if is_runner:
+		lk["cap"] = 0                # (one cached head: his helmet ignores the rolls)
+		lk["beard"] = false
+		lk["goggles"] = false
+		lk["ears"] = false
+	# which of his type's kits he wears (2026-12-08, asked for: "some model variants for
+	# the base soldiers, runners, and brutes"): a plain rifleman's pack, an
+	# assaulter's kit or a porter's rucksack (soldier.gd _rifle_kit, _rifle_kit_b);
+	# a brute's shell case or a drum on his back (_brute_drum). A runner's is his head.
+	if _kind == "rifle" and not is_elite and not is_subop:
+		lk["kit"] = kit4
+	if is_brute and not is_elite and kit3 == 2:
+		lk["kit"] = 2
+	if is_brute:
+		lk["cap"] = 0                # (his helm ignores these: one cached head, not four)
+		lk["beard"] = false
+		lk["goggles"] = false
+		lk["ears"] = false
+		if is_elite:
+			lk["elite"] = true       # (the first rank's plate on the brute's body: soldier.gd _brute_torso, _brute_arms)
+	if is_subop:
+		# Daybreak's armour, head to foot (soldier.gd _daybreak_body), round the
+		# line's carbine (_build_weapon: his kind is still "rifle")
+		lk = {"kind": "daybreak", "headgear": 11, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
+	return lk
+
+# Every look the garrison can wear, each with a man of its kind to build its
+# weapon (main.gd `_warm_up`, behind the title's LOADING card, 2026-12-09, asked
+# for): soldier.gd builds a look the first time it is met, about 40 ms with its
+# LODs, and a reserve, a raised man or a SubOperative met mid-fight in a new
+# look stalled the frame. Returns {"men": the men, free them after; "jobs":
+# [[man, look], ...]}, Daybreak's own (daybreak.gd) last, with no man.
+static func warm_jobs() -> Dictionary:
+	var B: GDScript = load("res://scripts/bot.gd")
+	var men := []
+	var jobs := []
+	var seen := {}
+	for flags: Dictionary in [{}, {"is_elite": true}, {"is_runner": true}, {"is_brute": true},
+			{"is_brute": true, "is_elite": true}, {"is_warden": true}, {"is_sniper": true},
+			{"is_signaller": true}, {"is_artillery": true}, {"is_subop": true}]:
+		var man: Node = B.new()
+		for k: String in flags:
+			man.set(k, flags[k])
+		men.append(man)
+		for kit3 in 3:
+			for kit4 in 3:
+				for hr in [0, 60, 90]:
+					for bits in 32:
+						var lk: Dictionary = man.call("_look_of", {"kit3": kit3, "kit4": kit4, "hr": hr,
+							"masked": bits & 1 != 0, "cap": (bits >> 1) & 1, "goggles": bits & 4 != 0,
+							"ears": bits & 8 != 0, "beard": bits & 16 != 0})
+						var key := str(lk)
+						if not seen.has(key):
+							seen[key] = true
+							jobs.append([man, lk])
+	jobs.append([null, {"kind": "daybreak", "headgear": 11}])
+	return {"men": men, "jobs": jobs}
 
 func _kind_name() -> String:
 	if is_brute: return "brute"

@@ -5,8 +5,9 @@ extends SceneTree
 # clean picture, EYE=x,y,z and LOOK=x,y,z move the camera (a framing tried out
 # without an edit). Saves out/menu_<scene>.png and prints when the backdrop
 # came up, the frame time then, and how many men stand in it. LOAD=1 also
-# photographs the LOADING card shown while the backdrop is built
-# (out/menu_loading.png) and prints when it went and whether the menu was up.
+# photographs the LOADING card shown while the backdrop is built and the game
+# warmed up (out/menu_loading.png) and prints when it went, whether the menu
+# was up, and what the warm-up took (main.gd `_warm_up`; WARM=0 skips it).
 const OUT := "res://tools/probes/out/"
 var _t0 := 0
 var _m: Node
@@ -46,8 +47,9 @@ func _process(delta: float) -> bool:
 				if c is CanvasLayer and (c as CanvasLayer).layer == 1:
 					menu_up = (c as CanvasLayer).visible
 			print("MENUSHOT the card gone at %.1f s, the menu up: %s" % [t, str(menu_up)])
+			print("MENUSHOT warm-up: %s" % str(_m.get("_warm_report")))
 	var cam: Camera3D = _m.get("_menu_cam")
-	if cam != null and _up < 0.0:
+	if cam != null and card == null and _up < 0.0:     # (up once the LOADING card has gone)
 		_up = t
 		print("MENUSHOT %s up at %.1f s" % [str(_m.get("_menu_scene")), t])
 	if cam != null and OS.get_environment("EYE") != "":
@@ -70,5 +72,6 @@ func _process(delta: float) -> bool:
 	var name := str(_m.get("_menu_scene"))
 	get_root().get_texture().get_image().save_png(OUT + "menu_" + name + ".png")
 	print("MENUSHOT %s: %d in the bots group, frame %.1f ms, out/menu_%s.png" % [name, men, delta * 1000.0, name])
+	print("MENUSHOT the update check answered: %s" % str(load("res://scripts/updates.gd").get("_checked")))
 	quit()
 	return true

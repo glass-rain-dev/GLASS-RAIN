@@ -15,6 +15,8 @@ extends CanvasLayer
 #
 # `black`: over a black screen instead of the dimmed room (the story's opening,
 # so the pod is only seen once she has had her word), which lifts as it ends.
+# It fades in out of black too (2026-12-09, asked for): the box and the first
+# line come up over FADE_IN after FADE_HOLD, the typing and the keys held till then.
 #
 # The portraits are stills of the bosses themselves, rendered once out of the
 # game with nothing behind them (res://portraits/*.res); Daybreak's is his own
@@ -43,6 +45,8 @@ const SPEAKERS := {
 	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
 }
 const TYPE_RATE := 52.0             # letters a second
+const FADE_HOLD := 0.5              # over black: black this long first
+const FADE_IN := 1.4                # then the scene fades up out of it over this
 
 static var _placeholder: Texture2D
 
@@ -56,6 +60,7 @@ var _box_style: StyleBoxFlat
 var _name: Label
 var _text: Label
 var _portraits: Array = []          # [left, right]
+var _veil: ColorRect                # over black: the black the scene fades in out of, until it has
 var _hint: Label
 var _music: Node                    # its own music (music.gd track 18), playing through the pause
 var _under: Node                    # or, in a boss fight, the fight's music kept playing through it
@@ -149,9 +154,19 @@ func _ready() -> void:
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vb.add_child(_hint)
 	_next()
+	if black:
+		_veil = ColorRect.new()
+		Build.props(_veil, {color = Color(0.0, 0.0, 0.0, 1.0), anchor_right = 1.0, anchor_bottom = 1.0, mouse_filter = Control.MOUSE_FILTER_IGNORE})
+		root.add_child(_veil)
+		var tw := create_tween()
+		tw.tween_interval(FADE_HOLD)
+		tw.tween_property(_veil, "color:a", 0.0, FADE_IN).set_trans(Tween.TRANS_SINE)
+		tw.tween_callback(func() -> void:
+			_veil.queue_free()
+			_veil = null)
 
 func _process(delta: float) -> void:
-	if _i < 0 or _i >= lines.size() or _held():
+	if _i < 0 or _i >= lines.size() or _held() or _veil != null:
 		return
 	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
 		_typed += delta * TYPE_RATE
@@ -178,6 +193,8 @@ func _input(event: InputEvent) -> void:
 	if not go:
 		return
 	get_viewport().set_input_as_handled()
+	if _veil != null:
+		return                                   # (still coming up out of the black)
 	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
 		_text.visible_characters = -1            # the rest of the line, at once
 	else:

@@ -22,6 +22,8 @@ const NOTES := [
 		"C4: ammo cans no longer count toward a charge while you carry the most you can (the count waited full and paid out when you threw one).",
 		"Title screen: two more backdrops, picked at random (never the same twice running): a burnt room in the Homestead looking out into the snowbound wood, and Wynard knelt motionless on the Auditorium's stage with soldiers stood round him. The penthouse is still one of the three.",
 		"Title screen: a LOADING card shows over black while the backdrop is built, instead of the menu frozen over black.",
+		"Title screen: all music, every soldier model variant and every sound are now made behind the LOADING card (about 20 s at launch) instead of during play: no stall the first time a reserve, raised enemy or SubOperative appears in a new model, and no map or boss starting without music while its track is made.",
+		"Story: Magdelaine's opening briefing fades in from black.",
 	]],
 	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; SMG; KITS; C4 MODS", [
 		"SubOperatives move faster: run 12.6 m/s (was 10.2), drowned 9.4 (was 7.8); quicker to start, stop and turn.",

@@ -1,8 +1,9 @@
 extends SceneTree
 # The story's opening (headless): boots the opening pod as a fresh story run
 # would, then reports frame by frame whether Magdelaine's briefing is up, over
-# black, and the game held under it; then skips it (F) and reports the black
-# lifting and the game coming back.
+# black, and the game held under it, and the black it fades in out of (`veil`,
+# from 1 to gone by about 1.9 s, the typing held till then); then skips it and
+# reports the black lifting and the game coming back.
 var _t0 := 0
 var _frame := 0
 var _skipped := -1.0
@@ -30,12 +31,18 @@ func _process(_d: float) -> bool:
 	var c := _scene()
 	if _frame <= 3 or (_frame % 30 == 0 and t < 4.0):
 		var dim := -1.0
+		var veil := -1.0
+		if c != null and c.get("_veil") != null:
+			veil = (c.get("_veil") as ColorRect).color.a
+		var typed := -2
+		if c != null and c.get("_text") != null:
+			typed = (c.get("_text") as Label).visible_characters
 		if c != null:
 			for r in c.find_children("*", "ColorRect", true, false):
 				if (r as ColorRect).anchor_right == 1.0 and (r as ColorRect).anchor_bottom == 1.0:
 					dim = (r as ColorRect).color.a
 					break
-		print("BRIEF frame %d t %.2f: scene %s, black %.2f, paused %s" % [_frame, t, str(c != null), dim, str(paused)])
+		print("BRIEF frame %d t %.2f: scene %s, black %.2f, veil %.2f, typed %d, paused %s" % [_frame, t, str(c != null), dim, veil, typed, str(paused)])
 	if _skipped < 0.0 and t > 2.0 and c != null:
 		load("res://scripts/cutscene.gd").skip_all(self)
 		_skipped = t

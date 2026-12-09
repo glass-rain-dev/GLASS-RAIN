@@ -4659,6 +4659,8 @@ func _build_menu() -> void:
 	panel.visibility_changed.connect(func() -> void: db.visible = not panel.visible)   # the panel has its own CLOSE
 	layer.add_child(db)
 	_start_music()
+	if _warm_on():
+		load("res://scripts/music.gd").warm_all()   # (every track, on the workers, while the scene is built)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if not is_inside_tree():
@@ -4668,10 +4670,98 @@ func _build_menu() -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
+	if _warm_on():
+		await _warm_up()
+		if not is_inside_tree():
+			return
 	_menu_loading.queue_free()
 	_menu_loading = null
 	layer.visible = true
 	create_tween().tween_property(curtain, "color:a", 0.0, 1.8).set_trans(Tween.TRANS_SINE)
+
+# THE WARM-UP: what the game would otherwise make the first time it is needed,
+# made behind the title's LOADING card instead (2026-12-09, asked for: "allocate
+# what you can of the preloading/warming that would happen during game time to
+# the initial opening loading screen, its ok if this makes the initial menu load
+# take longer"). Every track (music.gd warm_all, started before the backdrop is
+# built: until then they were composed one at a time behind whatever played, and
+# a map or a boss whose track was not done yet started silent, a core busy
+# under the fight); every look the garrison can wear (bot.gd warm_jobs: a
+# reserve, a raised man or a SubOperative in a look not yet met cost about 40 ms
+# mid-fight); the drops' and the drop shell's meshes, the blasts' textures, the
+# soldiers' textures; and every sound (sfx.gd, on a worker since boot). Once a
+# session: back on the title after a run it is all there. Env WARM=0 skips it.
+static var _warmed_up := false
+var _warm_report := ""             # what it took, for the probes (menushot.gd LOAD=1)
+var _warm_men: Array = []          # the men warm_jobs made, out of the tree: freed when done, or as the game shuts mid-way
+var _warm_lods := -1                # the looks' LOD task while it runs
+
+func _exit_tree() -> void:
+	PhysicsServer3D.set_active(true)     # (the warm-up's, shut mid-way)
+	if _warm_lods >= 0:
+		# (no worker left inside GDScript as the game shuts, nor its looks half done)
+		WorkerThreadPool.wait_for_group_task_completion(_warm_lods)
+		load("res://scripts/soldier.gd").warm_done(-1)
+		_warm_lods = -1
+	for man: Node in _warm_men:
+		if is_instance_valid(man):
+			man.free()
+	_warm_men.clear()
+
+func _warm_on() -> bool:
+	return not _warmed_up and OS.get_environment("WARM") != "0"
+
+func _warm_up() -> void:
+	var t0 := Time.get_ticks_msec()
+	# no physics while the card is up: with the pool full, Jolt's jobs waited and
+	# the frames with them (and nothing moves in the scene unseen); back on at
+	# the end, or in _exit_tree if the game is shut first
+	PhysicsServer3D.set_active(false)
+	Fx.warm()
+	var L = load("res://scripts/loot.gd")
+	L.ammo()
+	L.medkit()
+	L.c4()
+	DropShell._mat("case")
+	DropShell._parts()
+	var B = load("res://scripts/bot.gd")
+	B._rig_textures()
+	var t1 := Time.get_ticks_msec()
+	var S = load("res://scripts/soldier.gd")
+	var w: Dictionary = B.warm_jobs()
+	_warm_men = w["men"]
+	var slice := Time.get_ticks_msec()
+	var done := 0
+	for j: Array in w["jobs"]:
+		S.warm_look(j[1], Callable(j[0], "_build_weapon") if j[0] != null else Callable())
+		done += 1
+		if Time.get_ticks_msec() - slice > 60:
+			await get_tree().process_frame      # (the window kept answering)
+			slice = Time.get_ticks_msec()
+			if not is_inside_tree():
+				break
+	for man: Node in _warm_men:
+		man.free()
+	_warm_men.clear()
+	if not is_inside_tree():
+		return
+	var t2 := Time.get_ticks_msec()
+	_warm_lods = S.warm_lods()     # (their LODs, most of a look's cost, on every core at once)
+	while not S.warm_done(_warm_lods):
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_warm_lods = -1
+	var t3 := Time.get_ticks_msec()
+	var M = load("res://scripts/music.gd")
+	while not (Sfx.warmed() and M.warmed()) and Time.get_ticks_msec() - t0 < 120000:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	PhysicsServer3D.set_active(true)
+	_warmed_up = true
+	_warm_report = "drops %d ms, %d looks %d ms and their LODs %d ms, then the sounds and music %d ms more" % [
+		t1 - t0, done, t2 - t1, t3 - t2, Time.get_ticks_msec() - t3]
 
 # ACT II: there is nothing to start yet (2026-11-17: the button is there, the
 # act is not). It says so for a moment.
