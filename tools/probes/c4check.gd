@@ -170,13 +170,13 @@ func _physics_process(_d: float) -> bool:
 			if _f == 40:
 				print("C4 two ammo cans on a count of 4: carried %d (should be 2), count %d (should be 0)" % [int(_p.get("_c4")), int(_p.get("_c4_fill"))])
 				_p.set("_c4", 3)
-				_p.set("_c4_fill", 5)
+				_p.set("_c4_fill", 0)
 				_cans(2)
 				_step = 13
 				_f = 0
 		13:
 			if _f == 40:
-				print("C4 two cans carrying 3 on a count of 5: carried %d (3), count %d (6: waiting)" % [int(_p.get("_c4")), int(_p.get("_c4_fill"))])
+				print("C4 two cans carrying 3 (the cap): carried %d (3), count %d (0: nothing counted at the cap)" % [int(_p.get("_c4")), int(_p.get("_c4_fill"))])
 				_act("c4", true)
 				_step = 14
 				_f = 0
@@ -184,7 +184,7 @@ func _physics_process(_d: float) -> bool:
 			if _f == 2:
 				_act("c4", false)
 			if _f == 40:
-				print("C4 thrown with the count waiting: carried %d (3), count %d (0), down %d" % [int(_p.get("_c4")), int(_p.get("_c4_fill")), _charges().size()])
+				print("C4 thrown from the cap: carried %d (2), count %d (0), down %d" % [int(_p.get("_c4")), int(_p.get("_c4_fill")), _charges().size()])
 				quit()
 				return true
 	return false

@@ -19,6 +19,7 @@ const NOTES := [
 		"Shoreline: the cliff tops behind the bluff and over the headlands are walled off (from the gallery a double jump reached them).",
 		"Fallback - TYPHOON: Fallback's typhoon variant, after the Behemoth. Two falls pour off the cliff either side of the cave mouth, the apron before it is flooded, a stream runs down the canyon, and two rockslides have come down its walls (new cover). Inside, water falls through the knot's crack and runs on toward the hall, the pit under the rock bridge and the grotto's floor stand in black water, and the daylight at the mouth is about half as bright.",
 		"Stronghold: the saplings on the wall walks and bastions are gone.",
+		"C4: ammo cans no longer count toward a charge while you carry the most you can (the count waited full and paid out when you threw one).",
 		"Title screen: two more backdrops, picked at random (never the same twice running): a burnt room in the Homestead looking out into the snowbound wood, and Wynard knelt motionless on the Auditorium's stage with soldiers stood round him. The penthouse is still one of the three.",
 	]],
 	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; SMG; KITS; C4 MODS", [

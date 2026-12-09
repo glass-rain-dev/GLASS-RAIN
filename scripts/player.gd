@@ -180,8 +180,7 @@ func _ready() -> void:
 	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
 	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
 	_c4 = clampi(Main._saved_c4, 0, C4.cap())
-	_c4_fill = clampi(Main._saved_c4_fill, 0, C4.PER_AMMO)
-	_c4_bank()                                   # (a count left waiting full, and room now: DEMOLITIONIST)
+	_c4_fill = clampi(Main._saved_c4_fill, 0, C4.PER_AMMO - 1)
 	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX[Main.tier("adrenaline")])   # ADRENALINE's stacks come with you (since 2026-11-14)
 	_adren_t = Main._saved_adren.y if _adren_n > 0 else 0.0
 	_build_player_hud()
@@ -383,25 +382,20 @@ func _update_kits() -> void:
 # ---- C4 (c4.gd) ----
 # An ammo can picked up (pickup.gd): every C4.PER_AMMO of them is a charge
 # (2026-12-07, asked for: "every 6 ammo boxes you pick up gives you 1 explosive
-# back"). Carrying all you can, the count waits full and the charge comes the
-# moment you throw one (_c4_bank), so no can is wasted.
+# back"). Carrying all you can, a can counts for nothing (2026-12-09, asked
+# for: no progress built up past the cap; until then the count waited full and
+# paid out the charge as you threw one).
 func ammo_found() -> void:
-	_c4_fill = mini(_c4_fill + 1, C4.PER_AMMO)
-	if _c4_fill >= C4.PER_AMMO and _c4 < C4.cap():
+	if _c4 >= C4.cap():
+		return
+	_c4_fill += 1
+	if _c4_fill >= C4.PER_AMMO:
 		_c4 += 1
 		_c4_fill = 0
 		Sfx.play_2d(self, "pickup", -3.0, 0.9)
 	Main._saved_c4 = _c4
 	Main._saved_c4_fill = _c4_fill
 	_update_c4()
-
-# A charge waiting on a full count, paid once there is room for it.
-func _c4_bank() -> void:
-	if _c4_fill >= C4.PER_AMMO and _c4 < C4.cap():
-		_c4 += 1
-		_c4_fill = 0
-		Main._saved_c4 = _c4
-		Main._saved_c4_fill = _c4_fill
 
 func _c4_down() -> Array:
 	return get_tree().get_nodes_in_group("c4").filter(func(c): return is_instance_valid(c) and not bool(c.get("_done")))
@@ -435,7 +429,6 @@ func _c4_update(delta: float) -> void:
 	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.cap() and _c4_anim < 0.0:
 		_c4 -= 1
 		Main._saved_c4 = _c4
-		_c4_bank()
 		_c4_anim = 0.0
 		_c4_thrown = false
 		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
