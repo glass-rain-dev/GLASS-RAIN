@@ -55,6 +55,7 @@ var _rk := Vector2(200.0, 20.0)    # the recoil spring: stiffness, damping
 var _feel: Dictionary = {}
 var _draw_sfx := Vector3(-7.0, 0.9, 1.0)   # the draw's sound: dB, pitch from, to
 var _melee_range := 3.0
+var _reserve_cap := 0           # the most the reserve holds (a gun's RESERVE_CAP; 0: no cap)
 var _melee_damage := 50.0
 var semi := false              # a round a pull: ADRENALINE gives it damage, not fire rate (Main.adren_dmg)
 var _melee_scrap_n := 0            # rounds a melee kill gives back (SCRAP HARVEST)
@@ -148,6 +149,7 @@ func _init() -> void:
 	_melee_range = get("MELEE_RANGE")
 	_melee_damage = get("MELEE_DAMAGE")
 	_melee_scrap_n = _tune("MELEE_SCRAP", 0)
+	_reserve_cap = _tune("RESERVE_CAP", 0)
 	_tracer_time = _tune("TRACER_LIFE", 0.04)
 	_impact_size = _tune("IMPACT_SIZE", 1.1)
 	_brass = BRASS_DEFAULT.merged(_tune("BRASS", {}), true)
@@ -224,9 +226,22 @@ func _update_ammo() -> void:
 func _scrap_refill() -> void:
 	pass
 
+# Ammo carried past the magazine, never past the gun's RESERVE_CAP (asked for
+# 2026-12-09: the SMG 750, the rifle 500, the LMG 1200, the launcher 80, the
+# shotgun 120; the anti-tank rifle keeps its own, 20).
 func add_reserve(n: int) -> void:
 	_reserve += n
+	if _reserve_cap > 0:
+		_reserve = mini(_reserve, _reserve_cap)
 	_update_ammo()
+
+func reserve_cap() -> int:
+	return _reserve_cap
+
+# How far a blow reaches: the gun's own, and RAVAGING STRIKES' more.
+const RAV_STRIKE := 0.8
+func melee_reach() -> float:
+	return _melee_range + (RAV_STRIKE if Main.tier("ravaging") >= 1 else 0.0)
 
 func set_active(a: bool) -> void:
 	var was := active
@@ -586,11 +601,12 @@ func melee_strike(aim := Vector3.INF) -> bool:
 	# at the man the charge went for (a little further: the charge carries the
 	# blow), then a fan round your sights; the first ray to find a living man is
 	# the one that lands, and with none, whatever is straight ahead
-	var rays: Array = [[fwd, _melee_range]]
+	var reach := melee_reach()
+	var rays: Array = [[fwd, reach]]
 	if aim.is_finite():
-		rays.append([(aim - origin).normalized(), _melee_range + 0.6])
+		rays.append([(aim - origin).normalized(), reach + 0.6])
 	for o in MELEE_FAN:
-		rays.append([(fwd + eye.x * o.x + eye.y * o.y).normalized(), _melee_range])
+		rays.append([(fwd + eye.x * o.x + eye.y * o.y).normalized(), reach])
 	var hit := {}
 	var ahead := {}
 	for i in rays.size():
@@ -614,7 +630,11 @@ func melee_strike(aim := Vector3.INF) -> bool:
 	var is_char: bool = col != null and (col.is_in_group("bots") or col.is_in_group("bot_part"))
 	if col != null and col.has_method("take_damage"):
 		var mdmg := _melee_damage * (2.5 if Main.tier("scrap") >= 3 and _mag == 0 else 1.0)   # SCRAP HARVEST III: swung empty
+		if Main.tier("ravaging") >= 2:
+			mdmg *= 2.0                                     # RAVAGING STRIKES II
+		Main._src = "melee"
 		col.take_damage(mdmg, hit.position)
+		Main._src = ""
 		if col.has_method("melee_struck"):
 			col.melee_struck()   # lets the Bad Man distinguish a parry from gunfire
 		if is_char and bool(col.get("_dead")):

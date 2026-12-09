@@ -464,7 +464,7 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		return
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT
+		amount *= HEADSHOT * Main.head_mult()
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, PHASE_HP, true, head)      # EXECUTIONER, on each bar

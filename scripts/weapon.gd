@@ -28,6 +28,7 @@ const FIRST_SHOT := 0.5        # the first round after a pause goes into half th
 const MAG_SIZE := 30           # in the magazine; one more rides in the chamber
 const PICKUP_AMMO := 15            # half a magazine: full-auto
 const RESERVE_START := 120
+const RESERVE_CAP := 500         # the most carried past the magazine (2026-12-09)
 const RELOAD_TACTICAL := 1.6   # round chambered: swap the magazine, keep the +1
 const RELOAD_EMPTY := 1.95     # bolt locked back: swap it, then slap the bolt catch
 const AUTO_RELOAD := 0.3       # run dry with the trigger held and it reloads itself after this
@@ -647,7 +648,9 @@ func _fire() -> void:
 			var is_char: bool = col != null and (col.is_in_group("bots") or col.is_in_group("bot_part"))
 			if col != null and col.has_method("take_damage"):
 				var dmg := DAMAGE * _dmg_mult() * (pow(1.2, float(bodies)) if tungsten else pow(0.88, float(pass_i)))
+				Main._src = "rifle"
 				col.take_damage(dmg, hit.position)
+				Main._src = ""
 			if is_char:
 				bodies += 1
 				Sfx.play_3d(self, hit.position, "hit", 0.0, randf_range(0.95, 1.06))

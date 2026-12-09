@@ -1062,7 +1062,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		return
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT   # in the face, as the soldiers take one
+		amount *= HEADSHOT * Main.head_mult()   # in the face, as the soldiers take one
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER: finish him faster

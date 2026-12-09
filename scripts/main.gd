@@ -260,10 +260,11 @@ static func mag_cap(base: int) -> int:
 
 static func speed_mult() -> float:
 	var t := tier("strider")
-	# STRIDER is move speed and nothing else since 2026-11-29: +10%, +20%, +35%
-	# (it was +14%, then +25% with a further 20% on the sprint, then III's dodge:
-	# soldiers' fire 50% wider and blasts -70% at a sprint)
-	return [1.0, 1.1, 1.2, 1.35][t]
+	# STRIDER is move speed and nothing else since 2026-11-29: +13%, +23%, +38%
+	# since 2026-12-09 (+10%, +20%, +35% before; it was +14%, then +25% with a
+	# further 20% on the sprint, then III's dodge: soldiers' fire 50% wider and
+	# blasts -70% at a sprint)
+	return [1.0, 1.13, 1.23, 1.38][t]
 
 # EXECUTIONER on a wounded target: what a blow does to it. Twice the damage
 # under 40% health (bosses 25%); II moves the line to 55% (35%); III makes it
@@ -290,6 +291,22 @@ static func execute(amount: float, hp: float, hp_max: float, boss: bool, head: b
 const AT_MARK := 1.25
 const AT_MARK_TIME := 30.0
 static var _at_round: Object = null
+# What of yours is striking while its blow lands (2026-12-09, for ONE DAY ARMY and
+# SKULLCRACKER): a gun's key ("rifle", "shotgun", ...), "launcher", "c4" or
+# "melee"; empty for anything else (the shelling, a brute's shell, a burn). Each
+# of your weapons sets it round its take_damage call and clears it after; a
+# soldier keeps the last one that hurt him and reports it with his death
+# (player.gd on_kill). `_chaining` is SKULLCRACKER III's second headshot going
+# in, so it does not chain again.
+static var _src := ""
+static var _chaining := false
+# Where you have walked on this map (_trail_tick: a point each TRAIL_STEP you go
+# on foot, the last TRAIL_MAX): THE MINELAYER lays its mines on it (bot.gd _ml_pick).
+static var _trail: Array = []
+const TRAIL_STEP := 3.0
+const TRAIL_MAX := 60
+const MINE_CAP := 28              # minelayers' mines down on a map at once (mine.gd)
+var _trail_t := 0.0
 static var _marks := {}              # who -> seconds left on the mark
 
 static func mark_mult(who: Object) -> float:
@@ -404,7 +421,26 @@ static func shot_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParamet
 	return {}
 
 static func player_max_hp() -> float:
-	return PLAYER_MAX_HP
+	return PLAYER_MAX_HP + (MEDIC_HP if tier("medic") >= 2 else 0.0)   # MEDICAL EXPERT II
+
+# ---- ARSENAL OF CAPTIVITY's perks (2026-12-09) ----
+# MEDICAL EXPERT: the pouch holds KITS_MEDIC (5 without it); II +MEDIC_HP to
+# your health; III twice the medkit drops while the pouch is empty (bot.gd).
+const KITS := 5
+const KITS_MEDIC := 7
+const MEDIC_HP := 40.0
+static func kit_cap() -> int:
+	return KITS_MEDIC if tier("medic") >= 1 else KITS
+
+# ONE DAY ARMY: a third gun besides the pistol (II and III are player.gd's).
+static func gun_slots() -> int:
+	return GUN_SLOTS + (1 if tier("onedayarmy") >= 1 else 0)
+
+# SKULLCRACKER II: every headshot multiplier (the garrison's, the Mangler's,
+# the bosses') goes up by this (1.5 to about 2).
+const SKULL_MULT := 1.35
+static func head_mult() -> float:
+	return SKULL_MULT if tier("skullcracker") >= 2 else 1.0
 
 # ---- the run's limits (the story's; the probes' free play leaves them open) ----
 static func boss_every() -> int:
@@ -462,6 +498,7 @@ const PRICE_UPGRADE := {
 	"fuse": 650, "berserker": 800,
 	"executioner": 700, "adrenaline": 550,
 	"skyfall": 650, "lastresort": 550,
+	"ravaging": 700, "skullcracker": 700, "medic": 600, "onedayarmy": 800, "panicroom": 750,
 }
 # weapon-specific upgrades: appear in the shop ONLY once you own the weapon,
 # and reshape that weapon's role rather than just buffing a number. Stored in
@@ -498,7 +535,7 @@ const PERK_NAMES := {
 	"firerate": "RAPID ACTION\n+20% FIRE RATE",
 	"reload": "DEFT HANDS\n-30% RELOAD TIME",
 	"triplejump": "SKYHOOK\nTRIPLE JUMP",
-	"strider": "STRIDER\n+10% MOVE SPEED",
+	"strider": "STRIDER\n+13% MOVE SPEED",
 	"aegis": "AEGIS\n11% CHANCE TO IGNORE DAMAGE",
 	"scrap": "SCRAP HARVEST\nMELEE KILLS YIELD AMMO",
 	"extmags": "EXTENDED MAGS\n+25% MAG SIZE (AT LEAST +1)",
@@ -507,7 +544,12 @@ const PERK_NAMES := {
 	"executioner": "EXECUTIONER\n2X DMG: FOES UNDER 40% HP, BOSSES UNDER 25%",
 	"adrenaline": "ADRENALINE\nEACH HIT TAKEN: +5.6% FIRE RATE & RELOAD, -2.1% DMG TAKEN · 30s, TO 5\nSEMI-AUTO GUNS: +3.9% DMG, NOT FIRE RATE",
 	"skyfall": "DEATH FROM ABOVE\n+25% DMG WHILE AIRBORNE",
-	"lastresort": "LAST RESORT\nA KILL: +1 HP, UP TO 30 HP",
+	"lastresort": "LAST RESORT\nA KILL: +1 HP, UP TO 50 HP",
+	"ravaging": "RAVAGING STRIKES\nMELEE: LONGER REACH AND CHARGE · 40% FASTER SWING",
+	"skullcracker": "SKULLCRACKER\nA HEADSHOT STUNS FOR 1.5 S",
+	"medic": "MEDICAL EXPERT\nCARRY 7 MEDKITS",
+	"onedayarmy": "ONE DAY ARMY\nCARRY A THIRD GUN",
+	"panicroom": "PANIC ROOM\n60+ DMG IN 2 S: INVULNERABLE FOR 3 S · 45 S RECHARGE",
 }
 # Each perk's II and III: a tier joins the pod's pool once you hold the one
 # under it, and takes no slot of its own. A tier keeps everything below it; a
@@ -519,13 +561,18 @@ const PERK_TIERS := {
 	"scrap": ["SCRAP HARVEST II\nMELEE KILLS REFILL YOUR MAG", "SCRAP HARVEST III\nMELEE ON AN EMPTY MAG: +150% DMG"],
 	"triplejump": ["SKYHOOK II\nJUMPS 30% HIGHER · MORE AIR CONTROL", "SKYHOOK III\nA KILL IN THE AIR GIVES A JUMP BACK"],
 	"skyfall": ["DEATH FROM ABOVE II\n+40% DMG AIRBORNE · FALL 30% SLOWER", "DEATH FROM ABOVE III\n+10% DMG FOR EVERY SECOND IN THE AIR"],
-	"strider": ["STRIDER II\n+20% MOVE SPEED", "STRIDER III\n+35% MOVE SPEED"],
+	"strider": ["STRIDER II\n+23% MOVE SPEED", "STRIDER III\n+38% MOVE SPEED"],
 	"aegis": ["AEGIS II\n16% CHANCE TO IGNORE DAMAGE", "AEGIS III\n20% CHANCE TO IGNORE DAMAGE"],
 	"berserker": ["DEATH WISH II\nUP TO +90% DMG","DEATH WISH III\nTRIPLED WHILE YOU CARRY NO MEDKITS"],
 	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.8% DMG TAKEN A STACK · 45s, TO 8\nSEMI-AUTO GUNS: +5.9% DMG, NOT FIRE RATE", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -4% DMG TAKEN A STACK · 90s, TO 10\nSEMI-AUTO GUNS: +7% DMG, NOT FIRE RATE"],
 	"executioner": ["EXECUTIONER II\nFOES UNDER 55% HP, BOSSES UNDER 35%", "EXECUTIONER III\n3X DMG · A WOUNDED HEADSHOT KILLS"],
 	"fuse": ["DEAD MAN'S FUSE II\nSIGNALLERS TOO · 20% BIGGER BLASTS", "DEAD MAN'S FUSE III\nA MANGLER'S DEATH LEVELS EVERYTHING ROUND IT"],
-	"lastresort": ["LAST RESORT II\nUP TO 45 HP", "LAST RESORT III\nA KILL: +2 HP, UP TO 50 HP"],
+	"lastresort": ["LAST RESORT II\nUP TO 80 HP", "LAST RESORT III\nA KILL: +2 HP, UP TO 100 HP"],
+	"ravaging": ["RAVAGING STRIKES II\nMELEE: DOUBLE DAMAGE", "RAVAGING STRIKES III\nA MELEE KILL: 40% LESS DAMAGE TAKEN FOR 5 S"],
+	"skullcracker": ["SKULLCRACKER II\nHEADSHOTS DO 35% MORE", "SKULLCRACKER III\nA HEADSHOT ALSO HEADSHOTS THE NEAREST FOE"],
+	"medic": ["MEDICAL EXPERT II\n+40 MAX HEALTH", "MEDICAL EXPERT III\nWITH NO MEDKITS: TWICE THE MEDKIT DROPS"],
+	"onedayarmy": ["ONE DAY ARMY II\nA KILL WITH ANOTHER GUN: +25% DMG FOR 10 S, TO +50%", "ONE DAY ARMY III\nTO +100% · 12 S"],
+	"panicroom": ["PANIC ROOM II\nONCE A MAP, A KILLING BLOW LEAVES 1 HP AND RAISES THE SHIELD", "PANIC ROOM III\nSHIELD 4.5 S · 35 S RECHARGE"],
 }
 
 # A held perk's name and line at the tier it is at ("RAPID ACTION II", ...).
@@ -624,6 +671,7 @@ func _ready() -> void:
 	_storm_sight = 9999.0
 	flights.clear()
 	spirals.clear()
+	_trail.clear()
 	if OS.get_environment("TYPHOON") != "":
 		_typhoon = OS.get_environment("TYPHOON") == "1"   # (the probes: a map as its typhoon, or not)
 	if not _level in TYPHOON_MAPS:
@@ -4149,6 +4197,8 @@ func spawn_add(pos: Vector3, kind: String, drowned := false) -> void:
 			_spawn_bot(pos, true, false, false, false, false, false, false, false, drowned)
 		"subop":
 			_spawn_bot(pos, false, false, false, false, false, false, false, false, drowned, false, false, true)
+		"minelayer":
+			_spawn_bot(pos, false, false, false, false, false, false, false, false, false, false, false, false, true)
 		_:
 			_spawn_bot(pos, false, false, false, false, false, false, false, false, drowned, false, drowned or _elite_roll())   # (THE RAIN's riflemen are always the first rank, asked for 2026-11-16)
 	_bots_alive += 1
@@ -4423,6 +4473,7 @@ func _level_complete() -> void:
 		return
 	_cleared = true
 	_update_run_labels()
+	get_tree().call_group("mine", "disarm")    # (the minelayers' mines go dark: mine.gd)
 	# bank the player's hp/ammo, then call the pod down
 	get_tree().call_group("player", "save_run_state")
 	if _story and _stage + 1 >= STORY_WAVES:
@@ -5769,6 +5820,13 @@ func _dbg_story() -> bool:
 # Switched to STORY with more than it allows: the guns and perks past the
 # limits (the last ones in the lists) are put down.
 func _dbg_trim() -> void:
+	_dbg_trim_guns()
+
+# ONE DAY ARMY chosen: a third gun.
+func _dbg_gun_slots() -> int:
+	return GUN_SLOTS + (1 if _dbg_ui.has("perks") and _dbg_ui["perks"].has("onedayarmy") and _dbg_seg_get(_dbg_ui["perks"]["onedayarmy"]) > 0 else 0)
+
+func _dbg_trim_guns() -> void:
 	if not _dbg_story():
 		return
 	var n := 0
@@ -5776,7 +5834,7 @@ func _dbg_trim() -> void:
 		var cb: CheckBox = _dbg_ui["guns"][w]
 		if cb.button_pressed:
 			n += 1
-			if n > GUN_SLOTS:
+			if n > _dbg_gun_slots():
 				cb.button_pressed = false
 	n = 0
 	for k in _dbg_ui["perks"]:
@@ -5797,7 +5855,7 @@ func _dbg_limits() -> void:
 	for k in _dbg_ui["perks"]:
 		if _dbg_seg_get(_dbg_ui["perks"][k]) > 0:
 			perks += 1
-	var guns_full := story and guns >= GUN_SLOTS
+	var guns_full := story and guns >= _dbg_gun_slots()
 	var perks_full := story and perks >= PERK_SLOTS
 	for w in _dbg_ui["guns"]:
 		var cb: CheckBox = _dbg_ui["guns"][w]
@@ -5817,7 +5875,7 @@ func _dbg_limits() -> void:
 		var t := _dbg_seg_get(box)
 		(_dbg_ui["desc"][k] as Label).text = _dbg_tier_line(k, t) if t > 0 else ""
 	var gc: Label = _dbg_ui["gun_count"]
-	gc.text = ("GUNS %d / %d  + PISTOL" % [guns, GUN_SLOTS]) if story else ("GUNS %d  + PISTOL" % guns)
+	gc.text = ("GUNS %d / %d  + PISTOL" % [guns, _dbg_gun_slots()]) if story else ("GUNS %d  + PISTOL" % guns)
 	gc.add_theme_color_override("font_color", DBG_FULL if guns_full else DBG_DIM)
 	var pc: Label = _dbg_ui["perk_count"]
 	pc.text = ("PERKS %d / %d" % [perks, PERK_SLOTS]) if story else ("PERKS %d" % perks)
@@ -5926,8 +5984,8 @@ func _build_shop_level() -> void:
 	_pod_node.main = self
 	add_child(_pod_node)
 	_pod_node.build()
-	# Roguelike stock: four offers, and you take exactly ONE. There is no currency
-	# — the price of a pick is the three you walk away from. The very first shop
+	# Roguelike stock: five offers (four until 2026-12-09), and you take exactly
+	# ONE. There is no currency — the price of a pick is the four you walk away from. The very first shop
 	# always contains exactly one weapon so a run never starts unarmed; every shop
 	# after that is a straight random roll.
 	_pedestals = []
@@ -5963,10 +6021,10 @@ func _build_shop_level() -> void:
 		others.append_array(weapons)            # afterwards a weapon is just another roll
 		others.shuffle()
 	for o in others:
-		if offers.size() >= 4:
+		if offers.size() >= SHOP_OFFERS:
 			break
 		offers.append(o)
-	for i in mini(4, offers.size()):
+	for i in mini(SHOP_OFFERS, offers.size()):
 		var offer: Array = offers[i]
 		match str(offer[0]):
 			"weapon":
@@ -5982,10 +6040,10 @@ func _build_shop_level() -> void:
 			"ptier":
 				var nt := tier(offer[1]) + 1
 				_pod_rack(i, "upgrade", "%s_%d" % [offer[1], nt], str(PERK_TIERS[offer[1]][nt - 2]))
-	# and always, a fifth rack beside the four: one to three medkits (a roll), to
-	# take in place of any of them
+	# and always, a rack beside the five: one to three medkits (a roll), to take
+	# in place of any of them
 	var kits := randi_range(1, 3)
-	_pod_rack(4, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
+	_pod_rack(SHOP_OFFERS, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
 	_spawn_player(Vector3(0.0, DropPod.DECK + 0.05, 1.4))   # where you stood in the pod as it sealed
 	_pod_node.orbit()
 	_build_shop_hud()
@@ -6146,6 +6204,10 @@ func _flash_prompt(msg: String) -> void:
 
 const HATCH_HOLD := 1.5         # seconds E is held at the hatch to drop without having chosen
 var _hatch_hold := -1.0         # how long it has been (-1: not pressed there)
+const SHOP_OFFERS := 5           # the pod's picks (four until 2026-12-09); the medkits hang on the rack after them
+const TAKE_HOLD := 0.25          # seconds E is held at a rack to take its pick (2026-12-09)
+var _take_hold := -1.0           # ...how long it has been (-1: not held)
+var _take_ped: Dictionary = {}   # ...at which rack
 
 # Per-frame shop logic: nearest-pedestal prompt + interact-to-buy.
 func _shop_process(delta: float) -> void:
@@ -6164,7 +6226,7 @@ func _shop_process(delta: float) -> void:
 			_shop_prompt.text = ""
 			return
 		var lp: Vector3 = _pod_node.to_local(player.global_position)
-		if lp.z < -DropPod.A + 1.7 and absf(lp.x) < 1.8:
+		if lp.z < -DropPod.A + 1.4 and absf(lp.x) < 1.8:   # (1.4 deep: the racks either side of the door stand 1.9 in)
 			if _shop_picked:
 				_shop_prompt.text = "E — DROP INTO THE NEXT ZONE"
 				if Input.is_action_just_pressed("interact"):
@@ -6194,6 +6256,8 @@ func _shop_process(delta: float) -> void:
 			nearest = ped
 	if nearest.is_empty():
 		_shop_prompt.text = ""
+		_take_ped = {}
+		_take_hold = -1.0
 		return
 	var kind: String = nearest["kind"]
 	var key: String = nearest["key"]
@@ -6202,18 +6266,28 @@ func _shop_process(delta: float) -> void:
 		_shop_prompt.text = "%s — OWNED" % disp
 	elif kind == "upgrade" and _upgrades.get(key, false):
 		_shop_prompt.text = "%s — OWNED" % disp
-	elif kind == "medkit" and _player_kits() >= 5:
-		_shop_prompt.text = "MEDKIT POUCH FULL (5)"
-	elif kind == "medkit" and _player_kits() + int(key) > 5:
-		_shop_prompt.text = "E — TAKE %s  ·  THE POUCH HAS ROOM FOR %d" % [disp, 5 - _player_kits()]
-	elif kind == "weapon" and _story and guns_carried() >= GUN_SLOTS:
-		_shop_prompt.text = "E — TAKE %s  ·  CHOOSE A GUN TO LEAVE" % disp
+	elif kind == "medkit" and _player_kits() >= kit_cap():
+		_shop_prompt.text = "MEDKIT POUCH FULL (%d)" % kit_cap()
+	elif kind == "medkit" and _player_kits() + int(key) > kit_cap():
+		_shop_prompt.text = "HOLD E — TAKE %s  ·  THE POUCH HAS ROOM FOR %d" % [disp, kit_cap() - _player_kits()]
+	elif kind == "weapon" and _story and guns_carried() >= gun_slots():
+		_shop_prompt.text = "HOLD E — TAKE %s  ·  CHOOSE A GUN TO LEAVE" % disp
 	elif kind == "upgrade" and PRICE_UPGRADE.has(key) and _story and perks_held() >= PERK_SLOTS:
-		_shop_prompt.text = "E — TAKE %s  ·  CHOOSE A PERK TO DROP" % disp
+		_shop_prompt.text = "HOLD E — TAKE %s  ·  CHOOSE A PERK TO DROP" % disp
 	else:
-		_shop_prompt.text = "E — TAKE %s" % disp
-	if Input.is_action_just_pressed("interact"):
-		_try_buy(nearest)
+		_shop_prompt.text = "HOLD E — TAKE %s" % disp
+	# taken with E held TAKE_HOLD (asked for 2026-12-09: a quarter second, so a
+	# pick is never taken by a stray tap), the hold starting over on another rack
+	if Input.is_action_just_pressed("interact") or nearest != _take_ped:
+		_take_ped = nearest
+		_take_hold = 0.0 if Input.is_action_pressed("interact") else -1.0
+	elif not Input.is_action_pressed("interact"):
+		_take_hold = -1.0
+	elif _take_hold >= 0.0:
+		_take_hold += delta
+		if _take_hold >= TAKE_HOLD:
+			_take_hold = -1.0
+			_try_buy(nearest)
 
 func _player_kits() -> int:
 	var player := get_tree().get_first_node_in_group("player")
@@ -6237,7 +6311,7 @@ func _leave_gun(k: String) -> void:
 			_upgrades.erase(tier[k]["key"])
 
 # Take the one thing you picked. Nothing is charged — the shop is a choice, not a
-# transaction — but the choice is final: the other three plinths go dark.
+# transaction — but the choice is final: the other racks go dark.
 func _try_buy(ped: Dictionary) -> void:
 	if _shop_picked:
 		_flash_prompt("YOU HAVE ALREADY CHOSEN")
@@ -6247,7 +6321,7 @@ func _try_buy(ped: Dictionary) -> void:
 	if kind == "weapon":
 		if _owned.get(key, false):
 			return
-		if _story and guns_carried() >= GUN_SLOTS:
+		if _story and guns_carried() >= gun_slots():
 			_open_swap(ped)            # slings full: choose the gun it replaces
 			return
 		_take_gun(key, "")
@@ -6259,7 +6333,7 @@ func _try_buy(ped: Dictionary) -> void:
 			return
 		_take_perk(key, "")
 	elif kind == "medkit":
-		if _player_kits() >= 5:
+		if _player_kits() >= kit_cap():
 			_flash_prompt("MEDKIT POUCH FULL")
 			return
 		for _i in int(key):
@@ -6311,13 +6385,18 @@ func _open_swap(ped: Dictionary) -> void:
 		for k in PRICE_UPGRADE:
 			if _upgrades.get(k, false):
 				var pk := perk_label(k)
+				if k == "onedayarmy" and guns_carried() > GUN_SLOTS:
+					# (it carries the third gun: it can't go while you do)
+					slots.append({"key": k, "name": pk.get_slice("\n", 0), "text": "CARRYING A THIRD GUN", "locked": true,
+						"verdict": "ONE DAY ARMY CARRIES YOUR THIRD GUN: IT CAN'T GO"})
+					continue
 				slots.append({"key": k, "name": pk.get_slice("\n", 0), "text": pk.substr(pk.find("\n") + 1).replace("\n", "  ·  "), "warn": "DROPPED",
 					"verdict": "%s GOES%s  ·  THE POD MAY OFFER IT AGAIN" % [str(PERK_NAMES[k]).get_slice("\n", 0), ", WITH ITS TIERS" if tier(k) >= 2 else ""]})
 		var pn := str(PERK_NAMES[key])
 		incoming = {"name": pn.get_slice("\n", 0), "text": pn.substr(pn.find("\n") + 1).replace("\n", "  ·  ")}
 	var menu := SwapMenu.new()
 	if gun:
-		menu.setup("GUNS FULL", "TWO GUNS AND THE PISTOL  ·  DRAG THE %s ONTO THE GUN IT REPLACES" % WEAPON_NAMES[key], incoming, slots, 2, Vector2(320.0, 110.0))
+		menu.setup("GUNS FULL", "%s GUNS AND THE PISTOL  ·  DRAG THE %s ONTO THE GUN IT REPLACES" % ["THREE" if gun_slots() > GUN_SLOTS else "TWO", WEAPON_NAMES[key]], incoming, slots, 2, Vector2(320.0, 110.0))
 	else:
 		menu.setup("PERKS FULL", "SIX PERKS HELD  ·  DRAG THE NEW ONE ONTO THE PERK IT REPLACES", incoming, slots, 3, Vector2(290.0, 104.0))
 	menu.chosen.connect(_swap_chosen.bind(ped))
@@ -14703,6 +14782,7 @@ func _process(delta: float) -> void:
 		_subop_bars_tick()                 # the SubOperatives' bars
 	_boss_watch(delta)
 	_stray_watch(delta)
+	_trail_tick(delta)
 	if _level != -1 and not _ending:
 		_run_time += minf(delta, 0.1)      # capped: a frame held up by a build is not play
 	_void_cd = maxf(0.0, _void_cd - delta)
@@ -14908,7 +14988,7 @@ func _on_floor(map: RID, p: Vector3) -> bool:
 	var q := NavigationServer3D.map_get_closest_point(map, p)
 	return Vector2(q.x - p.x, q.z - p.z).length() < 0.5 and absf(q.y - p.y) < 1.5
 
-func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signaller := false, artillery := false, drowned := false, infested := false, elite := false, subop := false) -> void:
+func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signaller := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false) -> void:
 	pos = _free_spawn(pos)
 	var bot := CharacterBody3D.new()
 	bot.set_script(load("res://scripts/bot.gd"))
@@ -14924,8 +15004,10 @@ func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gar
 		bot.set("is_subop", true)
 	if runner:
 		bot.set("is_runner", true)
-	if gargoyle:
+	if gargoyle or minelayer:
 		bot.set("is_gargoyle", true)
+	if minelayer:
+		bot.set("is_minelayer", true)
 	if warden:
 		bot.set("is_warden", true)
 	if sniper:
@@ -15247,6 +15329,7 @@ func _muster() -> void:
 		made += n
 	_bots_alive = made + _reserve.size() + _capped.size()
 	_bots_alive += _spawn_manglers()      # THE MANGLER, from the seventh wave
+	_bots_alive += _spawn_minelayers()    # THE MINELAYER, from the fifth
 	_bots_alive += _spawn_subops()        # the SubOperatives, from wave SUBOP_FROM
 	_first_n = _on_field()
 	_muster_plan = {"wave": wave, "theme": theme[0], "mood": mood, "swing": swing, "spread": spread,
@@ -15676,6 +15759,72 @@ func _spawn_manglers() -> int:
 		m.rotation.y = atan2(to.x, to.z)
 		add_child(m)
 	return made
+
+# ---- THE MINELAYERS ----
+# (2026-12-09, asked for: drones that lay mines across your pathways, from about
+# wave 5.) Rolled each wave as the Manglers are, on top of the muster's bill:
+# each roll opens at its wave with a chance that climbs to its ceiling. They are
+# set down where the drones are (the air spots, else over the floor), MINELAYER_FAR
+# from where the fight is joined. Boss waves have none from the muster (the
+# Behemoth launches its own: behemoth.gd). Env MINELAYERS=n forces n.
+const MINELAYER_ROLLS := [   # [the wave it opens, its chance there, gained each wave, its ceiling]
+	[5, 0.35, 0.06, 0.9],
+	[9, 0.2, 0.05, 0.7],
+	[14, 0.15, 0.04, 0.55],
+	[19, 0.1, 0.03, 0.4],
+]
+const MINELAYER_FAR := Vector2(35.0, 80.0)
+
+static func minelayers_for(wave: int) -> int:
+	var n := 0
+	for r: Array in MINELAYER_ROLLS:
+		if wave >= int(r[0]) and randf() < minf(float(r[1]) + float(r[2]) * float(wave - int(r[0])), float(r[3])):
+			n += 1
+	return n
+
+func _spawn_minelayers() -> int:
+	var n := minelayers_for(_stage + 1)
+	if OS.get_environment("MINELAYERS") != "":
+		n = int(OS.get_environment("MINELAYERS"))
+	if n <= 0:
+		return 0
+	var start := _start_at
+	if POD_ARRIVE.has(_level):
+		start = POD_ARRIVE[_level][0]
+	var pl := get_tree().get_first_node_in_group("player")
+	if pl is Node3D and not _pod_arriving:
+		start = (pl as Node3D).global_position
+	var spots: Array = (_pools.get("gargoyle", []) as Array).duplicate()
+	if spots.is_empty():
+		for p: Vector3 in _pools.get("field", []):
+			spots.append(p + Vector3.UP * 6.0)
+	if spots.is_empty():
+		return 0
+	var far: Array = spots.filter(func(p: Vector3) -> bool:
+		var d := p.distance_to(start)
+		return d >= MINELAYER_FAR.x and d <= MINELAYER_FAR.y)
+	if far.is_empty():
+		far = spots
+	far.shuffle()
+	for i in n:
+		_spawn_bot((far[i % far.size()] as Vector3) + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0)),
+			false, false, false, false, false, false, false, false, false, false, false, false, true)
+	return n
+
+# Your trail (THE MINELAYER's): a point each TRAIL_STEP you go on the ground.
+func _trail_tick(delta: float) -> void:
+	_trail_t -= delta
+	if _trail_t > 0.0 or not (_level in FIGHT_MAPS):
+		return
+	_trail_t = 0.25
+	var pl := get_tree().get_first_node_in_group("player") as CharacterBody3D
+	if pl == null or not pl.is_on_floor():
+		return
+	var at := pl.global_position
+	if _trail.is_empty() or (_trail.back() as Vector3).distance_to(at) >= TRAIL_STEP:
+		_trail.append(at)
+		if _trail.size() > TRAIL_MAX:
+			_trail.pop_front()
 
 # ---- THE SUBOPERATIVES' BARS ----
 # Each one a boss's bar (asked for 2026-11-29: "actual top of screen
@@ -24084,7 +24233,7 @@ func _update_run_labels() -> void:
 	if _shop_notes != null:
 		var notes := PackedStringArray()
 		if _story:
-			notes.append("GUNS %d / %d" % [guns_carried(), GUN_SLOTS])
+			notes.append("GUNS %d / %d" % [guns_carried(), gun_slots()])
 			notes.append("PERKS %d / %d" % [perks_held(), PERK_SLOTS])
 		var next := _stage if _intro_shop else _stage + 1
 		if _dbg_boss == "auto" and (next + 1) % boss_every() == 0:

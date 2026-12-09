@@ -16,7 +16,8 @@ extends RefCounted
 const Soldier = preload("res://scripts/soldier.gd")
 const Build = preload("res://scripts/build.gd")
 const LAYER := 1 << 14            # nothing looks for it; it collides with the world (layer 1) only
-const MAX_TIME := 4.0             # frozen by then however he lies
+const MAX_TIME := 4.0             # frozen by then however he lies, if he lies on something (_lying)
+const MAX_AIR := 15.0             # ...and by then even with nothing under him (off the map)
 const STILL := 0.4                # this long barely moving and he is frozen
 const MAX_SLIDE := 4.0            # m/s across the ground, at most
 const MAX_SPIN := 12.0            # rad/s, at most
@@ -257,9 +258,24 @@ func step(delta: float) -> Transform3D:
 	var strayed := Vector2(off.x, off.z).length() > maxf(3.0, _throw * 0.8) and off.y > -1.0
 	_pelvis_at = _bodies[0].global_position
 	_chest = b[1]
-	if _t > MAX_TIME or (_t > 0.6 and _still_t > STILL) or _skate_t > 0.5 or strayed:
+	# never frozen in the air (asked for 2026-12-09: a body a blast threw more than
+	# 3 m counted as strayed while still flying, and froze where it was): the time
+	# limit and the stray only while something is under him; still, he is
+	# lying on something whatever it is
+	var lie := (_t > MAX_TIME or (strayed and landed)) and _lying()
+	if (_t > 0.6 and _still_t > STILL) or _skate_t > 0.5 or _t > MAX_AIR or lie:
 		_freeze()
 	return b[1]
+
+# Something solid close under his pelvis or his chest.
+func _lying() -> bool:
+	var space := _bot.get_world_3d().direct_space_state
+	for i in [0, 1]:
+		var p := _bodies[i].global_position
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.1, p + Vector3.DOWN * (0.6 * _scale), 1)
+		if not space.intersect_ray(q).is_empty():
+			return true
+	return false
 
 # Are all his pieces still there?
 func intact() -> bool:

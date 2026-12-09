@@ -6,6 +6,7 @@ extends SceneTree
 # charge carried you and how fast, when the blow landed, what it did to him
 # (hp, dead, how far he was knocked), and whether the world slowed
 # (Engine.time_scale: it must not, the hit-stop was taken out 2026-12-08). OFF=deg turns you that far off him first, to test the cone and sweep.
+# UPG=key,key run perks held (ravaging,ravaging_2: RAVAGING STRIKES I and II).
 var _t0 := 0
 var _m: Node
 var _p: CharacterBody3D
@@ -31,6 +32,9 @@ func _init() -> void:
 	ms.set("_stage", 3)
 	ms.set("_dbg_boss", "none")
 	ms.set("_debug_run", true)
+	var up: Dictionary = ms.get("_upgrades")
+	for k in _env("UPG", "").split(",", false):
+		up[k] = true
 	for s in _env("DISTS", "2,3.5,5,6.5,8").split(","):
 		_dists.append(float(s))
 	_m = load("res://main.tscn").instantiate()

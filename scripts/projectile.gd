@@ -160,7 +160,10 @@ func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO) -> void:
 				# the air: a freed object fails the typed parameter and the hit is lost
 				col.take_damage(_dmg, pos, _shooter if is_instance_valid(_shooter) else null)
 			else:
+				# (your pellets: the shotgun struck him, Main._src)
+				Main._src = "shotgun" if is_instance_valid(_shooter) and _shooter.is_in_group("player") else ""
 				col.take_damage(_dmg, pos)
+				Main._src = ""
 			dealt = true
 			if node.is_in_group("bots") or node.is_in_group("bot_part"):
 				if _burn and node.has_method("ignite"):

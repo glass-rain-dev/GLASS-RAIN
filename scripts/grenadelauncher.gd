@@ -22,6 +22,7 @@ const FIRE_RATE := 0.7
 const MAG_SIZE := 4
 const PICKUP_AMMO := 4             # a full cylinder
 const RESERVE_START := 12
+const RESERVE_CAP := 80          # the most carried past the cylinder (2026-12-09)
 const RELOAD_TIME := 2.6
 const DRAW_TIME := 0.55
 const DRAW_READY := 0.4

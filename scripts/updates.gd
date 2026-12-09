@@ -295,9 +295,16 @@ static func swap_on_exit(part: String, dest: String, bytes: int, exe: String) ->
 	return OS.create_process("cmd.exe", ["/c", w.call(bat)]) > 0
 
 # Our version: the patch notes' top entry.
+# (a day can have more than one entry, a big update getting its own: the
+# version counts the lines of every entry of the top one's day, so it never
+# goes back when one is started)
 static func local_entry() -> Dictionary:
 	var n: Array = Changelog.NOTES[0]
-	return {date = n[0], title = n[1], lines = (n[2] as Array).size(), version = day_of(n[0]) * 1000 + (n[2] as Array).size()}
+	var lines := 0
+	for e: Array in Changelog.NOTES:
+		if e[0] == n[0]:
+			lines += (e[2] as Array).size()
+	return {date = n[0], title = n[1], lines = lines, version = day_of(n[0]) * 1000 + lines}
 
 # "08 DEC 2026" as 20261208, or 0 if it is not a date.
 static func day_of(date: String) -> int:

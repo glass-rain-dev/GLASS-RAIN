@@ -35,7 +35,7 @@ const WARM := [
 	"rain_up", "rain_dart", "rain_twitch", "rain_solid", "rain_tell_slam", "rain_slam", "rain_tell_spear", "rain_spear",
 	"rain_tell_barrage", "rain_shell", "rain_tell_summon", "rain_summon", "rain_tell_bolts", "rain_bolt", "rain_fall", "rain_scream",
 	"rain_hail_form", "rain_hail", "rain_death", "blade_out", "blade_hum", "stab", "end_swell", "sunder", "wind", "snow", "thunder",
-	"rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open",
+	"rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click",
 	"host_hum", "host_shriek", "host_burst", "host_death", "host_whip", "host_hiss", "host_spine", "host_squelch",
 	"host_cut", "host_burrow", "host_erupt", "host_spit", "host_step", "host_crouch", "host_wings",
 ]
@@ -199,6 +199,9 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"pickup_ammo": s = _make_pickup_ammo()
 		"heal": s = _make_heal()
 		"c4_plant": s = _make_c4_plant()
+		"mine_land": s = _make_mine_land()
+		"mine_tick": s = _make_mine_tick()
+		"mine_click": s = _make_mine_click()
 		"c4_clacker": s = _make_c4_clacker()
 		"sniper_bolt": s = _make_sniper_bolt()
 		"pickup_med": s = _make_pickup_med()
@@ -300,7 +303,7 @@ const LEVEL := {
 	"lmg_cover_open": -15.0, "lmg_cover_close": -15.0, "lmg_box_off": -15.0, "lmg_box_on": -15.0,
 	"lmg_belt": -15.0, "lmg_charge": -15.0, "reload": -15.0, "nade_pin": -15.0,
 	"at_load": -15.0, "at_bolt_lock": -15.0, "at_bolt_open": -13.0, "at_bolt_close": -13.0,
-	"c4_plant": -14.0, "c4_clacker": -13.0, "torch": -17.0, "bm_tag": -15.0, "shell_open": -10.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
+	"c4_plant": -14.0, "c4_clacker": -13.0, "mine_land": -14.0, "mine_tick": -18.0, "mine_click": -12.0, "torch": -17.0, "bm_tag": -15.0, "shell_open": -10.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
 	# what tells you something: a pickup, a hit, a heal, a warning
 	"pickup_ammo": -13.0, "pickup_med": -13.0, "pickup": -13.0, "heal": -14.0, "marker": -16.0,
 	"aegis": -15.0, "heartbeat": -15.0, "nade_tick": -16.0, "sniper_bolt": -13.0, "sunder": -14.0,
@@ -5090,6 +5093,36 @@ static func _make_c4_plant() -> AudioStreamWAV:
 	_knock(buf, 0, 420.0, 0.38, 60.0, 0.3)
 	_knock(buf, _at(0.09), 3200.0, 0.34, 120.0, 0.45)
 	_knock(buf, _at(0.092), 1700.0, 0.2, 90.0, 0.4)
+	return _soft(buf)
+
+# ---- a minelayer's mine (mine.gd) ----
+
+# Dropped onto the ground: a steel drum's dull clang and its weight settling.
+static func _make_mine_land() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.35))
+	_slap(buf, 0, 0.55, 120.0)
+	_knock(buf, 0, 310.0, 0.45, 38.0, 0.45)
+	_knock(buf, _at(0.002), 980.0, 0.22, 70.0, 0.4)
+	_slap(buf, _at(0.07), 0.2, 150.0)
+	return _soft(buf)
+
+# Its light's tick: a small relay snapping in the casing.
+static func _make_mine_tick() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.08))
+	_knock(buf, 0, 4100.0, 0.6, 180.0, 0.5)
+	_knock(buf, _at(0.0015), 2300.0, 0.3, 140.0, 0.4)
+	return _soft(buf)
+
+# Stepped on: the pressure plate going down under a boot, and the striker cocking.
+static func _make_mine_click() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.2))
+	_knock(buf, 0, 1900.0, 0.7, 90.0, 0.55)
+	_knock(buf, _at(0.001), 4400.0, 0.3, 150.0, 0.4)
+	_spring(buf, _at(0.008), 0.05, 0.14)
+	_knock(buf, _at(0.06), 2700.0, 0.55, 120.0, 0.5)
 	return _soft(buf)
 
 # The firing device squeezed: two hard clacks of its lever, its spring under them.

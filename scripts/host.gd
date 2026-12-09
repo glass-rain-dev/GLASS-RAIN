@@ -1611,7 +1611,7 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		return
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT
+		amount *= HEADSHOT * Main.head_mult()
 		get_tree().call_group("game", "note_headshot")
 	if _state == "rise" or _state == "land" or _state == "stagger":
 		amount *= OPEN_MULT

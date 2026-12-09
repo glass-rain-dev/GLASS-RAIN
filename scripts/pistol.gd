@@ -614,7 +614,9 @@ func _fire() -> void:
 				var dmg := DAMAGE * _dmg_mult()
 				if hunter:
 					dmg *= 1.0 + HUNTER_SKULL * float(_skulls)
+				Main._src = "pistol"
 				col.take_damage(dmg, hit.position)
+				Main._src = ""
 			if is_char:
 				Sfx.play_3d(self, hit.position, "hit", 0.0, randf_range(0.95, 1.06))
 				get_tree().call_group("game", "flash_hitmarker", false)

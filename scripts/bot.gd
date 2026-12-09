@@ -222,6 +222,22 @@ const GARGOYLE_PROJ_SPEED := 25.2
 const GARGOYLE_GATHER := 0.45     # the tell: the barrels spin up and the optic flares this long before a volley
 const DRONE_CENTRE := 1.25         # the airframe's height over the bot's origin (rig units)
 const DRONE_EYE := Color(1.0, 0.16, 0.08)   # the optic's red
+# THE MINELAYER (2026-12-09, asked for: drones that "dont attack but lay mines
+# across your pathways"): a drone (is_gargoyle) with no gun and a rack of mines
+# under its belly. Every MINE_EVERY it picks a place on your way (_ml_pick: one
+# you have walked, Main._trail, MINE_FROM_YOU off you, or ahead of you along
+# your way), flies there MINELAYER_DROP_H over it and lets a mine go (mine.gd);
+# between, and once Main.MINE_CAP are down, it loiters out at MINELAYER_LOITER.
+const MINELAYER_HP := 60.0
+const MINELAYER_SPEED := 10.0
+const MINELAYER_DROP_H := 3.0        # over the place, as it lets go
+const MINELAYER_DROP_R := 1.4        # within this across of it
+const MINELAYER_LOITER := Vector2(30.0, 10.0)   # out from you and up, waiting
+const MINELAYER_GIVE_UP := 12.0      # a place not reached by then is left
+const MINE_EVERY := Vector2(5.0, 8.0)
+const MINE_FROM_YOU := Vector2(7.0, 45.0)       # how far off you a mine is laid
+const MINE_APART := 4.0              # from any other mine
+const MINELAYER_HULL := Color(0.5, 0.42, 0.13)  # its plate: hazard yellow gone dull, not the hunter's olive
 # Warden variant: a lean riot trooper, a rifleman's height, crouched behind a
 # tall curved ballistic shield. The shield blocks the player's fire outright
 # (and shelters whoever he is screening) until its integrity is spent. It
@@ -279,6 +295,12 @@ const GLINT_NEAR := 7.0
 # what lands these reliably; the spread guns catch them by luck.
 const HEADSHOT := 1.5
 const NECK := 1.55                 # rig units above the feet (times the bot's scale)
+# SKULLCRACKER (2026-12-09, asked for): I your headshot stuns him SKULL_STUN; II
+# the headshot multiplier up (Main.head_mult); III the round goes on into the
+# head of the nearest other man within SKULL_CHAIN, a headshot too (_skull_chain).
+const SKULL_STUN := 1.5
+const SKULL_CHAIN := 10.0
+const SKULL_STUN_SLOW := 0.05      # how much of his slide he keeps, stunned (_shock_k)
 # --- Signaller: the support officer, who never fires. He hangs back with the
 #     handset at his ear and a radio set on his back, its whip antenna over his
 #     head, calling the fight in: each call washes a buff aura over the
@@ -397,6 +419,7 @@ var is_elite := false             # set before add_child: a rifleman (or a sentr
 var is_sentry := false            # set before add_child: holds position and snipes (battlements)
 var is_runner := false            # set before add_child: fast fragile melee skirmisher
 var is_gargoyle := false          # set before add_child: flying, evasive burst-firer
+var is_minelayer := false         # set before add_child, with is_gargoyle: a drone that never fires and lays mines (MINELAYER_*)
 var is_warden := false            # set before add_child: armoured shield-bearer
 var is_sniper := false            # set before add_child: extreme-range marksman
 var is_signaller := false         # set before add_child: the buffing support officer (never fires)
@@ -554,6 +577,9 @@ var _home := Vector3.ZERO
 # tucked or hanging, the knock of a hit
 var _g_nodes := {}                   # body, head, gun, barrels, ducts, rotors, legs, tail, strobe
 var _g_ember: StandardMaterial3D     # the optic's red iris
+var _ml_goal := Vector3.INF          # THE MINELAYER: where it is laying its next mine
+var _ml_t := 2.0                     # ...the time before it picks one
+var _ml_age := 0.0                   # ...and how long it has been going for it
 var _g_orb: MeshInstance3D           # the heat at the muzzle as the barrels spin up
 var _g_halo: MeshInstance3D          # the optic's glow, so it reads at range
 var _g_phase := 0.0                  # the fans' angle
@@ -657,6 +683,8 @@ var _dip := 0.0
 var _dipv := 0.0
 var _helm_cd := 0.0             # (an elite's helm rings no oftener than this)
 var _stagger_t := 0.0
+var _skull_t := 0.0                   # SKULLCRACKER: stunned by your headshot (_skull_stun)
+var _last_src := ""                  # what of yours last struck him (Main._src), told to player.gd on_kill as he dies
 var _hit_acc := 0.0              # damage taken in the last moment (a shotgun blast is one blow)
 var _hit_dir := Vector3.BACK     # the last round's travel (body space)
 var _hit_part := 1               # where it struck: 0 head, 1 body, 2 legs
@@ -702,6 +730,10 @@ func _ready() -> void:
 		_hp = GARGOYLE_HP
 		_scale = GARGOYLE_SCALE
 		_base_col = Color(0.25, 0.27, 0.23)   # olive drab armour, scuffed
+		if is_minelayer:
+			_hp = MINELAYER_HP
+			_base_col = MINELAYER_HULL
+			_ml_t = randf_range(1.5, 4.0)
 	elif is_warden:
 		_hp = WARDEN_HP
 		_scale = WARDEN_SCALE
@@ -1902,6 +1934,8 @@ func _build_gargoyle() -> void:
 	_g_rotor.play(randf() * 0.9)
 	for s in ["drone_shot", "drone_lock", "drone_hit", "drone_fail", "drone_crash"]:
 		Sfx._stream(s)                  # synthesized now, not mid-fight
+	if is_minelayer:
+		_minelayer_kit(body, dark, hazard)
 	_g_phase = randf() * TAU
 	_garg_apply()
 	# the hit box: the airframe's own extent, fans and all, deep enough to take
@@ -2094,6 +2128,8 @@ static func shock_overlay(root: Node, on: bool, skip: Array = []) -> void:
 # What his slide is scaled by: SHOCK_SLOW while shellshocked, but not in a leap
 # or lunge he was already in (it was solved to land where it lands).
 func _shock_k() -> float:
+	if _skull_t > 0.0 and not _so_air:
+		return SKULL_STUN_SLOW                  # (SKULLCRACKER: reeling where he stands)
 	return SHOCK_SLOW if _shock_t > 0.0 and not _so_air and _lunge_t <= 0.0 else 1.0
 
 # A slide, slowed while shellshocked (a drone in all three, a man across).
@@ -2141,10 +2177,17 @@ func _neck() -> float:
 func take_damage(amount: float, point: Vector3) -> void:
 	if _dead:
 		return
+	if Main._src != "":
+		_last_src = Main._src
 	var head := false
+	var raw := amount
 	if is_head_point(point):
-		amount *= (EBRUTE_HEADSHOT if is_brute else ELITE_HEADSHOT) if is_elite else HEADSHOT
+		amount *= ((EBRUTE_HEADSHOT if is_brute else ELITE_HEADSHOT) if is_elite else HEADSHOT) * Main.head_mult()   # (SKULLCRACKER II)
 		head = true
+		if Main._src != "" and Main.tier("skullcracker") >= 1:
+			_skull_stun()
+			if Main.tier("skullcracker") >= 3 and not Main._chaining:
+				_skull_chain.call_deferred(raw, Main._src)
 		get_tree().call_group("game", "note_headshot")
 		if is_elite and _helm_cd <= 0.0:
 			# it rang off his helm: sparks and the ring of it, so you know why he is still standing
@@ -2233,7 +2276,7 @@ func _die() -> void:
 		_shield.break_shield()   # drop the shield so the corpse stops blocking fire
 	if is_warden and _throw_t >= 0.0 and _throw_stage == 1:
 		_fumble()                # killed with the pin out: it drops, live
-	get_tree().call_group("player", "on_kill")    # SKYHOOK III, LAST RESORT
+	get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY
 	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signaller, at II: his radio's batteries). (III
 	# used to set off whatever a blast killed, in chains: far too strong. It is
 	# the Mangler's now: mangler.gd _nuke.)
@@ -2252,7 +2295,7 @@ func _die() -> void:
 		var pk := Pickup.new()
 		get_tree().current_scene.add_child(pk)
 		pk.global_position = drop + Vector3(0.0, 0.1, 0.0)
-	if randf() < HEALTH_DROP_CHANCE:
+	if randf() < HEALTH_DROP_CHANCE * (2.0 if Main.tier("medic") >= 3 and Main._saved_kits == 0 else 1.0):   # (MEDICAL EXPERT III: twice, your pouch empty)
 		var hk := Healthkit.new()
 		get_tree().current_scene.add_child(hk)
 		hk.global_position = drop + Vector3(0.5, 0.1, 0.0)
@@ -2308,6 +2351,7 @@ func _physics_process(delta: float) -> void:
 	_helm_cd = maxf(0.0, _helm_cd - delta)
 	_splat_cd = maxf(0.0, _splat_cd - delta)
 	_stagger_t = maxf(0.0, _stagger_t - delta)
+	_skull_t = maxf(0.0, _skull_t - delta)
 	if _shock_t > 0.0:
 		_shock_t -= delta
 		if _shock_t <= 0.0:
@@ -3672,6 +3716,69 @@ func melee_knock(dir: Vector3) -> void:
 		_flash.scale = Vector3.ONE
 	_fire_t = maxf(_fire_t, 0.6)
 	_settle_t = 0.0
+
+# SKULLCRACKER I: your round in his head and he reels: rocked back, his slide
+# all but stopped (_shock_k), nothing fired, laid or begun for SKULL_STUN
+# (_stagger_t), the shot he was laying spoiled. Each headshot starts it over.
+func _skull_stun() -> void:
+	_skull_t = SKULL_STUN
+	_stagger_t = maxf(_stagger_t, SKULL_STUN)
+	_fire_t = maxf(_fire_t, SKULL_STUN)
+	_settle_t = 0.0
+	_dipv += 1.6
+	_lunge_t = 0.0
+	if _windup_t > 0.0:
+		_windup_t = 0.0
+		if _flash != null:
+			_flash.visible = false
+			_flash.scale = Vector3.ONE
+
+# Where his head is (for SKULLCRACKER III's second headshot).
+func head_point() -> Vector3:
+	return global_position + Vector3.UP * (_neck() + 0.16) * _scale
+
+func skull_target() -> bool:
+	return not _dead and not is_gargoyle and is_visible_in_tree()
+
+# SKULLCRACKER III: a headshot goes on into the head of the nearest other man
+# within SKULL_CHAIN (the same blow, before his own multipliers; a headshot of
+# its own, so he is stunned, but it chains no further). A crack of light runs
+# from head to head. (Deferred to the end of the frame: a round can't strike two
+# men inside one take_damage.)
+func _skull_chain(amount: float, src: String) -> void:
+	var from := head_point()
+	var best: Node3D = null
+	var bd := SKULL_CHAIN
+	for n in get_tree().get_nodes_in_group("bots"):
+		if n == self or not n.has_method("skull_target") or not bool(n.skull_target()):
+			continue
+		var d := from.distance_to(n.head_point())
+		if d < bd:
+			bd = d
+			best = n
+	if best == null:
+		return
+	var to: Vector3 = best.head_point()
+	Main._chaining = true
+	Main._src = src
+	best.take_damage(amount, to)
+	Main._src = ""
+	Main._chaining = false
+	var scene := get_tree().current_scene
+	Fx.impact(scene, to, (from - to).normalized(), Color(0.95, 0.9, 0.8), 0.7, false, false)
+	var line := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.025, 0.025, from.distance_to(to))
+	var lm := StandardMaterial3D.new()
+	Build.props(lm, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_color = Color(1.0, 0.92, 0.78, 0.9)})
+	bm.material = lm
+	Build.props(line, {mesh = bm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	scene.add_child(line)
+	line.global_transform = Transform3D(Basis.looking_at(to - from, Vector3.UP if absf((to - from).normalized().y) < 0.95 else Vector3.RIGHT), (from + to) * 0.5)
+	var tw := line.create_tween()
+	tw.tween_property(lm, "albedo_color:a", 0.0, 0.22)
+	tw.tween_callback(line.queue_free)
 
 # What must land on him within a moment to stagger him.
 func _stagger_at() -> float:
@@ -5069,6 +5176,11 @@ func _fly_engage(delta: float) -> void:
 	_orbit_ang += _orbit_dir * delta * 0.5                           # constant slide so it's never static
 	var desired := ppos + Vector3(cos(_orbit_ang), 0.0, sin(_orbit_ang)) * _orbit_r
 	desired.y = ppos.y + _orbit_h + sin(_breath_t * 2.2) * 1.0
+	var hop_to := ppos
+	if is_minelayer:
+		desired = _ml_desired(ppos, desired)      # THE MINELAYER: to its place, or waiting out of the way
+		if _ml_goal != Vector3.INF:
+			hop_to = _ml_goal
 	# Under a roof (the catacombs' vaults, a crypt) it holds below it, and a
 	# wall between it and where it wants to be is gone round along the
 	# soldiers' navmesh: flown straight at its orbit point it pressed itself up
@@ -5086,7 +5198,7 @@ func _fly_engage(delta: float) -> void:
 		_g_hold = false
 		if not _fly_clear(global_position, capped):
 			var off := _g_block_at - _g_mid()
-			_g_hop_at = _fly_hop(ppos)
+			_g_hop_at = _fly_hop(hop_to)
 			if _g_hop_at == Vector3.INF:
 				_g_hop_at = off        # (no road round it either: it holds off the face of what is in the way, never pressed into it)
 				_g_hold = true
@@ -5108,10 +5220,15 @@ func _fly_engage(delta: float) -> void:
 	if global_position.y > ppos.y + GARGOYLE_TOP and velocity.y > 0.0 and not (_g_hop_at != Vector3.INF and not _g_hold):
 		velocity.y = 0.0              # (nothing it does up there is worth climbing for: anything flung up, a pod's lift, stops)
 	var steer := (desired - global_position) * 2.2
-	velocity = velocity.lerp(steer.limit_length(GARGOYLE_SPEED), 1.0 - exp(-5.0 * delta))
+	velocity = velocity.lerp(steer.limit_length(MINELAYER_SPEED if is_minelayer else GARGOYLE_SPEED), 1.0 - exp(-5.0 * delta))
 	var look := ppos - global_position
+	if is_minelayer and Vector2(velocity.x, velocity.z).length() > 2.0:
+		look = velocity                         # (it faces its way; its optic still turns to you)
 	if Vector2(look.x, look.z).length() > 0.1:
 		rotation.y = lerp_angle(rotation.y, atan2(-look.x, -look.z), 1.0 - exp(-9.0 * delta))
+	if is_minelayer:
+		_ml_tick(delta)
+		return
 	# burst fire: the tell, a quick volley, then cool down before the next
 	_fire_t -= delta
 	if _burst_left > 0:
@@ -5322,6 +5439,112 @@ func _garg_apply() -> void:
 	for i in _gn_legs.size():
 		(_gn_legs[i] as Node3D).rotation = Vector3(lerpf(0.15, -1.25, tuck) + 0.3 * _g_cast + 0.04 * sin(_breath_t * 2.0 + float(i)), 0.0, 0.0)
 	_gn_tail.rotation = Vector3(0.0, -b.z * 0.25 + 0.04 * sin(_breath_t * 1.7), 0.0)
+
+# THE MINELAYER's look: the hunter's airframe with its gun taken off, and
+# under its belly between the talons a rack of three mines in a dark frame
+# (mine.gd's drum, olive, banded in hazard paint).
+func _minelayer_kit(body: Node3D, dark: Material, band: Material) -> void:
+	_gunarm.visible = false
+	var olive := _drone_mat(_rig_textures()["plate"], Color(0.2, 0.22, 0.16), 2.6, 0.62, 0.35)
+	var rack := Node3D.new()
+	rack.position = Vector3(0.0, -0.13, 0.06)
+	body.add_child(rack)
+	var frame := MeshInstance3D.new()
+	var fm := BoxMesh.new()
+	Build.props(fm, {size = Vector3(0.36, 0.035, 0.36), material = dark})
+	frame.mesh = fm
+	rack.add_child(frame)
+	for i in 3:
+		var y := -0.045 - 0.055 * float(i)
+		for part: Array in [[0.15, 0.04, olive], [0.155, 0.012, band]]:
+			var mi := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			Build.props(cm, {top_radius = part[0], bottom_radius = part[0] * 0.94, height = part[1], radial_segments = 16, rings = 1, material = part[2]})
+			Build.props(mi, {mesh = cm, position = Vector3(0.0, y, 0.0), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+			rack.add_child(mi)
+	for sx in [-1.0, 1.0]:
+		var rail := MeshInstance3D.new()
+		var rm := BoxMesh.new()
+		Build.props(rm, {size = Vector3(0.025, 0.19, 0.025), material = dark})
+		Build.props(rail, {mesh = rm, position = Vector3(sx * 0.17, -0.1, 0.0)})
+		rack.add_child(rail)
+
+# THE MINELAYER at work (from _fly_engage, after it has steered): picks a place,
+# goes, lets a mine go over it, waits, again. Never more than Main.MINE_CAP
+# down on a map.
+func _ml_tick(delta: float) -> void:
+	_ml_t -= delta
+	if _ml_goal == Vector3.INF:
+		if _ml_t <= 0.0:
+			if get_tree().get_nodes_in_group("mine").size() >= Main.MINE_CAP:
+				_ml_t = 2.0
+				return
+			_ml_goal = _ml_pick()
+			_ml_age = 0.0
+			if _ml_goal == Vector3.INF:
+				_ml_t = 1.0
+		return
+	_ml_age += delta
+	var flat := Vector2(_ml_goal.x - global_position.x, _ml_goal.z - global_position.z).length()
+	if flat < MINELAYER_DROP_R and global_position.y < _ml_goal.y + MINELAYER_DROP_H + 2.0:
+		var m := Node3D.new()
+		m.set_script(load("res://scripts/mine.gd"))
+		get_tree().current_scene.add_child(m)
+		m.call("drop", global_position + _g_mid() + Vector3.DOWN * 0.45 * _scale, velocity)
+		Sfx.play_3d(self, global_position + _g_mid(), "mine_tick", -4.0, 0.55)   # (the rack's latch)
+		_ml_goal = Vector3.INF
+		_ml_t = randf_range(MINE_EVERY.x, MINE_EVERY.y)
+	elif _ml_age > MINELAYER_GIVE_UP:
+		_ml_goal = Vector3.INF
+		_ml_t = 0.5
+
+# Where it flies: MINELAYER_DROP_H over its place, or with none, out at
+# MINELAYER_LOITER from you on its orbit's bearing (`orbit`: the hunter's point).
+func _ml_desired(ppos: Vector3, orbit: Vector3) -> Vector3:
+	if _ml_goal != Vector3.INF:
+		return _ml_goal + Vector3.UP * MINELAYER_DROP_H
+	var o := orbit - ppos
+	o.y = 0.0
+	if o.length() < 0.1:
+		o = Vector3.FORWARD
+	return ppos + o.normalized() * MINELAYER_LOITER.x + Vector3.UP * MINELAYER_LOITER.y
+
+# A place on your way, on the navmesh, MINE_FROM_YOU off you and MINE_APART
+# from any other mine: one you have walked (you come back through a map's ways:
+# Main._trail), or ahead of you along the way you are going.
+func _ml_pick() -> Vector3:
+	var map := get_world_3d().navigation_map
+	if NavigationServer3D.map_get_iteration_id(map) == 0 or _player == null:
+		return Vector3.INF
+	var ppos := _player.global_position
+	var cands: Array = []
+	for p: Vector3 in Main._trail:
+		var d := p.distance_to(ppos)
+		if d >= MINE_FROM_YOU.x and d <= MINE_FROM_YOU.y:
+			cands.append(p)
+	var v := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
+	if v.length() > 2.0:
+		for d in [9.0, 12.0, 15.0, 19.0]:
+			for _k in 3:                       # (as likely as the whole trail, near enough)
+				cands.append(ppos + v.normalized() * d)
+	if cands.is_empty():
+		for i in 6:
+			var a := randf() * TAU
+			cands.append(ppos + Vector3(cos(a), 0.0, sin(a)) * randf_range(9.0, 16.0))
+	cands.shuffle()
+	var mines := get_tree().get_nodes_in_group("mine")
+	for c: Vector3 in cands.slice(0, 10):
+		var on := NavigationServer3D.map_get_closest_point(map, c)
+		if on.distance_to(c) > 3.0 or on.distance_to(ppos) < MINE_FROM_YOU.x or absf(on.y - ppos.y) > 12.0:
+			continue
+		var free := true
+		for m in mines:
+			if (m as Node3D).global_position.distance_to(on) < MINE_APART:
+				free = false
+				break
+		if free:
+			return on
+	return Vector3.INF
 
 # A round off the rotary under its chin, the gun kicking back on its mount.
 func _gargoyle_fire() -> void:

@@ -26,7 +26,7 @@ func _process(_d: float) -> bool:
 			var n := {}
 			for b in get_nodes_in_group("bots"):
 				var k := "rifle"
-				for f in ["is_brute", "is_runner", "is_gargoyle", "is_warden", "is_sniper", "is_signaller", "is_artillery", "is_sentry", "is_elite", "is_subop"]:
+				for f in ["is_brute", "is_runner", "is_gargoyle", "is_warden", "is_sniper", "is_signaller", "is_artillery", "is_sentry", "is_elite", "is_subop", "is_minelayer"]:
 					if b.get(f) == true:
 						k = f.substr(3)
 				if b.get("is_brute") == true and b.get("is_elite") == true:

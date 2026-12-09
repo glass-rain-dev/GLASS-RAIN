@@ -52,7 +52,7 @@ const LOOK_SENS := 0.0022
 const ADS_SENS_MULT := 0.45
 const FOV := 76.0
 const MAX_HP := 150.0       # keep in sync with PLAYER_MAX_HP in main.gd
-const MAX_MEDKITS := 5
+# (the medkit pouch holds Main.kit_cap(): 5, or 7 with MEDICAL EXPERT)
 # The pile-up limit: damage landing on top of other damage within a moment
 # hurts less past a threshold. A lone heavy hit always lands whole; it is the
 # dozen rounds arriving on the same frame that get softened, so a crowd's
@@ -143,7 +143,54 @@ const AEGIS_CHANCE := [0.0, 0.11, 0.16, 0.2]   # (III's first hit after 6 s unhu
 # you up to. The one exception to medkits-only healing, kept to the bottom of
 # the bar on purpose: never good, only enough that a stray round doesn't end you.
 const LAST_RESORT_GAIN := [0.0, 1.0, 1.0, 2.0]
-const LAST_RESORT_CAP := [0.0, 30.0, 45.0, 50.0]
+const LAST_RESORT_CAP := [0.0, 50.0, 80.0, 100.0]   # (30, 45, 50 until 2026-12-09, asked for)
+# ---- ARSENAL OF CAPTIVITY's perks (2026-12-09, asked for) ----
+# RAVAGING STRIKES: I a longer charge and reach and a quicker swing (its time
+# runs RAV_SPEED times as fast, the gun's reach RAV_STRIKE more: gun.gd
+# melee_reach); II twice the melee damage (gun.gd melee_strike); III a melee
+# kill takes RAV_GUARD off every blow for RAV_TIME, started over by the next.
+const RAV_REACH := 8.5        # the charge's reach (MELEE_REACH 6)
+const RAV_LUNGE := 4.8        # ...and how far it carries you at most (MELEE_LUNGE 3.2)
+const RAV_SPEED := 1.4
+const RAV_CD := 0.32          # (MELEE_CD 0.45)
+const RAV_GUARD := 0.4
+const RAV_TIME := 5.0
+var _rav_t := 0.0
+# ONE DAY ARMY II and III: a kill with another weapon than your last kill's (a
+# melee kill neither counts nor resets it) adds ODA_STEP to your damage, up to
+# ODA_MAX stacks, and starts the clock over; when it runs out they all go.
+const ODA_STEP := 0.25
+const ODA_MAX := [0, 0, 2, 4]
+const ODA_TIME := [0.0, 0.0, 10.0, 12.0]
+var _oda_n := 0
+var _oda_t := 0.0
+var _oda_last := ""           # what made your last kill (on_kill's src)
+# PANIC ROOM: more than PANIC_DMG taken within PANIC_WINDOW raises a shield that
+# takes every blow for PANIC_SHIELD, then it recharges for PANIC_CD; it is ready
+# again on every map. II: once a map, a blow that would kill you leaves you at
+# 1 HP and raises the shield, recharging or not. III: a longer shield, a
+# shorter recharge.
+const PANIC_DMG := 60.0
+const PANIC_WINDOW := 2.0
+const PANIC_SHIELD := [0.0, 3.0, 3.0, 4.5]
+const PANIC_CD := [0.0, 45.0, 45.0, 35.0]
+const PANIC_COL := Color(0.5, 1.0, 0.82)
+var _pr_t := 0.0              # the shield's time left
+var _pr_cd := 0.0             # the recharge's
+var _pr_saved := false        # II's save, spent on this map
+var _pr_clock := 0.0
+var _pr_hits: Array = []      # [_pr_clock, damage] of the blows in the window
+var _pr_veil: TextureRect     # the shield, round the edge of your sight
+# SKYHOOK: jumps given back in one flight (a kill in the air at III, a blast, a
+# throw) come to AIR_REFILLS at most, and never past the most you hold (asked
+# for 2026-12-09: with SKYHOOK six jumps at most between the ground and the ground)
+const AIR_REFILLS := 3
+var _air_refills := 0
+# the trackers over the health (_layout_rows): RAVAGING STRIKES' guard, ONE DAY
+# ARMY's stacks, PANIC ROOM's shield and recharge; each {label, track, bar}
+var _rav_row := {}
+var _oda_row := {}
+var _pr_row := {}
 var _air_t := 0.0             # seconds off the ground (DEATH FROM ABOVE III)
 var _k_tap_ms := -100000      # last K tap (double-tap = end the run)
 var _sliding := false         # mid crouch-slide
@@ -178,7 +225,7 @@ func _ready() -> void:
 	_spawn_pos = global_position
 	apply_upgrades()   # sets _hp_max before the clamp below
 	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
-	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
+	_medkits = clampi(Main._saved_kits, 0, Main.kit_cap())
 	_c4 = clampi(Main._saved_c4, 0, C4.cap())
 	_c4_fill = clampi(Main._saved_c4_fill, 0, C4.PER_AMMO - 1)
 	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX[Main.tier("adrenaline")])   # ADRENALINE's stacks come with you (since 2026-11-14)
@@ -219,7 +266,9 @@ func _spawn_weapon() -> void:
 		if Main._saved_ammo.has(k):
 			var st: Dictionary = Main._saved_ammo[k]
 			w.set("_mag", int(st.get("mag", w.get("_mag"))))
-			w.set("_reserve", int(st.get("reserve", w.get("_reserve"))))
+			var rs := int(st.get("reserve", w.get("_reserve")))
+			var rcap: int = w.call("reserve_cap") if w.has_method("reserve_cap") else 0
+			w.set("_reserve", mini(rs, rcap) if rcap > 0 else rs)
 			w.call("_update_ammo")
 		_weapons.append(w)
 		_weapon_keys.append(k)
@@ -233,6 +282,14 @@ func apply_upgrades() -> void:
 	_max_jumps = 3 if Main._upgrades.get("triplejump", false) else MAX_JUMPS
 	_spd_mult = Main.speed_mult()
 	_hp_max = Main.player_max_hp()
+	_hp = minf(_hp, _hp_max)
+	_medkits = mini(_medkits, Main.kit_cap())
+	if _kits_ui != null:
+		# MEDICAL EXPERT: the pouch's places, and the C4 beside them moved over for them
+		_kits_ui.most = Main.kit_cap()
+		_kits_ui.queue_redraw()
+		_c4_ui.position.x = float(Main.kit_cap()) * 19.0 + 45.0
+		_update_hp()
 	_update_perk_list()
 
 # The perks held, each by its name and tier ("STRIDER II"), one a line.
@@ -283,13 +340,9 @@ func _update_wish() -> void:
 	var pct := roundi(b * 100.0)
 	var tripled := t >= 3 and _medkits == 0
 	var txt := "DEATH WISH  +%d%%  DAMAGE%s" % [pct, "   ×3" if tripled else ""]
-	# stacked over ADRENALINE's line and bar when they are up
-	var y := -52.0 if _adren_ui != null and _adren_ui.visible else -30.0
-	if txt != _wish_shown or _wish_ui.position.y != y:
+	if txt != _wish_shown:
 		_wish_shown = txt
 		_wish_ui.text = txt
-		_wish_ui.position.y = y
-		wtrack.position.y = y + 21.0
 	_wish_ui.visible = true
 	wtrack.visible = true
 	var most := (WISH_II if t >= 2 else WISH_MOST) * (3.0 if tripled else 1.0)
@@ -308,23 +361,118 @@ func _update_sky() -> void:
 	if b <= 0.0:
 		_sky_ui.visible = false
 		return
-	var y := -30.0
-	if _adren_ui != null and _adren_ui.visible:
-		y -= 22.0
-	if _wish_ui != null and _wish_ui.visible:
-		y -= 22.0
 	var txt := "DEATH FROM ABOVE  +%d%%  DAMAGE" % roundi(b * 100.0)
-	if txt != _sky_shown or _sky_ui.position.y != y:
+	if txt != _sky_shown:
 		_sky_shown = txt
 		_sky_ui.text = txt
-		_sky_ui.position.y = y
 	_sky_ui.visible = true
+
+# ---- ARSENAL OF CAPTIVITY's trackers ----
+# A line of its own colour over the health with a bar under it, for a perk's
+# timed effect.
+func _hud_row(parent: Control, col: Color) -> Dictionary:
+	var lb := Hud.label("", 14, col, Hud.caption(4))
+	lb.visible = false
+	parent.add_child(lb)
+	var track := ColorRect.new()
+	Build.props(track, {color = Color(col, 0.16), size = Vector2(ADREN_BAR, 3.0), mouse_filter = Control.MOUSE_FILTER_IGNORE, visible = false})
+	parent.add_child(track)
+	var bar := ColorRect.new()
+	Build.props(bar, {color = col, size = Vector2(ADREN_BAR, 3.0), mouse_filter = Control.MOUSE_FILTER_IGNORE})
+	track.add_child(bar)
+	return {"label": lb, "track": track, "bar": bar}
+
+func _row_show(r: Dictionary, on: bool, txt := "", fill := 1.0, alpha := 1.0) -> void:
+	if r.is_empty():
+		return
+	var lb: Label = r["label"]
+	lb.visible = on
+	(r["track"] as Control).visible = on
+	if not on:
+		return
+	if lb.text != txt:
+		lb.text = txt
+	(r["bar"] as ColorRect).size.x = ADREN_BAR * clampf(fill, 0.0, 1.0)
+	lb.modulate.a = alpha
+
+static func _secs(t: float) -> String:
+	var s := ceili(t)
+	return "%d:%02d" % [s / 60, s % 60]
+
+func _update_rows() -> void:
+	if _rav_row.is_empty():
+		return
+	_row_show(_rav_row, _rav_t > 0.0, "RAVAGING STRIKES  -%d%%  DAMAGE TAKEN    %s" % [roundi(RAV_GUARD * 100.0), _secs(_rav_t)],
+		_rav_t / RAV_TIME, 0.5 + 0.5 * _rav_t / RAV_TIME)
+	var oda := Main.tier("onedayarmy")
+	var ot := maxf(float(ODA_TIME[oda]), 0.1)
+	_row_show(_oda_row, _oda_n > 0, "ONE DAY ARMY  ×%d  +%d%%  DAMAGE    %s" % [_oda_n, roundi(ODA_STEP * 100.0 * float(_oda_n)), _secs(_oda_t)],
+		_oda_t / ot, 0.5 + 0.5 * _oda_t / ot)
+	var pr := Main.tier("panicroom")
+	if pr == 0:
+		_row_show(_pr_row, false)
+	else:
+		var save := "" if pr < 2 else ("   ·   SAVE SPENT" if _pr_saved else "   ·   SAVE READY")
+		if _pr_t > 0.0:
+			_row_show(_pr_row, true, "PANIC ROOM  SHIELD UP    %s%s" % [_secs(_pr_t), save], _pr_t / float(PANIC_SHIELD[pr]))
+		elif _pr_cd > 0.0:
+			_row_show(_pr_row, true, "PANIC ROOM  RECHARGING    %s%s" % [_secs(_pr_cd), save], 1.0 - _pr_cd / float(PANIC_CD[pr]), 0.55)
+		else:
+			_row_show(_pr_row, true, "PANIC ROOM  READY%s" % save, 1.0, 0.75)
+	_layout_rows()
+
+# The trackers stacked up from over the health, each over the last that shows:
+# ADRENALINE, DEATH WISH, DEATH FROM ABOVE, then this update's.
+func _layout_rows() -> void:
+	var rows: Array = [[_adren_ui, _adren_bar.get_parent()], [_wish_ui, _wish_bar.get_parent()], [_sky_ui, null]]
+	for r: Dictionary in [_rav_row, _oda_row, _pr_row]:
+		rows.append([r["label"], r["track"]])
+	var y := -30.0
+	for r: Array in rows:
+		var lb := r[0] as Control
+		if lb == null or not lb.visible:
+			continue
+		lb.position.y = y
+		if r[1] != null:
+			(r[1] as Control).position.y = y + 21.0
+		y -= 22.0
+
+# The perks' clocks (from the movement, so they stand still while paused).
+func _tick_perks(delta: float) -> void:
+	_rav_t = maxf(0.0, _rav_t - delta)
+	_oda_t = maxf(0.0, _oda_t - delta)
+	if _oda_t <= 0.0:
+		_oda_n = 0
+	_pr_clock += delta
+	if _pr_t > 0.0:
+		_pr_t -= delta
+		if _pr_t <= 0.0:
+			_pr_t = 0.0
+			Sfx.play_2d(self, "aegis", -10.0, 0.62)          # (the shield going down)
+	_pr_cd = maxf(0.0, _pr_cd - delta)
+	if _pr_veil != null:
+		var on := _pr_t > 0.0
+		_pr_veil.visible = on
+		if on:
+			var fade := minf(_pr_t / 0.6, 1.0)                  # (it thins out over its last moments)
+			_pr_veil.modulate.a = (0.42 + 0.14 * sin(_pr_clock * 9.0)) * fade
+	_update_rows()
+
+# PANIC ROOM's shield goes up (free: II's save starts no recharge).
+func _panic_up(pr: int, free: bool) -> void:
+	_pr_t = float(PANIC_SHIELD[pr])
+	_pr_hits.clear()
+	if not free:
+		_pr_cd = float(PANIC_CD[pr])
+	Sfx.play_2d(self, "aegis", -2.0, 0.55)
+	Sfx.play_2d(self, "shield_ping", -4.0, 0.8)
+	add_shake(0.05)
 
 # Outgoing damage multiplier, read by every weapon per shot: DEATH WISH scales
 # with missing health; DEATH FROM ABOVE rewards fighting off the ground (+25%,
 # +40% at II, and at III another 10% for every second you have been up).
 func damage_mult() -> float:
-	return (1.0 + _wish()) * (1.0 + _sky())
+	return (1.0 + _wish()) * (1.0 + _sky()) * (1.0 + ODA_STEP * float(_oda_n))   # (ONE DAY ARMY's stacks)
 
 # DEATH FROM ABOVE's boost now: none on the ground; off it +25% (I), +40% (II),
 # and at III another 10% for every second you have been up.
@@ -353,14 +501,24 @@ func _wish() -> float:
 func _exit_tree() -> void:
 	Main._rush = 1.0     # ADRENALINE's speed goes with the player who earned it
 
-# A kill (each soldier reports his own death): SKYHOOK III gives a jump back
-# while you are in the air, never past the most you can hold; LAST RESORT gives
-# back a little blood, but only while you are down under its cap, and never past
-# it. (ADRENALINE III used to start its clock over on a kill: since 2026-11-13
-# III is bigger stacks instead.)
-func on_kill() -> void:
+# A kill (each soldier reports his own death, and `src`, what of yours last
+# struck him: Main._src): SKYHOOK III gives a jump back while you are in the
+# air (_refill_jumps); LAST RESORT gives back a little blood, but only while you
+# are down under its cap, and never past it; RAVAGING STRIKES III's guard on a
+# melee kill; ONE DAY ARMY's stack on a kill with another weapon than the last.
+# (ADRENALINE III used to start its clock over on a kill: since 2026-11-13 III
+# is bigger stacks instead.)
+func on_kill(src := "") -> void:
 	if Main.tier("triplejump") >= 3 and not is_on_floor():
-		_jumps_left = mini(_jumps_left + 1, _max_jumps)
+		_refill_jumps(1)
+	if src == "melee" and Main.tier("ravaging") >= 3 and not _dying:
+		_rav_t = RAV_TIME
+	var oda := Main.tier("onedayarmy")
+	if oda >= 2 and src != "" and src != "melee":
+		if _oda_last != "" and src != _oda_last:
+			_oda_n = mini(_oda_n + 1, ODA_MAX[oda])
+			_oda_t = ODA_TIME[oda]
+		_oda_last = src
 	var lr := Main.tier("lastresort")
 	if lr > 0 and not _dying and _hp < float(LAST_RESORT_CAP[lr]):
 		_hp = minf(_hp + float(LAST_RESORT_GAIN[lr]), float(LAST_RESORT_CAP[lr]))
@@ -368,7 +526,7 @@ func on_kill() -> void:
 
 # Stash a picked-up healthkit; false when the pouch is full (kit stays put).
 func add_medkit() -> bool:
-	if _medkits >= MAX_MEDKITS:
+	if _medkits >= Main.kit_cap():
 		return false
 	_medkits += 1
 	Main._saved_kits = _medkits   # persist now, so pickups after HOSTILES PACIFIED aren't lost
@@ -669,8 +827,9 @@ func _melee_update(delta: float) -> void:
 	if unarmed:
 		return
 	_melee_cd = maxf(0.0, _melee_cd - delta)
+	var rav := Main.tier("ravaging") >= 1     # RAVAGING STRIKES: a longer charge, a quicker swing
 	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and _melee_t < 0.0 and not _dying:
-		_melee_cd = MELEE_CD
+		_melee_cd = RAV_CD if rav else MELEE_CD
 		_melee_t = 0.0
 		_melee_hit = false
 		_melee_conn = -1.0
@@ -678,7 +837,7 @@ func _melee_update(delta: float) -> void:
 		_melee_begin()
 	if _melee_t < 0.0:
 		return
-	_melee_t += delta
+	_melee_t += delta * (RAV_SPEED if rav else 1.0)
 	var t := _melee_t
 	# a charge's swing whips the moment he is in the gun's reach (never sooner than
 	# an ordinary swing would), so the blow never lands later than one would
@@ -725,7 +884,7 @@ func _melee_begin() -> void:
 	if _lunge_to != null:
 		go = _lunge_to.global_position - global_position
 		go.y = 0.0
-		dist = clampf(go.length() - MELEE_STOP, 0.0, MELEE_LUNGE)
+		dist = clampf(go.length() - MELEE_STOP, 0.0, RAV_LUNGE if Main.tier("ravaging") >= 1 else MELEE_LUNGE)
 		go = go.normalized()
 		# a man already rushing you is let come (the Bad Man's charge): meeting
 		# him halfway only brings his blow in before yours
@@ -745,7 +904,7 @@ func _melee_begin() -> void:
 		# out of reach, the swing is held cocked until you arrive (or he is in
 		# reach sooner: _melee_update), the whip starting just before
 		if _lunge_to != null and not _melee_in_reach():
-			_melee_wind = maxf(MELEE_WIND, _lunge_t - MELEE_WHIP * 0.5)
+			_melee_wind = maxf(MELEE_WIND, _lunge_t * (RAV_SPEED if Main.tier("ravaging") >= 1 else 1.0) - MELEE_WHIP * 0.5)   # (in the swing's time)
 		_rc_roll -= 0.03 * minf(dist, 2.0)                                     # you lean into it
 		Sfx.play_2d(self, "pc_step%d" % randi_range(0, 3), -6.0, randf_range(0.9, 1.0))
 	Sfx.play_2d(self, "swing", -4.0 + minf(dist, 2.0), randf_range(0.95, 1.08) - 0.06 * minf(dist, 2.0))
@@ -754,9 +913,10 @@ func _melee_begin() -> void:
 func _melee_in_reach() -> bool:
 	if _lunge_to == null or not is_instance_valid(_lunge_to) or _weapon_idx >= _weapons.size():
 		return false
-	var reach = _weapons[_weapon_idx].get("_melee_range")
+	var w = _weapons[_weapon_idx]
+	var reach: float = w.melee_reach() if w.has_method("melee_reach") else 3.0
 	var at := _lunge_to.global_position + Vector3.UP * 1.1
-	return _cam.global_position.distance_to(at) <= (float(reach) if reach != null else 3.0) - 0.3
+	return _cam.global_position.distance_to(at) <= reach - 0.3
 
 # The man nearest your sights within the charge's cone and reach, with nothing
 # solid between, or none.
@@ -773,7 +933,7 @@ func _melee_target() -> Node3D:
 		var at := b.global_position + Vector3.UP * 1.1
 		var to := at - eye
 		var d := to.length()
-		if d > MELEE_REACH or d < 0.3 or absf(to.y) > 2.2:
+		if d > (RAV_REACH if Main.tier("ravaging") >= 1 else MELEE_REACH) or d < 0.3 or absf(to.y) > 2.2:
 			continue
 		var ang := fwd.angle_to(to)
 		if ang > MELEE_CONE:
@@ -875,7 +1035,7 @@ func launch(vel: Vector3) -> void:
 		velocity.x = vel.x
 		velocity.z = vel.z
 	velocity.y = vel.y
-	_jumps_left = _max_jumps
+	_refill_jumps(_max_jumps)
 	_coyote = 0.0
 	_was_on_floor = false
 	add_shake(0.04)
@@ -889,10 +1049,18 @@ func blast_push(v: Vector3) -> void:
 		velocity.y = 0.0
 	velocity += v                 # (uncapped, asked for 2026-11-17: chained charges stack)
 	_blast_t = BLAST_HOLD
-	_jumps_left = _max_jumps
+	_refill_jumps(_max_jumps)
 	_coyote = 0.0
 	_was_on_floor = false
 	add_shake(0.06)
+
+# Jumps given back in the air: never past the most you hold, nor past
+# AIR_REFILLS in one flight.
+func _refill_jumps(n: int) -> void:
+	var give := mini(mini(n, AIR_REFILLS - _air_refills), _max_jumps - _jumps_left)
+	if give > 0:
+		_jumps_left += give
+		_air_refills += give
 
 func add_health(amount: float) -> void:
 	_hp = minf(_hp + amount, _hp_max)
@@ -912,6 +1080,11 @@ func _set_weapon(idx: int) -> void:
 func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := false) -> void:
 	if puppet:
 		return                 # (the ending has you: nothing else does)
+	if _pr_t > 0.0:
+		# PANIC ROOM: the shield takes it
+		Sfx.play_2d(self, "shield_ping", -9.0, randf_range(1.2, 1.4))
+		_dmg_dir_from(attacker, point, true)
+		return
 	# AEGIS: a chance the shot glances off (11%, 16% at II, 20% at III)
 	var aegis := Main.tier("aegis")
 	if aegis > 0 and randf() < float(AEGIS_CHANCE[aegis]):
@@ -924,12 +1097,35 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		amount *= 1.0 - float(ADREN_GUARD[Main.tier("adrenaline")]) * float(_adren_n)
 	if _emplaced():
 		amount *= 0.6                      # EMPLACEMENT: planted, 40% off every blow
+	if _rav_t > 0.0:
+		amount *= 1.0 - RAV_GUARD          # RAVAGING STRIKES III: a melee kill just now
 	if _pile > 0.5 and not whole and (amount < PILE_HEAVY or _pile > PILE_LIMIT):
 		var room := maxf(PILE_LIMIT - _pile, 0.0)
 		if amount > room:
 			amount = room + (amount - room) * PILE_KEEP
+	# PANIC ROOM II: once a map, a killing blow leaves you at 1 HP, and the shield goes up
+	var pr := Main.tier("panicroom")
+	var saved := false
+	if pr >= 2 and not _pr_saved and not _dying and _hp - amount < 1.0:
+		amount = maxf(_hp - 1.0, 0.0)
+		_pr_saved = true
+		saved = true
 	_pile += amount
 	_hp -= amount
+	if pr > 0:
+		# PANIC ROOM: more than PANIC_DMG within PANIC_WINDOW raises it, if it is charged
+		_pr_hits.append([_pr_clock, amount])
+		var sum := 0.0
+		var keep: Array = []
+		for h: Array in _pr_hits:
+			if _pr_clock - float(h[0]) <= PANIC_WINDOW:
+				keep.append(h)
+				sum += float(h[1])
+		_pr_hits = keep
+		if saved:
+			_panic_up(pr, true)
+		elif sum > PANIC_DMG and _pr_cd <= 0.0 and _hp > 0.0:
+			_panic_up(pr, false)
 	_dmg_t = 0.25
 	_hit_kick = 0.07
 	# flare a directional indicator at whoever hit us (the attacker is the true
@@ -1072,14 +1268,14 @@ func _build_player_hud() -> void:
 	_hp_num.size = Vector2(300.0, 72.0)
 	vit.add_child(_hp_num)
 	_kits_ui = Hud.Kits.new()
-	_kits_ui.most = MAX_MEDKITS
+	_kits_ui.most = Main.kit_cap()
 	_kits_ui.position = Vector2(0.0, 86.0)
 	_kits_ui.size = Vector2(160.0, 16.0)
 	vit.add_child(_kits_ui)
 	_c4_ui = Hud.Charges.new()
 	_c4_ui.most = C4.cap()
 	_c4_ui.per = C4.PER_AMMO
-	_c4_ui.position = Vector2(140.0, 86.0)
+	_c4_ui.position = Vector2(float(Main.kit_cap()) * 19.0 + 45.0, 86.0)   # (140 with the pouch's five)
 	_c4_ui.size = Vector2(260.0, 16.0)
 	vit.add_child(_c4_ui)
 	# ADRENALINE: the stacks and their countdown, over the health, and the time
@@ -1117,6 +1313,19 @@ func _build_player_hud() -> void:
 	_sky_ui.position = Vector2(0.0, -30.0)
 	_sky_ui.visible = false
 	vit.add_child(_sky_ui)
+	# ARSENAL OF CAPTIVITY's: RAVAGING STRIKES' guard in bone, ONE DAY ARMY's
+	# stacks in brass, PANIC ROOM's shield and recharge in its own green
+	_rav_row = _hud_row(vit, Color(0.93, 0.88, 0.78))
+	_oda_row = _hud_row(vit, Color(0.9, 0.82, 0.42))
+	_pr_row = _hud_row(vit, PANIC_COL)
+	# PANIC ROOM's shield up: the edge of your sight glows its colour
+	_pr_veil = TextureRect.new()
+	Build.props(_pr_veil, {
+		texture = _make_vignette_tex(Color(1.0, 1.0, 1.0)), mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0,
+		anchor_bottom = 1.0, expand_mode = TextureRect.EXPAND_IGNORE_SIZE,
+		stretch_mode = TextureRect.STRETCH_SCALE, self_modulate = PANIC_COL, visible = false,
+	})
+	layer.add_child(_pr_veil)
 	# the perks held, quietly, down the right-hand side
 	_perk_list = Hud.label("", 12, Hud.DIM, Hud.caption(3))
 	_perk_list.anchor_left = 1.0
@@ -1132,7 +1341,7 @@ func _build_player_hud() -> void:
 	_update_perk_list()
 
 # A radial red vignette texture: transparent in the middle, opaque at the edges.
-func _make_vignette_tex() -> ImageTexture:
+func _make_vignette_tex(col := Color(0.92, 0.06, 0.04)) -> ImageTexture:
 	var s := 128
 	var img := Image.create(s, s, false, Image.FORMAT_RGBA8)
 	var c := Vector2(s - 1, s - 1) * 0.5
@@ -1141,7 +1350,7 @@ func _make_vignette_tex() -> ImageTexture:
 		for x in s:
 			var d := Vector2(x, y).distance_to(c) / maxd
 			var a := smoothstep(0.5, 1.0, d)
-			img.set_pixel(x, y, Color(0.92, 0.06, 0.04, a))
+			img.set_pixel(x, y, Color(col, a))
 	return ImageTexture.create_from_image(img)
 
 # A curved arc-band polygon centred on "up" (local -Y); the pivot's rotation
@@ -1315,6 +1524,7 @@ func _physics_process(delta: float) -> void:
 	_update_adren()
 	_update_wish()
 	_update_sky()
+	_tick_perks(delta)
 	if Main._noclip:
 		_fly(delta)
 		_after_move(delta, false)
@@ -1338,6 +1548,7 @@ func _physics_process(delta: float) -> void:
 			_coyote = 0.0
 			_jump_buf = 0.0
 			_jumps_left = _max_jumps - 1
+			_air_refills = 0
 		elif _jumps_left > 0:
 			velocity.y = jump_v * AIR_JUMP_MULT
 			_jumps_left -= 1
@@ -1392,6 +1603,7 @@ func _physics_process(delta: float) -> void:
 	_air_t = 0.0 if now_floor else _air_t + delta
 	if now_floor and not _was_on_floor:
 		_jumps_left = _max_jumps
+		_air_refills = 0
 		_land_t = LAND_TIME * clampf(-fall_v / 22.0, 0.25, 1.0)   # bigger dip on harder landings
 		if fall_v < -5.0:                                        # (not a stair stepped down)
 			var hard := clampf((-fall_v - 5.0) / 17.0, 0.0, 1.0)

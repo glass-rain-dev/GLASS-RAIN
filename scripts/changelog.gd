@@ -10,6 +10,23 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["09 DEC 2026", "ARSENAL OF CAPTIVITY", [
+		"New perk RAVAGING STRIKES. I: melee charge reaches 8.5 m (was 6) and carries you up to 4.8 m (was 3.2), the swing 40% faster, 0.32 s between swings (was 0.45). II: double melee damage. III: a melee kill takes 40% off all damage for 5 s (renews, does not stack).",
+		"New perk SKULLCRACKER. I: your headshot stuns a soldier for 1.5 s (no firing, barely moving). II: headshots do 35% more. III: a headshot also headshots the nearest other soldier within 10 m (and stuns him). Bosses and the Mangler take II's extra damage but are not stunned.",
+		"New perk MEDICAL EXPERT. I: carry 7 medkits (was 5). II: +40 max health (190). III: twice the medkit drops while you carry none.",
+		"New perk ONE DAY ARMY. I: carry three guns besides the pistol. II: a kill with a different gun from your last kill's gives +25% damage for 10 s, stacking to +50%; each stack restarts the clock; melee kills neither count nor reset it. III: stacks to +100%, 12 s. While it carries your third gun it can't be traded away.",
+		"New perk PANIC ROOM. I: taking more than 60 damage within 2 s raises a shield: no damage for 3 s, then 45 s to recharge. Ready again on every map. II: once a map, a killing blow leaves you at 1 HP and raises the shield, recharging or not. III: shield 4.5 s, recharge 35 s.",
+		"New enemy: the MINELAYER, a yellow drone with no gun, from wave 5 (a chance each wave, more and likelier later). Every 5 to 8 s it lays a mine on ground you have walked or ahead of where you are going, 7 m or more from you. 60 HP.",
+		"Mines stay for the rest of the map (28 down at most). Each arms 1.4 s after landing and blinks red, faster with a tick within 7 m of you. Step on one and it clicks and goes off 0.16 s later: up to 45 damage to you within 4.5 m, and up to 160 to soldiers. Your rounds, grenades and C4 set them off; the enemy's don't. They go dark when the map is cleared.",
+		"The Behemoth launches minelayers too, on their own: 1 at a time (2 in its later lives), at most 3 up, every 36 / 30 / 26 s from 18 s in. They don't count against its 8 hunter drones.",
+		"HUD: trackers over the health for RAVAGING STRIKES' damage cut, ONE DAY ARMY's stacks, and PANIC ROOM's shield, recharge and once-a-map save, each with its time left.",
+		"Jumps given back in the air (SKYHOOK III kills, C4 and launcher blasts): at most 3 in one flight, and never more than your most jumps (3 with SKYHOOK): 6 jumps at most between landings.",
+		"LAST RESORT: heals while under 50 / 80 / 100 HP (was 30 / 45 / 50).",
+		"STRIDER: +13% / +23% / +38% move speed (was 10 / 20 / 35).",
+		"Ammo caps: reserve holds at most SMG 750, assault rifle 500, LMG 1200, grenade launcher 80, shotgun 120, anti-tank rifle 20 (was 9).",
+		"Pod shop: 5 offers (was 4) besides the medkits; take one by holding E a quarter second. The hatch control is now beside the door.",
+		"Ragdolls: bodies no longer freeze in mid-air (a body a blast threw far could stop where it was flying).",
+	]],
 	["09 DEC 2026", "THE LIGHTHOUSE; FALLBACK", [
 		"New map: FALLBACK. You start on open ground before a cave mouth in a cliff, and every enemy comes up the canyon at your back. The cave winds about 290 m into the rock and ends in a dead end: there is no way out.",
 		"Fallback: points to fall back to along the cave, each easier to hold than the last: boulders at the mouth, a 3 m rock step with a parapet, a narrow squeeze, a chamber with two columns, a great hall crossed by a rock bridge over a 6 m drop, a ridge of fallen rock with one gap, and the grotto at the end.",
@@ -29,6 +46,7 @@ const NOTES := [
 		"Story: Magdelaine's opening briefing fades in from black.",
 		"Cutscenes: the HUD, crosshair and held gun are hidden while a scene is up.",
 		"Wave 1: the controls hint is three shorter lines and no longer runs into the enemy counter.",
+		"Wynard: headshots do 1.1x damage (was 1.5x).",
 	]],
 	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; SMG; KITS; C4 MODS", [
 		"SubOperatives move faster: run 12.6 m/s (was 10.2), drowned 9.4 (was 7.8); quicker to start, stop and turn.",

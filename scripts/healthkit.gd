@@ -7,6 +7,7 @@ extends Area3D
 const Sfx = preload("res://scripts/sfx.gd")
 const Build = preload("res://scripts/build.gd")
 const Loot = preload("res://scripts/loot.gd")
+const Main = preload("res://scripts/main.gd")   # (the pouch's size: kit_cap)
 
 const MAGNET_RANGE := 4.6   # drifts to you when close — but only if the pouch has room
 
@@ -47,7 +48,7 @@ func _process(delta: float) -> void:
 		_player = get_tree().get_first_node_in_group("player") as Node3D
 	if _player != null:
 		var kits := int(_player.get("_medkits"))
-		if kits < 5:                 # (the pouch holds 5: player.gd MAX_MEDKITS)
+		if kits < Main.kit_cap():   # (the pouch: 5, or 7 with MEDICAL EXPERT)
 			var to := (_player.global_position + Vector3(0.0, 0.6, 0.0)) - global_position
 			var d := to.length()
 			if d < MAGNET_RANGE and d > 0.05:

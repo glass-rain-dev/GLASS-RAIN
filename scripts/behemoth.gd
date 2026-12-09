@@ -78,6 +78,14 @@ const BOMB_REACH := 4.4
 const DRONE_CD := [14.0, 12.5, 11.0]
 const DRONE_WAVE := [3, 4, 4]
 const DRONE_CAP := 8
+# Minelayers (bot.gd is_minelayer, 2026-12-09, asked for: "added to the behemoth
+# fight, but as their own spawns in addition to the existing spawns so that it
+# doesnt diminish the drone spam"): out of the hangar on their own clock, to
+# their own cap, and not counted against the hunters' DRONE_CAP.
+const MINELAYER_FIRST := 18.0
+const MINELAYER_CD := [36.0, 30.0, 26.0]
+const MINELAYER_WAVE := [1, 2, 2]
+const MINELAYER_CAP := 3
 const BEAM_CD := 9.5
 const BEAM_CHARGE := 1.5
 const BEAM_FIRE := 4.0             # how long it burns, running after you all the while
@@ -120,6 +128,7 @@ var _volley_t := 4.0
 var _missile_next := false
 var _run_t := 0.0
 var _drone_t := 6.0
+var _ml_t := MINELAYER_FIRST
 var _beam_t := 5.0
 var _debris_t := 1.0
 var _trans_t := 0.0
@@ -802,6 +811,10 @@ func _weapons(delta: float) -> void:
 	if _drone_t <= 0.0:
 		_drone_t = DRONE_CD[_stage] / Main.BOSS_ADD_RATE
 		_launch_drones()
+	_ml_t -= delta
+	if _ml_t <= 0.0:
+		_ml_t = MINELAYER_CD[_stage]
+		_launch_minelayers()
 	if _stage >= 1 and _mode == "orbit" and _beam == "idle":
 		_run_t -= delta
 		if _run_t <= 0.0:
@@ -910,8 +923,8 @@ func _fire_missiles() -> void:
 func _launch_drones() -> void:
 	var alive := 0
 	for b in get_tree().get_nodes_in_group("bots"):
-		if b != self and not bool(b.get("_dead")):
-			alive += 1
+		if b != self and not bool(b.get("_dead")) and b.get("is_minelayer") != true:
+			alive += 1                      # (its minelayers are counted apart: _launch_minelayers)
 	var room := DRONE_CAP - alive
 	if room <= 0:
 		return
@@ -925,6 +938,22 @@ func _launch_drones() -> void:
 			if is_instance_valid(self) and not _dead:
 				var at := to_global(Vector3(randf_range(-1.0, 1.0), -5.5, -10.0))
 				get_tree().call_group("game", "spawn_add", at, "gargoyle"))
+
+# Its minelayers, let go from under its tail a beat apart.
+func _launch_minelayers() -> void:
+	var have := 0
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b.get("is_minelayer") == true and not bool(b.get("_dead")):
+			have += 1
+	var n := mini(MINELAYER_WAVE[_stage], MINELAYER_CAP - have)
+	if n <= 0:
+		return
+	Sfx.play_3d(self, to_global(Vector3(0.0, -4.0, -10.0)), "pod_hiss", 0.0, 0.85)
+	for k in n:
+		get_tree().create_timer(0.4 + float(k) * 0.6, false).timeout.connect(func() -> void:
+			if is_instance_valid(self) and not _dead:
+				var at := to_global(Vector3(randf_range(-1.0, 1.0), -5.5, -8.0))
+				get_tree().call_group("game", "spawn_add", at, "minelayer"))
 
 # ---- the bombing run: it breaks off its circle and comes straight over ----
 func _start_run() -> void:
@@ -1298,7 +1327,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		return
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT    # between the eyes, as the soldiers take one
+		amount *= HEADSHOT * Main.head_mult()    # between the eyes, as the soldiers take one
 		get_tree().call_group("game", "note_headshot")
 	# EXECUTIONER, on every life against that life's own bar: at III a headshot
 	# under 25% takes the whole bar, and on it comes into its next life (or dies)

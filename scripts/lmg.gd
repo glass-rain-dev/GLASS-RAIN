@@ -40,6 +40,7 @@ const PLANT_KICK := 0.12        # ...and each round kicks this much of a standin
 const MAG_SIZE := 100
 const PICKUP_AMMO := 30            # ammo-hungry: a pack is under a third of a belt
 const RESERVE_START := 200
+const RESERVE_CAP := 1200        # the most carried past the belt (2026-12-09)
 const RELOAD_DRY := 5.5         # the box ran dry: fresh belt from scratch, and the handle racked
 const RELOAD_HOT := 3.0         # a hot swap with rounds still on the belt
 const DRAW_TIME := 0.65        # the slowest up from the draw
@@ -1044,7 +1045,9 @@ func _fire() -> void:
 			var is_char: bool = col != null and (col.is_in_group("bots") or col.is_in_group("bot_part"))
 			if col != null and col.has_method("take_damage"):
 				var dmg := DAMAGE * _dmg_mult() * pow(0.8, float(pass_i))
+				Main._src = "lmg"
 				col.take_damage(dmg, hit.position)
+				Main._src = ""
 			if is_char:
 				Sfx.play_3d(self, hit.position, "hit", 0.0, randf_range(0.95, 1.06))
 				get_tree().call_group("game", "flash_hitmarker", false)

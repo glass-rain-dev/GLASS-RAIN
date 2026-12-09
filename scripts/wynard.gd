@@ -180,7 +180,7 @@ const HOT_CLEAVE_TELL := 0.48
 const COMMIT_MULT := 1.15      # winding, lunging, swinging: hittable, not helpless (1.35 until 2026-12-07, when he attacked half as often)
 const OPEN_MULT := 2.2         # recovering: punish him
 const RALLY_MULT := 0.25       # the stim going in: he shrugs most of it off
-const HEADSHOT := 1.5          # a round in the helmet, as the soldiers take one
+const HEADSHOT := 1.1          # a round in the helmet: his armour is "top of the line" (1.5, the soldiers', until 2026-12-09, asked for)
 const PARRY_ARC := 0.22        # dot(facing, toward attacker) the ward covers
 const PARRY_CD := 0.17         # sustained fire leaks between parries...
 const BLOCK_SOAK := 0.35       # ...and lands on plate for a third
@@ -1688,7 +1688,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 				Fx.impact(scene, point, (point - global_position).normalized(), COL_STIM, 0.6)
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT
+		amount *= HEADSHOT * Main.head_mult()
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER

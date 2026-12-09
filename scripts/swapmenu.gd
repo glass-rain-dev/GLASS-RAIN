@@ -145,6 +145,8 @@ func _make_card(d: Dictionary, fresh: bool) -> Panel:
 		sb.shadow_size = 12
 	p.add_theme_stylebox_override("panel", sb)
 	p.set_meta("box", sb)
+	if d.get("locked", false):
+		p.modulate.a = 0.4           # (a slot that can't be given up: it says why, and takes nothing)
 	var m := MarginContainer.new()
 	Build.props(m, {mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0, anchor_bottom = 1.0})
 	for side in ["left", "right"]:
@@ -209,7 +211,7 @@ func _input(e: InputEvent) -> void:
 func _slot_at(at: Vector2) -> int:
 	for i in _cards.size():
 		if (_cards[i] as Control).get_global_rect().has_point(at):
-			return i
+			return -1 if (_slots[i] as Dictionary).get("locked", false) else i
 	return -1
 
 # Carried over a slot: it goes red and says what giving it up costs.

@@ -35,6 +35,7 @@ const DRAGON_PELLETS := 1.2       # DRAGON'S BREATH (the second): 20% more on to
 const MAG_SIZE := 2
 const PICKUP_AMMO := 4             # four shells
 const RESERVE_START := 30
+const RESERVE_CAP := 120         # the most carried past the barrels (2026-12-09)
 const RELOAD_TWO := 1.35       # both barrels fired: two shells
 const RELOAD_ONE := 1.05       # one fired: only its hull is thrown, one shell goes in
 const BUFFER := 0.12           # a click this close to the end of the cooldown is held, not dropped

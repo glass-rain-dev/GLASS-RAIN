@@ -31,7 +31,8 @@ const SPREAD := 0.045          # from the hip: anywhere near where you look
 const ADS_SPREAD := 0.0
 const MAG_SIZE := 1
 const RESERVE_START := 9       # (and one in the breech: 10)
-const RESERVE_MAX := 9
+const RESERVE_MAX := 20       # (9 until 2026-12-09, asked for)
+const RESERVE_CAP := RESERVE_MAX
 const PICKUP_AMMO := 0.3       # an ammo pack: about a third of a round slung, a sixth in hand (pickup.gd)
 const RELOAD_TIME := 1.7
 const AUTO_RELOAD := 0.22      # the bolt open, it loads itself after this
@@ -702,7 +703,9 @@ func _fire() -> void:
 # then with SUNDER the mark on it (Main.at_mark). A charge is not marked.
 func _strike(col: Object, who: Object, amount: float, p: Vector3, sunder: bool) -> void:
 	Main._at_round = who
+	Main._src = "atrifle"
 	col.take_damage(amount, p)
+	Main._src = ""
 	Main._at_round = null
 	if sunder and is_instance_valid(who) and who is Node and not (who as Node).is_in_group("c4hit") \
 			and not (who as Node).is_queued_for_deletion() and who.get("_dead") != true:

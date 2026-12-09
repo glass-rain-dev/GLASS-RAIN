@@ -113,16 +113,19 @@ static func _face_xf(ang: float, r: float, off: float, y: float) -> Transform3D:
 	var tg := Vector3(cos(ang), 0.0, sin(ang))
 	return Transform3D(Basis(Vector3.UP, PI - ang), n * r + tg * off + Vector3(0.0, y, 0.0))
 
-# Where rack i (0..3, and 4: the medkits, in the front corner left of the
-# hatch) stands: the wall it hangs on, as the pod-frame transform of its middle
-# (local -Z facing into the cabin).
+# Where rack i (0..4, the picks: two walls each side and the front corner
+# right of the hatch; and 5, the medkits, in the front corner left of it) stands:
+# the wall it hangs on, as the pod-frame transform of its middle (local -Z facing
+# into the cabin). (The fifth pick, 2026-12-09, took the corner the hatch
+# control and pipes had: they moved to the doorway's side and the corner's edges.)
+const RACK_WALLS := [2, 3, 5, 6, 1, 7]
 static func rack_xf(i: int) -> Transform3D:
-	var k: int = [2, 3, 5, 6, 7][i]
+	var k: int = RACK_WALLS[i]
 	return _face_xf(PI / 4.0 * float(k), A - 0.05, 0.0, DECK)
 
 # Where you stand to take from rack i, in the pod's frame.
 static func rack_stand(i: int) -> Vector3:
-	var k: int = [2, 3, 5, 6, 7][i]
+	var k: int = RACK_WALLS[i]
 	var ang := PI / 4.0 * float(k)
 	return Vector3(sin(ang), 0.0, -cos(ang)) * (A - 1.15) + Vector3(0.0, DECK, 0.0)
 
@@ -193,10 +196,11 @@ func build() -> void:
 	# the front corners: pipes, a hatch control beside the door
 	for k in [1, 7]:
 		var pa := PI / 4.0 * float(k)
-		for po in ([-0.5, -0.25, 0.4] if k == 1 else [-1.25, -1.08, 1.2]):   # (out to the edges on the left: the medkit rack hangs between)
+		for po in ([-1.2, 1.08, 1.25] if k == 1 else [-1.25, -1.08, 1.2]):   # (out to the edges: a rack hangs between)
 			fk.cyl(0.06, 0.06, ROOM_H, Transform3D(Basis.IDENTITY, _face_xf(pa, A - 0.12, po, DECK + ROOM_H * 0.5).origin), _m("dark"), false, 8)
-	fk.box(Vector3(0.42, 0.6, 0.1), _face_xf(PI / 4.0, A - 0.06, -0.85, DECK + 1.35), _m("dark"), false, 0.02)
-	fk.box(Vector3(0.26, 0.14, 0.04), _face_xf(PI / 4.0, A - 0.12, -0.85, DECK + 1.5), _m("amber"), false, 0.0)
+	var dside := (fw - DOOR_W) * 0.5                                                   # (the hatch control, on the doorway's right side)
+	fk.box(Vector3(0.36, 0.6, 0.1), _face_xf(0.0, A - 0.06, DOOR_W * 0.5 + dside * 0.5, DECK + 1.35), _m("dark"), false, 0.02)
+	fk.box(Vector3(0.22, 0.14, 0.04), _face_xf(0.0, A - 0.12, DOOR_W * 0.5 + dside * 0.5, DECK + 1.5), _m("amber"), false, 0.0)
 	fk.commit(self)
 	# the ceiling ring, its own glow so this pod can turn it red
 	_ring = _flat(Color(0.82, 0.88, 1.0), 0.3, 0.0, 2.2)

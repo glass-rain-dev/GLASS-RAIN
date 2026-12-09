@@ -186,9 +186,12 @@ func _explode() -> void:
 		if b is Node3D and is_instance_valid(b) and b.has_method("take_damage"):
 			var d := pos.distance_to((b as Node3D).global_position)
 			if d < REACH:
+				Main._src = "c4"
 				b.take_damage(lerpf(DMG, DMG_EDGE, d / REACH), (b as Node3D).global_position + Vector3(0.0, 1.0, 0.0))
+				Main._src = ""
 	Main._blast_depth = outer
 	Main._blast_at = outer_at
+	get_tree().call_group("mine", "blast_near", pos, REACH)   # (a minelayer's mines in its reach: mine.gd)
 	# SHELLSHOCK: whoever it left alive, and anyone out to twice its reach
 	if Main._upgrades.get("wu_c4_shock", false):
 		for b in get_tree().get_nodes_in_group("bots"):

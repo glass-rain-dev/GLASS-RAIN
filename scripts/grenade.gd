@@ -150,9 +150,13 @@ func _explode(nrm := Vector3.ZERO) -> void:
 			var d := pos.distance_to((b as Node3D).global_position)
 			if d < reach:
 				# a blast hurts the body, never "the head": report the chest, not the burst
+				Main._src = "launcher" if mine else ""
 				b.take_damage(lerpf(MAX_DMG, MIN_DMG, d / reach) * hurt, (b as Node3D).global_position + Vector3(0.0, 1.0, 0.0))
+				Main._src = ""
 	Main._blast_depth = outer
 	Main._blast_at = outer_at
+	if mine:
+		get_tree().call_group("mine", "blast_near", pos, reach)   # (a minelayer's mines in its reach: mine.gd)
 	if mine and not _bomblet:
 		C4.push_player(self, pos, PUSH_REACH, PUSH_MOST, PUSH_LEAST)
 	var pl := get_tree().get_first_node_in_group("player")

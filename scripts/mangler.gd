@@ -71,6 +71,7 @@ const STAND_TOP := 6.1
 const FOLD_TOP := 2.8
 
 var _dead := false
+var _last_src := ""
 var _hp := MAX_HP
 var _hp_max := MAX_HP
 var _player: Node3D
@@ -864,9 +865,11 @@ func shellshock(secs: float) -> void:
 func take_damage(amount: float, point: Vector3) -> void:
 	if _dead:
 		return
+	if Main._src != "":
+		_last_src = Main._src           # (what of yours struck it, for player.gd on_kill)
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT
+		amount *= HEADSHOT * Main.head_mult()
 		get_tree().call_group("game", "note_headshot")
 	elif _in_core(point):
 		amount *= CORE                     # the man in it: what it is built round
@@ -911,7 +914,7 @@ func _die() -> void:
 		cs.set_deferred("disabled", true)
 	get_tree().call_group("game", "on_bot_killed")
 	get_tree().call_group("game", "flash_hitmarker", true)
-	get_tree().call_group("player", "on_kill")    # SKYHOOK III, LAST RESORT
+	get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY
 	Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_death", 6.0, 1.0)
 	# WILDFIRE: burning, it passes the fire on like a man would
 	if _burn_t > 0.0 and Main._upgrades.get("wu_shotgun_wildfire", false):
