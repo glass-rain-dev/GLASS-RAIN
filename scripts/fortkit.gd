@@ -271,31 +271,137 @@ static func rock(sd: int, size: Vector3) -> ArrayMesh:
 
 # --------------------------------------------------------------- the pines ----
 
-# A pine, as one mesh with two surfaces (bark, needles): a tapering trunk and
-# five or six tiers of drooping needle skirts, each a little irregular, shrinking
-# to the leader. `h` is its height.
+# A pine, as one mesh with two surfaces (bark, needles): a tapering trunk with a
+# flare at its foot, and six to eight whorls of boughs (redone 2026-12-09,
+# asked for: the tiers were smooth cones stacked up, a toy's tree). Each whorl
+# is six to eight boughs out from the trunk, each a broad leaf of needles with a
+# raised midrib drooping from where it leaves the trunk, overlapping the next,
+# some longer, some short, now and then one missing, each whorl turned from the
+# last; inside them a dark core (the old skirt, small) so that between the boughs
+# you see into the tree, not through it. The needles carry their light in the
+# vertex colour: dark at the trunk, bright at the tips and at the top, so the
+# tree has depth (the needles' material is copied with vertex colour on; the
+# snowy one reads COLOR itself). `h` is its height; `low` where the lowest
+# boughs start (a close stand self-prunes its).
 static func pine(sd: int, h: float, bark: Material, needles: Material, low := 0.2) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = sd
 	var tb := SurfaceTool.new()
 	tb.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_frustum(tb, 0.035 * h, 0.008 * h, h * 0.92, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, h * 0.46, 0.0)), false, false)
+	_frustum(tb, 0.06 * h, 0.035 * h, h * 0.05, 8, Transform3D(Basis.IDENTITY, Vector3(0.0, h * 0.02, 0.0)), false, false)
 	var tn := SurfaceTool.new()
 	tn.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var tiers := rng.randi_range(5, 6)
-	for k in tiers:
-		var u := float(k) / float(tiers)
-		var y0 := h * lerpf(low, 0.78, u)        # (`low`: where the lowest boughs start; a close stand self-prunes its)
-		var th := h * lerpf(0.3, 0.2, u)
-		var r := h * lerpf(0.24, 0.07, u) * rng.randf_range(0.85, 1.12)
-		_skirt(tn, r, th, Vector3(rng.randf_range(-0.03, 0.03) * h, y0, rng.randf_range(-0.03, 0.03) * h), rng.randi(), rng.randf() * TAU)
-	_skirt(tn, h * 0.045, h * 0.14, Vector3(0.0, h * 0.88, 0.0), rng.randi(), 0.0)
+	var whorls := rng.randi_range(6, 8)
+	var rot := rng.randf() * TAU
+	for k in whorls:
+		var u := float(k) / float(whorls - 1)
+		var y0 := h * lerpf(low, 0.84, pow(u, 0.9))
+		var r := h * lerpf(0.29, 0.07, u) * rng.randf_range(0.88, 1.1)
+		var lift := lerpf(0.9, 1.08, u)                  # (the top's new growth catches the light)
+		# the core: a small dark skirt round the trunk, under the boughs
+		tn.set_color(Color(0.34, 0.34, 0.34) * lift)
+		_skirt(tn, r * 0.5, h * lerpf(0.2, 0.12, u), Vector3(0.0, y0 - r * 0.12, 0.0), rng.randi(), rng.randf() * TAU)
+		var n := rng.randi_range(6, 8) if u < 0.75 else rng.randi_range(5, 6)
+		rot += rng.randf_range(0.3, 0.5) * TAU / float(n)
+		for b in n:
+			if u < 0.7 and rng.randf() < 0.09:
+				continue                                    # (a bough gone)
+			var a := rot + TAU * (float(b) + rng.randf_range(-0.2, 0.2)) / float(n)
+			var L := r * rng.randf_range(0.72, 1.12)
+			_bough(tn, Vector3(0.0, y0 + r * 0.22, 0.0), a, L, h * 0.012, lift * rng.randf_range(0.86, 1.1), rng)
+	# the leader: a last skirt and a spike
+	tn.set_color(Color(0.95, 0.95, 0.95))
+	_skirt(tn, h * 0.04, h * 0.12, Vector3(0.0, h * 0.86, 0.0), rng.randi(), 0.0)
+	tb.index()
+	tn.index()
 	var am := ArrayMesh.new()
 	tb.commit(am)
 	am.surface_set_material(0, bark)
 	tn.commit(am)
-	am.surface_set_material(1, needles)
-	return am
+	am.surface_set_material(1, _vcol(needles))
+	if OS.get_environment("NOLOD") == "1":
+		return am
+	# its LODs (a few ms a pine): a far tree is drawn from a halved and halved
+	# again copy, so a forest costs about what the stacked cones did
+	var im := ImporterMesh.new()
+	for i in am.get_surface_count():
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, am.surface_get_arrays(i), [], {}, am.surface_get_material(i))
+	im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
+static var _vcols: Dictionary = {}
+
+# The needles' material with vertex colour on (a copy, made once a material).
+static func _vcol(m: Material) -> Material:
+	if not (m is BaseMaterial3D):
+		return m
+	if not _vcols.has(m):
+		var c := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+		c.vertex_color_use_as_albedo = true
+		_vcols[m] = c
+	return _vcols[m]
+
+# One bough: from `root` (on the trunk's axis) out along the angle `a` to `L`,
+# dropping as it goes, a broad leaf of needles (0.6 of its length across at its
+# widest, so a whorl's boughs overlap into one ragged layer) with a raised
+# midrib and its edges hung low, so it has a body seen side on, and an
+# underside. Dark where it leaves the trunk, bright (`lit`) at its tip.
+static func _bough(t: SurfaceTool, root: Vector3, a: float, L: float, trunk: float, lit: float, rng: RandomNumberGenerator) -> void:
+	var d := Vector3(cos(a), 0.0, sin(a))
+	var s := Vector3(-d.z, 0.0, d.x)                       # across it
+	var droop := rng.randf_range(0.34, 0.5)
+	var w := L * rng.randf_range(0.55, 0.68)
+	var dip := L * 0.13                                    # (its edges hang below the midrib)
+	var at := func(f: float, half: float, side: float) -> Vector3:
+		var y := -L * droop * pow(f, 1.4) - dip * absf(side) * (1.0 - f * 0.4)
+		return root + d * maxf(L * f, trunk) + s * side * half + Vector3(0.0, y, 0.0)
+	var p0: Vector3 = at.call(0.0, 0.0, 0.0)
+	var p1: Vector3 = at.call(0.42, 0.0, 0.0)
+	var p2: Vector3 = at.call(0.74, 0.0, 0.0)
+	var p3: Vector3 = at.call(1.0, 0.0, 0.0)
+	var l0: Vector3 = at.call(0.0, w * 0.16, -1.0)
+	var r0: Vector3 = at.call(0.0, w * 0.16, 1.0)
+	var l1: Vector3 = at.call(0.42, w * 0.5 * rng.randf_range(0.82, 1.12), -1.0)
+	var r1: Vector3 = at.call(0.42, w * 0.5 * rng.randf_range(0.82, 1.12), 1.0)
+	var l2: Vector3 = at.call(0.74, w * 0.36 * rng.randf_range(0.75, 1.15), -1.0)
+	var r2: Vector3 = at.call(0.74, w * 0.36 * rng.randf_range(0.75, 1.15), 1.0)
+	var up := (d * 0.55 + Vector3(0.0, 0.85, 0.0)).normalized()     # (lit as a canopy, not as facets)
+	var nl := (up - s * 0.4).normalized()
+	var nr := (up + s * 0.4).normalized()
+	var c0 := Color(0.36, 0.36, 0.36) * lit
+	var c1 := Color(0.62, 0.62, 0.62) * lit
+	var c2 := Color(0.85, 0.85, 0.85) * lit
+	var c3 := Color(1.0, 1.0, 1.0) * lit
+	var top := Vector3(0.0, 1.0, 0.0)
+	_trc(t, p0, l0, p1, up, nl, up, c0, c0, c1, top)
+	_trc(t, l0, l1, p1, nl, nl, up, c0, c1, c1, top)
+	_trc(t, p0, p1, r0, up, up, nr, c0, c1, c0, top)
+	_trc(t, r0, p1, r1, nr, up, nr, c0, c1, c1, top)
+	_trc(t, p1, l1, p2, up, nl, up, c1, c1, c2, top)
+	_trc(t, l1, l2, p2, nl, nl, up, c1, c2, c2, top)
+	_trc(t, p1, p2, r1, up, up, nr, c1, c2, c1, top)
+	_trc(t, r1, p2, r2, nr, up, nr, c1, c2, c2, top)
+	_trc(t, l2, p3, p2, nl, up, up, c2, c3, c2, top)
+	_trc(t, p2, p3, r2, up, up, nr, c2, c3, c2, top)
+	var dn := Vector3(0.0, -1.0, 0.0)
+	var under := (d * 0.3 + Vector3(0.0, -0.4, 0.0)).normalized()
+	var cu := Color(0.26, 0.26, 0.26) * lit
+	_trc(t, l0, r0, r1, under, under, under, cu, cu, cu, dn)
+	_trc(t, l0, r1, l1, under, under, under, cu, cu, cu, dn)
+	_trc(t, l1, r1, r2, under, under, under, cu, cu, cu, dn)
+	_trc(t, l1, r2, l2, under, under, under, cu, cu, cu, dn)
+	_trc(t, l2, r2, p3, under, under, under, cu, cu, c1 * 0.6, dn)
+
+# _tri with a colour at each corner.
+static func _trc(t: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3, ca: Color, cb: Color, cc: Color, out: Vector3) -> void:
+	if (b - a).cross(c - a).dot(out) > 0.0:
+		var sp := b; b = c; c = sp
+		var sn := nb; nb = nc; nc = sn
+		var sc := cb; cb = cc; cc = sc
+	t.set_color(ca); t.set_normal(na); t.add_vertex(a)
+	t.set_color(cb); t.set_normal(nb); t.add_vertex(b)
+	t.set_color(cc); t.set_normal(nc); t.add_vertex(c)
 
 # One needle tier: a ragged cone whose rim droops and whose underside is a
 # shallow dome, so it has thickness from below.

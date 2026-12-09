@@ -976,8 +976,157 @@ func _glows(gi: GeometryInstance3D, shaders: Dictionary) -> bool:
 # Fire braziers, glowing crystals, and neon signage — reused across every map
 # to give the arenas warm readable light and clear landmarks for fast-paced play.
 
-# A fire brazier: iron bowl on legs with a warm emissive flame, point light and
-# rising embers. Pure atmosphere — no collision.
+# A fire in an iron basket on three legs (redone 2026-12-09, asked for: its
+# flame was a glowing ball, which read as one in daylight): a lathed bowl with a
+# lip, the legs and the ring between them (`_braz_iron`, made once), a heap of
+# coals and two charred logs across it with their cracks lit and breathing
+# (EMBER_SHADER), the flame three upright sheets turned to you (FLAME_SHADER:
+# licks drawn up out of noise, white at the root, red at the tips), sparks, a
+# thread of smoke, and its light flickering (`_fires`, `_fire_tick`). Cold (the
+# gale or the flood has put it out), only the basket, the coals and the logs.
+const FLAME_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+instance uniform float seed = 0.0;
+uniform float energy = 2.4;
+uniform float speed = 1.0;
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { return vn(p) * 0.55 + vn(p * 2.1 + 7.3) * 0.3 + vn(p * 4.3 + 1.7) * 0.15; }
+void vertex() {
+	// stood upright and turned to you about its own upright (a Y billboard)
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(cross(vec3(0.0, 1.0, 0.0), INV_VIEW_MATRIX[2].xyz)), 0.0), vec4(0.0, 1.0, 0.0, 0.0),
+		vec4(normalize(cross(INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0), MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0),
+		vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+}
+void fragment() {
+	vec2 uv = vec2(UV.x, 1.0 - UV.y);                 // (0 at its root)
+	float t = TIME * speed + seed * 13.7;
+	float n = fbm(vec2(uv.x * 2.4 + seed * 3.1, uv.y * 1.6 - t * 1.25));
+	float n2 = fbm(vec2(uv.x * 5.2 - seed * 1.7, uv.y * 3.3 - t * 2.3));
+	float x = (uv.x - 0.5) * 2.0 + (n - 0.5) * 1.0 * uv.y;    // (the licks sway more the higher they go)
+	float w = mix(0.7, 0.1, pow(uv.y, 0.75));
+	float body = 1.0 - smoothstep(w * 0.3, w, abs(x));
+	float top = 1.0 - smoothstep(0.2, 0.92, uv.y + (n2 - 0.5) * 0.6);
+	float f = body * top * smoothstep(0.02, 0.26, uv.y + (n - 0.5) * 0.15) * (0.5 + n2 * 0.95);   // (its foot faded: the logs show dark under it)
+	f = clamp(f, 0.0, 1.0);
+	vec3 col = mix(vec3(0.5, 0.07, 0.01), vec3(1.0, 0.4, 0.06), smoothstep(0.06, 0.38, f));
+	col = mix(col, vec3(1.0, 0.8, 0.42), smoothstep(0.5, 0.92, f));
+	ALBEDO = col * energy;
+	ALPHA = f;
+}
+"""
+const EMBER_SHADER := """
+shader_type spatial;
+instance uniform float heat = 1.0;
+instance uniform float seed = 0.0;
+varying vec3 lp;
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() { lp = VERTEX; }
+void fragment() {
+	vec2 q = lp.xz * 9.0 + vec2(lp.y * 7.0, seed);
+	float c = vn(q) * 0.6 + vn(q * 2.4 + 3.7) * 0.4;
+	float vein = 1.0 - smoothstep(0.0, 0.035, abs(c - 0.5));      // the cracks: thin lines where the noise crosses its middle
+	float breath = vn(lp.xz * 3.0 + vec2(TIME * 0.4, seed * 2.0));  // (the glow moving through them)
+	float e = heat * (vein * 0.9 + smoothstep(0.66, 0.82, c) * 0.5) * (0.35 + breath * 0.9);
+	ALBEDO = vec3(0.03, 0.027, 0.025) * (0.7 + c * 0.6) + vec3(0.12, 0.11, 0.1) * (1.0 - heat) * c;   // (char; cold, ash in it)
+	ROUGHNESS = 0.95;
+	SPECULAR = 0.15;
+	EMISSION = vec3(1.0, 0.27, 0.04) * e * 1.6;
+}
+"""
+static var _braz_mesh: ArrayMesh
+static var _flame_mat: ShaderMaterial
+static var _ember_mat: ShaderMaterial
+var _fires: Array = []                   # [light, energy, phase]: the fires that flicker (_fire_tick)
+var _fire_t := 0.0
+
+func _flame_material() -> ShaderMaterial:
+	if _flame_mat == null:
+		var sh := Shader.new()
+		sh.code = FLAME_SHADER
+		_flame_mat = ShaderMaterial.new()
+		_flame_mat.shader = sh
+	return _flame_mat
+
+# One sheet of flame, its root at `root`, `w` by `h`.
+func _flame_sheet(root: Vector3, w: float, h: float, sd: float) -> void:
+	var q := QuadMesh.new()
+	Build.props(q, {size = Vector2(w, h), material = _flame_material()})
+	var m := MeshInstance3D.new()
+	Build.props(m, {mesh = q, position = root + Vector3(0.0, h * 0.5, 0.0), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(m)
+	m.set_instance_shader_parameter("seed", sd)
+
+# The basket's iron, for a fire of scale 1: the bowl lathed (its foot at 0.84,
+# its lip at 1.28, 0.6 across the lip's edge), and in a second surface the
+# legs splayed to the ground with a ring between them.
+func _braz_iron() -> ArrayMesh:
+	if _braz_mesh != null:
+		return _braz_mesh
+	const SEG := 18
+	var prof := [Vector2(0.0, 0.0), Vector2(0.18, 0.0), Vector2(0.34, 0.07), Vector2(0.46, 0.2), Vector2(0.53, 0.33), Vector2(0.57, 0.41),
+		Vector2(0.61, 0.43), Vector2(0.6, 0.45), Vector2(0.53, 0.44), Vector2(0.5, 0.38), Vector2(0.44, 0.25), Vector2(0.32, 0.13),
+		Vector2(0.16, 0.08), Vector2(0.0, 0.08)]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	for i in prof.size() - 1:
+		var a: Vector2 = prof[i]
+		var b: Vector2 = prof[i + 1]
+		var n2 := Vector2(b.y - a.y, -(b.x - a.x)).normalized()       # (the profile's outside: right of its way)
+		for s in SEG:
+			var a0 := TAU * float(s) / float(SEG)
+			var a1 := TAU * float(s + 1) / float(SEG)
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			var out := (d0 + d1).normalized() * n2.x + Vector3.UP * n2.y
+			var p := [d0 * a.x + Vector3.UP * (0.84 + a.y), d1 * a.x + Vector3.UP * (0.84 + a.y), d0 * b.x + Vector3.UP * (0.84 + b.y), d1 * b.x + Vector3.UP * (0.84 + b.y)]
+			for tri: Array in [[0, 1, 2], [1, 3, 2]]:
+				var v0: Vector3 = p[tri[0]]
+				var v1: Vector3 = p[tri[1]]
+				var v2: Vector3 = p[tri[2]]
+				if (v1 - v0).cross(v2 - v0).length() < 0.000001:
+					continue
+				if (v1 - v0).cross(v2 - v0).dot(out) > 0.0:
+					var sw := v1
+					v1 = v2
+					v2 = sw
+				st.add_vertex(v0)
+				st.add_vertex(v1)
+				st.add_vertex(v2)
+	st.generate_normals()
+	st.index()
+	_braz_mesh = ArrayMesh.new()
+	st.commit(_braz_mesh)
+	var lt := SurfaceTool.new()
+	lt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rod := func(a: Vector3, b: Vector3, r: float) -> void:
+		FortKit._frustum(lt, r, r, a.distance_to(b), 6, Transform3D(_basis_along(b - a), (a + b) * 0.5), false, false)
+	var knees: Array = []
+	for k in 3:
+		var d := Vector3(cos(TAU * float(k) / 3.0), 0.0, sin(TAU * float(k) / 3.0))
+		var top := d * 0.36 + Vector3.UP * 0.9
+		var knee := d * 0.38 + Vector3.UP * 0.45
+		var foot := d * 0.5 + Vector3.UP * 0.02
+		rod.call(top, knee, 0.03)
+		rod.call(knee, foot, 0.03)
+		rod.call(foot, foot + d * 0.1, 0.035)
+		knees.append(knee)
+	for k in 3:
+		rod.call(knees[k], knees[(k + 1) % 3], 0.018)
+	lt.commit(_braz_mesh)
+	return _braz_mesh
+
 func _brazier(pos: Vector3, sc := 1.0) -> void:
 	var cold := false
 	if _typhoon and _level == 1:
@@ -986,49 +1135,100 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 		cold = _ty_hash(pos) < CT_DARK               # (...or put out: the bowl and its legs, no fire)
 	elif _typhoon and (_level == 0 or _level == 4):
 		cold = _ty_hash(pos) < GALE_COLD             # (the Stronghold's and the Homestead's typhoons: the gale has put them out)
-	var bowl := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	Build.props(bm, {top_radius = 0.55 * sc, bottom_radius = 0.28 * sc, height = 0.42 * sc, material = _mat_metal})
-	bowl.mesh = bm
-	bowl.position = pos + Vector3(0.0, 1.05 * sc, 0.0)
-	add_child(bowl)
-	for a in 3:
-		var ang := TAU * float(a) / 3.0
-		var leg := MeshInstance3D.new()
+	if _ember_mat == null:
+		var sh := Shader.new()
+		sh.code = EMBER_SHADER
+		_ember_mat = ShaderMaterial.new()
+		_ember_mat.shader = sh
+	var iron := MeshInstance3D.new()
+	Build.props(iron, {mesh = _braz_iron(), position = pos, scale = Vector3.ONE * sc, rotation = Vector3(0.0, pos.x * 1.7 + pos.z, 0.0)})
+	iron.material_override = _mat_metal
+	add_child(iron)
+	var sd := fposmod(pos.x * 0.37 + pos.z * 0.61, 10.0)
+	var heat := 0.0 if cold else 1.0
+	# the coals heaped in the bowl, two logs laid across them
+	var coals := MeshInstance3D.new()
+	Build.props(coals, {mesh = FortKit.rock(int(sd * 100.0), Vector3(0.62, 0.3, 0.62)), position = pos + Vector3(0.0, 1.05 * sc, 0.0),
+		scale = Vector3.ONE * sc, material_override = _ember_mat})
+	add_child(coals)
+	coals.set_instance_shader_parameter("heat", heat)
+	coals.set_instance_shader_parameter("seed", sd)
+	for k in 2:
 		var lm := CylinderMesh.new()
-		Build.props(lm, {top_radius = 0.05 * sc, bottom_radius = 0.05 * sc, height = 1.0 * sc, material = _mat_metal})
-		Build.props(leg, {
-			mesh = lm, position = pos + Vector3(cos(ang) * 0.24 * sc, 0.5 * sc, sin(ang) * 0.24 * sc),
-			rotation = Vector3(deg_to_rad(sin(ang) * 12.0), 0.0, deg_to_rad(-cos(ang) * 12.0)),
-		})
-		add_child(leg)
+		Build.props(lm, {top_radius = 0.055 * sc, bottom_radius = 0.065 * sc, height = 0.84 * sc, radial_segments = 8, rings = 1})
+		var yaw := sd + float(k) * 1.9
+		var log := MeshInstance3D.new()
+		Build.props(log, {mesh = lm, material_override = _ember_mat,
+			transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5 + (0.1 if k == 0 else -0.07)), pos + Vector3(0.0, (1.2 + 0.06 * float(k)) * sc, 0.0))})
+		add_child(log)
+		log.set_instance_shader_parameter("heat", heat * 0.45)
+		log.set_instance_shader_parameter("seed", sd + float(k) * 3.0)
 	if cold:
 		return
-	var fmat := StandardMaterial3D.new()
-	Build.props(fmat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(1.0, 0.55, 0.2), emission_energy_multiplier = 5.0,
-		albedo_color = Color(1.0, 0.6, 0.25),
+	# the flame: three sheets from the coals, the tallest in the middle
+	var root := pos + Vector3(0.0, 1.12 * sc, 0.0)
+	_flame_sheet(root, 0.78 * sc, 1.3 * sc, sd)
+	_flame_sheet(root + Vector3(0.13, 0.0, 0.06) * sc, 0.55 * sc, 0.95 * sc, sd + 2.3)
+	_flame_sheet(root + Vector3(-0.12, 0.0, -0.08) * sc, 0.5 * sc, 0.85 * sc, sd + 4.9)
+	# sparks
+	var spark := StandardMaterial3D.new()
+	Build.props(spark, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
+		vertex_color_use_as_albedo = true, albedo_color = Color(1.0, 0.62, 0.3) * 1.8,
 	})
-	var flame := MeshInstance3D.new()
-	var fm := SphereMesh.new()
-	Build.props(fm, {radius = 0.42 * sc, height = 1.0 * sc, material = fmat})
-	flame.mesh = fm
-	flame.position = pos + Vector3(0.0, 1.45 * sc, 0.0)
-	add_child(flame)
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.3, 0.3)
-	qm.material = fmat
+	qm.size = Vector2(0.022, 0.022)
+	qm.material = spark
+	var sg := Gradient.new()
+	sg.set_color(0, Color(1.0, 0.7, 0.35, 1.0))
+	sg.set_color(1, Color(0.9, 0.2, 0.02, 0.0))
 	var em := CPUParticles3D.new()
-	Build.props(em, {
-		mesh = qm, amount = 14, lifetime = 1.4, local_coords = false,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.35 * sc,
-		direction = Vector3(0, 1, 0), spread = 12.0, gravity = Vector3(0, 1.2, 0), initial_velocity_min = 0.6,
-		initial_velocity_max = 1.4, scale_amount_min = 0.04, scale_amount_max = 0.1,
-		position = pos + Vector3(0.0, 1.6 * sc, 0.0),
-	})
 	add_child(em)
-	_omni(pos + Vector3(0.0, 1.6 * sc, 0.0), Color(1.0, 0.62, 0.32), 17.0 * sc, 4.2)
+	Build.props(em, {
+		mesh = qm, amount = 10, lifetime = 1.7, local_coords = false, position = pos + Vector3(0.0, 1.35 * sc, 0.0),
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.22 * sc,
+		direction = Vector3.UP, spread = 28.0, gravity = Vector3(0.0, 0.9, 0.0), initial_velocity_min = 0.8,
+		initial_velocity_max = 2.0, damping_min = 0.4, damping_max = 1.0, scale_amount_min = 0.6, scale_amount_max = 1.3, color_ramp = sg,
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	# a thread of smoke going up off it
+	var smat := StandardMaterial3D.new()
+	Build.props(smat, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true, albedo_texture = Tex.billow(91),
+		vertex_color_use_as_albedo = true,
+	})
+	var sq := QuadMesh.new()
+	sq.size = Vector2.ONE
+	sq.material = smat
+	var gg := Gradient.new()
+	gg.set_color(0, Color(0.16, 0.15, 0.14, 0.0))
+	gg.add_point(0.18, Color(0.14, 0.13, 0.12, 0.3))
+	gg.set_color(gg.get_point_count() - 1, Color(0.2, 0.2, 0.2, 0.0))
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 0.35))
+	curve.add_point(Vector2(1.0, 1.0))
+	var sm := CPUParticles3D.new()
+	add_child(sm)
+	Build.props(sm, {
+		mesh = sq, amount = 7, lifetime = 4.5, local_coords = false, position = pos + Vector3(0.0, 2.2 * sc, 0.0),
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.15 * sc,
+		direction = Vector3.UP, spread = 10.0, gravity = Vector3(0.12, 0.35, 0.0), initial_velocity_min = 0.4,
+		initial_velocity_max = 0.8, scale_amount_min = 0.9 * sc, scale_amount_max = 1.5 * sc, scale_amount_curve = curve, color_ramp = gg,
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	var l := _omni(pos + Vector3(0.0, 2.05 * sc, 0.0), Color(1.0, 0.6, 0.3), 17.0 * sc, 4.2)   # (in the flame, over the logs: at 1.6 it lit them grey)
+	_fires.append([l, 4.2, sd * 7.0])
+
+# The fires' lights flicker with them (from _process).
+func _fire_tick(delta: float) -> void:
+	_fire_t += delta
+	for e: Array in _fires:
+		var l := e[0] as OmniLight3D
+		if is_instance_valid(l):
+			var t := _fire_t + float(e[2])
+			l.light_energy = float(e[1]) * (0.84 + 0.09 * sin(t * 8.3) + 0.05 * sin(t * 19.1 + 1.3) + 0.03 * sin(t * 31.0))
 
 # A flat emissive neon panel with a matching glow light — rooftop signage.
 func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
@@ -2757,8 +2957,30 @@ func _fort_camp() -> void:
 		_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)))
 	_fk.frame = Transform3D.IDENTITY
 
+# Trees of several kinds (`meshes`, and `xforms` a list of transforms for each)
+# laid as one MultiMesh a kind in each `cell` m square (2026-12-09): one across
+# the map draws every tree every frame from its nearest LOD; a chunk off screen
+# is not drawn, and a far one is drawn from the pine's reduced copies.
+func _lay_chunks(meshes: Array, xforms: Array, cell: float) -> void:
+	var chunks := {}
+	for k in meshes.size():
+		for xf: Transform3D in xforms[k]:
+			var key := [k, floori(xf.origin.x / cell), floori(xf.origin.z / cell)]
+			if not chunks.has(key):
+				chunks[key] = []
+			(chunks[key] as Array).append(xf)
+	for key: Array in chunks:
+		var xs: Array = chunks[key]
+		var mm := MultiMesh.new()
+		Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = meshes[int(key[0])], instance_count = xs.size()})
+		for i in xs.size():
+			mm.set_instance_transform(i, xs[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		add_child(mmi)
+
 # The forest: layered pines in three shapes, textured bark and needles, drawn
-# by one MultiMesh per shape. Trunks collide; the trees live outside the nav
+# in chunks (`_lay_chunks`). Trunks collide; the trees live outside the nav
 # region so they don't touch pathfinding.
 func _fort_forest() -> void:
 	var shapes := [FortKit.pine(11, 15.0, _fm["bark"], _fm["needles"]), FortKit.pine(23, 19.0, _fm["bark"], _fm["needles"]),
@@ -2792,17 +3014,7 @@ func _fort_forest() -> void:
 		cs.shape = sh
 		cs.position = p + Vector3(0.0, 3.0, 0.0)
 		body.add_child(cs)
-	for k in 3:
-		var mm := MultiMesh.new()
-		Build.props(mm, {
-			transform_format = MultiMesh.TRANSFORM_3D, mesh = shapes[k],
-			instance_count = (xforms[k] as Array).size(),
-		})
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, xforms[k][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		add_child(mmi)
+	_lay_chunks(shapes, xforms, 80.0)
 	if not fallen.is_empty():
 		_fort_windthrow(fallen, shapes)
 
@@ -8779,6 +8991,7 @@ void fragment() {
 	float n = vn(wp.xz * 1.7 + wp.y * 0.9) * 0.6 + vn(wp.xy * 4.1 + wp.z * 1.3) * 0.4;
 	float snow = smoothstep(hold - 0.12, hold + 0.12, wn.y + (n - 0.5) * 0.35);
 	ALBEDO = mix(mix(col_a, col_b, n), vec3(0.88, 0.9, 0.96), snow);
+	ALBEDO *= mix(COLOR.rgb, vec3(1.0), snow * 0.5);   // (a pine's light in its vertex colour, dark at the trunk: white on anything without)
 	ROUGHNESS = mix(rough, 0.7, snow);
 }
 """
@@ -8845,17 +9058,7 @@ func _build_snow_forest() -> void:
 	for k in 4:
 		near.append(FortKit.pine(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark, needles, 0.36))
 	_snow_wood(rng, near, trees_body)
-	for k in 4:
-		var mm := MultiMesh.new()
-		Build.props(mm, {
-			transform_format = MultiMesh.TRANSFORM_3D, mesh = kinds[k],
-			instance_count = (per[k] as Array).size(),
-		})
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, per[k][i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		add_child(mmi)
+	_lay_chunks(kinds, per, 80.0)
 
 
 # The wood (thickened 2026-11-26, with the estate: "thicker, and more intensely
@@ -10308,19 +10511,12 @@ func _loculi_diag(va: Vector2, vb: Vector2, y0: float, rows: int) -> void:
 func _torch(pos: Vector3, reach := 22.0) -> void:
 	if _typhoon and _level == 1 and _ty_hash(pos) < CT_DARK:
 		return                                       # (the Catacombs' typhoon: put out)
-	_omni(pos, Color(1.0, 0.66, 0.34), reach, 4.0)
-	var fmat := StandardMaterial3D.new()
-	Build.props(fmat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(1.0, 0.6, 0.25), emission_energy_multiplier = 4.0,
-		albedo_color = Color(1.0, 0.72, 0.4),
-	})
-	var m := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	Build.props(sm, {radius = 0.13, height = 0.26, material = fmat})
-	m.mesh = sm
-	m.position = pos
-	add_child(m)
+	var l := _omni(pos, Color(1.0, 0.66, 0.34), reach, 4.0)
+	# (its flame the braziers' in small, 2026-12-09: it was a glowing ball)
+	var sd := fposmod(pos.x * 0.41 + pos.z * 0.53, 10.0)
+	_flame_sheet(pos - Vector3(0.0, 0.16, 0.0), 0.26, 0.5, sd)
+	_flame_sheet(pos - Vector3(0.0, 0.14, 0.0), 0.18, 0.36, sd + 3.1)
+	_fires.append([l, 4.0, sd * 7.0])
 
 func _build_catacomb_env() -> void:
 	var env := Environment.new()
@@ -14532,6 +14728,8 @@ func _process(delta: float) -> void:
 		_br_tick(delta)
 	if _level == 13:
 		_city_tick(delta)
+	if not _fires.is_empty():
+		_fire_tick(delta)
 	if _menu_cam != null:
 		_menu_drift(delta)
 	if (_level == 6 or _level == -1) and _storm_light != null:
