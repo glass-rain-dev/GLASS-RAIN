@@ -1,0 +1,56 @@
+extends SceneTree
+# The title screen's backdrop photographed (windowed, --resolution 1280x720):
+# env MENU the scene (penthouse, homestead, auditorium; main.gd MENU_SCENES),
+# SECS how long after boot (default 8), NOUI=1 hides the menu's layers for a
+# clean picture, EYE=x,y,z and LOOK=x,y,z move the camera (a framing tried out
+# without an edit). Saves out/menu_<scene>.png and prints when the backdrop
+# came up, the frame time then, and how many men stand in it.
+const OUT := "res://tools/probes/out/"
+var _t0 := 0
+var _m: Node
+var _done := false
+var _up := -1.0
+var _hid := 0
+
+func _v3(s: String) -> Vector3:
+	var p := s.split(",")
+	return Vector3(float(p[0]), float(p[1]), float(p[2]))
+
+func _init() -> void:
+	var ms: Script = load("res://scripts/main.gd")
+	ms.set("_level", -1)
+	_m = load("res://main.tscn").instantiate()
+	get_root().add_child(_m)
+	current_scene = _m
+	_t0 = Time.get_ticks_msec()
+
+func _process(delta: float) -> bool:
+	if _done:
+		return false
+	var t := float(Time.get_ticks_msec() - _t0) * 0.001
+	var cam: Camera3D = _m.get("_menu_cam")
+	if cam != null and _up < 0.0:
+		_up = t
+		print("MENUSHOT %s up at %.1f s" % [str(_m.get("_menu_scene")), t])
+	if cam != null and OS.get_environment("EYE") != "":
+		_m.set("_menu_eye", _v3(OS.get_environment("EYE")))
+	if cam != null and OS.get_environment("LOOK") != "":
+		_m.set("_menu_look", _v3(OS.get_environment("LOOK")))
+	var secs := float(OS.get_environment("SECS")) if OS.get_environment("SECS") != "" else 8.0
+	if _up < 0.0 or t < _up + secs:
+		return false
+	if OS.get_environment("NOUI") == "1" and _hid < 3:
+		_hid += 1                    # (hidden, then two frames drawn without them)
+		for c in _m.get_children():
+			if c is CanvasLayer:
+				(c as CanvasLayer).visible = false
+		return false
+	_done = true
+	var men := 0
+	for b in get_nodes_in_group("bots"):
+		men += 1
+	var name := str(_m.get("_menu_scene"))
+	get_root().get_texture().get_image().save_png(OUT + "menu_" + name + ".png")
+	print("MENUSHOT %s: %d in the bots group, frame %.1f ms, out/menu_%s.png" % [name, men, delta * 1000.0, name])
+	quit()
+	return true

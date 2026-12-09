@@ -432,6 +432,7 @@ var _so_ghost_t := 0.0
 var _so_rush_t := 0.0              # ...at his place: a burst across your line's time left...
 var _so_plant_t := 0.0             # ...or how long more he stays planted
 var ambient := false              # set before add_child: the title screen's garrison, at ease (no player; never fights)
+var amb_watch := Vector3.INF      # set before add_child, with ambient: a point he stands looking at (the title's Wynard), never walking off
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch, it melts when it dies)
 const INFESTED_HP := 12.25         # (7 times the 1.75 it was until 2026-11-29, asked for: "so they are HARD to kill")
@@ -2397,6 +2398,13 @@ func _ambient(delta: float) -> void:
 		else:
 			_amb_face = rotation.y + randf_range(-1.7, 1.7)
 		_amb_t = randf_range(3.0, 7.5)
+	if amb_watch != Vector3.INF:
+		# (stood round Wynard on the title: his eyes on him, never off on a walk or
+		# shouldering at nothing; he still checks his weapon now and then)
+		_amb_walk = false
+		_amb_sight = 0.0
+		var w := amb_watch - global_position
+		_amb_face = atan2(-w.x, -w.z)
 	var hv := Vector3.ZERO
 	if _amb_walk:
 		var next := _agent.get_next_path_position()
@@ -2414,6 +2422,8 @@ func _ambient(delta: float) -> void:
 	rotation.y = lerp_angle(rotation.y, _amb_face, 1.0 - exp(-2.5 * delta))
 	_aim_twist = lerpf(_aim_twist, 0.0, 1.0 - exp(-4.0 * delta))
 	_aim_pos = _amb_look if _amb_sight > 0.0 else global_position + Vector3(0.0, 1.3 * _scale, 0.0) - global_transform.basis.z * 10.0
+	if amb_watch != Vector3.INF:
+		_aim_pos = amb_watch
 	_aim_init = true
 	move_and_slide()
 	_animate_lod(delta)      # the held garrison on the same distance / view LOD as a fighting one

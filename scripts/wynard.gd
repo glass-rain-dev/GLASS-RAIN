@@ -325,6 +325,8 @@ static func _dot() -> ImageTexture:
 		_dot_tex = Tex.blob()
 	return _dot_tex
 
+var still := false     # set before add_child: the title screen's Wynard, knelt and switched off (no bar, no music; with no player he never stirs)
+
 func _ready() -> void:
 	add_to_group("bots")
 	_player = get_tree().get_first_node_in_group("player")
@@ -352,8 +354,9 @@ func _ready() -> void:
 	_hitbox.add_child(hs)
 	add_child(_hitbox)
 	cap.radius = WALK_RADIUS
-	get_tree().call_group("game", "boss_bar_init", "WYNARD, BLADE OF VICTORY")
-	get_tree().call_group("game", "claim_music", THEME)
+	if not still:
+		get_tree().call_group("game", "boss_bar_init", "WYNARD, BLADE OF VICTORY")
+		get_tree().call_group("game", "claim_music", THEME)
 	_set_state("kneel")
 	_sw_q = Quaternion(_blade(Vector3.DOWN, 0.0))
 	for i in 4:

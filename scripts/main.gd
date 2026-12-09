@@ -110,7 +110,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # whatever is done to the map is done to both.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
-const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8]
+const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14]
 static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
@@ -1691,11 +1691,11 @@ func _fort_ground() -> void:
 # ---- the ruin (2026-11-03) ----
 # The Stronghold is very old now, and nobody holds it. Same walls, same ways
 # through: what has changed is time. Moss and the wet run down every face,
-# fallen stones lie at the feet of the walls, saplings have rooted on the walk,
-# water stands in the yards. And the world it outlived has left its marks:
-# warning signs on the road, a car left to rust, dead floodlights on the
-# bastions, scaffolding on the keep somebody once meant to save, a mast and a
-# line of pylons on the mountains. And it rains.
+# fallen stones lie at the feet of the walls, water stands in the yards. And
+# the world it outlived has left its marks: warning signs on the road, a car
+# left to rust, dead floodlights on the bastions, scaffolding on the keep
+# somebody once meant to save, a mast and a line of pylons on the mountains.
+# And it rains.
 
 const FORT_WALL_FACES := [
 	# [along_x, fixed (the face's plane), lo, hi, top, out (+1/-1: the face's normal along its axis), skip ranges,
@@ -1785,21 +1785,13 @@ func _fort_ruin() -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		add_child(mmi)
-	# saplings rooted in the wall walks and on the bastions
-	var sap := FortKit.pine(91, 3.0, _fm["bark"], _fm["needles"])
-	var sx := []
-	for p in [Vector3(-71.0, 20.0, 92.0), Vector3(12.0, 20.0, 92.3), Vector3(58.0, 20.0, 91.8), Vector3(-20.0, 15.0, 68.2),
-			Vector3(47.0, 15.0, 68.0), Vector3(92.0, 20.0, 60.0), Vector3(-92.0, 20.0, 74.0), Vector3(102.0, 28.6, 92.0),
-			Vector3(-92.0, 28.6, 102.0), Vector3(-38.0, 24.0, 40.2), Vector3(31.0, 24.0, 40.6), Vector3(73.0, 24.0, 40.4)]:
-		var s := rng.randf_range(0.55, 1.1)
-		sx.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.FORWARD, rng.randf_range(-0.25, 0.25) * (3.4 if _typhoon else 1.0)).scaled(Vector3(s, s, s)), p))   # (the typhoon: bent near flat)
-	var smm := MultiMesh.new()
-	Build.props(smm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = sap, instance_count = sx.size()})
-	for i in sx.size():
-		smm.set_instance_transform(i, sx[i])
-	var smi := MultiMeshInstance3D.new()
-	smi.multimesh = smm
-	add_child(smi)
+	# (the saplings that stood on the wall walks and bastions were taken off
+	# 2026-12-09, asked for: their draws are still made, so the puddles and the
+	# modern world's leavings lie where they did)
+	for _i in 12:
+		rng.randf_range(0.55, 1.1)
+		rng.randf()
+		rng.randf_range(-0.25, 0.25)
 	# water standing in the yards and on the road
 	var pud: Material = _fm["puddle"]
 	for i in 46:
@@ -4690,16 +4682,84 @@ func _menu_item(text: String, size: int, font: Font) -> Button:
 		b.add_theme_stylebox_override(st, pad)
 	return b
 
-# Behind the menu, live: the penthouse in the storm, seen from out in the rain
-# through the library's glass, and the garrison inside at ease, waiting. The
-# camera hangs off the building on a slow drift; lightning flares now and then.
+# Behind the menu, live: one of three scenes, each a map's own builders with
+# the garrison at ease in it, waiting (bot.gd `ambient`), under a camera on a
+# slow drift. Picked at random as the title comes up, never the same twice
+# running (`_menu_last`); env MENU=name forces one (2026-12-09, asked for: two
+# more "with soldiers waiting in them, like the current penthouse one").
+#   penthouse    the penthouse in the storm, seen from out in the rain through
+#                the library's glass; lightning flares now and then
+#   homestead    a burnt room on the estate's first floor, looking out through
+#                its windows into the snowbound wood
+#   auditorium   Wynard knelt mid-stage, switched off (wynard.gd `still`), his
+#                handlers stood round him with their eyes on him (bot.gd
+#                `amb_watch`), as if waiting to turn him on
+const MENU_SCENES := ["penthouse", "homestead", "auditorium"]
+static var _menu_last := ""
+var _menu_scene := ""
 var _menu_eye := Vector3(-53.0, 2.2, 17.5)
 var _menu_look := Vector3(-36.0, 1.4, 15.0)
+var _menu_sway := 1.0            # how far the drift carries the camera (hung off a building: 1)
 
 var _menu_cam: Camera3D
 var _menu_t := 0.0
 
 func _menu_backdrop() -> void:
+	var pick := OS.get_environment("MENU")
+	if not pick in MENU_SCENES:
+		var pool := MENU_SCENES.filter(func(n: String) -> bool: return n != _menu_last)
+		pick = pool[randi() % pool.size()]
+	_menu_last = pick
+	_menu_scene = pick
+	var sound := ["rain", -14.0]
+	match pick:
+		"homestead":
+			_menu_homestead()
+			sound = ["wind", -17.0]
+		"auditorium":
+			_menu_auditorium()
+			sound = ["wind", -26.0]
+		_:
+			_menu_penthouse()
+	_menu_cam = Camera3D.new()
+	_menu_cam.fov = 62.0
+	_menu_cam.far = 900.0
+	add_child(_menu_cam)
+	_menu_cam.current = true
+	_menu_drift(0.0)
+	var amb := AudioStreamPlayer.new()          # the rain itself, or the wind
+	amb.stream = Sfx._stream(sound[0])
+	amb.volume_db = float(sound[1])
+	add_child(amb)
+	amb.play()
+
+# The title's garrison: [where, which way he faces, kind] each, at ease.
+# Kinds: 0 a rifleman, 1 a brute, 2 a marksman, 3 a warden, 4 a signaller,
+# 5 an elite, 6 a runner. With `watch`, each keeps his eyes on that point.
+func _menu_watch(men: Array, watch := Vector3.INF) -> void:
+	for g: Array in men:
+		var bot := CharacterBody3D.new()
+		bot.set_script(load("res://scripts/bot.gd"))
+		bot.set("ambient", true)
+		bot.set("amb_watch", watch)
+		match int(g[2]):
+			1:
+				bot.set("is_brute", true)
+			2:
+				bot.set("is_sniper", true)
+			3:
+				bot.set("is_warden", true)
+			4:
+				bot.set("is_signaller", true)
+			5:
+				bot.set("is_elite", true)
+			6:
+				bot.set("is_runner", true)
+		bot.position = g[0]
+		bot.rotation.y = float(g[1])
+		add_child(bot)
+
+func _menu_penthouse() -> void:
 	_build_materials()
 	_pent_materials()
 	_build_penthouse_env()
@@ -4735,40 +4795,84 @@ func _menu_backdrop() -> void:
 	_bake_nav()
 	# the library's watch: at their ease, nobody to fight
 	# (one at the window, looking out at the rain; the rest about the room)
-	for g: Array in [[Vector3(-41.5, 1.0, 16.8), PI * 0.5, 0], [Vector3(-35.0, 1.0, 16.5), PI * 0.62, 1],
+	_menu_watch([[Vector3(-41.5, 1.0, 16.8), PI * 0.5, 0], [Vector3(-35.0, 1.0, 16.5), PI * 0.62, 1],
 			[Vector3(-47.2, 1.0, 20.5), PI * 0.5, 2], [Vector3(-31.5, 1.0, 13.5), PI * 0.5, 3],
-			[Vector3(-40.5, 1.0, 10.5), PI * 0.3, 0], [Vector3(-33.5, 1.0, 20.0), -PI * 0.45, 0]]:
-		var bot := CharacterBody3D.new()
-		bot.set_script(load("res://scripts/bot.gd"))
-		bot.set("ambient", true)
-		match int(g[2]):
-			1:
-				bot.set("is_brute", true)
-			2:
-				bot.set("is_sniper", true)
-			3:
-				bot.set("is_warden", true)
-		bot.position = g[0]
-		bot.rotation.y = float(g[1])
-		add_child(bot)
-	_menu_cam = Camera3D.new()
-	_menu_cam.fov = 62.0
-	_menu_cam.far = 900.0
-	add_child(_menu_cam)
-	_menu_cam.current = true
-	_menu_drift(0.0)
-	var amb := AudioStreamPlayer.new()          # the rain itself
-	amb.stream = Sfx._stream("rain")
-	amb.volume_db = -14.0
-	add_child(amb)
-	amb.play()
+			[Vector3(-40.5, 1.0, 10.5), PI * 0.3, 0], [Vector3(-33.5, 1.0, 20.0), -PI * 0.45, 0]])
+
+# The Homestead: the estate and its wood as the map builds them (no storm, its
+# own light snow), seen from inside a burnt room on the first floor, south side,
+# out through its windows into the trees; the room's watch about it.
+func _menu_homestead() -> void:
+	_build_materials()
+	_snow_materials()
+	_build_snow_env()
+	_fk = FortKit.new(_navregion)
+	_estate()
+	_build_snow_forest()
+	_snow_floor()
+	_snowfall()
+	_aurora()
+	_snow_hills()
+	_fk.commit(self)
+	_fk = null
+	_bake_nav()
+	_menu_eye = Vector3(-38.6, 6.2, 9.8)
+	_menu_look = Vector3(-14.0, 3.2, 50.0)
+	_menu_sway = 0.35
+	_menu_watch([[Vector3(-36.0, 5.5, 13.4), PI, 0], [Vector3(-33.0, 5.5, 13.0), PI * 0.9, 2],
+			[Vector3(-38.4, 5.5, 13.6), PI * 1.1, 5], [Vector3(-27.0, 1.4, 27.0), PI * 0.15, 1],
+			[Vector3(-30.0, 1.4, 27.0), PI * 0.15, 0], [Vector3(-24.0, 1.4, 31.0), -PI * 0.3, 6]])
+
+# The Auditorium: Wynard knelt mid-stage where his fight starts, switched off,
+# his handlers on the stage round him and two more in the house, every one of
+# them looking at him; seen from the house floor, off to one side.
+func _menu_auditorium() -> void:
+	_build_materials()
+	var m := _aud_materials()
+	_aud_env()
+	_new_navregion(AABB(Vector3(-AUD_W - 1.0, -1.0, AUD_N - 1.0), Vector3(AUD_W * 2.0 + 2.0, 7.4, AUD_S - AUD_N + 2.0)))
+	_fk = FortKit.new(_navregion)
+	_aud_shell(m)
+	_aud_roof(m)
+	_aud_stage(m)
+	_aud_house(m)
+	_aud_balcony(m)
+	_fk.commit(self)
+	_fk = null
+	_aud_lights(m)
+	_bake_nav()
+	var at: Vector3 = GROUND_BOSS_AT[5]
+	var wyn := CharacterBody3D.new()
+	wyn.set_script(load("res://scripts/wynard.gd"))
+	wyn.set("still", true)
+	wyn.position = at
+	wyn.rotation.y = GROUND_BOSS_YAW[5]
+	add_child(wyn)
+	_menu_eye = Vector3(3.4, 3.7, -13.4)
+	_menu_look = Vector3(-1.2, 3.1, -17.7)   # (him right of the middle: the menu is down the left)
+	_menu_sway = 0.4
+	# a work lamp hung over him, cold, so he is what the eye goes to
+	var lamp := SpotLight3D.new()
+	Build.props(lamp, {
+		light_color = Color(0.78, 0.86, 1.0), light_energy = 9.0, spot_range = 9.0, spot_angle = 26.0,
+		spot_attenuation = 0.6, shadow_enabled = true,
+	})
+	add_child(lamp)
+	lamp.global_position = at + Vector3(1.0, 4.8, 2.2)
+	lamp.look_at(at + Vector3(0.0, 0.8, 0.0), Vector3.UP)
+	_omni(at + Vector3(2.5, 2.6, 3.5), Color(1.0, 0.74, 0.5), 9.0, 0.9)   # (and the footlights' warmth on the men)
+	var eyes := at + Vector3(0.0, 1.3, 0.0)
+	_menu_watch([[Vector3(-3.4, 2.4, -17.0), 0.0, 4], [Vector3(3.3, 2.4, -19.6), 0.0, 0],
+			[Vector3(-1.6, 2.4, -22.0), 0.0, 1], [Vector3(-3.0, 2.4, -14.5), 0.0, 5],
+			[Vector3(-4.6, 2.4, -20.6), 0.0, 0], [Vector3(-4.0, 2.4, -23.0), 0.0, 3],
+			[Vector3(1.6, 2.4, -22.8), 0.0, 6]], eyes)
 
 # The camera's drift: a slow, uneven sway, as if hung off the building on a line.
 func _menu_drift(delta: float) -> void:
 	_menu_t += delta
 	var t := _menu_t
-	var off := Vector3(sin(t * 0.11) * 0.35 + sin(t * 0.31 + 1.0) * 0.06, sin(t * 0.17 + 2.0) * 0.12, sin(t * 0.07 + 0.5) * 0.6)
-	var look := _menu_look + Vector3(0.0, sin(t * 0.13) * 0.15, sin(t * 0.09 + 1.3) * 0.8)
+	var off := Vector3(sin(t * 0.11) * 0.35 + sin(t * 0.31 + 1.0) * 0.06, sin(t * 0.17 + 2.0) * 0.12, sin(t * 0.07 + 0.5) * 0.6) * _menu_sway
+	var look := _menu_look + Vector3(0.0, sin(t * 0.13) * 0.15, sin(t * 0.09 + 1.3) * 0.8) * _menu_sway
 	_menu_cam.global_position = _menu_eye + off
 	_menu_cam.look_at(look, Vector3.UP)
 
@@ -5107,7 +5211,7 @@ func _dbg_limits() -> void:
 		cb.disabled = guns_full and not cb.button_pressed
 	for w in _dbg_ui["mods"]:
 		var box: HBoxContainer = _dbg_ui["mods"][w]
-		var carried: bool = w == "pistol" or (_dbg_ui["guns"][w] as CheckBox).button_pressed
+		var carried: bool = w == "pistol" or not _dbg_ui["guns"].has(w) or (_dbg_ui["guns"][w] as CheckBox).button_pressed   # (C4 has no row of its own: always held)
 		if not carried and _dbg_seg_get(box) > 0:
 			_dbg_seg_set(box, 0)
 		for i in range(1, box.get_child_count()):
@@ -14041,7 +14145,7 @@ func _process(delta: float) -> void:
 		_ty_tick(delta)
 	if _torn and not _tear_done:
 		_tear_tick(delta)
-	if _level == 5:
+	if _level == 5 or _menu_scene == "auditorium":
 		_aud_flicker()
 	if _level == 12:
 		_br_tick(delta)
@@ -15603,7 +15707,7 @@ func _ty_floating(rng: RandomNumberGenerator) -> void:
 
 # One kind of thing afloat, bobbing on the flood (FLOAT_SHADER): a MultiMesh of
 # `mesh` in `col`, one at each of `xfs`.
-func _ty_drift(mesh: PrimitiveMesh, col: Color, xfs: Array) -> void:
+func _ty_drift(mesh: PrimitiveMesh, col: Color, xfs: Array) -> MultiMeshInstance3D:
 	var sh := Shader.new()
 	sh.code = FLOAT_SHADER
 	var m := ShaderMaterial.new()
@@ -15617,6 +15721,7 @@ func _ty_drift(mesh: PrimitiveMesh, col: Color, xfs: Array) -> void:
 	var mi := MultiMeshInstance3D.new()
 	Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	add_child(mi)
+	return mi
 
 # Each frame in the typhoon: the breaches' light and the glass flare with the
 # lightning (the sky, which the weather flares at every strike, over what it
@@ -15629,7 +15734,7 @@ func _ty_tick(_delta: float) -> void:
 	var k := clampf(e / maxf(_ty_sun_low, 0.01), 1.0, 5.0)
 	for s: Array in _ty_shafts:
 		if is_instance_valid(s[0]):
-			(s[0] as SpotLight3D).light_energy = float(s[1]) * (1.0 + (k - 1.0) * 1.4)
+			(s[0] as Light3D).light_energy = float(s[1]) * (1.0 + (k - 1.0) * 1.4)
 
 func _cathedral_env() -> void:
 	# Warm low sun from the south aisle side, with shadows off on purpose: the
@@ -21825,8 +21930,9 @@ func _breach_typhoon() -> void:
 	_ty_drift(plank, Color(0.2, 0.19, 0.17), planks)
 	_ty_drift(sheet, Color(0.55, 0.54, 0.5), papers)
 
-# The spray and roar where a fall comes down on the flood at the shaft's foot.
-func _br_ty_spray(foot: Vector3, w: float, facing: Vector3) -> void:
+# The spray and roar where a fall comes down on the flood at the shaft's foot
+# (or on water standing at `y`, its roar `db` loud: Fallback's falls).
+func _br_ty_spray(foot: Vector3, w: float, facing: Vector3, y := FLOOD_Y, db := 6.0) -> CPUParticles3D:
 	var mist := StandardMaterial3D.new()
 	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		albedo_color = Color(0.7, 0.72, 0.76, 0.08), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
@@ -21841,7 +21947,7 @@ func _br_ty_spray(foot: Vector3, w: float, facing: Vector3) -> void:
 	puff.material = mist
 	var spray := CPUParticles3D.new()
 	Build.props(spray, {
-		mesh = puff, amount = 30, lifetime = 1.8, position = Vector3(foot.x, FLOOD_Y + 0.6, foot.z), local_coords = false,
+		mesh = puff, amount = 30, lifetime = 1.8, position = Vector3(foot.x, y + 0.6, foot.z), local_coords = false,
 		emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(w * 0.4, 0.2, w * 0.4),
 		direction = facing + Vector3.UP, spread = 70.0, initial_velocity_min = 0.8, initial_velocity_max = 2.2,
 		gravity = Vector3(0.0, -0.5, 0.0), scale_amount_min = 0.9, scale_amount_max = 2.0,
@@ -21849,10 +21955,11 @@ func _br_ty_spray(foot: Vector3, w: float, facing: Vector3) -> void:
 	add_child(spray)
 	spray.emitting = true                         # (only once it is in the tree)
 	var snd := AudioStreamPlayer3D.new()
-	Build.props(snd, {stream = Sfx._stream("rain"), volume_db = 6.0, pitch_scale = 0.5, unit_size = 9.0, max_distance = 80.0,
-		position = Vector3(foot.x, 1.5, foot.z)})
+	Build.props(snd, {stream = Sfx._stream("rain"), volume_db = db, pitch_scale = 0.5, unit_size = 9.0, max_distance = 80.0,
+		position = Vector3(foot.x, y + 1.18, foot.z)})
 	add_child(snd)
 	snd.play()
+	return spray
 
 # The lamps that fail and pulse, and the beacon going round (main _process).
 func _br_tick(delta: float) -> void:
@@ -22018,6 +22125,8 @@ var _fb_ctl: Array = []           # how far along each FB_PATH point is
 var _fb_rings: Array = []         # the tube's rings (PackedVector3Array each), one to each step of _fb_s
 var _fb_rocks: Array = []         # a few boulders' surface arrays, made once and laid many times
 var _fb_posts: Array = []         # the marksmen's ledges
+var _fb_face := PackedVector3Array()   # the cliff's face, its points (the typhoon hangs its falls clear of it)
+var _fb_day: Array = []           # the day's light in at the mouth and down the crack (the typhoon dims it and flares it with the lightning)
 
 func _build_fallback_level() -> void:
 	_setup_input()
@@ -22036,6 +22145,8 @@ func _build_fallback_level() -> void:
 	_fk = null
 	_fb_lights()
 	_fb_gloom()
+	if _typhoon:
+		_fallback_typhoon()
 	# (the cave's tube meets the canyon's heightfield and the cliff: enough small pieces at the seams that two baked edges can land in one merge slot)
 	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_play_rect = Rect2(-64.0, -182.0, 160.0, 444.0)
@@ -22368,6 +22479,7 @@ func _fb_cliff() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
 	add_child(mi)
 	_fb_solid(faces)
+	_fb_face = v
 	# crags all over it, half sunk in (low down, solid), never across the mouth
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1408
@@ -22682,8 +22794,9 @@ func _fb_glow() -> void:
 # down through the knot's crack; the glow-worms' cold light in the hall. Past the
 # bridge, nothing.
 func _fb_lights() -> void:
+	_fb_day.clear()
 	for l: Array in [[4.0, 4.5, 20.0, 1.0], [16.0, 5.0, 17.0, 0.6], [30.0, 5.5, 15.0, 0.32]]:
-		_omni((_fb_at(float(l[0]))[0] as Vector3) + Vector3(0.0, float(l[1]), 0.0), FB_DAYLIGHT, float(l[2]), float(l[3]))
+		_fb_day.append(_omni((_fb_at(float(l[0]))[0] as Vector3) + Vector3(0.0, float(l[1]), 0.0), FB_DAYLIGHT, float(l[2]), float(l[3])))
 	var kn: float = float(_fb_ctl[8]) + 0.5
 	var ka := _fb_at(kn)
 	var foot := (ka[0] as Vector3) + (ka[2] as Vector3) * 0.8
@@ -22694,7 +22807,8 @@ func _fb_lights() -> void:
 		light_volumetric_fog_energy = 4.0,
 	})
 	add_child(sp)
-	_omni(foot + Vector3(0.0, 1.5, 0.0), FB_DAYLIGHT, 8.0, 0.35)
+	_fb_day.append(sp)
+	_fb_day.append(_omni(foot + Vector3(0.0, 1.5, 0.0), FB_DAYLIGHT, 8.0, 0.35))
 	for s: float in [float(_fb_ctl[12]) - 6.0, float(_fb_ctl[12]) + 6.0, float(_fb_ctl[13]) + 2.0]:
 		var o := _omni(_fb_put(s, 0.0) + Vector3(0.0, _fb_roof_y(s, 0.0) - _fb_put(s, 0.0).y - 2.5, 0.0), Color(0.35, 0.85, 1.0), 15.0, 0.3)
 		o.light_volumetric_fog_energy = 0.5
@@ -22725,6 +22839,392 @@ func _fb_gloom() -> void:
 			update_mode = ReflectionProbe.UPDATE_ONCE, blend_distance = 4.0,
 		})
 		add_child(pr)
+
+# ============================== FALLBACK'S TYPHOON ==============================
+# The canyon drains into the cave: the storm's runoff comes down the canyon's
+# floor in a run of brown water and stands on the apron and in the mouth, two
+# falls come off the cliff either side of the mouth, and the walls have slid in
+# two places. Inside, the storm pours in through the knot's crack and runs down
+# into the hall's pit, which holds a pool; a seep down the wall at the head of
+# the slope runs on down it, through the rockfall's gap, into the dead end, which
+# is flooded knee deep from the rockfall on. The day's light in at the mouth is a
+# storm's, flaring with the lightning. All of the water is seen, never stood in:
+# you wade on the floor under it.
+
+const FB_TY_APRON := 0.2          # the water standing on the apron and in the mouth
+const FB_TY_PIT := -8.4           # the pool in the hall's pit (its floor is at -9)
+const FB_TY_SUMP := -10.9         # the dead end's (its floor is at -11.5, the rockfall's -11)
+const FB_TY_SLIDES := [[1.0, -122.0], [-1.0, -60.0]]   # [the wall's side, z]: where the canyon's walls have slid in the rain
+const FB_TY_DAY := 0.55           # the day's light in at the mouth and down the crack, of a clear day's
+const FB_TY_FALLS := [[-15.0, 2.6], [16.5, 3.4]]       # the falls off the cliff: [x, width]
+const RUN_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque;
+uniform vec3 deep : source_color = vec3(0.07, 0.065, 0.055);
+uniform vec3 silt : source_color = vec3(0.21, 0.18, 0.14);
+uniform vec3 sky : source_color = vec3(0.22, 0.24, 0.28);
+uniform float speed = 2.4;
+varying vec3 flow;
+varying float half_w;
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float chop(vec2 q, float t) {
+	return vnoise(q + vec2(0.0, -t)) * 0.6 + vnoise(q * 2.3 + vec2(3.1, -t * 1.6)) * 0.4;
+}
+void vertex() {
+	// its way down in the colour's red and blue, half its width over 8 in green
+	flow = normalize((MODEL_MATRIX * vec4(COLOR.r * 2.0 - 1.0, 0.0, COLOR.b * 2.0 - 1.0, 0.0)).xyz);
+	half_w = COLOR.g * 8.0;
+}
+void fragment() {
+	// UV in metres, x across the run from its middle, y down it: the chop and
+	// the foam run down it, the foam slower at its sides
+	float t = TIME * speed;
+	vec2 q = UV * vec2(1.7, 1.3);
+	float h0 = chop(q, t);
+	float hu = chop(q + vec2(0.05, 0.0), t);
+	float hv = chop(q + vec2(0.0, 0.05), t);
+	vec3 side = normalize(cross(flow, vec3(0.0, 1.0, 0.0)));
+	vec3 n = normalize(vec3(0.0, 1.0, 0.0) + (side * (h0 - hu) + flow * (h0 - hv)) * 2.2);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	float a = abs(UV.x) / max(half_w, 0.1);
+	float fn = vnoise(vec2(UV.x * 1.4, UV.y * 0.7 - t * (0.55 - 0.25 * a))) * 0.65 + vnoise(UV * vec2(3.1, 2.2) + vec2(7.0, -t * 1.2)) * 0.35;
+	float foam = smoothstep(0.64, 0.86, fn);
+	float edge = smoothstep(1.0, 0.6, a) * smoothstep(0.0, 5.0, UV.y);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	ALBEDO = mix(mix(deep, silt, 0.35 + 0.3 * h0), vec3(0.55, 0.54, 0.5), foam * 0.4);
+	ALPHA = edge * 0.95;
+	EMISSION = sky * (fres * 0.25 + 0.02);
+	ROUGHNESS = mix(0.1, 0.5, foam);
+	SPECULAR = 0.6;
+}
+"""
+var _fb_pit := Rect2()                # the pit's pool and the dead end's, where they lie (wet steps)
+var _fb_sump := Rect2()
+var _fb_runs: Array = []          # the runs' middles, [point, half width] a metre apart (wet steps)
+
+func _fallback_typhoon() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1450
+	var g := _gale_dir()
+	# the walls slid: a fan of rock off each, solid where it stands knee high
+	var kit := FortKit.new(_navregion)
+	for sl: Array in FB_TY_SLIDES:
+		_fb_ty_slide(kit, float(sl[0]), float(sl[1]), rng)
+	kit.commit(self)
+	# the water on the apron and in the mouth, the runoff's brown
+	var apron := _ty_water(Color(0.22, 0.24, 0.28), 0.8, Color(0.07, 0.065, 0.055), Color(0.2, 0.17, 0.13), 0.06)
+	apron.set_shader_parameter("wind", Vector2(g.x, g.z))
+	_fb_ty_plane(Rect2(-44.0, -50.0, 88.0, 64.0), FB_TY_APRON, apron, false)
+	# the pools inside: still, dark, rippled only by what drips into them
+	var still := _ty_water(Color(0.03, 0.05, 0.06), 0.15, Color(0.05, 0.055, 0.055), Color(0.11, 0.1, 0.085), 0.12)
+	_fb_pit = _fb_ty_reach(float(_fb_ctl[12]) - 10.0, float(_fb_ctl[12]) + 15.0)
+	_fb_sump = _fb_ty_reach(float(_fb_ctl[16]), float(_fb_ctl[_fb_ctl.size() - 1]) + 2.0)
+	_fb_ty_plane(_fb_pit, FB_TY_PIT, still, true)
+	_fb_ty_plane(_fb_sump, FB_TY_SUMP, still, true)
+	# the runoff down the canyon, wandering down its floor into the apron's water
+	_fb_runs.clear()
+	var rows: Array = []
+	var z := -160.0
+	while z < -28.0:
+		var x := _fb_c(z) + 5.5 * sin(z * 0.045 + 0.8) + 2.0 * sin(z * 0.11 + 2.0)
+		var x1 := _fb_c(z + 1.0) + 5.5 * sin((z + 1.0) * 0.045 + 0.8) + 2.0 * sin((z + 1.0) * 0.11 + 2.0)
+		var fw := Vector3(x1 - x, 0.0, 1.0).normalized()
+		var rt := Vector3(-fw.z, 0.0, fw.x)
+		var hw := lerpf(1.6, 3.4, (z + 160.0) / 132.0)
+		var row := PackedVector3Array()
+		for k in 5:
+			var p := Vector3(x, 0.0, z) + rt * hw * (float(k) * 0.5 - 1.0)
+			row.append(Vector3(p.x, _fb_ground(p.x, p.z) + 0.06, p.z))
+		rows.append([row, fw, hw])
+		_fb_runs.append([row[2], hw])
+		z += 1.0
+	var brown := _fb_ty_run_mat(Color(0.14, 0.115, 0.085), Color(0.3, 0.25, 0.18), Color(0.22, 0.24, 0.28), 2.6)
+	_fb_ty_run(rows, brown, false)
+	# the falls off the cliff either side of the mouth, into the apron's water
+	for f: Array in FB_TY_FALLS:
+		var fx: float = f[0]
+		var w: float = f[1]
+		var fz := _fb_face_z(fx, w * 0.5 + 6.0) - 0.7
+		_ty_sheet(Vector3(fx, 0.0, fz), 47.0, FB_TY_APRON + 0.02, w, Vector3(0.0, 0.0, -1.0))
+		_br_ty_spray(Vector3(fx, 0.0, fz - 0.6), w, Vector3(0.0, 0.0, -1.0), FB_TY_APRON, 8.0)
+	# the rain driven in at the mouth
+	_pent_ty_gust(Vector3(0.0, 5.5, -1.5), Vector3(8.0, 4.5, 0.6), Vector3(g.x * 0.35, -0.3, 1.0), 300, Vector2(11.0, 17.0), 1.0)
+	# the storm down through the knot's crack, and its run down into the pit
+	var kn: float = float(_fb_ctl[8]) + 0.5
+	var ka := _fb_at(kn)
+	var crack := (ka[0] as Vector3) + (ka[2] as Vector3) * 0.8
+	var cy := _fb_yaw(kn) + 0.3
+	var along := Vector3(sin(cy), 0.0, cos(cy))
+	var across := Vector3(cos(cy), 0.0, -sin(cy))
+	var low := _fb_floor_at(kn, 0.8).y
+	for sh: Array in [[2.4, across], [0.7, along]]:
+		_fb_dark(_ty_sheet(crack, _fb_roof_y(kn, 0.8) + 0.2, low + 0.05, float(sh[0]), sh[1]))
+	var spray := _br_ty_spray(crack, 1.2, across, low, 2.0)
+	((spray.mesh as PrimitiveMesh).material as StandardMaterial3D).albedo_color = Color(0.7, 0.72, 0.76, 0.05)   # (fainter: lit by the crack's day only)
+	var dark := _fb_ty_run_mat(Color(0.04, 0.04, 0.04), Color(0.09, 0.085, 0.075), Color(0.015, 0.02, 0.025), 2.0)
+	var s12: float = _fb_ctl[12]
+	var mid_a := func(s: float, w: float) -> float:
+		return clampf(lerpf(0.8, -6.0, smoothstep(kn + 6.0, s12 - 11.0, s)), -w * 0.55, w * 0.55)
+	_fb_ty_run(_fb_ty_cave_rows(kn, s12 + 2.0, mid_a, 0.5, 0.75), dark, true)
+	# the seep down the wall at the head of the slope, and its run down into the dead end
+	var sp: float = float(_fb_ctl[14]) + 4.0
+	var sw: float = _fb_at(sp)[3]
+	var seep := _fb_floor_at(sp, -(sw - 0.35))
+	_fb_dark(_ty_sheet(seep, seep.y + 3.6, seep.y + 0.05, 1.3, _fb_at(sp)[2]))
+	_fb_rock(_fb_ty_dark_kit(), seep + Vector3(0.0, 3.4, 0.0) - (_fb_at(sp)[2] as Vector3) * 0.4, Vector3(1.6, 0.7, 1.0), _fb_yaw(sp), 3, false)
+	var c17: float = _fb_ctl[17]
+	var mid_b := func(s: float, w: float) -> float:     # (off the wall, down the middle, through the rockfall's gap)
+		var u := lerpf(-(w - 0.7), 0.0, smoothstep(sp, sp + 10.0, s))
+		return lerpf(u, 2.75, smoothstep(c17 - 14.0, c17 - 3.0, s))
+	_fb_ty_run(_fb_ty_cave_rows(sp, c17 + 1.5, mid_b, 0.45, 0.6), dark, true)
+	for at: Vector3 in [seep, _fb_floor_at(lerpf(sp, c17, 0.5), 0.0)]:
+		var snd := AudioStreamPlayer3D.new()
+		Build.props(snd, {stream = Sfx._stream("rain"), volume_db = -2.0, pitch_scale = 1.35, unit_size = 4.0, max_distance = 40.0,
+			position = at + Vector3(0.0, 0.6, 0.0)})
+		add_child(snd)
+		snd.play()
+	_fb_ty_dark_commit()
+	# what the water brought down: branches and brush afloat on the apron's water
+	# and in the pools
+	var twig := BoxMesh.new()
+	twig.size = Vector3(0.07, 0.05, 1.0)
+	var out: Array = []
+	for i in 46:
+		var p := Vector3(rng.randf_range(-20.0, 20.0), FB_TY_APRON + 0.01, rng.randf_range(-34.0, 3.0))
+		out.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.0, 1.0, rng.randf_range(0.5, 2.4))), p))
+	_ty_drift(twig, Color(0.14, 0.1, 0.07), out)
+	var inside: Array = []
+	for pool: Array in [[s12 - 2.0, s12 + 14.0, FB_TY_PIT, 10], [c17 + 1.0, float(_fb_ctl[_fb_ctl.size() - 1]) - 1.0, FB_TY_SUMP, 14]]:
+		var n := 0
+		var tries := 0
+		while n < int(pool[3]) and tries < 200:
+			tries += 1
+			var s := rng.randf_range(float(pool[0]), float(pool[1]))
+			var w: float = _fb_at(s)[3]
+			var p := _fb_floor_at(s, rng.randf_range(-1.0, 1.0) * (w - 1.0))
+			if p.y > float(pool[2]) - 0.1:
+				continue
+			inside.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.0, 1.0, rng.randf_range(0.5, 2.0))), Vector3(p.x, float(pool[2]) + 0.01, p.z)))
+			n += 1
+	var twig2 := BoxMesh.new()
+	twig2.size = twig.size
+	_ty_drift(twig2, Color(0.12, 0.09, 0.06), inside).layers = FB_DARK
+	# the day's light a storm's, flaring with the lightning
+	for l: Light3D in _fb_day:
+		l.light_energy *= FB_TY_DAY
+		_ty_shafts.append([l, l.light_energy])
+	_wet_fn = Callable(self, "_fb_wet")
+
+# A fan of rock where a canyon wall has slid: boulders spilling off its foot,
+# the biggest nearest the wall, more up the wall where they came from, and the
+# mud under them.
+func _fb_ty_slide(kit: FortKit, side: float, z: float, rng: RandomNumberGenerator) -> void:
+	var foot := _fb_hw(z)
+	for m in 16:
+		var r := rng.randf()
+		var zz := z + rng.randf_range(-1.0, 1.0) * (3.0 + 6.0 * r)
+		var x := _fb_c(zz) + side * (foot + 1.0 - 12.0 * pow(r, 0.8))
+		var s := lerpf(3.2, 0.8, r) * rng.randf_range(0.75, 1.25)
+		var size := Vector3(s * rng.randf_range(0.9, 1.4), s * rng.randf_range(0.6, 0.9), s)
+		var solid := size.y >= 0.75
+		_fb_rock(kit, Vector3(x, _fb_ground(x, zz) - (0.15 if solid else 0.3), zz), size, rng.randf_range(0.0, TAU), rng.randi(), solid)
+	for m in 8:
+		var zz := z + rng.randf_range(-4.0, 4.0)
+		var x := _fb_c(zz) + side * (foot + rng.randf_range(1.5, 11.0))
+		var s := rng.randf_range(1.2, 2.8)
+		_fb_rock(kit, Vector3(x, _fb_ground(x, zz) - 0.3, zz), Vector3(s, s * 0.6, s), rng.randf_range(0.0, TAU), rng.randi(), false)
+	for m in 3:
+		var zz := z + rng.randf_range(-3.0, 3.0)
+		var x := _fb_c(zz) + side * (foot - 3.0 - 3.0 * float(m))
+		_fb_rock(kit, Vector3(x, _fb_ground(x, zz) - 0.12, zz), Vector3(rng.randf_range(7.0, 10.0), 0.3, rng.randf_range(6.0, 9.0)), rng.randf_range(0.0, TAU), rng.randi(), false)
+	var mid := _fb_c(z) + side * (foot - 5.0)
+	_no_spawn.append([Vector3(mid, _fb_ground(mid, z), z), 7.0])
+
+# A flat sheet of water over `r` (x, z) at `y`; in the cave's dark if `dark`.
+func _fb_ty_plane(r: Rect2, y: float, mat: ShaderMaterial, dark: bool) -> void:
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = r.size, material = mat})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = plane, position = Vector3(r.get_center().x, y, r.get_center().y), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	if dark:
+		mi.layers = FB_DARK
+	add_child(mi)
+
+# The ground the cave's line covers between s0 and s1, (x, z), with its walls.
+func _fb_ty_reach(s0: float, s1: float) -> Rect2:
+	var r := Rect2()
+	var first := true
+	for smp: Array in _fb_s:
+		var sv: float = smp[5]
+		if sv < s0 or sv > s1:
+			continue
+		var reach := float(smp[2]) * 0.6 + 2.0
+		var b := Rect2((smp[0] as Vector3).x - reach, (smp[0] as Vector3).z - reach, reach * 2.0, reach * 2.0)
+		r = b if first else r.merge(b)
+		first = false
+	return r
+
+# The canyon's ground at (x, z), as its height field draws it (its triangles,
+# not _fb_h's curve between its points).
+func _fb_ground(x: float, z: float) -> float:
+	var fx := (x + 64.0) * 0.5
+	var fz := (z + 200.0) * 0.5
+	var i := clampi(int(floor(fx)), 0, 79)
+	var j := clampi(int(floor(fz)), 0, 99)
+	fx -= float(i)
+	fz -= float(j)
+	var x0 := -64.0 + 2.0 * float(i)
+	var z0 := -200.0 + 2.0 * float(j)
+	var ha := _fb_h(x0, z0)
+	var hb := _fb_h(x0 + 2.0, z0)
+	var hc := _fb_h(x0, z0 + 2.0)
+	var hd := _fb_h(x0 + 2.0, z0 + 2.0)
+	if fx + fz <= 1.0:
+		return ha + (hb - ha) * fx + (hc - ha) * fz
+	return hd + (hc - hd) * (1.0 - fx) + (hb - hd) * (1.0 - fz)
+
+# A field of the cave's line at `s` (the pit under it, 6; how far its floor is the spine's, 7).
+func _fb_lerp(s: float, f: int) -> float:
+	var i := 0
+	while i < _fb_s.size() - 2 and float(_fb_s[i + 1][5]) < s:
+		i += 1
+	var a: Array = _fb_s[i]
+	var b: Array = _fb_s[i + 1]
+	var k := clampf((s - float(a[5])) / maxf(float(b[5]) - float(a[5]), 0.001), 0.0, 1.0)
+	return lerpf(float(a[f]), float(b[f]), k)
+
+# The cave's floor at `s`, `u` across: _fb_put, down in the pit either side of the spine.
+func _fb_floor_at(s: float, u: float) -> Vector3:
+	var q := _fb_put(s, u)
+	var w: float = _fb_at(s)[3]
+	if absf(u) >= lerpf(0.3 * w, float(FB_SPINE[1]), _fb_lerp(s, 7)):
+		q.y -= _fb_lerp(s, 6)
+	return q
+
+# How far out over the canyon the cliff's face comes, within `half` of x.
+func _fb_face_z(x: float, half: float) -> float:
+	var z := 0.0
+	for p in _fb_face:
+		if absf(p.x - x) < half and p.y > 0.0:
+			z = minf(z, p.z)
+	return z
+
+# A run's water (RUN_SHADER).
+func _fb_ty_run_mat(deep: Color, silt: Color, sky: Color, speed: float) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = RUN_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("deep", deep)
+	m.set_shader_parameter("silt", silt)
+	m.set_shader_parameter("sky", sky)
+	m.set_shader_parameter("speed", speed)
+	return m
+
+# A run of water down the cave's floor from s0 to s1, its middle at `mid(s, the
+# floor's half width)` across, from `hw0` to `hw1` either side of it; its rows
+# for _fb_ty_run.
+func _fb_ty_cave_rows(s0: float, s1: float, mid: Callable, hw0: float, hw1: float) -> Array:
+	var rows: Array = []
+	var s := s0
+	while s <= s1:
+		var a := _fb_at(s)
+		var w: float = a[3]
+		var u: float = mid.call(s, w)
+		var hw := lerpf(hw0, hw1, (s - s0) / maxf(s1 - s0, 1.0))
+		var row := PackedVector3Array()
+		for k in 5:
+			row.append(_fb_floor_at(s, u + hw * (float(k) * 0.5 - 1.0)) + Vector3(0.0, 0.1, 0.0))
+		rows.append([row, a[1], hw])
+		_fb_runs.append([row[2], hw])
+		s += 1.0
+	return rows
+
+# A run of water: a strip laid through `rows` ([five points across it, left to
+# right, which way it runs, half its width]), its UV metres across and down it, its way in
+# its vertex colour (RUN_SHADER); in the cave's dark if `dark`.
+func _fb_ty_run(rows: Array, mat: ShaderMaterial, dark: bool) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var col := PackedColorArray()
+	var idx := PackedInt32Array()
+	var down := 0.0
+	for j in rows.size():
+		var row: PackedVector3Array = rows[j][0]
+		var fw: Vector3 = rows[j][1]
+		var hw: float = rows[j][2]
+		if j > 0:
+			down += (row[2] - (rows[j - 1][0] as PackedVector3Array)[2]).length()
+		for k in 5:
+			v.append(row[k])
+			n.append(Vector3.UP)
+			uv.append(Vector2(hw * (float(k) * 0.5 - 1.0), down))
+			col.append(Color(0.5 + 0.5 * fw.x, hw / 8.0, 0.5 + 0.5 * fw.z))
+		if j > 0:
+			for k in 4:
+				var a := (j - 1) * 5 + k
+				idx.append_array([a, a + 5, a + 1, a + 1, a + 5, a + 6])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = n
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_COLOR] = col
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = am, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	if dark:
+		mi.layers = FB_DARK
+	add_child(mi)
+
+# Into the cave's dark (out of the sun's light).
+func _fb_dark(g: GeometryInstance3D) -> void:
+	g.layers = FB_DARK
+
+# The typhoon's own rock in the cave, laid in a kit of its own and put in the dark.
+var _fb_ty_kit: FortKit = null
+
+func _fb_ty_dark_kit() -> FortKit:
+	if _fb_ty_kit == null:
+		_fb_ty_kit = FortKit.new(_navregion)
+	return _fb_ty_kit
+
+func _fb_ty_dark_commit() -> void:
+	if _fb_ty_kit == null:
+		return
+	var holder := Node3D.new()
+	add_child(holder)
+	_fb_ty_kit.commit(holder)
+	_fb_ty_kit = null
+	for c in holder.get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).layers = FB_DARK
+
+# Wet underfoot: in the apron's water, the pit's pool, the dead end's, or a run.
+func _fb_wet(p: Vector3) -> bool:
+	if p.y < FB_TY_APRON + 0.15 and p.z > -70.0 and p.z < 16.0:
+		return true
+	if p.y < FB_TY_PIT + 0.15 and _fb_pit.has_point(Vector2(p.x, p.z)):
+		return true
+	if p.y < FB_TY_SUMP + 0.15 and _fb_sump.has_point(Vector2(p.x, p.z)):
+		return true
+	for r: Array in _fb_runs:
+		var c: Vector3 = r[0]
+		if absf(p.y - c.y) < 0.8 and Vector2(p.x - c.x, p.z - c.z).length() < float(r[1]) + 0.2:
+			return true
+	return false
 
 # Everyone starts up the canyon, 50 to 160 m out: riflemen, runners and the rest
 # among the ridges and boulders, sentries behind them, marksmen on the ledges,
