@@ -472,6 +472,7 @@ const WEAPON_UPGRADE := {
 	"lmg": {"key": "wu_lmg_belt", "name": "DUG IN — LMG\nCROUCH STILL TO PLANT: FULL SPIN, NO KICK", "cost": 1000},
 	"rifle": {"key": "wu_rifle_pierce", "name": "OVERPENETRATION — RIFLE\nFMJ ROUNDS PUNCH THROUGH ALL", "cost": 800},
 	"atrifle": {"key": "wu_at_heavy", "name": "HEAVY CORE — ANTI-TANK RIFLE\nEVERY ROUND DOES 35% MORE DAMAGE", "cost": 900},
+	"c4": {"key": "wu_c4_demo", "name": "DEMOLITIONIST — C4\n+2 CHARGES CARRIED · +2 DOWN AT ONCE", "cost": 700},   # (C4 is always held: its mods are always in the pool; 2026-12-08)
 }
 # second tiers: each joins the shop's pool only once you hold its weapon's first
 # tier, and builds on it rather than replacing it
@@ -482,6 +483,7 @@ const WEAPON_UPGRADE_2 := {
 	"rifle": {"key": "wu_rifle_tungsten", "needs": "wu_rifle_pierce", "name": "TUNGSTEN — RIFLE\n+20% FOR EVERY BODY A ROUND GOES THROUGH"},
 	"lmg": {"key": "wu_lmg_emplace", "needs": "wu_lmg_belt", "name": "EMPLACEMENT — LMG\nNO RELOAD: THE BELT NEVER ENDS · PLANTED: 40% LESS DAMAGE TAKEN"},
 	"atrifle": {"key": "wu_at_sunder", "needs": "wu_at_heavy", "name": "SUNDER — ANTI-TANK RIFLE\nWHAT IT HITS TAKES 25% MORE FROM EVERYTHING ELSE FOR 30 S"},
+	"c4": {"key": "wu_c4_shock", "needs": "wu_c4_demo", "name": "SHELLSHOCK — C4\nSURVIVORS, AND ALL IN TWICE ITS REACH: 75% SLOWER, NO LOCK, SHOTS WIDE, 10 S"},
 	"shotgun": {"key": "wu_shotgun_dragon", "needs": "wu_shotgun_scatter", "name": "DRAGON'S BREATH — SHOTGUN\nEVERY PELLET SETS ITS MARK ALIGHT · +20% PELLETS"},
 	# (WILDFIRE, "wu_shotgun_wildfire" - the burning dead set their neighbours
 	# alight - left the shop 2026-11-03; its code in bot.gd and mangler.gd is kept)
@@ -4830,17 +4832,18 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 	# ---- ARSENAL: a row per gun, its mod beside it ----
 	vb.add_child(_dbg_section("ARSENAL", "gun_count", _dbg_clear.bind("guns")))
 	var held: Array = _dbg["perks"]
-	for w in ["pistol"] + PRICE_WEAPON.keys():
+	for w in ["pistol"] + PRICE_WEAPON.keys() + ["c4"]:
+		var always: bool = w == "pistol" or w == "c4"
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		var cb := CheckBox.new()
 		Build.props(cb, {
-			text = "PISTOL  (always)" if w == "pistol" else str(WEAPON_NAMES[w]), custom_minimum_size = Vector2(250, 0),
-			button_pressed = w == "pistol" or w in _dbg["weapons"], disabled = w == "pistol",
+			text = ("PISTOL  (always)" if w == "pistol" else "C4  (always)") if always else str(WEAPON_NAMES[w]), custom_minimum_size = Vector2(250, 0),
+			button_pressed = always or w in _dbg["weapons"], disabled = always,
 		})
 		cb.toggled.connect(func(_on: bool) -> void: _dbg_limits())
 		row.add_child(cb)
-		if w != "pistol":
+		if not always:
 			_dbg_ui["guns"][w] = cb
 		var m1: Dictionary = WEAPON_UPGRADE[w]
 		var m2: Dictionary = WEAPON_UPGRADE_2[w]
@@ -5122,7 +5125,7 @@ func _debug_deploy() -> void:
 		_saved_ammo[k] = {"reserve": 1000}
 	_saved_hp = player_max_hp()
 	_saved_kits = 3
-	_saved_c4 = 3
+	_saved_c4 = load("res://scripts/c4.gd").cap()     # (DEMOLITIONIST's five, if it was fitted)
 	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
@@ -5171,11 +5174,11 @@ func _build_shop_level() -> void:
 	# weapon-specific upgrades unlock into the pool once you own the weapon
 	for wk in WEAPON_UPGRADE:
 		var wu: Dictionary = WEAPON_UPGRADE[wk]
-		if _owned.get(wk, false) and not _upgrades.get(wu["key"], false):
+		if (wk == "c4" or _owned.get(wk, false)) and not _upgrades.get(wu["key"], false):
 			others.append(["wupgrade", wk])
 	for wk in WEAPON_UPGRADE_2:
 		var w2: Dictionary = WEAPON_UPGRADE_2[wk]
-		if _owned.get(wk, false) and _upgrades.get(w2["needs"], false) and not _upgrades.get(w2["key"], false):
+		if (wk == "c4" or _owned.get(wk, false)) and _upgrades.get(w2["needs"], false) and not _upgrades.get(w2["key"], false):
 			others.append(["wupgrade2", wk])
 	weapons.shuffle()
 	others.shuffle()

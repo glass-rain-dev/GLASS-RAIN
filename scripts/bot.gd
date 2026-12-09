@@ -1649,7 +1649,8 @@ func _release_grenade(ppos: Vector3) -> void:
 	else:
 		var a := randf() * TAU
 		tgt += Vector3(cos(a), 0.0, sin(a)) * randf_range(1.6, 3.6)
-	var flat := Vector2(tgt.x - from.x, tgt.z - from.z).length()
+	tgt = _shock_miss(tgt)
+	var flat :=Vector2(tgt.x - from.x, tgt.z - from.z).length()
 	var apex := minf(clampf(flat * 0.22, 1.0, 4.5), HandGrenade.headroom(self, from, tgt))
 	var sol: Array = HandGrenade.solve(from, tgt, apex)
 	if sol[0] == Vector3.ZERO:
@@ -1953,6 +1954,104 @@ func flinch() -> void:
 	_slow_aim += jolt
 	_dipv += 0.5
 
+# SHELLSHOCK (C4's second mod, wu_c4_shock, 2026-12-08, asked for: anyone a
+# charge did not kill, or within twice its reach, "is massively slowed and loses
+# all lockon for 10 seconds", and "their shots are massively wide and
+# inaccurate for that period"). For SHOCK_TIME he moves at SHOCK_SLOW of his
+# pace (on the floor, and a drone in the air: a man in mid-leap is left to land
+# where his leap was solved to), never leaps, hops or dashes, his `_lock` on you
+# is held at nothing, and everything he looses goes wide: every round from
+# `_shot_dir` SHOCK_WIDE looser and laid where you were, the marksman's too, and
+# a lobbed round or grenade put down SHOCK_MISS off. Bosses are not shocked.
+const SHOCK_SLOW := 0.16         # (they go about a quarter of their pace: what jostles them adds a little)
+const SHOCK_WIDE := 0.3          # (a rifleman's round is 0.05 off at worst)
+const SHOCK_MISS := Vector2(5.0, 11.0)
+
+var _shock_t := 0.0
+
+func shellshock(secs: float) -> void:
+	if _dead or rising > 0.0:
+		return
+	_shock_t = maxf(_shock_t, secs)
+	_lock = 0.0
+	_burst_left = 0
+	if _windup_t > 0.0:              # (the blast puts him off the shot he was laying)
+		_windup_t = 0.0
+		if _flash != null:
+			_flash.visible = false
+			_flash.scale = Vector3.ONE
+	if _sniper_aiming:
+		_sniper_cancel_aim()
+	_dipv += 1.0
+	_shock_fx(true)
+
+# The tell (asked for the same day: "a faint indicator ... a light grey static
+# texture over them to represent disorientation"): SHOCK_SHADER laid over every
+# mesh of him (material_overlay), his glint and muzzle flash left alone, until
+# the shock wears off or he dies. One material for everyone.
+const SHOCK_SHADER := "shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled;
+uniform float strength = 0.12;    // (faint: a little light on near-black plate reads as a lot)
+float hash(vec2 p) {
+	vec3 q = fract(vec3(p.xyx) * 0.1031);
+	q += dot(q, q.yzx + 33.33);
+	return fract((q.x + q.y) * q.z);
+}
+void fragment() {
+	vec2 cell = floor(FRAGCOORD.xy / 2.0);
+	float t = floor(TIME * 22.0);
+	float n = hash(cell + vec2(t * 17.0, t * 31.0));
+	float roll = 0.8 + 0.2 * step(0.92, hash(vec2(floor(FRAGCOORD.y / 3.0), t)));
+	float speck = step(0.6, n);               // (two cells in five: specks, not a coat)
+	ALBEDO = vec3(0.7 + 0.2 * n);
+	ALPHA = strength * speck * (0.5 + 0.5 * n) * roll;
+}"
+static var _shock_mat: ShaderMaterial
+
+func _shock_fx(on: bool) -> void:
+	if _rig == null:
+		return
+	if on and _shock_mat == null:
+		var sh := Shader.new()
+		sh.code = SHOCK_SHADER
+		_shock_mat = ShaderMaterial.new()
+		_shock_mat.shader = sh
+	var todo: Array[Node] = [_rig]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children())
+		if n is MeshInstance3D and n != _glint and n != _flash:
+			(n as MeshInstance3D).material_overlay = _shock_mat if on else null
+
+# What his slide is scaled by: SHOCK_SLOW while shellshocked, but not in a leap
+# or lunge he was already in (it was solved to land where it lands).
+func _shock_k() -> float:
+	return SHOCK_SLOW if _shock_t > 0.0 and not _so_air and _lunge_t <= 0.0 else 1.0
+
+# A slide, slowed while shellshocked (a drone in all three, a man across).
+func _shock_slide() -> void:
+	var sk := _shock_k()
+	if sk >= 1.0:
+		move_and_slide()
+		return
+	var keep_y := velocity.y
+	velocity *= sk
+	if not is_gargoyle:
+		velocity.y = keep_y
+	move_and_slide()
+	velocity.x /= sk
+	velocity.z /= sk
+	if is_gargoyle:
+		velocity.y /= sk
+
+# Where a lobbed round or grenade comes down: aimed at `tgt`, or, shellshocked,
+# well off it.
+func _shock_miss(tgt: Vector3) -> Vector3:
+	if _shock_t <= 0.0:
+		return tgt
+	var a := randf() * TAU
+	return tgt + Vector3(cos(a), 0.0, sin(a)) * randf_range(SHOCK_MISS.x, SHOCK_MISS.y)
+
 # A signaller's call washes over us: fire faster, and heal slowly, for a spell.
 # (Signallers don't buff themselves or each other — only real combatants.)
 func apply_buff(t: float) -> void:
@@ -2023,6 +2122,9 @@ func _set_alerted() -> void:
 
 func _die() -> void:
 	_dead = true
+	if _shock_t > 0.0:
+		_shock_t = 0.0
+		_shock_fx(false)
 	if infested:
 		# THE HOST's: it does not lie there, it melts into its creep
 		var at := global_position
@@ -2129,6 +2231,11 @@ func _physics_process(delta: float) -> void:
 	_helm_cd = maxf(0.0, _helm_cd - delta)
 	_splat_cd = maxf(0.0, _splat_cd - delta)
 	_stagger_t = maxf(0.0, _stagger_t - delta)
+	if _shock_t > 0.0:
+		_shock_t -= delta
+		if _shock_t <= 0.0:
+			_shock_t = 0.0
+			_shock_fx(false)
 	_hit_acc = maxf(0.0, _hit_acc - delta * 160.0)   # blows within a tenth of a second add up
 	if _glint != null and not infested:
 		_glint_tick(delta)
@@ -2205,7 +2312,7 @@ func _physics_process(delta: float) -> void:
 	if is_gargoyle:
 		_update_vision(delta)
 		_fly_engage(delta)
-		move_and_slide()
+		_shock_slide()
 		_animate_lod(delta)
 		return
 	if not is_on_floor():
@@ -2330,14 +2437,14 @@ func _move_lod(delta: float) -> void:
 		return
 	var k := _move_acc / delta
 	_move_acc = 0.0
-	var want := Vector3(velocity.x, 0.0, velocity.z) * maxf(k, 1.0)
+	var want := Vector3(velocity.x, 0.0, velocity.z) * maxf(k, 1.0) * _shock_k()
 	var from := global_position
 	if k > 1.01:
 		velocity *= k
-		move_and_slide()
+		_shock_slide()
 		velocity /= k
 	else:
-		move_and_slide()
+		_shock_slide()
 	# walked into a riser? (only then: a man going where he means to costs nothing more)
 	if want.length_squared() > 0.64 and is_on_floor() and is_on_wall():
 		var got := global_position - from
@@ -2707,6 +2814,10 @@ func _animate(delta: float) -> void:
 		return
 	_breath_t += delta
 	var lv := (global_transform.basis.inverse() * velocity) / _scale
+	if _shock_t > 0.0:                     # (SHELLSHOCK: his legs go at the pace he really goes)
+		var sk := _shock_k()
+		lv.x *= sk
+		lv.z *= sk
 	var yawrate := wrapf(rotation.y - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
 	_prev_yaw = rotation.y
 	_springs(delta)
@@ -3684,7 +3795,7 @@ func _engage(delta: float) -> void:
 				# they leap at you, low and fast, blade up
 				if _rush and is_on_floor() and _jump_cd <= 0.0:
 					var climb := (next.y - global_position.y) > 0.9
-					var lunge := _can_see and dist > 3.6 and dist < 7.0 and randf() < 0.05
+					var lunge := _can_see and dist > 3.6 and dist < 7.0 and randf() < 0.05 and _shock_t <= 0.0
 					if climb:
 						velocity.y = RUNNER_JUMP_VEL
 						_jump_cd = RUNNER_JUMP_CD
@@ -4204,6 +4315,8 @@ func _so_floor_at(at: Vector3, run := Vector3.ZERO, depth := 4.0) -> bool:
 # than one jump takes him, across at whatever pace lands him on it. Only if it is
 # within SUBOP_LEAP_REACH and SUBOP_LEAP_RISE and nothing stands in the arc.
 func _so_leap_to(goal: Vector3) -> bool:
+	if _shock_t > 0.0:
+		return false
 	var d := goal - global_position
 	var span := Vector2(d.x, d.z).length()
 	if span < 2.5 or span > SUBOP_LEAP_REACH or d.y > SUBOP_LEAP_RISE or d.y < -6.0:
@@ -4240,6 +4353,8 @@ func _so_leap_to(goal: Vector3) -> bool:
 # Back off you through the air: straight away, or as near it as there is floor
 # to come down on.
 func _so_leap_off(ppos: Vector3) -> bool:
+	if _shock_t > 0.0:
+		return false
 	var away := global_position - ppos
 	away.y = 0.0
 	if away.length() < 0.1:
@@ -4269,6 +4384,8 @@ func _so_leap_off(ppos: Vector3) -> bool:
 # Out of your sights: a hop to one side or the other, now and then a second
 # jump on from the top of it.
 func _so_hop(ppos: Vector3) -> bool:
+	if _shock_t > 0.0:
+		return false
 	var tp := ppos - global_position
 	tp.y = 0.0
 	tp = tp.normalized()
@@ -4388,7 +4505,7 @@ func _so_crouch() -> float:
 # the way, firm at its end, and nothing in the way at his knee or chest.
 func _so_dash(dir: Vector3) -> bool:
 	dir.y = 0.0
-	if dir.length() < 0.1 or not is_on_floor() or _stagger_t > 0.0:
+	if dir.length() < 0.1 or not is_on_floor() or _stagger_t > 0.0 or _shock_t > 0.0:
 		return false
 	dir = dir.normalized()
 	var reach := SUBOP_DASH * SUBOP_DASH_T * 0.8 * (0.8 if drowned else 1.0)
@@ -5053,7 +5170,7 @@ func _sniper_engage(delta: float, ppos: Vector3, dist: float) -> void:
 		_decel(delta)
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
-	move_and_slide()
+	_shock_slide()
 	_animate_lod(delta)
 	# aim + fire cycle
 	if _sniper_aiming:
@@ -5241,7 +5358,8 @@ func _artillery_launch(ppos: Vector3, k := ARTILLERY_SALVO - 1) -> void:
 	if not _can_see:
 		var a2 := randf() * TAU
 		aim = ppos + Vector3(cos(a2), 0.0, sin(a2)) * ARTILLERY_BLIND_MISS * sqrt(randf())
-	var back := Vector3(global_position.x - aim.x, 0.0, global_position.z - aim.z)
+	aim = _shock_miss(aim)
+	var back :=Vector3(global_position.x - aim.x, 0.0, global_position.z - aim.z)
 	if back.length() > 0.5:
 		aim += back.normalized() * float(ARTILLERY_WALK[clampi(k, 0, ARTILLERY_WALK.size() - 1)])
 	aim.y = ppos.y
@@ -5272,6 +5390,8 @@ func _sniper_fire() -> void:
 	_pose_now()
 	var origin := _muzzle.global_position
 	var aim := ((_player.global_position + Vector3(0.0, 1.0, 0.0)) - origin).normalized()
+	if _shock_t > 0.0:
+		aim = (aim + Vector3(randf_range(-SHOCK_WIDE, SHOCK_WIDE), randf_range(-SHOCK_WIDE, SHOCK_WIDE), randf_range(-SHOCK_WIDE, SHOCK_WIDE))).normalized()
 	var proj := Projectile.new()
 	get_tree().current_scene.add_child(proj)
 	proj.setup(origin, aim, self, SNIPER_SHOT_DAMAGE, SNIPER_PROJ_SPEED,
@@ -5396,6 +5516,8 @@ func _track(delta: float) -> void:
 	else:
 		_lock -= delta * 2.0
 	_lock = clampf(_lock, 0.0, 1.0 if _on_screen else 0.4)
+	if _shock_t > 0.0:
+		_lock = 0.0                      # (SHELLSHOCK: he can't pin you)
 
 # Where a shot goes. A token holder's is aimed: at you, led part of the way to
 # where you are going, tightening as it pins you (`tight` is its spread fully
@@ -5412,6 +5534,9 @@ func _shot_dir(from: Vector3, speed: float, tight: float, loose: float) -> Vecto
 			var v := (_player as CharacterBody3D).velocity
 			tgt += Vector3(v.x, 0.0, v.z) * (from.distance_to(_aim_pos) / speed) * lerpf(LEAD, LEAD_LOCKED, _lock)   # where you are running, not jumping: better read the longer it has had you
 		spread = lerpf(tight * 2.0, tight, _lock)
+	if _shock_t > 0.0:
+		tgt = _slow_aim                  # (SHELLSHOCK: where you were, and wide of it)
+		spread += SHOCK_WIDE
 	var aim := (tgt - from).normalized()
 	aim += Vector3(randf_range(-spread, spread), randf_range(-spread, spread), randf_range(-spread, spread))
 	return aim.normalized()

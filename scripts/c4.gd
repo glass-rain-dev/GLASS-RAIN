@@ -9,6 +9,11 @@ extends Node3D
 # dead man dropped, cut, asked for: "completely remove the C4 drop"). It hurts the garrison, DMG at its
 # heart down to DMG_EDGE at REACH, and never you (as your grenades never do);
 # it throws you (LAUNCH_*): a rocket jump.
+#
+# Its two mods (2026-12-08, asked for), in the shop like a gun's: DEMOLITIONIST
+# (wu_c4_demo) carries DEMO_EXTRA more and has as many more down at once (cap());
+# SHELLSHOCK (wu_c4_shock) rocks whoever a blast leaves alive within SHOCK_REACH
+# times REACH: slowed, no lock on you, and wild for SHOCK_TIME (bot.gd shellshock).
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -18,6 +23,9 @@ const Build = preload("res://scripts/build.gd")
 const Loot = preload("res://scripts/loot.gd")
 
 const MAX := 3
+const DEMO_EXTRA := 2              # DEMOLITIONIST
+const SHOCK_REACH := 2.0           # SHELLSHOCK: out to twice the blast's reach
+const SHOCK_TIME := 10.0
 const PER_AMMO := 6                # ammo cans picked up for a charge (asked for 2026-12-07)
 const DMG := 420.0                 # (a launcher round: 176)
 const DMG_EDGE := 80.0             # (33)
@@ -141,6 +149,10 @@ static func push_player(from: Node, pos: Vector3, reach: float, most: float, lea
 	dir.y = maxf(dir.y, LAUNCH_LIFT)
 	pl.call("blast_push", dir.normalized() * lerpf(most, least, d / reach))
 
+# How many you may carry, and have down at once.
+static func cap() -> int:
+	return MAX + (DEMO_EXTRA if Main._upgrades.get("wu_c4_demo", false) else 0)
+
 func is_planted() -> bool:
 	return _planted and not _done
 
@@ -177,6 +189,11 @@ func _explode() -> void:
 				b.take_damage(lerpf(DMG, DMG_EDGE, d / REACH), (b as Node3D).global_position + Vector3(0.0, 1.0, 0.0))
 	Main._blast_depth = outer
 	Main._blast_at = outer_at
+	# SHELLSHOCK: whoever it left alive, and anyone out to twice its reach
+	if Main._upgrades.get("wu_c4_shock", false):
+		for b in get_tree().get_nodes_in_group("bots"):
+			if b is Node3D and is_instance_valid(b) and b.has_method("shellshock") and pos.distance_to((b as Node3D).global_position) < REACH * SHOCK_REACH:
+				b.shellshock(SHOCK_TIME)
 	push_player(self, pos, LAUNCH_REACH, LAUNCH_MOST, LAUNCH_LEAST)
 	var pl := get_tree().get_first_node_in_group("player")
 	if pl != null and pl.has_method("add_shake"):

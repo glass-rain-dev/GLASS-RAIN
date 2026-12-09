@@ -180,8 +180,9 @@ func _ready() -> void:
 	apply_upgrades()   # sets _hp_max before the clamp below
 	_hp = clampf(Main._saved_hp, 1.0, _hp_max)   # carry hp through the run
 	_medkits = clampi(Main._saved_kits, 0, MAX_MEDKITS)
-	_c4 = clampi(Main._saved_c4, 0, C4.MAX)
+	_c4 = clampi(Main._saved_c4, 0, C4.cap())
 	_c4_fill = clampi(Main._saved_c4_fill, 0, C4.PER_AMMO)
+	_c4_bank()                                   # (a count left waiting full, and room now: DEMOLITIONIST)
 	_adren_n = clampi(int(Main._saved_adren.x), 0, ADREN_MAX[Main.tier("adrenaline")])   # ADRENALINE's stacks come with you (since 2026-11-14)
 	_adren_t = Main._saved_adren.y if _adren_n > 0 else 0.0
 	_build_player_hud()
@@ -388,7 +389,7 @@ func _update_kits() -> void:
 # moment you throw one (_c4_bank), so no can is wasted.
 func ammo_found() -> void:
 	_c4_fill = mini(_c4_fill + 1, C4.PER_AMMO)
-	if _c4_fill >= C4.PER_AMMO and _c4 < C4.MAX:
+	if _c4_fill >= C4.PER_AMMO and _c4 < C4.cap():
 		_c4 += 1
 		_c4_fill = 0
 		Sfx.play_2d(self, "pickup", -3.0, 0.9)
@@ -398,7 +399,7 @@ func ammo_found() -> void:
 
 # A charge waiting on a full count, paid once there is room for it.
 func _c4_bank() -> void:
-	if _c4_fill >= C4.PER_AMMO and _c4 < C4.MAX:
+	if _c4_fill >= C4.PER_AMMO and _c4 < C4.cap():
 		_c4 += 1
 		_c4_fill = 0
 		Main._saved_c4 = _c4
@@ -411,7 +412,7 @@ func _update_c4() -> void:
 	if _c4_ui != null:
 		_c4_ui.set_count(_c4, _c4_down().size(), _c4_fill)
 
-# G: a tap throws a charge (one in hand, fewer than C4.MAX down); held for
+# G: a tap throws a charge (one in hand, fewer than C4.cap() down); held for
 # C4_HOLD, every charge down goes off, a beat apart, nearest you last.
 func _c4_update(delta: float) -> void:
 	if unarmed:
@@ -433,7 +434,7 @@ func _c4_update(delta: float) -> void:
 			get_tree().create_timer(0.6, false).timeout.connect(_update_c4)
 		return
 	# let go: a tap throws one (the hand comes up with it and lobs it: _c4_anim_update)
-	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.MAX and _c4_anim < 0.0:
+	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.cap() and _c4_anim < 0.0:
 		_c4 -= 1
 		Main._saved_c4 = _c4
 		_c4_bank()
@@ -1098,7 +1099,7 @@ func _build_player_hud() -> void:
 	_kits_ui.size = Vector2(160.0, 16.0)
 	vit.add_child(_kits_ui)
 	_c4_ui = Hud.Charges.new()
-	_c4_ui.most = C4.MAX
+	_c4_ui.most = C4.cap()
 	_c4_ui.per = C4.PER_AMMO
 	_c4_ui.position = Vector2(140.0, 86.0)
 	_c4_ui.size = Vector2(260.0, 16.0)

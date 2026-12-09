@@ -10,7 +10,7 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; KITS", [
+	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; KITS; C4 MODS", [
 		"SubOperatives move faster: run 12.6 m/s (was 10.2), drowned 9.4 (was 7.8); quicker to start, stop and turn.",
 		"SubOperatives: new air animations: a split leap, tucked somersaults (front, back or a cartwheel, by the way they leap; always off a second jump), knees bent for the landing and a deep landing crouch. No more running legs in the air.",
 		"SubOperatives: new dash: a low 25 m/s burst along the ground (about 4.8 m) that leaves fading afterimages, with its own sound. Used to get out of your sights (half the time instead of a hop) and while holding a position.",
@@ -27,6 +27,8 @@ const NOTES := [
 		"Beta builds: every update is built into one GLASS_RAIN.exe on GitHub's beta release (only the latest is kept). In it, the title flashes UPDATE AVAILABLE when there is a newer build; pressing it downloads the new exe while you keep playing, and it replaces the old one when the game closes, or at once with RESTART TO UPDATE. The version (and the build's commit) is in the bottom right corner. Nothing shows while the repository is private or you are offline.",
 		"Beta builds keep their own texture cache, rebuilt once after each update.",
 		"THE HOST's scene: MISSION's lines are crimson red (were green).",
+		"C4: two new mods in the shop, offered like a gun's (C4 is always held): DEMOLITIONIST (+2 charges carried and +2 down at once: 5 and 5), then SHELLSHOCK.",
+		"C4 SHELLSHOCK: every enemy a charge leaves alive within 15 m (twice its blast) is shellshocked for 10 s: a quarter of his speed, no leaps or dashes, no lock on you, and his shots go wide (about 16 degrees off on average, against 5); lobbed shells and grenades land 5 to 11 m off. A faint grey static flickers over him while it lasts. Bosses are not affected.",
 	]],
 	["07 DEC 2026", "STRAYS AND THE RAISED", [
 		"Soldiers and drones that end up where you can't reach them (outside a map's walls, far off the walkable ground for 8 s, or a drone over 100 m above you) are set down again out of your sight, so a wave can't be left with one you can never kill.",
@@ -73,6 +75,7 @@ const NOTES := [
 		"The Homestead - Typhoon: once the Behemoth is down, the Homestead comes up in its blizzard at gale force: the roof torn off the second floor's middle rooms and holed in two more places (snow blows in), the wood blown down or snapped off in patches (fallen trees are cover), the chimney and the pergola down, the front canopy gone, most fires out.",
 	]],
 	["01 DEC 2026", "TYPHOONS: THE CATACOMBS, THE ROOFTOPS", [
+		"Rooftops: H's hut moved 3.5 m east, off the G-H bridge's landing (the bridge ran into its wall); enemies now cross between G and H. H's solar shelter moved 1 m east with it, and H's west edge has rails either side of the bridge.",
 		"The Rooftops - Typhoon: once the Behemoth is down, the Rooftops comes up in the storm at its worst: four of the seven plank bridges washed out (A-B, B-C, D to the cabin, G-H; a sprinting double jump still clears each gap, and every roof can still be walked to by the ramps), the other three missing a length of rail, the low roofs (F, G, H) flooded, F's water tower down, half the neon and billboards dark. Also in the debug deploy's map list.",
 		"The Catacombs - Typhoon: once the Behemoth is down, the Catacombs comes up flooded by the storm: the warren shin-deep in water, four sinkholes open to the sky (over the rotunda, the hypostyle, the great crypt and the sepulchre) with heaps of fallen earth and stone under them as cover, half the torches and braziers out, and the storm's rain, wind and lightning coming down the holes. Also in the debug deploy's map list.",
 		"SubOperatives: health 3528 (was 8820); drowned 5040 (was 12600).",
