@@ -353,6 +353,13 @@ const SHELL_D := 0.05           # how far behind the chamber mouths the shells a
 const SUP_FORE := Vector3(-0.45, -0.45, 0.75)
 const SUP_AWAY := Vector3(-0.5, -0.8, 0.3)
 const SUP_FEED := Vector3(-0.6, -0.75, 0.25)
+# The hand's way up to the chambers and back down to the fore-end bows out to
+# the gun's left by half of this (the bend of a curve through it), in the gun's
+# space: straight, it came up through the action and the stock's wrist, and went
+# back through the open barrels (2026-12-08, asked for: "the hand still clips
+# through the shotgun during reload").
+const ROUND_UP := Vector3(-0.34, 0.0, 0.08)
+const ROUND_BACK := Vector3(-0.30, -0.10, 0.0)
 
 func _build_hands() -> void:
 	var h := Hands.new("shotgun")
@@ -437,16 +444,25 @@ func _pose_support(u: float) -> void:
 		if u < R_AWAY:
 			t = rest.interpolate_with(away, smoothstep(R_LEAVE, R_AWAY, u))
 		elif u < R_OFFER:
-			t = away.interpolate_with(_feed(rest, SHELL_D), smoothstep(R_AWAY, R_OFFER, u))
+			t = _round(away, _feed(rest, SHELL_D), smoothstep(R_AWAY, R_OFFER, u), ROUND_UP)
 		elif u < R_IN:
 			t = _feed(rest, lerpf(SHELL_D, 0.004, smoothstep(R_OFFER, R_IN - 0.01, u)))
 		else:
-			t = _feed(rest, 0.004).interpolate_with(rest, smoothstep(R_IN, R_BACK, u))
+			t = _round(_feed(rest, 0.004), rest, smoothstep(R_IN, R_BACK, u), ROUND_BACK)
 	if _hand_blend > 0.0:
 		t = _hand_from.interpolate_with(t, 1.0 - _hand_blend / HAND_BLEND)
 	_support.transform = t
 	_held.visible = loading and u > R_AWAY - 0.03 and u < R_IN
 	_held.transform = t.affine_inverse() * Transform3D(rest.basis, t * FORE_O)
+
+# From `a` to `b` by `k`, turning as interpolate_with does, but along a curve
+# that bows out by half of `bow` at its middle, round the gun instead of
+# through it.
+func _round(a: Transform3D, b: Transform3D, k: float, bow: Vector3) -> Transform3D:
+	var t := a.interpolate_with(b, k)
+	var c := (a.origin + b.origin) * 0.5 + bow
+	t.origin = a.origin.lerp(c, k).lerp(c.lerp(b.origin, k), k)
+	return t
 
 # The hand with its palm (where the fore-end sits) at `at`, turned so its
 # forearm runs along `fore` instead.

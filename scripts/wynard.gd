@@ -1754,7 +1754,7 @@ func _dying(delta: float) -> void:
 		Sfx.play_2d(self, "wyn_braam", -1.0, 0.7)
 		if _player != null and is_instance_valid(_player) and _player.has_method("add_shake"):
 			_player.call("add_shake", clampf(0.3 - _player.global_position.distance_to(global_position) * 0.008, 0.05, 0.3))
-		get_tree().call_group("game", "stop_music")
+		get_tree().call_group("game", "boss_music_end")   # (in the story it plays on into his scene)
 		get_tree().call_group("game", "boss_defeat_scene", "wynard", 1.5)   # (the story: what he says as he bleeds; before the kill is reported, so the cleared card waits for it)
 		get_tree().call_group("game", "on_boss_killed")
 	if _in > 12.0:

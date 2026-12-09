@@ -257,6 +257,7 @@ const SNIPER_SCALE := 1.08
 const SNIPER_MOVE_SPEED := 2.6      # deliberately slow: you can run it down
 const SNIPER_STOP := 40.0           # backs off (slowly) only when you get inside this
 const SNIPER_BLIND := 10.0         # this long without a sight of you and he leaves his spot to find one
+const SNIPER_BLIND_ON := 1.5      # ...once he has left it, this long and he walks on
 const SENTRY_BLIND := 20.0         # ...and a sentry, this long: a post nobody comes past is no post
 const SNIPER_FIRE_RANGE := 135.0    # fires from clear across the map
 const SNIPER_FIRE_CD := 4.2         # one careful shot at a time
@@ -462,6 +463,7 @@ var _amb_sight := 0.0             # shouldering his weapon, looking down it at n
 var _amb_look := Vector3.ZERO     # what he's looking at down it
 var _sniper_aiming := false       # mid red-line telegraph
 var _blind_t := 0.0               # a marksman: how long since he last saw you
+var _sn_left := false             # ...and he has left his spot to find you: he walks on as soon as he loses you (SNIPER_BLIND_ON)
 var _aim_charge := 0.0            # seconds left before the shot
 var _aim_line: MeshInstance3D     # the red trajectory laser (a scene-space mesh)
 var _glint: MeshInstance3D        # a marksman: the spark on his scope (_glint_tick)
@@ -620,6 +622,14 @@ var _unjam_f := 0                # the physics frame he last walked his road
 var _juke_to := 0.0
 var _juke_t := 0.0
 var _lunge_t := 0.0              # runner: mid-leap
+var _crowd := false              # he steers round the men about him (CROWD_MAPS)
+var _want_v := Vector3.ZERO      # ...the way he means to walk, as his thinking last left it
+var _safe_v := Vector3.ZERO      # ...and the way the navigation server's avoidance says he can
+var _safe_f := -9                # (the physics frame it said so)
+var _road_v := Vector3.ZERO      # walking his road: the way he means to go at his pace (his velocity only eases toward it)
+var _road_k := 0.0               # ...how far it eased this tick
+var _road_f := -9                # ...and the physics frame he walked it
+var _v0 := Vector3.ZERO          # his velocity before he thought this tick
 var _planted: Array = [true, true]
 var _pel := Vector3(0.0, 0.935, 0.0)
 var _pel_rot := Vector3.ZERO
@@ -664,6 +674,13 @@ var _d_gun_w := Vector3.ZERO
 var _d_gun_rest := false
 var _d_thud := false
 var _ragdoll = null               # his body under physics as he dies (ragdoll.gd); null for a drone
+var _limp_wait := 0               # dead and not limp yet: the physics ticks until he is (_book_limp)
+# Men going limp, at most LIMP_PER_TICK a physics tick: a ragdoll costs about a
+# millisecond to make, and a charge that killed ten made ten in one frame (a
+# hitch, asked about 2026-12-08). The rest hold their last pose a tick or two.
+const LIMP_PER_TICK := 3
+static var _limp_at := 0           # the tick the next is booked for
+static var _limp_used := 0         # how many are booked on it
 var _d_chest := Transform3D.IDENTITY   # the chest's last pose (rig space): the dropped gun is written off it
 var _grip_cache: Array = []      # this variant's grips, worked out once
 
@@ -758,6 +775,7 @@ func _ready() -> void:
 		radius = 0.6 if is_brute else (0.35 if is_runner else 0.5),
 	})
 	add_child(_agent)
+	_crowd_setup()
 	_player = get_tree().get_first_node_in_group("player")
 	_scan_base = rotation.y
 	_prev_yaw = rotation.y
@@ -2141,8 +2159,13 @@ func _die() -> void:
 	# enough blow (a blast, a brute's worth of lead) tears him apart. A drone is
 	# armour plate: it goes down sparking and smoking, and goes up where it lands.
 	var gpos := global_position + Vector3(0.0, 1.0 * _scale, 0.0)
+	# the anti-tank rifle's round (atrifle.gd, Main._at_round while it strikes)
+	# leaves nothing of a man smaller than a brute: no body falls (Fx.pulverize)
+	var pulped := Main._at_round == self and not (is_brute or is_subop or is_gargoyle)
 	if is_gargoyle:
 		_g_floor = _floor_below()
+	elif pulped:
+		Fx.pulverize(get_tree().current_scene, gpos, global_transform.basis * _hit_dir, _scale, _base_col.lightened(0.04), [get_rid()])
 	else:
 		Fx.gibs(get_tree().current_scene, gpos, _scale, _base_col.lightened(0.04), _last_hit >= 90.0, [get_rid()])
 	if _aim_line != null and is_instance_valid(_aim_line):
@@ -2201,8 +2224,12 @@ func _die() -> void:
 	if is_gargoyle:
 		_garg_death_begin()
 		return
+	if pulped:
+		visible = false                  # (THE HOST finds no body in him: host.gd _usable)
+		set_physics_process(false)
+		return
 	_death_begin()
-	_go_limp()
+	_book_limp()
 
 func _physics_process(delta: float) -> void:
 	if _dead:
@@ -2326,8 +2353,11 @@ func _physics_process(delta: float) -> void:
 	_update_vision(delta)
 	_think_acc += delta
 	if _think_now():
+		_v0 = velocity
 		_engage(_think_acc)
 		_think_acc = 0.0
+		_want_v = _road_v if _road_f == Engine.get_physics_frames() else Vector3(velocity.x, 0.0, velocity.z)
+	_crowd_step()
 	_move_lod(delta)
 	_animate_lod(delta)
 
@@ -2424,6 +2454,95 @@ static func _lod_every(d2: float, table: Array) -> int:
 		if d2 > float(row[0]):
 			return int(row[1])
 	return 1
+
+# THE CROWD (2026-12-08, asked for: on Breachsite's stair "enemies constantly
+# clump and get stuck"; stairflow.gd). Nothing steered a man round another:
+# their capsules only shoved, and twenty walking down to the same corner of a
+# landing (the turn round the end of the divider between two flights) stood
+# in a ring round it pushing inward, the front ones unable to turn into the
+# flight, half their time there crawling. On CROWD_MAPS each man is an
+# avoidance agent of the navigation server (reciprocal velocity obstacles,
+# worked out in its own C++): what he means to do on his feet is handed to it
+# each tick (`_want_v`, as his thinking left it) and the way it gives back,
+# that keeps clear of the men round him, is what he walks the next. A man
+# standing hands it nothing (still, an obstacle the rest go round); a man in
+# the air, in a leap or lunge, or a SubOperative (his own leaps and dashes) is
+# left to himself. Avoidance is in the flat, with his height: men on the
+# flight or the level overhead are not in his way.
+const CROWD_MAPS := [12, 14]     # Breachsite; Fallback (its squeeze, its bridge, the rockfall's gap)
+const CROWD_RADIUS := 0.44      # times his scale: his capsule's 0.4 and a little room
+const CROWD_NEAR := 5.0         # how far off he heeds another
+const CROWD_HORIZON := 1.2      # how far ahead (s) he looks to keep clear of them
+
+# Is he on one of the map's flights (main.gd `flights`: foot, top, width)? A
+# man who stopped there to fight (he had you in sight across Breachsite's
+# shaft) walled in a flight a man wide and everyone climbing behind him, who
+# could not see out of it (2026-12-08). Asked once in a while, not every tick.
+var _fl_at := -1.0
+var _fl_on := false
+
+func _on_flight() -> bool:
+	var now := float(Time.get_ticks_msec()) * 0.001
+	if now - _fl_at < 0.3:
+		return _fl_on
+	_fl_at = now
+	_fl_on = false
+	var gp := global_position
+	for fl: Array in Main.flights:
+		var foot: Vector3 = fl[0]
+		var d: Vector3 = fl[1] - foot
+		var flat := Vector2(d.x, d.z)
+		var ln := flat.length()
+		if ln < 0.5:
+			continue
+		var p := Vector2(gp.x - foot.x, gp.z - foot.z)
+		var along := p.dot(flat) / ln
+		if along < 0.0 or along > ln or absf(p.cross(flat)) / ln > float(fl[2]) * 0.5:
+			continue
+		if absf(gp.y - (foot.y + d.y * along / ln)) < 1.2:
+			_fl_on = true
+			break
+	if not _fl_on:
+		for sp: Array in Main.spirals:
+			var c: Vector3 = sp[0]
+			var r := Vector2(gp.x - c.x, gp.z - c.z).length()
+			if r > float(sp[1]) and r < float(sp[2]) and gp.y > c.y + float(sp[3]) and gp.y < c.y + float(sp[4]):
+				_fl_on = true
+				break
+	return _fl_on
+
+func _crowd_setup() -> void:
+	var e := OS.get_environment("CROWD")
+	_crowd = (e == "1") if e != "" else Main._level in CROWD_MAPS
+	if is_gargoyle or is_subop:
+		_crowd = false
+	if not _crowd:
+		return
+	Build.props(_agent, {
+		avoidance_enabled = true, radius = CROWD_RADIUS * _scale, height = 2.0 * _scale,
+		neighbor_distance = CROWD_NEAR, max_neighbors = 10, time_horizon_agents = CROWD_HORIZON,
+		max_speed = 12.0,
+	})
+	_agent.velocity_computed.connect(func(v: Vector3) -> void:
+		_safe_v = v
+		_safe_f = Engine.get_physics_frames())
+
+func _crowd_step() -> void:
+	if not _crowd:
+		return
+	var walking := is_on_floor() and _lunge_t <= 0.0 and _want_v.length_squared() > 0.09
+	_agent.velocity = _want_v if walking else Vector3.ZERO
+	if walking and Engine.get_physics_frames() - _safe_f <= 2:
+		# it turns him; it never drives him faster than he meant (pressed into
+		# one another, men overlap, and it would throw them apart at 30 m/s)
+		var s := Vector3(_safe_v.x, 0.0, _safe_v.z)
+		var cap := _want_v.length() * 1.1 + 0.3
+		if s.length() > cap:
+			s = s.normalized() * cap
+		if _road_f == Engine.get_physics_frames():
+			s = Vector3(_v0.x, 0.0, _v0.z).lerp(s, _road_k)   # (eased toward it, as he eases toward his road)
+		velocity.x = s.x
+		velocity.z = s.z
 
 func _move_lod(delta: float) -> void:
 	# a man standing still on the floor goes nowhere: he skips the slide, but
@@ -2585,9 +2704,12 @@ func _ground_ahead(dir: Vector3) -> bool:
 		_ga_q = PhysicsRayQueryParameters3D.new()
 		var ex: Array[RID] = [get_rid()]
 		_ga_q.exclude = ex
-	var from := global_position + dir * 1.7 + Vector3(0.0, 0.6, 0.0)
+	# (from 1.4 m up: from 0.6, a flight going up was over the ray's start and
+	# it found nothing, and a marksman walking up one stopped dead on it,
+	# the men behind him with him: stairflow.gd, 2026-12-08)
+	var from := global_position + dir * 1.7 + Vector3(0.0, 1.4, 0.0)
 	_ga_q.from = from
-	_ga_q.to = from + Vector3(0.0, -2.8, 0.0)
+	_ga_q.to = from + Vector3(0.0, -3.6, 0.0)
 	_ga_ok = not get_world_3d().direct_space_state.intersect_ray(_ga_q).is_empty()
 	_ga_tick = f
 	_ga_dir = dir
@@ -3530,7 +3652,21 @@ func _death_begin() -> void:
 # moving. Shot in the chest he goes over backwards, in the head it snaps back
 # and takes him with it, in the legs they go out from under him; a blast lifts
 # him off his feet and throws him away from it.
+func _book_limp() -> void:
+	var now := Engine.get_physics_frames()
+	if _limp_at < now:
+		_limp_at = now
+		_limp_used = 0
+	if _limp_used >= LIMP_PER_TICK:
+		_limp_at += 1
+		_limp_used = 0
+	_limp_used += 1
+	_limp_wait = _limp_at - now
+	if _limp_wait <= 0:
+		_go_limp()
+
 func _go_limp() -> void:
+	_limp_wait = 0
 	if _sk == null:
 		return
 	_ragdoll = Ragdoll.new(self, _sk, _scale, _arm_len)
@@ -3590,6 +3726,11 @@ func _chain_chest() -> Transform3D:
 func _death_step(delta: float) -> void:
 	if is_gargoyle or _sk == null:
 		_death_step_gargoyle(delta)
+		return
+	if _ragdoll == null:
+		_limp_wait -= 1        # (booked for a later tick: _book_limp)
+		if _limp_wait <= 0:
+			_go_limp()
 		return
 	_death_limp(delta)
 
@@ -3752,7 +3893,8 @@ func _engage(delta: float) -> void:
 	_settle_t = maxf(0.0, _settle_t - delta)
 	var tdist := global_position.distance_to(target)
 	var basic := not (is_brute or _rush or is_warden or is_signaller or is_artillery)
-	if basic and _can_see and dist < FIRE_RANGE * 1.05:
+	var stepping := _on_flight()             # (on a flight he never plants: he walks on to its landing first)
+	if basic and _can_see and dist < FIRE_RANGE * 1.05 and not stepping:
 		# basic riflemen in an open firefight jockey — strafing a preferred band
 		# around the player instead of planting like turrets
 		_combat_jockey(delta, ppos, dist, stop * _aggr)
@@ -3761,6 +3903,8 @@ func _engage(delta: float) -> void:
 	else:
 		_lunge_t = maxf(0.0, _lunge_t - delta)
 		var should_move := (dist > stop) if _can_see else (tdist > SEARCH_REACH)
+		if stepping and not _agent.is_navigation_finished():
+			should_move = true
 		if post != Vector3.INF:
 			should_move = tdist > 0.9            # on his post, he plants
 		if is_warden and (_stun_t > 0.0 or _bash_t >= 0.0):
@@ -3795,6 +3939,9 @@ func _engage(delta: float) -> void:
 				var acc := 1.0 - exp(-(12.0 if _rush else 7.0) * delta)   # ease up to speed instead of snapping
 				velocity.x = lerpf(velocity.x, dir.x * spd * _spd_var, acc)
 				velocity.z = lerpf(velocity.z, dir.z * spd * _spd_var, acc)
+				_road_v = Vector3(dir.x, 0.0, dir.z) * spd * _spd_var     # (THE CROWD: where he means to go, at his pace)
+				_road_k = acc
+				_road_f = Engine.get_physics_frames()
 				# runners vault genuinely tall obstacles, and from a few metres out
 				# they leap at you, low and fast, blade up
 				if _rush and is_on_floor() and _jump_cd <= 0.0:
@@ -5155,7 +5302,8 @@ func _sniper_engage(delta: float, ppos: Vector3, dist: float) -> void:
 	var wish := Vector3.ZERO
 	if _can_see and dist < SNIPER_STOP:
 		wish = global_position - ppos                    # retreat (slowly)
-	elif _blind_t > SNIPER_BLIND:
+	elif _blind_t > (SNIPER_BLIND_ON if _sn_left else SNIPER_BLIND):
+		_sn_left = true      # (off his spot: a glimpse of you no longer parks him for long, on a flight among men walking it)
 		_repath_t -= delta
 		_path_age += delta
 		if _repath_t <= 0.0:

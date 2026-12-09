@@ -198,6 +198,19 @@ func _ready() -> void:
 			if w is GPUParticles3D or w is CPUParticles3D:
 				w.emitting = false
 				w.visible = false
+			elif w is AudioStreamPlayer3D:
+				# its rain's sound, made for the state it was built in: louder or
+				# softer by the storm's hiss against that one, and none at all
+				# when nothing falls (2026-12-08, asked for: it rained in the
+				# yard's sound under a dry sky)
+				var snd := w as AudioStreamPlayer3D
+				if int(S[state]["drops"]) <= 0:
+					snd.stop()
+					snd.queue_free()
+				else:
+					if not snd.has_meta("db0"):
+						snd.set_meta("db0", snd.volume_db)   # (as it was built: a storm stepped up reads it again)
+					snd.volume_db = float(snd.get_meta("db0")) + minf(float(S[state]["hiss"]) - float(S[base]["hiss"]), 4.0)   # (the storm's own hiss rises over it: no more than 4 dB louder)
 		_yard_sky()
 	elif snow:
 		# the map's own gentle snowfall gives way to the storm's (it falls straight

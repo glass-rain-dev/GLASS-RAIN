@@ -7,9 +7,12 @@ extends SceneTree
 #  calm:   he stands waiting 2 m in front of you and you hit him: no stun, the
 #          flurry at once (since 2026-11-17). (Set 2 m off you he is inside his
 #          trigger range and charges: this case no longer sets up.)
+#  let:    no swing: the charge reaches you and its whole flurry lands, and
+#          the taunt comes as he goes (one)
 #  pb:     his point-blank answer started outright (badman.gd _point_blank): its
 #          three strikes land, and no taunt comes with them (tagyou.gd)
-# Each prints how many taunts came (tagyou.gd: a rush's first strike only).
+# Each prints how many taunts came (tagyou.gd: only when a charge's whole
+# flurry lands; far: 1, flurry, timed and pb: 0).
 var _t0 := 0
 var _m: Node
 var _b: Node3D
@@ -19,7 +22,7 @@ var _mode := ""
 var _hp0 := 0.0
 var _swung := false
 var _log := []
-var _tags := 0      # his taunts put up (tagyou.gd: on a rush's first strike, never a stopped one or the point-blank answer)
+var _tags := 0      # his taunts put up (tagyou.gd: a charge's flurry landed whole, never one stopped short or the point-blank answer)
 func _init() -> void:
 	_mode = OS.get_environment("MODE")
 	var ms: Script = load("res://scripts/main.gd")
@@ -88,6 +91,9 @@ func _process(_d: float) -> bool:
 				_mark = t
 			if _mode == "pb" and t - _mark > 1.5:
 				print("SWAT pb: now %s; flurry strikes landed %d; taunts %d" % [str(_b.get("_state")), int(_b.get("_hit_n")), _tags])
+				quit()
+			if _mode == "let" and t - _mark > 5.0:
+				print("SWAT let: now %s; flurry strikes landed %d; taunts %d" % [st, int(_b.get("_hit_n")), _tags])
 				quit()
 			if _swung and t - _mark > 0.6:
 				print("SWAT %s: %s -> now %s; he lost %.0f (a plain melee is 70, a swat 210); flurry strikes landed %d; taunts %d" % [_mode, str(_log), str(_b.get("_state")), _hp0 - float(_b.get("_hp")), int(_b.get("_hit_n")), _tags])

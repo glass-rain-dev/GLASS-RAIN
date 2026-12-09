@@ -23,7 +23,8 @@ extends CanvasLayer
 #
 # Its own music (music.gd track 18) plays under it, the level's stopping with
 # everything else; but in a boss fight, the fight's own music, when there is
-# any, plays on under the scene instead.
+# any, plays on under the scene instead, and under a boss's defeat scene too
+# (main.gd boss_music_end).
 const Build = preload("res://scripts/build.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 
@@ -76,7 +77,7 @@ func _ready() -> void:
 	_was_paused = get_tree().paused
 	get_tree().paused = true          # (the level's music stops with everything else)
 	var game := get_tree().get_first_node_in_group("game")
-	var under = game.get("_music") if game != null and bool(game.get("_boss_alive")) else null
+	var under = game.get("_music") if game != null and (bool(game.get("_boss_alive")) or bool(game.get("_defeat_music"))) else null
 	if is_instance_valid(under) and (under as Node).is_inside_tree() and not (under as Node).is_queued_for_deletion():
 		_under = under                   # (a boss's: it plays on, through the pause)
 		_under_mode = _under.process_mode

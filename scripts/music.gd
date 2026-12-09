@@ -40,7 +40,7 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
 
 var track := 0
 var _player: AudioStreamPlayer
@@ -165,6 +165,7 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		20: return _compose_host(true)
 		21: return _compose_breach()
 		22: return _compose_city()
+		24: return _compose_fallback()
 		_: return _compose_fort()
 
 func _vol_for(id: int) -> float:
@@ -2028,6 +2029,122 @@ func _compose_breach() -> AudioStreamWAV:
 			buf[i0 + k] += ring * wgt * minf(dt * 300.0, 1.0) * 0.085
 		at += _rng.randf_range(beat * 1.3, beat * 4.6)
 	return _finish(buf, 1.3, 0.32, 0.3)
+
+# ------------------------------------------------------------ 24 · LAST LIGHT
+# Fallback's (main.gd level 14, 2026-12-09): a last stand in D minor at 104,
+# i-i-VI-VII a chord every two bars. A low drone and a held chord of soft saws
+# under all of it, a glass bell on each chord, and a heartbeat in the kick (the
+# one, and a quick second after it); then a plucked ostinato in eighths
+# (D D F D E D C D) and toms on the four; then war drums on every beat with a
+# snare on two and four, the ostinato an octave up, the chord swelling, and a
+# call over it, falling. Water drips into the dark throughout and comes back
+# off the rock.
+#
+#   bars 0-7    the drone, the chord, the bell, the heartbeat, the drips
+#   bars 8-15   the ostinato, the toms
+#   bars 16-23  the drums and snare, the swell, the call
+func _compose_fallback() -> AudioStreamWAV:
+	var bpm := 104.0
+	var beat := 60.0 / bpm
+	var bar := beat * 4.0
+	var bars := 24
+	var n := int(RATE * bar * float(bars))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var roots := [73.42, 73.42, 58.27, 65.41]       # D2 D2 Bb1 C2
+	var chords := [[146.83, 174.61, 220.0], [146.83, 174.61, 220.0], [116.54, 146.83, 174.61], [130.81, 164.81, 196.0]]
+	var bells := [587.33, 698.46, 466.16, 523.25]   # D5 F5 Bb4 C5
+	var figure := [1.0, 1.0, 1.189, 1.0, 1.122, 1.0, 0.891, 1.0]
+	var calls := [440.0, 349.23, 293.66]
+	var drone_lp := 0.0
+	var pad_lp := 0.0
+	var pad_lp2 := 0.0
+	var pl_lp := 0.0
+	var tom_lp := 0.0
+	var sn_lp := 0.0
+	var call_lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var bi := int(t / bar)
+		var sec := bi / 8
+		var tb := t - float(bi) * bar
+		var bf := tb / beat
+		var beat_i := int(bf)
+		var bt := (bf - float(beat_i)) * beat
+		var ci := (bi / 2) % 4
+		var root: float = roots[ci]
+		var tc := t - float(bi - bi % 2) * bar          # time into the chord
+		var s := 0.0
+		# the drone
+		var dr := sin(TAU * 36.71 * t) * 0.5 + sin(TAU * 55.0 * 1.002 * t) * 0.3 + _saw(73.42 * 0.998 * t) * 0.2
+		drone_lp += 0.05 * (dr - drone_lp)
+		s += drone_lp * 0.13
+		# the chord: soft saws, detuned, through a filter that opens as the sections build
+		var pad := 0.0
+		for f: float in chords[ci]:
+			pad += _saw(f * t) + _saw(f * 1.006 * t) * 0.7
+		var cut := 0.05 + 0.03 * float(sec) + 0.02 * sin(TAU * t / (bar * 2.0))
+		pad_lp += cut * (pad - pad_lp)
+		pad_lp2 += cut * (pad_lp - pad_lp2)
+		var pad_amp := 0.05 + 0.015 * float(sec)
+		if sec >= 2:
+			pad_amp += 0.03 * sin(PI * tc / (bar * 2.0))
+		s += pad_lp2 * pad_amp * minf(tc * 4.0, 1.0)
+		# the bell on each chord: a struck glass, two inharmonic partials over the note
+		var bh: float = bells[ci]
+		s += (sin(TAU * bh * tc) + sin(TAU * bh * 2.76 * tc) * 0.35 * exp(-tc * 3.0) + sin(TAU * bh * 5.4 * tc) * 0.12 * exp(-tc * 6.0)) * exp(-tc * 1.1) * minf(tc * 800.0, 1.0) * 0.07
+		# the heartbeat
+		if beat_i == 0 or (sec >= 1 and beat_i == 2):
+			s += sin(TAU * (90.0 * exp(-bt * 22.0) + 48.0) * bt) * exp(-bt * 7.0) * 0.34
+		if beat_i == 0 and bt > beat * 0.28:
+			var t2 := bt - beat * 0.28
+			s += sin(TAU * (80.0 * exp(-t2 * 22.0) + 45.0) * t2) * exp(-t2 * 8.0) * 0.22
+		# the ostinato and the toms
+		if sec >= 1:
+			var e8 := fposmod(tb, beat * 0.5)
+			var hz := root * 4.0 * float(figure[int(bf * 2.0) % 8]) * (2.0 if sec >= 2 else 1.0)
+			var pl := _saw(hz * t) * 0.6 + _sqr(hz * t, 0.3) * 0.3 + sin(TAU * hz * t) * 0.3
+			pl_lp += (0.25 + 0.5 * exp(-e8 * 20.0)) * (pl - pl_lp)
+			s += pl_lp * minf(e8 * 300.0, 1.0) * exp(-e8 * 7.0) * 0.19
+			if beat_i == 3:
+				var tt := fposmod(bt, beat * 0.5)
+				tom_lp += 0.3 * (_rng.randf_range(-1.0, 1.0) - tom_lp)
+				var hzt := 120.0 if bt < beat * 0.5 else 92.0
+				s += (sin(TAU * (hzt * exp(-tt * 7.0) + 60.0) * tt) * 0.75 + tom_lp * 0.35) * exp(-tt * 6.0) * 0.3
+		# the drums and snare, the call
+		if sec >= 2:
+			s += sin(TAU * (70.0 * exp(-bt * 14.0) + 50.0) * bt) * exp(-bt * 5.0) * 0.2
+			if beat_i == 1 or beat_i == 3:
+				var nz := _rng.randf_range(-1.0, 1.0)
+				sn_lp += 0.5 * (nz - sn_lp)
+				s += ((nz - sn_lp) * 0.8 + sin(TAU * 190.0 * bt) * 0.4) * exp(-bt * 14.0) * 0.22
+			var e16 := fposmod(tb, beat * 0.25)
+			var hn := _rng.randf_range(-1.0, 1.0)
+			s += hn * exp(-e16 * 90.0) * 0.025
+			if bi % 2 == 1 and beat_i < 3:
+				var chz: float = calls[beat_i] * (1.0 + 0.005 * sin(TAU * 5.5 * t))
+				var cw := _saw(chz * t) * 0.6 + _sqr(chz * t, 0.5) * 0.25 + _saw(chz * 2.0 * t) * 0.15
+				call_lp += 0.18 * (cw - call_lp)
+				s += call_lp * minf(bt * 12.0, 1.0) * (0.55 + 0.45 * exp(-bt * 2.0)) * 0.16
+		buf[i] = s
+	# water, dripping into the dark: a pluck rising in pitch, and twice more off the rock
+	var at := beat * 0.4
+	while at < bar * float(bars) - 1.2:
+		var f0 := _rng.randf_range(900.0, 1600.0)
+		var wgt := _rng.randf_range(0.5, 1.0)
+		for echo: Array in [[0.0, 1.0], [0.23, 0.4], [0.51, 0.18]]:
+			var i0 := int((at + float(echo[0])) * RATE)
+			for k in int(0.09 * RATE):
+				var dt := float(k) / RATE
+				var ph := TAU * (f0 * dt + f0 * 1.4 * dt * dt / 0.09 * 0.5)
+				buf[i0 + k] += sin(ph) * exp(-dt * 50.0) * minf(dt * 2000.0, 1.0) * wgt * float(echo[1]) * 0.16
+		at += _rng.randf_range(beat * 1.1, beat * 5.0)
+	# (the loop's seam eased: the held voices' phases don't meet across it)
+	var ease := int(0.03 * RATE)
+	for k in ease:
+		buf[k] *= float(k) / float(ease)
+		buf[n - 1 - k] *= float(k) / float(ease)
+	return _finish(buf, 1.25, 0.34, 0.24)
 
 # ------------------------------------------------------------ 22 · AIR RAID
 # The city's (main.gd level 13): a war march in D minor at 128 over i-VI-III-VII

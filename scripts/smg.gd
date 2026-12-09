@@ -7,18 +7,25 @@ extends "res://scripts/gun.gd"
 # feet, and it kicks no harder on the run than standing still.
 #
 # The gun: a stippled polymer lower under a chamfered steel upper with stamped
-# ribs down its flanks, a perforated barrel shroud with a slotted compensator, a
-# hooded front post with a fibre dot and a notch rear sight between protective
-# ears, a curved polymer magazine, a stippled grip with finger swells, and a
-# wire stock folded down the right side. The bolt rides in the ejection port and
-# runs on every shot; the charging handle sits forward on the left.
+# ribs down its flanks, a squared polymer handguard (a rail on top, slots down
+# its flanks, a hand stop at its front) with the barrel out of it to a clamped
+# sight block and a slotted compensator, a hooded front post with a fibre dot
+# and a notch rear sight between protective ears, a curved polymer magazine, a
+# stippled grip with finger swells, and no stock: the end cap carries a buffer
+# knob and a sling plate. The bolt rides in the ejection port and runs on every shot; the
+# charging handle sits forward on the left. (2026-12-08, asked for: the support
+# hand was on a slim shroud near the muzzle, "gripping the barrel itself instead
+# of the handguard", and a wire stock folded along the right ran into the corner
+# of the view; a stock collapsed behind the end cap was tried, and its butt
+# plate filled the sights.)
 #
 # It handles like a closed-bolt SMG: a round rides in the chamber, so the
 # magazine reads 36+1. The first round after a pause goes nearly where you
 # point; a held burst opens up with heat and climbs. The aim is read before the
-# kick. Run it dry and the bolt locks back with a dead click; the support hand
-# strips the magazine, brings a fresh one up the well and slaps it home, and from
-# empty racks the charging handle before going back to the shroud. Brass spills
+# kick. With rounds left the support hand strips the magazine, brings a fresh
+# one up the well and slaps it home; run dry, the bolt locks back with a dead
+# click, the empty drops free as the hand goes for a fresh one, and after it is
+# home the hand racks the charging handle before going back to the handguard. Brass spills
 # out of the port to the right and rattles off the floor, and a burst ends in a
 # curl of smoke from the muzzle.
 #
@@ -66,10 +73,12 @@ const POINT_BLANK := 8.0       # POINT BLANK: a hit this close jolts a man off h
 const DUAL_KICK := 0.55        # AKIMBO: each round's kick on the view, so twice the rounds climb ~1.1x
 # The reloads as fractions of their length: the hand takes the magazine, draws
 # it out, is down out of sight with the swap made, brings the new one under the
-# well, seats it, and (from empty) goes to the charging handle, racks it, lets
-# it go, and comes back to the shroud.
+# well, seats it, and comes back to the handguard. From empty the magazine is let
+# go at "grab" and falls free while the hand goes straight down for a fresh one
+# ("pull" is unused), and after seating it goes to the charging handle, racks
+# it, lets it go, and comes back.
 const RT := {"grab": 0.13, "pull": 0.27, "swap": 0.33, "up": 0.48, "seat": 0.55, "back": 0.78}
-const RE := {"grab": 0.10, "pull": 0.21, "swap": 0.26, "up": 0.38, "seat": 0.44,
+const RE := {"grab": 0.07, "pull": 0.07, "swap": 0.25, "up": 0.37, "seat": 0.44,
 	"hand": 0.54, "rack": 0.6, "let": 0.64, "back": 0.84}
 
 var _dual := false             # AKIMBO: a second gun in the left hand
@@ -212,22 +221,39 @@ func _build_viewmodel() -> void:
 	_gpart(ctrl, Vector3(0.014, 0.012, 0.012), Vector3(0.033, -0.004, 0.02))
 	_gpart(poly, Vector3(0.044, 0.012, 0.074), Vector3(0.0, -0.016, -0.152))         # the mag well's lip
 
-	# ===== barrel, perforated shroud and compensator =====
+	# ===== the handguard, the barrel out of it, the compensator =====
+	# A polymer forend off the receiver's front, squared with chamfered corners
+	# (the outline the support hand closes on: HG_H), a low rail on top, slots
+	# down its flanks and a hand stop at its front.
 	_gcyl(barrelm, 0.014, 0.24, Vector3(0.0, 0.035, -0.42), Vector3(90, 0, 0))
-	_gcyl(poly, 0.026, 0.20, Vector3(0.0, 0.035, -0.40), Vector3(90, 0, 0), 24)
-	for k in 4:
-		_gcyl(steel, 0.028, 0.008, Vector3(0.0, 0.035, -0.33 - float(k) * 0.045), Vector3(90, 0, 0), 24)
-	for k in 3:
-		var z := -0.3525 - float(k) * 0.045
-		for a in [0.9, 1.57, 2.24, -0.9, -1.57, -2.24]:
-			_gcyl(bore, 0.0045, 0.006, Vector3(sin(a) * 0.0255, 0.035 + cos(a) * 0.0255, z), Vector3(0, 0, -rad_to_deg(a)), 8)
+	var hl := HG_BACK - HG_FRONT
+	var hz := (HG_BACK + HG_FRONT) * 0.5
+	var hc := SHROUD_O.y
+	var hg := _tmat("poly", Color(0.17, 0.165, 0.15), 30.0, 0.7, 0.05, 0.8)
+	_gpart(hg, Vector3(HG_H.y * 2.0, HG_H.x * 2.0 - 0.016, hl), Vector3(0.0, hc, hz))
+	_gpart(hg, Vector3(HG_H.y * 2.0 - 0.016, HG_H.x * 2.0, hl), Vector3(0.0, hc, hz))
+	for sx in [1.0, -1.0]:
+		for sy in [1.0, -1.0]:
+			_gpart(hg, Vector3(0.0124, 0.0124, hl), Vector3(sx * (HG_H.y - 0.008), hc + sy * (HG_H.x - 0.008), hz), Vector3(0, 0, 45))
+		for k in 3:
+			_gpart(black, Vector3(0.002, 0.009, 0.026), Vector3(sx * (HG_H.y + 0.0004), hc, HG_BACK - 0.03 - float(k) * 0.04))   # the slots
+		_gpart(hg, Vector3(0.002, 0.004, hl), Vector3(sx * (HG_H.y + 0.0004), hc + 0.02, hz))                      # a ridge along each flank
+	_gpart(black, Vector3(0.018, 0.005, hl - 0.01), Vector3(0.0, hc + HG_H.x + 0.0025, hz))
+	for k in 5:
+		_gpart(steel, Vector3(0.02, 0.003, 0.008), Vector3(0.0, hc + HG_H.x + 0.005, HG_BACK - 0.015 - float(k) * 0.028))
+	_gpart(hg, Vector3(0.04, 0.022, 0.012), Vector3(0.0, hc - HG_H.x - 0.006, HG_FRONT + 0.008), Vector3(-12, 0, 0))   # the hand stop
+	_gpart(black, Vector3(0.05, 0.05, 0.004), Vector3(0.0, hc, HG_FRONT + 0.001))                                    # its front face, dark round the bore
+	_gcyl(steel, 0.018, 0.008, Vector3(0.0, 0.035, HG_FRONT - 0.004), Vector3(90, 0, 0), 20)                        # the barrel nut
+	_gcyl(steel, 0.019, 0.024, Vector3(0.0, 0.035, -0.49), Vector3(90, 0, 0), 20)                                  # the sight block's clamp
+	for side in [0.019, -0.019]:
+		_gcyl(ctrl, 0.0035, 0.006, Vector3(side, 0.022, -0.49), Vector3(0, 0, 90), 8)                               # its screws
 	_gcyl(ctrl, 0.017, 0.04, Vector3(0.0, 0.035, -0.52), Vector3(90, 0, 0), 20)
 	for k in 3:
 		_gpart(bore, Vector3(0.012, 0.004, 0.006), Vector3(0.0, 0.051, -0.508 - float(k) * 0.011))   # comp slots
 	_gcyl(bore, 0.0095, 0.012, Vector3(0.0, 0.035, -0.536), Vector3(90, 0, 0))
 
 	# ===== sights: a hooded post with a fibre dot, a notch between ears =====
-	_gpart(steel, Vector3(0.012, 0.016, 0.022), Vector3(0.0, 0.069, -0.49))          # front sight base
+	_gpart(steel, Vector3(0.012, 0.03, 0.022), Vector3(0.0, 0.062, -0.49))           # front sight tower, off its clamp
 	_gpart(steel, Vector3(0.006, 0.026, 0.008), Vector3(0.0, 0.087, -0.49))          # the post, its tip at 0.100
 	_gpart(fiber, Vector3(0.005, 0.006, 0.005), Vector3(0.0, 0.099, -0.487))
 	_torus_on(_gun, steel, 0.013, 0.017, Vector3(0.0, 0.091, -0.49), Vector3(90, 0, 0))   # the hood
@@ -270,14 +296,16 @@ func _build_viewmodel() -> void:
 	_part_on(_magazine, ctrl, Vector3(0.04, 0.02, 0.072), Vector3(0.0, -0.23, -0.19), Vector3(18, 0, 0))
 	_part_on(_magazine, brass, Vector3(0.012, 0.008, 0.028), Vector3(0.0, -0.007, -0.152))     # the top round
 
-	# ===== the wire stock, folded along the right of the upper, clear of the
-	# port and riding above the firing hand =====
-	_gpart(ctrl, Vector3(0.016, 0.03, 0.02), Vector3(0.04, 0.03, -0.025))
-	for sy in [0.044, 0.02]:
-		_gcyl(steel, 0.005, 0.24, Vector3(0.042, sy, 0.095), Vector3(90, 0, 0), 10)
-	_gpart(steel, Vector3(0.01, 0.034, 0.01), Vector3(0.042, 0.032, 0.215))
-	_gpart(black, Vector3(0.014, 0.042, 0.02), Vector3(0.044, 0.032, 0.227))            # its butt pad
-	_torus_on(_gun, ctrl, 0.006, 0.009, Vector3(-0.031, 0.015, -0.29), Vector3(0, 0, 90))   # sling loop
+	# ===== the end cap's buffer knob and sling plate (no stock) =====
+	_gcyl(steel, 0.012, 0.012, Vector3(0.0, 0.03, 0.04), Vector3(90, 0, 0), 16)
+	_gcyl(black, 0.007, 0.002, Vector3(0.0, 0.03, 0.047), Vector3(90, 0, 0), 12)
+	_gpart(ctrl, Vector3(0.004, 0.03, 0.022), Vector3(-0.0295, 0.02, 0.022))
+	# cross pins through the lower, a brass deflector behind the port, sling loops
+	for pz in [-0.03, -0.265]:
+		_gcyl(ctrl, 0.0035, 0.063, Vector3(0.0, -0.006, pz), Vector3(0, 0, 90), 10)
+	_gpart(steel, Vector3(0.008, 0.016, 0.012), Vector3(0.033, 0.042, -0.03))
+	_torus_on(_gun, ctrl, 0.006, 0.009, Vector3(-0.031, 0.015, -0.29), Vector3(0, 0, 90))
+	_torus_on(_gun, ctrl, 0.006, 0.009, Vector3(-0.033, 0.012, 0.03), Vector3(0, 0, 90))
 	_build_hands()
 
 # ------------------------------------------------------------------ hands ----
@@ -289,9 +317,14 @@ func _build_viewmodel() -> void:
 const GRIP_C := Vector2(0.0, 0.0)
 const GRIP_H := Vector2(0.0235, 0.026)
 const GRIP_K := 0.007
-# ...and the shroud's, in a pivot whose X is down, Y back along it, Z left.
-const SHROUD_O := Vector3(0.0, 0.035, -0.40)
-const SHROUD_H := Vector2(0.028, 0.028)
+# ...and the handguard's, in a pivot whose X is down, Y back along it, Z left:
+# where the hand closes on it (behind the hand stop), its half-size (deep,
+# across) and corner; the handguard runs from HG_BACK to HG_FRONT.
+const SHROUD_O := Vector3(0.0, 0.03, -0.385)
+const HG_H := Vector2(0.03, 0.029)
+const HG_K := 0.011
+const HG_BACK := -0.305
+const HG_FRONT := -0.455
 const SUP_FORE := Vector3(-0.45, -0.5, 0.72)       # the support forearm at rest
 # where the support hand goes to work: closed on the magazine (its grip running
 # down the mag, out of the well), and on the charging handle
@@ -321,21 +354,21 @@ func _build_hands() -> void:
 	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
 		to_grip * Vector3(-0.036, -0.006, 0.0), to_grip * Vector3(-0.04, -0.002, -0.038),
 		to_grip * Vector3(-0.041, 0.0, -0.062)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
-	# ---- the support hand, under the shroud ----
+	# ---- the support hand, under the handguard ----
 	_support = Node3D.new()
 	_gun.add_child(_support)
 	var sp := Node3D.new()
 	sp.transform = Transform3D(Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)), SHROUD_O)
 	_support.add_child(sp)
 	var smcp: Array = []
-	for f in [[-0.042, 0.0128, -0.02, [0.062, 0.04, 0.03]],
-			[-0.016, 0.0134, -0.022, [0.064, 0.042, 0.032]],
-			[0.010, 0.0128, -0.02, [0.062, 0.04, 0.03]],
-			[0.034, 0.0112, -0.014, [0.052, 0.034, 0.026]]]:
-		smcp.append(h.wrap_finger(sp, f[0], f[1], f[2], f[3], 1.0, Vector2.ZERO, SHROUD_H, SHROUD_H.x))
+	for f in [[-0.038, 0.0128, -0.026, [0.056, 0.036, 0.028]],
+			[-0.013, 0.0134, -0.028, [0.058, 0.038, 0.029]],
+			[0.012, 0.0128, -0.026, [0.056, 0.036, 0.028]],
+			[0.035, 0.0112, -0.02, [0.048, 0.031, 0.024]]]:
+		smcp.append(h.wrap_finger(sp, f[0], f[1], f[2], f[3], 1.0, Vector2.ZERO, HG_H, HG_K))
 	h.hand_body(sp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), sp.transform.basis.inverse() * SUP_FORE)
-	h.thumb(sp, [Vector3(0.035, 0.02, 0.022), Vector3(0.025, 0.0, 0.038), Vector3(0.008, -0.02, 0.043),
-		Vector3(-0.006, -0.052, 0.043), Vector3(-0.014, -0.075, 0.04)], 0.0136, Vector3(-0.5, 0.0, 0.85))
+	h.thumb(sp, [Vector3(0.037, 0.02, 0.024), Vector3(0.027, 0.0, 0.041), Vector3(0.01, -0.02, 0.046),
+		Vector3(-0.004, -0.048, 0.046), Vector3(-0.012, -0.066, 0.043)], 0.0136, Vector3(-0.5, 0.0, 0.85))
 
 # AKIMBO: the left gun is the right one, hand and all, mirrored across your view
 # (a mirrored right hand is a left hand), and built by copying the finished
@@ -609,7 +642,11 @@ func _bolt_travel(t: float, locked: bool) -> float:
 # Where the reload is: the gun's cant, the extra turn for the rack, the support
 # hand, the magazine riding in it, and the charging handle. The magazine is
 # carried rigidly by the hand from the moment it takes hold of it until it is
-# seated, so it goes where the hand goes.
+# seated, so it goes where the hand goes; from empty the old one is let go and
+# falls out of the well on its own (_dropped_mag) while the hand fetches the new.
+# The hand moves between its holds by where its palm is (_hmix), each leg bowed
+# round the gun: blended about the node's origin, a third of a metre behind the
+# palm, it swung out wide and passed through the gun.
 func _reload_pose() -> Array:
 	var u := clampf(_reload_t / _reload_time, 0.0, 1.0)
 	var bp: Dictionary = RE if _reload_empty else RT
@@ -619,26 +656,38 @@ func _reload_pose() -> Array:
 	var up: float = bp["up"]
 	var seat: float = bp["seat"]
 	var back: float = bp["back"]
-	var tilt := smoothstep(0.0, grab + 0.04, u) * (1.0 - smoothstep(back, 1.0, u))
+	# (the cant goes as the hand comes home, not after: held to the end, the gun
+	# was still turned in to the chest as the hand reached it, and the forearm
+	# swung up at the camera)
+	var home: float = bp["let"] if _reload_empty else seat
+	var tilt := smoothstep(0.0, grab + 0.04, u) * (1.0 - smoothstep(home, back + 0.06, u))
 	var g_seat := _grip_at(MAG_CUP, MAG_AXIS, MAG_FORE)
 	var g_pull := _grip_at(MAG_CUP + MAG_AXIS * 0.13, MAG_AXIS, MAG_FORE)
-	var g_down := Transform3D(Basis(Vector3.FORWARD, -0.6) * g_pull.basis, g_pull.origin + Vector3(-0.06, -0.26, 0.12))
+	# down out of sight with a magazine: the palm well under the well and to the
+	# left, the hand turned off the line of it
+	var b_down := Basis(Vector3.FORWARD, -0.6) * g_pull.basis
+	var g_down := Transform3D(b_down, MAG_CUP + MAG_AXIS * 0.34 + DOWN_AT - b_down * SHROUD_O)
 	var g_under := _grip_at(MAG_CUP + MAG_AXIS * 0.07, MAG_AXIS, MAG_FORE)
-	var hand := Transform3D.IDENTITY
+	var rest := Transform3D.IDENTITY
+	var hand := rest
 	var rack_cant := 0.0
 	var charge := 0.0
-	if u < grab:
-		hand = Transform3D.IDENTITY.interpolate_with(g_seat, smoothstep(0.0, grab, u))
+	if _reload_empty and u < swap:
+		# the release pressed, the empty let fall: the hand dives down and out
+		# to the left for a fresh one, under the handguard and clear of the well
+		hand = _hmix(rest, g_down, smoothstep(0.03, swap, u), BOW_DIVE)
+	elif u < grab:
+		hand = _hmix(rest, g_seat, smoothstep(0.0, grab, u), BOW_UNDER)
 	elif u < pull:
-		hand = g_seat.interpolate_with(g_pull, smoothstep(grab, pull, u))
+		hand = _hmix(g_seat, g_pull, smoothstep(grab, pull, u))
 	elif u < swap:
-		hand = g_pull.interpolate_with(g_down, smoothstep(pull, swap, u))
+		hand = _hmix(g_pull, g_down, smoothstep(pull, swap, u), BOW_AWAY)
 	elif u < up:
-		hand = g_down.interpolate_with(g_under, smoothstep(swap, up, u))
+		hand = _hmix(g_down, g_under, smoothstep(swap, up, u), BOW_AWAY)
 	elif u < seat:
-		hand = g_under.interpolate_with(g_seat, smoothstep(up, seat, u))
+		hand = _hmix(g_under, g_seat, smoothstep(up, seat, u))
 	elif not _reload_empty:
-		hand = g_seat.interpolate_with(Transform3D.IDENTITY, smoothstep(seat, back, u))
+		hand = _hmix(g_seat, rest, smoothstep(seat, back, u), BOW_UNDER)
 	else:
 		var hd: float = bp["hand"]
 		var rk: float = bp["rack"]
@@ -647,17 +696,52 @@ func _reload_pose() -> Array:
 		var g_racked := Transform3D(g_charge.basis, g_charge.origin + Vector3(0.0, 0.0, RACK_TRAVEL))
 		rack_cant = smoothstep(seat, hd, u) * (1.0 - smoothstep(lt, back, u))
 		if u < hd:
-			hand = g_seat.interpolate_with(g_charge, smoothstep(seat, hd, u))
+			hand = _hmix(g_seat, g_charge, smoothstep(seat, hd, u), BOW_LEFT)
 		elif u < lt:
 			var k := smoothstep(hd, rk, u)
 			hand = g_charge.interpolate_with(g_racked, k)
 			charge = RACK_TRAVEL * k
 		else:
-			hand = g_racked.interpolate_with(Transform3D.IDENTITY, smoothstep(lt, back, u))
+			hand = _hmix(g_racked, rest, smoothstep(lt, back, u), BOW_HOME)
 	var mag := Transform3D.IDENTITY
-	if u >= grab and u < seat:
+	if _reload_empty and u >= grab and u < swap:
+		mag = _dropped_mag((u - grab) * _reload_time)
+	elif u >= grab and u < seat:
 		mag = hand * g_seat.affine_inverse()
 	return [tilt, rack_cant, hand, mag, charge]
+
+# (The gun is rolled over for the reload, so its own down reads as down and to
+# the left on the screen and its left as up: the dive goes down and back in its
+# space to drop out of sight.)
+# How each leg of the hand's way bows (half this at its middle), in the gun's
+# space: under the handguard to the well and back, down and out to the left for
+# a fresh magazine, round the left flank to the charging handle, and home.
+const DOWN_AT := Vector3(0.03, -0.04, 0.12)
+const BOW_UNDER := Vector3(-0.05, -0.09, 0.0)
+const BOW_DIVE := Vector3(0.02, -0.16, 0.08)
+const BOW_AWAY := Vector3(-0.08, -0.04, 0.0)
+const BOW_LEFT := Vector3(-0.09, 0.0, 0.0)
+const BOW_HOME := Vector3(-0.07, -0.05, 0.0)
+
+# The support hand from hold `a` to hold `b` by `k`: its palm (SHROUD_O, the
+# point it closes round) along a curve bowed by `bow`, the hand turning about it.
+func _hmix(a: Transform3D, b: Transform3D, k: float, bow := Vector3.ZERO) -> Transform3D:
+	var pa := a * SHROUD_O
+	var pb := b * SHROUD_O
+	var c := (pa + pb) * 0.5 + bow
+	var p := pa.lerp(c, k).lerp(c.lerp(pb, k), k)
+	var q := a.basis.get_rotation_quaternion().slerp(b.basis.get_rotation_quaternion(), k)
+	var bs := Basis(q)
+	return Transform3D(bs, p - bs * SHROUD_O)
+
+# The empty magazine `t` seconds after it was let go: out of the well along it,
+# falling faster, and tipping over once it is clear.
+func _dropped_mag(t: float) -> Transform3D:
+	var d := 0.5 * 9.8 * t * t
+	var tip := clampf((d - 0.08) * 6.0, 0.0, 1.4)
+	var r := Basis(Vector3.RIGHT, -tip) * Basis(Vector3.FORWARD, tip * 0.4)
+	var c := MAG_CUP
+	return Transform3D(r, c - r * c + MAG_AXIS * d + Vector3(0.0, 0.0, 0.12 * t))
 
 # The reload's sounds and kicks, each once, at its moment.
 func _reload_events() -> void:

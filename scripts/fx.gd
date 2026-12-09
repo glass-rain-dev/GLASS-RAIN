@@ -608,6 +608,56 @@ static func gibs(scene: Node, pos: Vector3, scale := 1.0, cloth := Color(0.2, 0.
 	if violent:
 		Sfx.play_3d(scene, pos, "gib", 0.0, randf_range(0.9, 1.1))
 
+# A man the anti-tank rifle's round went through (2026-12-08, asked for: it
+# "should properly gib/pulverize normal-tier troops (anything smaller than the
+# brute)"): nothing of him is left to fall. Blood blown out along the round's
+# line `dir` (on whatever wall is behind him) and all round, a red mist hanging
+# where he stood, three times a blast-death's pieces thrown mostly the way the
+# round went, from his whole height, some of them his kit's cloth, a smear of
+# blood down the floor along the line and a pool. bot.gd hides the body.
+static func pulverize(scene: Node, pos: Vector3, dir: Vector3, scale := 1.0, cloth := Color(0.2, 0.2, 0.2), exclude: Array[RID] = []) -> void:
+	if scene == null:
+		return
+	var fwd := dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	for i in 4:
+		var d := (fwd * (1.4 if i < 2 else 0.4) + Vector3(randf_range(-0.6, 0.6), randf_range(-0.1, 0.5), randf_range(-0.6, 0.6))).normalized()
+		blood(scene, pos + Vector3(0.0, randf_range(-0.5, 0.4) * scale, 0.0), d, 2.2, exclude, i < 2)
+	var mist := _emitter(scene, pos, _sprite("dust", "smoke", false, true), 24, 2.2)
+	Build.props(mist, {
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.45 * scale,
+		direction = fwd, spread = 70.0, initial_velocity_min = 0.6, initial_velocity_max = 3.2,
+		damping_min = 2.5, damping_max = 4.0, gravity = Vector3(0.0, -0.9, 0.0),
+		scale_amount_min = 0.8 * scale, scale_amount_max = 1.7 * scale, angle_max = 360.0,
+		scale_amount_curve = _curve([Vector2(0.0, 0.6), Vector2(1.0, 1.7)]),
+		color_ramp = _ramp([[0.0, Color(0.42, 0.03, 0.02, 0.0)], [0.06, Color(0.4, 0.03, 0.02, 0.9)], [0.5, Color(0.34, 0.03, 0.02, 0.55)], [1.0, Color(0.28, 0.03, 0.02, 0.0)]]),
+	})
+	var ch := Chunks.new()
+	scene.add_child(ch)
+	ch.hold = 9.0
+	ch.sound = "flesh"
+	ch.exclude = exclude
+	var sc := scene
+	ch.on_land = func(at: Vector3, n: Vector3) -> void:
+		if is_instance_valid(sc) and randf() < 0.5:
+			decal(sc, "blood", at, n, randf_range(0.3, 0.6), 0.3, 40.0)
+	var meat := _lit("meat", Color(0.24, 0.025, 0.02), 0.32, 0.0, 0.03)
+	var cl := _lit("cloth%d" % cloth.to_rgba32(), cloth, 0.85)
+	var rocks := _rocks()
+	var n := int(36.0 * maxf(scale, 1.0))
+	for i in n:
+		var d := (fwd * randf_range(0.4, 1.6) + Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.2), randf_range(-1.0, 1.0))).normalized()
+		var at := pos + Vector3(0.0, randf_range(-0.85, 0.75) * scale, 0.0) + d * 0.15
+		ch.add(rocks[i % rocks.size()], cl if i % 3 == 2 else meat, at, d * randf_range(2.0, 7.5),
+			(randf_range(0.16, 0.24) if i < 5 else randf_range(0.07, 0.16)) * scale, Vector3(randf_range(0.6, 1.4), randf_range(0.35, 0.75), randf_range(0.6, 1.3)))
+	var flat := Vector3(fwd.x, 0.0, fwd.z)
+	flat = flat.normalized() if flat.length() > 0.01 else Vector3.FORWARD
+	for i in 3:
+		var g := _ground(scene, pos + flat * (0.8 + 1.1 * float(i)), 3.0, exclude)
+		if not g.is_empty() and not (g.collider is Node and (g.collider as Node).is_in_group("bots")):
+			decal(scene, "blood", g.position, g.normal, randf_range(0.9, 1.4) - 0.2 * float(i), 0.5, 60.0, flat)
+	pool(scene, pos, 2.0 * scale, exclude)
+	Sfx.play_3d(scene, pos, "gib", 4.0, randf_range(0.85, 1.0))
+
 # A pool of blood spreading out under a body over a few seconds.
 static func pool(scene: Node, pos: Vector3, size: float, exclude: Array[RID] = []) -> void:
 	var g := _ground(scene, pos, 3.0, exclude)

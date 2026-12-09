@@ -14,6 +14,7 @@ extends SceneTree
 # The anti-tank rifle (GUN=atrifle): DRY=1 from an open breech, otherwise topped
 # up with a round chambered (EXTENDED MAGS); RACK=1 the bolt worked on a round
 # left in it. The shotgun (GUN=shotgun): both barrels fired, two shells fed.
+# The SMG (GUN=smg): DRY=1 from empty, the charging handle racked.
 var _t0 := 0
 var _step := 0
 var _gun: Node
@@ -118,9 +119,10 @@ func _process(_d: float) -> bool:
 				_gun.set("_mag", 0 if dry else 5)
 				_gun.set("_reload_time", time)
 				_gun.set("_reload_t", u * time)
-				_gun.set("_dropped", dry and u >= float((_gun.get("RE") as Array)[5]))
+				if _gun.get("RE") is Array:
+					_gun.set("_dropped", dry and u >= float((_gun.get("RE") as Array)[5]))
 			for q in (60 if _wait == 0 else 1):      # (the cant is eased in time: let it arrive)
-				if lmg:
+				if lmg or _gun.get_method_argument_count("_animate") == 2:   # (the LMG's and the SMG's take `held`)
 					_gun.call("_animate", 0.016, false)
 				else:
 					_gun.call("_animate", 0.016)

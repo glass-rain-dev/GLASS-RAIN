@@ -10,7 +10,15 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; KITS; C4 MODS", [
+	["09 DEC 2026", "THE LIGHTHOUSE; FALLBACK", [
+		"New map: FALLBACK. You start on open ground before a cave mouth in a cliff, and every enemy comes up the canyon at your back. The cave winds about 290 m into the rock and ends in a dead end: there is no way out.",
+		"Fallback: points to fall back to along the cave, each easier to hold than the last: boulders at the mouth, a 3 m rock step with a parapet, a narrow squeeze, a chamber with two columns, a great hall crossed by a rock bridge over a 6 m drop, a ridge of fallen rock with one gap, and the grotto at the end.",
+		"Fallback: the light fails the deeper you go; the far end is near black (T for the flashlight).",
+		"Fallback: at most 70 enemies in the field at once, the rest held back until there is room. Its own music track.",
+		"Shoreline: the lighthouse can be entered. A 33 m tower with a porch on its east side and a spiral stair inside, four and a half turns up past slit windows to a top landing; a door from it opens onto the gallery round the tower, 23 m over the bluff. Soldiers climb it, and a marksman may be posted on the gallery.",
+		"Shoreline: the cliff tops behind the bluff and over the headlands are walled off (from the gallery a double jump reached them).",
+	]],
+	["08 DEC 2026", "SUBOPERATIVES IN MOTION; MELEE; SHOTGUN; SMG; KITS; C4 MODS", [
 		"SubOperatives move faster: run 12.6 m/s (was 10.2), drowned 9.4 (was 7.8); quicker to start, stop and turn.",
 		"SubOperatives: new air animations: a split leap, tucked somersaults (front, back or a cartwheel, by the way they leap; always off a second jump), knees bent for the landing and a deep landing crouch. No more running legs in the air.",
 		"SubOperatives: new dash: a low 25 m/s burst along the ground (about 4.8 m) that leaves fading afterimages, with its own sound. Used to get out of your sights (half the time instead of a hop) and while holding a position.",
@@ -18,6 +26,15 @@ const NOTES := [
 		"Melee: a swing now charges you at the nearest enemy within 6 m and about 20 degrees of your sights (up to 3.2 m, stopping 1.35 m short of him); with nobody there you still step 0.9 m into it, if there is floor. No charge at an enemy already rushing you (the Bad Man's charge).",
 		"Melee: the blow is a sweep, not a single ray: near misses either side of the crosshair now land.",
 		"Low health: the heartbeat sound is gone.",
+		"The Bad Man: his TAG ME BEFORE I TAG YOU taunt now only comes after a charge's full three-strike flurry lands (it came with the first strike). Never on his half-health rushes, and not if your melee stops the flurry.",
+		"Shotgun: the support hand no longer passes through the gun as it brings a shell up and goes back to the fore-end.",
+		"SMG: new handguard; the support hand now holds it, not the barrel. The stock is gone. From empty, the old magazine drops free. Reload hand paths smoothed.",
+		"C4: no more hitch on the first blast of a map (its effects are built as the map loads). Bodies from a blast go limp three a tick, not all at once.",
+		"Boss music: the Bad Man's, Wynard's and the Behemoth's tracks play on through their defeat scenes, then fade.",
+		"Anti-tank rifle: a soldier smaller than a brute killed by its round is blown apart (no body left). Brutes, SubOperatives and drones die as before.",
+		"Catacombs: the yard's rain sound follows the storm; silent when it is not raining.",
+		"Breachsite: soldiers no longer pile up on the service stair. They steer round each other there, never stop to fight on a flight, and the landing sentries stand clear of the turns.",
+		"Marksmen: no longer stop dead walking up stairs. Once off their post, they move on 1.5 s after losing sight of you (was 10).",
 		"The game's icon: the face now fills the tile the same at every size, so the taskbar and title bar icon matches the exe's (the small sizes were zoomed out).",
 		"Melee: a blow that lands on an enemy punches the view, throws the gun back off him, and has a new heavy impact sound. The blow still lands no later than before (0.078 s at the earliest).",
 		"Melee: an enemy struck and not killed is knocked back a step (5.2 m/s; a brute half that; SubOperatives and elite brutes barely move) and staggered, his shot spoiled.",

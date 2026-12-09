@@ -1,5 +1,5 @@
 extends SceneTree
-# Why are they stuck? (env LVL, STG, SECS default 45, PX,PZ where the unkillable,
+# Why are they stuck? (env LVL, STG, SECS default 45, PX,PZ (PY, default 1) where the unkillable,
 # idle player stands, NEAR the least distance from you that counts, default 8 m,
 # ALL=1 to count the sentries and marksmen too, who hold their posts.)
 # Boots a map; at 20 s notes where every soldier is; at SECS lists each one who
@@ -33,7 +33,7 @@ func _process(_d: float) -> bool:
 		return false
 	_p.set("_hp", 99999.0)
 	if OS.get_environment("PX") != "":
-		_p.global_position = Vector3(float(OS.get_environment("PX")), 1.0, float(OS.get_environment("PZ")))
+		_p.global_position = Vector3(float(OS.get_environment("PX")), float(OS.get_environment("PY")) if OS.get_environment("PY") != "" else 1.0, float(OS.get_environment("PZ")))
 	for b in get_nodes_in_group("bots"):
 		if not _spawn.has(b.get_instance_id()) and b is Node3D:
 			_spawn[b.get_instance_id()] = (b as Node3D).global_position

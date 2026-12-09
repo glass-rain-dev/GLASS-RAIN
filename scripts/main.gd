@@ -25,9 +25,9 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 # -1 = menu, 0 = the Stronghold, 1 = the Catacombs, 2 = the Rooftops, 3 = shop.
 static var _level := -1
 static var _input_done := false
-const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13]   # every map a fight is had on: the rotation, and the Auditorium (5: Wynard's ring, only ever by the story's choice)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22
+const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]   # every map a fight is had on: the rotation, and the Auditorium (5: Wynard's ring, only ever by the story's choice)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
 const SKY_MAPS := [0, 2, 4, 8, 10]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
@@ -131,7 +131,7 @@ static func wet_at(p: Vector3) -> bool:
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -158,7 +158,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE MIRE", 5: "THE AUDITORIUM",
-	12: "BREACHSITE", 13: "THE CITY",
+	12: "BREACHSITE", 13: "THE CITY", 14: "FALLBACK",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
@@ -167,7 +167,7 @@ const POD_SITES := {
 	0: [[Vector3(-43.0, -4.5, 163.0), false], [Vector3(-133.0, -4.5, 130.0), false], [Vector3(122.0, -4.5, 163.0), false]],   # (on the field below the castle: FORT_CAMP_Y)
 	1: [[Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],        # the drowned yard
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
-	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(42.0, 0.51, -8.0), false], [Vector3(-38.0, 13.32, 60.0), false]],
+	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(42.0, 0.51, -8.0), false], [Vector3(-32.0, 13.32, 60.0), false]],
 	10: [[Vector3(-3.8, 0.35, 116.2), false], [Vector3(-4.7, 0.35, 130.3), false], [Vector3(-12.8, 0.35, 138.5), false]],   # (0.35 up, clear of the water: the north end of the way, s 318-341)
 	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false]],
 	6: [[Vector3(-14.5, 0.0, 14.2), true], [Vector3(36.0, 0.0, 18.5), true]],   # the lounge and the media room, in through the roof
@@ -177,6 +177,7 @@ const POD_SITES := {
 		[Vector3(-2.5, 0.0, 1.5), false]],   # out on the stone; and down the shaft to its floor (BR_POD: a column clear to the sky over it)
 	13: [[Vector3(-30.0, 0.0, 0.0), false], [Vector3(0.0, 0.0, -54.0), false], [Vector3(56.0, 0.0, 22.0), false], [Vector3(32.0, 0.0, 0.0), false],
 		[Vector3(0.0, 0.0, 12.0), false]],   # the cross street either side of the boulevard, the boulevard's north end and its middle, the east street (the narrower streets have heaps in them)
+	14: [[Vector3(0.0, 0.0, -16.0), false], [Vector3(-13.0, 0.04, -28.0), false], [Vector3(14.0, 0.2, -36.0), false]],   # the apron before the cave
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -193,6 +194,7 @@ const POD_ARRIVE := {
 	5: [Vector3(0.0, 0.0, 6.0), 0.0, false],                  # down through the hole into the house, hatch to the stage (and him on it)
 	12: [Vector3(0.0, 60.0, 27.0), 0.0, false],                # in the yard, hatch to the headhouse
 	13: [Vector3(0.0, 0.0, 56.0), 0.0, false],                  # the boulevard's south end, hatch up it
+	14: [Vector3(0.0, 0.0, -12.0), 0.0, false],                 # the apron before the cave, hatch down the canyon
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -621,6 +623,7 @@ func _ready() -> void:
 	_wind_drift = Vector3.ZERO
 	_storm_sight = 9999.0
 	flights.clear()
+	spirals.clear()
 	if OS.get_environment("TYPHOON") != "":
 		_typhoon = OS.get_environment("TYPHOON") == "1"   # (the probes: a map as its typhoon, or not)
 	if not _level in TYPHOON_MAPS:
@@ -651,6 +654,8 @@ func _ready() -> void:
 			_build_breach_level()
 		13:
 			_build_city_level()
+		14:
+			_build_fallback_level()
 		MAP_SHOP:
 			_build_shop_level()
 		LEVEL_VOID:
@@ -664,6 +669,8 @@ func _ready() -> void:
 		add_child(load("res://scripts/console.gd").new())   # the debug console (~)
 	_add_storm()
 	apply_graphics()           # the graphics high or standard (settings.gd hifi)
+	if _level in FIGHT_MAPS and OS.get_environment("REHEARSE") != "0":
+		_rehearse_fx()        # the first blast's shaders, gibs and drops built now, unseen (THE REHEARSAL)
 	if _shelling():
 		add_child(load("res://scripts/barrage.gd").new())   # Egret's guns
 
@@ -693,6 +700,71 @@ func _add_storm() -> void:
 		w.set("yard_indoor", true)
 	_yard_storm = _level == 1
 	add_child(w)
+
+# ---- THE REHEARSAL (2026-12-08, asked for: "theres a noticeable lag after
+# every c4 detonation"). The first blast of a session built in the frame it went
+# off everything it draws for the first time: the shaders and pipelines of its
+# domes, ground ring, fire, smoke, sparks and scorch, the gibs of the men it tore
+# apart, the ammo can and medkit they dropped, SHELLSHOCK's static. That frame
+# took 100 to 160 ms (c4lag.gd); after it a blast costs about a millisecond and
+# a kill about two. So each fight map rehearses one as it loads, unseen: a
+# charge's blast, a man's gibs and blood, a can, a kit and a charge, set off far
+# under the map and drawn for a few frames by a small camera in a viewport no one
+# sees (it shares the map's world and the screen's antialiasing, so it compiles
+# what the screen will want), then put away.
+const REHEARSE_AT := Vector3(0.0, -900.0, 0.0)
+const REHEARSE_FRAMES := 6
+
+func _rehearse_fx() -> void:
+	var at := REHEARSE_AT
+	var root := Node3D.new()
+	root.process_mode = Node.PROCESS_MODE_ALWAYS     # (the opening briefing holds the game: its fire must still burn)
+	add_child(root)
+	root.global_position = Vector3.ZERO
+	var ground := StaticBody3D.new()                 # (for the blast's ring, dust and scorch to find)
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(30.0, 1.0, 30.0)
+	cs.shape = bx
+	ground.add_child(cs)
+	root.add_child(ground)
+	ground.global_position = at - Vector3(0.0, 0.5, 0.0)
+	var screen := get_viewport()
+	var vp := SubViewport.new()
+	Build.props(vp, {size = Vector2i(320, 180), msaa_3d = screen.msaa_3d, screen_space_aa = screen.screen_space_aa,
+		use_debanding = screen.use_debanding, render_target_update_mode = SubViewport.UPDATE_ALWAYS})
+	root.add_child(vp)
+	var cam := Camera3D.new()
+	vp.add_child(cam)
+	cam.look_at_from_position(at + Vector3(0.0, 2.5, 8.0), at + Vector3(0.0, 0.8, 0.0))
+	cam.current = true
+	await get_tree().physics_frame                   # (the ground in the physics before the blast looks for it)
+	if not is_instance_valid(root):
+		return
+	var C4 := load("res://scripts/c4.gd")
+	Fx.explosion(root, at + Vector3(0.0, 0.12, 0.0), 2.6, Color(1.0, 0.6, 0.22), Vector3.UP, float(C4.REACH), float(C4.DMG_EDGE) / float(C4.DMG))
+	Fx.gibs(root, at + Vector3(2.0, 1.2, 0.0), 1.2, Color(0.25, 0.25, 0.24), true)
+	Fx.blood(root, at + Vector3(-2.0, 1.2, 0.0), Vector3.UP, 1.0)
+	var Loot := load("res://scripts/loot.gd")
+	var x := -3.0
+	for m: Mesh in [Loot.ammo(), Loot.medkit(), Loot.c4()]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		root.add_child(mi)
+		mi.global_position = at + Vector3(x, 0.3, 2.0)
+		x += 1.5
+	var halo: Node3D = Loot.halo(Color(1.0, 0.74, 0.2))
+	root.add_child(halo)
+	halo.global_position = at + Vector3(0.0, 0.6, 2.5)
+	var shocked := MeshInstance3D.new()
+	shocked.mesh = BoxMesh.new()
+	root.add_child(shocked)
+	shocked.global_position = at + Vector3(3.0, 0.5, 2.0)
+	load("res://scripts/bot.gd").shock_overlay(shocked, true)
+	for i in REHEARSE_FRAMES:
+		await get_tree().process_frame
+	if is_instance_valid(root):
+		root.queue_free()
 
 # ---- RENDER QUALITY (2026-11-21, asked for as a test: "up the fidelity of the
 # lighting/shaders for one of the maps"; the machine has an RTX 4060; then made
@@ -1018,6 +1090,7 @@ const GRADE := {
 	10: [Color(0.96, 1.02, 0.98), Color(1.03, 1.02, 0.94), 1.06, 0.98],  # the Mire: green murk, sallow light
 	12: [Color(0.95, 0.98, 1.06), Color(1.0, 1.0, 1.0), 1.06, 0.98],     # Breachsite: cold, the lamps red
 	13: [Color(0.95, 0.99, 1.06), Color(1.0, 1.0, 1.03), 1.07, 1.12],   # the city: blue shade, a cold light, its colours kept
+	14: [Color(0.95, 0.99, 1.05), Color(1.02, 1.0, 0.97), 1.07, 0.96],   # Fallback: a grey day, the cave's dark
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -3610,6 +3683,7 @@ func spawn_add(pos: Vector3, kind: String, drowned := false) -> void:
 # hands it here as he goes, and main puts it up `delay` s on, unless you have
 # died. (The Bad Man is freed a second after he goes: the scene is main's.)
 var _defeat_pending := false     # a boss's defeat scene is coming: the cleared card and the pod wait for it
+var _defeat_music := false       # ...and his music plays on into it (boss_music_end), faded once it is over
 
 func boss_defeat_scene(which: String, delay: float) -> void:
 	if not _story or _ending:
@@ -3624,6 +3698,9 @@ func boss_defeat_scene(which: String, delay: float) -> void:
 
 func _after_defeat() -> void:
 	_defeat_pending = false
+	if _defeat_music:
+		_defeat_music = false
+		_fade_music(1.5)
 	if _cleared and not _ending:
 		_cleared_card()
 
@@ -3638,9 +3715,9 @@ func egret_beaten(b: Node3D) -> void:
 		b.call("fall")
 		return
 	_defeat_pending = true
+	_defeat_music = true             # (its music plays on through the scene: boss_music_end)
 	_hold_until = Time.get_ticks_msec() + 3600000
 	boss_bar_hide()
-	stop_music()
 	_runlog("egret beaten: its scene")
 	var d := Node.new()
 	d.set_script(load("res://scripts/egretend.gd"))
@@ -9559,6 +9636,7 @@ func _cata_graveyard() -> void:
 		stream = Sfx._stream("rain"), volume_db = 2.0, unit_size = 24.0, max_distance = 130.0,
 		position = Vector3(0.0, 4.0, cz),
 	})
+	amb.add_to_group("weather")   # (the storm sets it by its state, weather.gd: none when it is not raining)
 	add_child(amb)
 	amb.play()
 
@@ -12849,7 +12927,12 @@ func _build_beach_level() -> void:
 	_build_materials()
 	_beach_materials()
 	_build_beach_env()
-	_new_navregion(AABB(Vector3(-72.0, -4.0, -36.0), Vector3(144.0, 22.0, 110.0)))
+	_new_navregion(AABB(Vector3(-72.0, -4.0, -36.0), Vector3(144.0, 42.5, 110.0)))   # (up to the lighthouse's gallery)
+	# partitioned monotone: the default (watershed) can't triangulate a region
+	# that winds over itself, and dropped the lighthouse's stair from the
+	# navmesh, and with it everything joined to it inside; in layers, its pieces
+	# met in T-junctions one turn up and never joined (2026-12-08)
+	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_MONOTONE
 	_fk = FortKit.new(_navregion)
 	_beach_terrain()
 	_beach_rocks()
@@ -13003,6 +13086,12 @@ func _beach_terrain() -> void:
 	add_child(fm)
 	# the reef: you can wade out as far as it and no further
 	_fk.collide_box(Vector3(150.0, 16.0, 2.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.0, -36.0)))
+	# and the cliffs' tops, walled unseen: off the lighthouse's gallery, 23 m
+	# over the bluff, a running double jump reached the plateau over the back
+	# cliff and the tops of the walls, and walked off the map
+	_fk.collide_box(Vector3(150.0, 80.0, 4.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 62.0, 74.5)))
+	for sx: float in [-1.0, 1.0]:
+		_fk.collide_box(Vector3(4.0, 90.0, 116.0), Transform3D(Basis.IDENTITY, Vector3(sx * 71.0, 55.0, 22.0)))   # (its foot in the rock: from x 69 the walls stand 11 m or more)
 
 # One sea rock, merged into the batch; solid if `collide`.
 func _beach_crag(pos: Vector3, size: Vector3, rng: RandomNumberGenerator, collide: bool) -> void:
@@ -13114,7 +13203,7 @@ func _beach_structures() -> void:
 	for px: float in [-34.0, 34.0]:
 		_beach_pillbox(px)
 	_beach_battery(Vector3(16.0, 13.3, 60.0))
-	_beach_lighthouse(Vector3(-48.0, 13.3, 62.0))
+	_beach_lighthouse()
 	_beach_jetty()
 	_beach_wreck()
 	var palms: Array = []
@@ -13208,29 +13297,319 @@ func _beach_battery(c: Vector3) -> void:
 	for i in 3:
 		_fk.box(Vector3(1.0, 0.6, 0.7), Transform3D(Basis(Vector3.UP, float(i) * 0.3), c + Vector3(-1.2 + float(i) * 1.2, 0.3, 4.2)), _sm["deck_z"])
 
-# The lighthouse on the bluff: white, banded red, its lamp lit.
-func _beach_lighthouse(b: Vector3) -> void:
-	_fk.cyl(3.7, 3.5, 1.2, Transform3D(Basis.IDENTITY, b + Vector3(0.0, 0.4, 0.0)), _sm["concrete"], true, 10)
-	var y := 1.0
-	for band: Array in [[6.5, 2.8, 2.45, "plaster"], [3.0, 2.45, 2.3, "red"], [6.5, 2.3, 2.0, "plaster"]]:
-		var hh: float = band[0]
-		_fk.cyl(float(band[1]), float(band[2]), hh, Transform3D(Basis.IDENTITY, b + Vector3(0.0, y + hh * 0.5, 0.0)), _sm[band[3]], true, 24)
-		y += hh
-	_fk.cyl(2.9, 2.9, 0.3, Transform3D(Basis.IDENTITY, b + Vector3(0.0, y + 0.15, 0.0)), _sm["iron"], false, 24)
-	for k in 16:
-		var a := TAU * float(k) / 16.0
-		_fk.cyl(0.04, 0.04, 1.0, Transform3D(Basis.IDENTITY, b + Vector3(cos(a) * 2.75, y + 0.8, sin(a) * 2.75)), _sm["iron"], false, 6, false)
-		_fk.box(Vector3(1.1, 0.06, 0.06), Transform3D(Basis(Vector3.UP, -a - PI * 0.5), b + Vector3(cos(a + PI / 16.0) * 2.72, y + 1.28, sin(a + PI / 16.0) * 2.72)), _sm["iron"], false, 0.0, false)
-	_fk.cyl(1.5, 1.5, 2.0, Transform3D(Basis.IDENTITY, b + Vector3(0.0, y + 1.3, 0.0)), _sm["dark"] if _typhoon else _sm["lamp"], false, 16, false)   # (the typhoon: out)
-	for k in 8:
-		var a := TAU * float(k) / 8.0
-		_fk.box(Vector3(0.08, 2.0, 0.08), Transform3D(Basis.IDENTITY, b + Vector3(cos(a) * 1.52, y + 1.3, sin(a) * 1.52)), _sm["iron"], false, 0.0, false)
-	_fk.cyl(1.75, 0.15, 1.3, Transform3D(Basis.IDENTITY, b + Vector3(0.0, y + 2.95, 0.0)), _sm["iron"], false, 16)
-	_fk.box(Vector3(1.2, 2.2, 0.3), Transform3D(Basis.IDENTITY, b + Vector3(0.0, 2.1, -2.72)), _sm["dark"], false)
-	for wy: float in [5.0, 9.6, 13.4]:
-		_fk.box(Vector3(0.5, 0.8, 0.3), Transform3D(Basis.IDENTITY, b + Vector3(0.0, wy, -2.6 + (wy - 5.0) * 0.06)), _sm["dark"], false, 0.0, false)
+# The lighthouse on the bluff (rebuilt 2026-12-09, asked for: "actually
+# enterable, and large enough to be a real lighthouse instead of just a prop";
+# it was a solid 21 m cylinder with a door painted on). A masonry tower 33 m
+# to its vane, white banded red, tapering from LH_R0 to LH_R1 round a plumb
+# shaft (the wall thins as it rises). You go in by a porch on its east side;
+# a stone stair winds up round a newel, LH_PITCH a turn (4.7 m clear under the
+# turn above), four and a half turns to the top landing, past slit windows;
+# from the landing a door goes out onto the gallery that rings the tower
+# 23 m over the bluff, the whole beach under it. Over the landing the shaft is
+# roofed, and the lantern stands on the roof, lit (dark in the typhoon).
+# Under the stair's first LH_SOLID degrees it stands on solid masonry, where
+# the turn over you is under 3 m (the garrison's tall men wedge under less:
+# see head height); past that it is the vestibule, the stair over it. The top
+# landing runs on LH_LANDING round from the stair's head, as far as the turn
+# under it keeps 3 m. Angles are degrees round from +x toward +z, and the
+# stair climbs that way. Walked by a helical sheet (one concave collider,
+# solid both ways) through the middle of each tread; the treads are only seen.
+const LH_AT := Vector3(-48.0, 13.3, 60.5)   # the foot of its axis
+const LH_SEG := 32            # the masonry's segments round (the doors are four, a window one)
+const LH_R0 := 5.2            # its outer radius at the foot
+const LH_R1 := 4.2            # ...at the roof
+const LH_RI := 3.4            # the shaft's, inside
+const LH_NEWEL := 0.6
+const LH_PITCH := 5.0         # the stair's rise a turn
+const LH_TREADS := 26         # its treads a turn
+const LH_FLOOR := 0.45        # the ground floor over the foot (the plinth)
+const LH_UP := 22.5           # the top landing over the ground floor
+const LH_ROOF := 3.6          # the shaft's roof over the top landing
+const LH_START := 60.0        # where the stair starts
+const LH_SOLID := 240.0       # how far round it stands on solid masonry
+const LH_LANDING := 120.0     # how far round the top landing runs
+const LH_DOOR := Vector2(-22.5, 22.5)        # the ground door, on the east (the bluff's lip is 10 m south)
+const LH_GDOOR := Vector2(281.25, 326.25)   # the door out onto the gallery, to the south-east
+const LH_GALLERY := 2.0       # the gallery's width outside the wall
+const LH_BANDS := [7.6, 11.2, 15.4, 19.0]   # the red bands, over the foot
+
+static func _lh_dir(a: float) -> Vector3:
+	return Vector3(cos(deg_to_rad(a)), 0.0, sin(deg_to_rad(a)))
+
+# Round from LH_DOOR's start, so a door spanning the -180/180 line can't split
+static func _lh_in(a: float, span: Vector2) -> bool:
+	var m := fposmod(a - span.x, 360.0)
+	return m < span.y - span.x
+
+# The tower's outer radius at a height over its foot.
+static func _lh_r(y: float) -> float:
+	return lerpf(LH_R0, LH_R1, clampf((y - LH_FLOOR) / (LH_UP + LH_ROOF + 0.3), 0.0, 1.0))
+
+# A block of a ring between angles a0 and a1, heights y0 and y1 over the foot:
+# plumb inside at ri, outside from ro0 at the bottom to ro1 at the top. Its
+# outer face goes to `so`, the rest to `si` (in the tower's own space).
+static func _lh_block(so: SurfaceTool, si: SurfaceTool, a0: float, a1: float, ri: float, ro0: float, ro1: float, y0: float, y1: float) -> void:
+	var d0 := _lh_dir(a0)
+	var d1 := _lh_dir(a1)
+	var up := Vector3.UP
+	var i00 := d0 * ri + up * y0
+	var i10 := d1 * ri + up * y0
+	var i01 := d0 * ri + up * y1
+	var i11 := d1 * ri + up * y1
+	var o00 := d0 * ro0 + up * y0
+	var o10 := d1 * ro0 + up * y0
+	var o01 := d0 * ro1 + up * y1
+	var o11 := d1 * ro1 + up * y1
+	var lift := (ro0 - ro1) / maxf(y1 - y0, 0.01)
+	var n0 := (d0 + up * lift).normalized()
+	var n1 := (d1 + up * lift).normalized()
+	_face(so, [o00, o10, o11, o01], [n0, n1, n1, n0])
+	_face(si, [i00, i01, i11, i10], [-d0, -d0, -d1, -d1])
+	_face_flat(si, [i01, o01, o11, i11], up)
+	_face_flat(si, [i00, i10, o10, o00], -up)
+	var t0 := Vector3(sin(deg_to_rad(a0)), 0.0, -cos(deg_to_rad(a0)))
+	var t1 := Vector3(-sin(deg_to_rad(a1)), 0.0, cos(deg_to_rad(a1)))
+	_face_flat(si, [i00, o00, o01, i01], t0)
+	_face_flat(si, [i10, i11, o11, o10], t1)
+
+# The same block, solid: a convex prism on its chords.
+func _lh_solid(a0: float, a1: float, ri: float, ro0: float, ro1: float, y0: float, y1: float) -> void:
+	var d0 := _lh_dir(a0)
+	var d1 := _lh_dir(a1)
+	var up := Vector3.UP
+	var sh := ConvexPolygonShape3D.new()
+	sh.points = PackedVector3Array([d0 * ri + up * y0, d1 * ri + up * y0, d0 * ri + up * y1, d1 * ri + up * y1,
+		d0 * ro0 + up * y0, d1 * ro0 + up * y0, d0 * ro1 + up * y1, d1 * ro1 + up * y1])
+	var cs := CollisionShape3D.new()
+	cs.shape = sh
+	cs.position = LH_AT
+	_fk.body.add_child(cs)
+
+func _lh_commit(st: SurfaceTool, mat: Material, shadow := true) -> void:
+	st.index()
+	_fk.arrays(st.commit().surface_get_arrays(0), Transform3D(Basis.IDENTITY, LH_AT), mat, shadow)
+
+static func _lh_st() -> SurfaceTool:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return st
+
+func _beach_lighthouse() -> void:
+	var b := LH_AT
+	var stone: Material = _sm["concrete"]
+	var iron: Material = _sm["iron"]
+	var white := _lh_st()
+	var red := _lh_st()
+	var inner := _lh_st()
+	var wash := _lh_st()      # (the shaft's walls and the openings' reveals, whitewashed)
+	var treads := _lh_st()
+	var seg := 360.0 / float(LH_SEG)
+	var top := LH_FLOOR + LH_UP          # the top landing and the gallery
+	var roof := top + LH_ROOF + 0.3      # the masonry's top
+	var turn := LH_UP / LH_PITCH * 360.0 # how far round the stair goes
+	# the plinth, in two steps; its top is the ground floor inside
+	_fk.cyl(LH_R0 + 1.25, LH_R0 + 1.35, 1.0 + LH_FLOOR * 0.5, Transform3D(Basis.IDENTITY, b + Vector3(0.0, (LH_FLOOR * 0.5 - 1.0) * 0.5, 0.0)), stone, true, LH_SEG)
+	_fk.cyl(LH_R0 + 0.55, LH_R0 + 0.6, 1.0 + LH_FLOOR, Transform3D(Basis.IDENTITY, b + Vector3(0.0, (LH_FLOOR - 1.0) * 0.5, 0.0)), stone, true, LH_SEG)
+	# the windows: slits up the stair, a little further round each turn, sill
+	# 1.2 m over the step; three round the top landing
+	var windows: Array = []      # [segment, y0, y1]
+	var th := 70.0
+	while th < turn - 40.0:
+		var a := LH_START + th
+		var k := posmod(int(floor((a + 90.0) / seg)), LH_SEG)
+		var s := LH_FLOOR + LH_PITCH * (fposmod(-90.0 + seg * (float(k) + 0.5) - LH_START, 360.0) + floorf(th / 360.0) * 360.0) / 360.0
+		var w := Vector2(s + 1.2, s + 2.5)
+		var by_door := _lh_in(-90.0 + seg * (float(k) + 0.5), LH_DOOR) and w.x < LH_FLOOR + 4.4
+		var by_gallery := w.y > top - 0.6 and w.x < top + 0.4
+		if not by_door and not by_gallery and w.y < top - 0.6:
+			windows.append([k, w.x, w.y])
+		th += 130.0
+	for k: int in [10, 16, 22]:
+		windows.append([k, top + 1.2, top + 2.4])
+	# the wall, segment by segment, its openings left out
+	for k in LH_SEG:
+		var a0 := -90.0 + seg * float(k)
+		var a1 := a0 + seg
+		var mid := a0 + seg * 0.5
+		var cuts: Array = []
+		if _lh_in(mid, LH_DOOR):
+			cuts.append(Vector2(LH_FLOOR, LH_FLOOR + 3.3))
+		if _lh_in(mid, LH_GDOOR):
+			cuts.append(Vector2(top, top + 3.2))
+		for w: Array in windows:
+			if int(w[0]) == k:
+				cuts.append(Vector2(float(w[1]), float(w[2])))
+		cuts.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+		var runs: Array = []
+		var y := LH_FLOOR - 0.3
+		for c: Vector2 in cuts:
+			if c.x > y:
+				runs.append(Vector2(y, c.x))
+			y = maxf(y, c.y)
+		runs.append(Vector2(y, roof))
+		for r: Vector2 in runs:
+			if r.y - r.x < 0.05:
+				continue
+			_lh_solid(a0, a1, LH_RI, _lh_r(r.x), _lh_r(r.y), r.x, r.y)
+			# drawn in pieces at the bands' edges, each in its colour
+			var cut := [r.x]
+			for e: float in LH_BANDS:
+				if e > r.x + 0.01 and e < r.y - 0.01:
+					cut.append(e)
+			cut.append(r.y)
+			for i in cut.size() - 1:
+				var lo: float = cut[i]
+				var hi: float = cut[i + 1]
+				var banded := false
+				for j in range(0, LH_BANDS.size(), 2):
+					if lo >= float(LH_BANDS[j]) - 0.01 and hi <= float(LH_BANDS[j + 1]) + 0.01:
+						banded = true
+				_lh_block(red if banded else white, wash, a0, a1, LH_RI, _lh_r(lo), _lh_r(hi), lo, hi)
+	# the porch: plastered walls, a flat roof, its doorway 2.4 m wide
+	var porch_d := 3.7
+	var pz := -sqrt(LH_R0 * LH_R0 - 2.4 * 2.4) + 0.15     # where its side walls meet the tower
+	var pf := -(LH_R0 + porch_d - 0.9)                     # its front's outer face
+	var door_at := (LH_DOOR.x + LH_DOOR.y) * 0.5
+	_fk.frame = Transform3D(Basis(Vector3.UP, -deg_to_rad(door_at + 90.0)), b)   # (built facing -z, turned to face the door)
+	for sx: float in [-1.0, 1.0]:
+		_fk.box(Vector3(0.35, 3.7, pz - pf), Transform3D(Basis.IDENTITY, Vector3(sx * 2.225, LH_FLOOR + 1.85, (pz + pf) * 0.5)), _sm["plaster"], true)
+		_fk.box(Vector3(1.2, 3.7, 0.35), Transform3D(Basis.IDENTITY, Vector3(sx * 1.8, LH_FLOOR + 1.85, pf + 0.175)), _sm["plaster"], true)
+	_fk.box(Vector3(2.4, 0.4, 0.35), Transform3D(Basis.IDENTITY, Vector3(0.0, LH_FLOOR + 3.5, pf + 0.175)), _sm["plaster"], true)
+	_fk.box(Vector3(5.2, 0.3, pz - pf + 0.5), Transform3D(Basis.IDENTITY, Vector3(0.0, LH_FLOOR + 3.85, (pz + pf) * 0.5 - 0.25)), _sm["red"], true)
+	_fk.box(Vector3(4.8, 1.0 + LH_FLOOR, pz - pf), Transform3D(Basis.IDENTITY, Vector3(0.0, (LH_FLOOR - 1.0) * 0.5, (pz + pf) * 0.5)), stone, true)
+	_fk.box(Vector3(3.2, 1.0 + LH_FLOOR * 0.5, 0.8), Transform3D(Basis.IDENTITY, Vector3(0.0, (LH_FLOOR * 0.5 - 1.0) * 0.5, pf - 0.4)), stone, true)
+	for sx: float in [-1.0, 1.0]:
+		_fk.box(Vector3(0.18, 3.3, 0.45), Transform3D(Basis.IDENTITY, Vector3(sx * 1.29, LH_FLOOR + 1.65, pf + 0.2)), _sm["red"], false)
+	_fk.frame = Transform3D.IDENTITY
+	# the stair: the treads, the walking sheet through them, the masonry under
+	# its first part, the newel
+	var n := int(round(turn / 360.0 * float(LH_TREADS)))
+	var step := 360.0 / float(LH_TREADS)
+	var rise := LH_PITCH / float(LH_TREADS)
+	for i in n:
+		var t0 := step * float(i)
+		var ty := LH_FLOOR + rise * (float(i) + 0.5)
+		_lh_block(treads, treads, LH_START + t0, LH_START + t0 + step, LH_NEWEL, LH_RI - 0.02, LH_RI - 0.02, ty - 0.26, ty)
+		if t0 + step <= LH_SOLID + 0.01:
+			var under := LH_FLOOR + rise * float(i)
+			if ty - 0.26 > LH_FLOOR + 0.02:
+				_lh_block(inner, inner, LH_START + t0, LH_START + t0 + step, LH_NEWEL, LH_RI - 0.03, LH_RI - 0.03, LH_FLOOR - 0.05, ty - 0.26)
+			if under > LH_FLOOR + 0.02:
+				_lh_solid(LH_START + t0, LH_START + t0 + step, LH_NEWEL, LH_RI, LH_RI, LH_FLOOR - 0.2, under - 0.02)
+	var sheet := PackedVector3Array()
+	var parts := int(ceil(turn / 4.0))
+	for i in parts:
+		var ta := turn * float(i) / float(parts)
+		var tb := turn * float(i + 1) / float(parts)
+		var da := _lh_dir(LH_START + ta)
+		var db := _lh_dir(LH_START + tb)
+		var ha := Vector3.UP * (LH_FLOOR + LH_PITCH * ta / 360.0)
+		var hb := Vector3.UP * (LH_FLOOR + LH_PITCH * tb / 360.0)
+		# in rings: the navmesh takes each triangle's own slope, and one from the
+		# newel to the wall in two triangles had one of them as steep as the
+		# stair is at the newel (56 degrees), and none of it was walked
+		for j in 6:
+			var r0 := lerpf(LH_NEWEL - 0.05, LH_RI + 0.05, float(j) / 6.0)
+			var r1 := lerpf(LH_NEWEL - 0.05, LH_RI + 0.05, float(j + 1) / 6.0)
+			var p0 := da * r0 + ha
+			var p1 := da * r1 + ha
+			var p2 := db * r1 + hb
+			var p3 := db * r0 + hb
+			sheet.append_array([p0, p1, p2, p0, p2, p3])    # (wound to face up: the navmesh reads it so)
+	var cc := ConcavePolygonShape3D.new()
+	cc.set_faces(sheet)
+	cc.backface_collision = true
+	var ccs := CollisionShape3D.new()
+	ccs.shape = cc
+	ccs.position = b
+	_fk.body.add_child(ccs)
+	_fk.cyl(LH_NEWEL, LH_NEWEL, roof - LH_FLOOR, Transform3D(Basis.IDENTITY, b + Vector3(0.0, (roof + LH_FLOOR) * 0.5, 0.0)), stone, true, 16)
+	# a man who sees you from it walks on to the landing before he stands to fight:
+	# stopped on the turns he walled in everyone climbing behind him (lhclimb.gd)
+	spirals.append([b, LH_NEWEL, LH_RI, LH_FLOOR + 0.3, top - 0.4])
+	# the top landing, the rail across its end over the stair's last turn, and
+	# the shaft's roof
+	var la := LH_START + turn
+	var lk := 12
+	for i in lk:
+		var a0 := la + LH_LANDING * float(i) / float(lk)
+		var a1 := la + LH_LANDING * float(i + 1) / float(lk)
+		_lh_block(treads, treads, a0, a1, LH_NEWEL, LH_RI - 0.02, LH_RI - 0.02, top - 0.3, top)
+		_lh_solid(a0, a1, LH_NEWEL, LH_RI + 0.05, LH_RI + 0.05, top - 0.3, top)
+	var re := _lh_dir(la + LH_LANDING)
+	var rail_mid := re * (LH_NEWEL + LH_RI) * 0.5
+	var rail_basis := Basis(Vector3.UP, -deg_to_rad(la + LH_LANDING))
+	_fk.box(Vector3(LH_RI - LH_NEWEL, 0.06, 0.08), Transform3D(rail_basis, b + rail_mid + Vector3(0.0, top + 1.0, 0.0)), iron, true, 0.0, false)
+	_fk.box(Vector3(LH_RI - LH_NEWEL, 0.04, 0.05), Transform3D(rail_basis, b + rail_mid + Vector3(0.0, top + 0.5, 0.0)), iron, false, 0.0, false)
+	_fk.collide_box(Vector3(LH_RI - LH_NEWEL, 1.0, 0.08), Transform3D(rail_basis, b + rail_mid + Vector3(0.0, top + 0.5, 0.0)))
+	for f: float in [0.15, 0.5, 0.85]:
+		var at := re * lerpf(LH_NEWEL, LH_RI, f)
+		_fk.box(Vector3(0.05, 1.0, 0.05), Transform3D(Basis.IDENTITY, b + at + Vector3(0.0, top + 0.5, 0.0)), iron, false, 0.0, false)
+	_fk.cyl(LH_RI + 0.05, LH_RI + 0.05, 0.3, Transform3D(Basis.IDENTITY, b + Vector3(0.0, roof - 0.15, 0.0)), stone, true, LH_SEG)
+	# the gallery: a stone deck on corbels, an iron rail round it
+	var rg := _lh_r(top)
+	for k in LH_SEG:
+		var a0 := -90.0 + seg * float(k)
+		_lh_block(inner, inner, a0, a0 + seg, rg - 0.2, rg + LH_GALLERY, rg + LH_GALLERY, top - 0.3, top)
+		_lh_solid(a0, a0 + seg, rg - 0.2, rg + LH_GALLERY, rg + LH_GALLERY, top - 0.3, top)
+		var d := _lh_dir(a0)
+		var face := Basis(Vector3.UP, -deg_to_rad(a0))
+		_fk.box(Vector3(LH_GALLERY + 0.2, 0.7, 0.24), Transform3D(face, b + d * (rg + LH_GALLERY * 0.5 - 0.15) + Vector3(0.0, top - 0.68, 0.0)), stone, false)
+		var rr := rg + LH_GALLERY - 0.1
+		_fk.cyl(0.035, 0.035, 1.05, Transform3D(Basis.IDENTITY, b + d * rr + Vector3(0.0, top + 0.52, 0.0)), iron, false, 6, false)
+		var dm := _lh_dir(a0 + seg * 0.5)
+		var chord := 2.0 * rr * sin(deg_to_rad(seg * 0.5))
+		var along := Basis(Vector3.UP, -deg_to_rad(a0 + seg * 0.5) + PI * 0.5)
+		_fk.box(Vector3(chord + 0.06, 0.07, 0.07), Transform3D(along, b + dm * rr * cos(deg_to_rad(seg * 0.5)) + Vector3(0.0, top + 1.05, 0.0)), iron, false, 0.0, false)
+		_fk.box(Vector3(chord, 0.04, 0.04), Transform3D(along, b + dm * rr * cos(deg_to_rad(seg * 0.5)) + Vector3(0.0, top + 0.55, 0.0)), iron, false, 0.0, false)
+		_fk.collide_box(Vector3(chord + 0.06, 1.1, 0.1), Transform3D(along, b + dm * rr * cos(deg_to_rad(seg * 0.5)) + Vector3(0.0, top + 0.55, 0.0)))
+	# the roof: a cornice, the lantern on it (glass on an iron frame, a domed
+	# cap, a ball and a vane), a rail round it
+	_fk.cyl(LH_R1 + 0.45, LH_R1 + 0.3, 0.45, Transform3D(Basis.IDENTITY, b + Vector3(0.0, roof + 0.225, 0.0)), iron, true, LH_SEG)
+	var lb := roof + 0.45
+	_fk.cyl(2.7, 2.7, 0.9, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 0.45, 0.0)), iron, true, 24)
+	var glass := Build.mat({
+		albedo_color = Color(0.78, 0.86, 0.9, 0.2), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		roughness = 0.04, metallic = 0.5, cull_mode = BaseMaterial3D.CULL_DISABLED,
+	})
+	_fk.cyl(2.45, 2.45, 2.8, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.3, 0.0)), glass, true, 12, false)
+	for k in 12:
+		var d := _lh_dir(15.0 + 30.0 * float(k))
+		_fk.box(Vector3(0.09, 2.8, 0.09), Transform3D(Basis(Vector3.UP, -deg_to_rad(15.0 + 30.0 * float(k))), b + d * 2.43 + Vector3(0.0, lb + 2.3, 0.0)), iron, false, 0.0, false)
+	_fk.cyl(2.55, 2.55, 0.12, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 1.65, 0.0)), iron, false, 24, false)
+	_fk.cyl(2.85, 0.35, 1.5, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 4.45, 0.0)), iron, true, 24)
+	_fk.cyl(0.32, 0.32, 0.5, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 5.45, 0.0)), iron, false, 10)
+	_fk.cyl(0.03, 0.03, 1.4, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 6.3, 0.0)), iron, false, 6, false)
+	_fk.box(Vector3(0.7, 0.3, 0.02), Transform3D(Basis(Vector3.UP, 0.6), b + Vector3(0.3, lb + 6.6, 0.0)), iron, false, 0.0, false)
+	for k in 24:
+		var d := _lh_dir(7.5 + 15.0 * float(k))
+		_fk.cyl(0.025, 0.025, 0.85, Transform3D(Basis.IDENTITY, b + d * (LH_R1 + 0.3) + Vector3(0.0, lb + 0.42, 0.0)), iron, false, 5, false)
+	_fk.cyl(LH_R1 + 0.3, LH_R1 + 0.3, 0.05, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 0.85, 0.0)), iron, false, LH_SEG, false)
+	_fk.cyl(1.05, 1.05, 1.7, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.35, 0.0)), _sm["dark"] if _typhoon else _sm["lamp"], false, 16, false)   # (the typhoon: out)
 	if not _typhoon:
-		_omni(b + Vector3(0.0, y + 1.3, 0.0), Color(1.0, 0.8, 0.5), 22.0, 2.2)
+		_omni(b + Vector3(0.0, lb + 2.35, 0.0), Color(1.0, 0.8, 0.5), 26.0, 2.4)
+	# inside: a drum or two in the vestibule, and lamps on the newel every half
+	# turn, at the foot and over the landing (short: from the wall, unshadowed,
+	# they lit the tower's outside through it)
+	for at: Vector2 in [Vector2(250.0, 2.7), Vector2(262.0, 2.9)]:
+		var p := _lh_dir(LH_START + at.x) * at.y
+		_fk.cyl(0.34, 0.34, 0.95, Transform3D(Basis.IDENTITY, b + p + Vector3(0.0, LH_FLOOR + 0.475, 0.0)), _sm["rust"], true, 12)
+	var lamps: Array = [[(LH_DOOR.x + LH_DOOR.y) * 0.5, LH_FLOOR + 2.6], [la + LH_LANDING * 0.5, top + 2.4]]
+	var lt := 90.0
+	while lt < turn - 60.0:
+		lamps.append([LH_START + lt, LH_FLOOR + LH_PITCH * lt / 360.0 + 1.9])
+		lt += 180.0
+	for l: Array in lamps:
+		var d := _lh_dir(float(l[0]))
+		var at := b + d * (LH_NEWEL + 0.06) + Vector3(0.0, float(l[1]), 0.0)
+		_fk.box(Vector3(0.1, 0.16, 0.18), Transform3D(Basis(Vector3.UP, -deg_to_rad(float(l[0]))), at), iron, false, 0.0, false)
+		_fk.box(Vector3(0.08, 0.1, 0.12), Transform3D(Basis(Vector3.UP, -deg_to_rad(float(l[0]))), at + d * 0.06), _sm["lamp"], false, 0.0, false)
+		_omni(at + d * 0.2, Color(1.0, 0.78, 0.5), 3.6, 1.3)
+	_lh_commit(white, _sm["plaster"])
+	_lh_commit(red, _sm["red"])
+	_lh_commit(inner, stone)
+	_lh_commit(wash, _sm["plaster"])
+	_lh_commit(treads, stone)
 
 # The jetty, out over the surf from the sand: a plank deck on bents of piles,
 # braced, with a rail down the seaward side, gap-toothed.
@@ -13435,6 +13814,8 @@ func _beach_dressing() -> void:
 func _beach_clear(x: float, z: float) -> bool:
 	if absf(x) < 2.2 and z > 38.0 and z < 62.0:
 		return false
+	if Vector2(x - LH_AT.x, z - LH_AT.z).length() < LH_R0 + 4.6:     # the lighthouse and its porch
+		return false
 	for f in ShoreKit.FLAT:
 		if Vector2(x - float(f[0]), z - float(f[1])).length() < float(f[2]) * 0.8:
 			return false
@@ -13621,12 +14002,14 @@ func _spawn_beach_bots() -> void:
 	_pool("warden", [_on_shore(-12, 20, 1), _on_shore(14, 20, 1)])
 	# marksmen on the headland lookouts, raking the whole beach
 	_pool("sniper", [_on_shore(-62, -8, 1), _on_shore(62, -8, 1)])
+	# and one on the lighthouse's gallery, over the whole beach
+	_pool("sniper", [LH_AT + _lh_dir(-105.0) * (_lh_r(LH_FLOOR + LH_UP) + LH_GALLERY * 0.5) + Vector3(0.0, LH_FLOOR + LH_UP + 1.0, 0.0)])
 	# the signallers on the bluff, behind the stair head
 	_pool("signaller", [_on_shore(4, 60, 1), _on_shore(-20, 60, 1)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
-		Vector3(-64.3, 15.3, 66.4), Vector3(61.2, 14.8, 67.4), Vector3(-43.1, 14.8, 60.3),
+		Vector3(-64.3, 15.3, 66.4), Vector3(61.2, 14.8, 67.4), Vector3(-40.0, 14.8, 54.5),
 		Vector3(45.7, 14.8, 54.8), Vector3(-62.3, 14.8, 49.0), Vector3(-63.2, 8.2, 25.1), Vector3(47.1, 2.1, 3.3),
 		Vector3(61.7, 8.4, 23.9), Vector3(36.7, 14.8, 67.3), Vector3(64.2, 8.1, 45.9),
 	])
@@ -13933,7 +14316,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 70}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -15610,6 +15993,10 @@ func _roof_light(pos: Vector3, n: Vector3, idx: int, stone: StandardMaterial3D, 
 # Every flight and ramp the builders lay, [foot, top, width, builder], for
 # stairtop.gd (a run onto each from its top and from its foot).
 static var flights: Array = []
+# Every spiral stair, [axis at its floor, newel's radius, wall's radius, lowest
+# and highest feet on it over the floor]: bot.gd `_on_flight` reads these as it
+# reads `flights` (the Shoreline's lighthouse).
+static var spirals: Array = []
 
 # A straight stair: one solid inclined slab carries the collision and the
 # navmesh, flat stone treads sit on it as trim, and a balustrade runs up each
@@ -21543,7 +21930,7 @@ func _spawn_breach_bots() -> void:
 	for k in 5:
 		var h := BR_TOP - BR_STEP * float(k) - BR_STEP * 0.5 + 1.0
 		_pool("rifle", _clear_floor([Vector3(-10.0, h, 3.5), Vector3(-10.5, h, -4.5)]))
-		_pool("sentry", [Vector3(-9.0, h, -9.5)])
+		_pool("sentry", [Vector3(-11.2, h, -11.2)])   # (the landing's back corner: at -9, -9.5 he stood in the turn every man going round it takes, 2026-12-08)
 		if k == 1 or k == 3:
 			_pool("sniper", [Vector3(-10.5, h, 10.5)])
 	# the floor, the hall, the dark past it
@@ -21566,6 +21953,817 @@ func _spawn_breach_bots() -> void:
 	_pool("field", field)
 	_muster()
 
+# ============================== LEVEL 14: FALLBACK ==============================
+# (2026-12-09, asked for: "a long, winding cave with a heavily exposed entrance
+# from whence ALL the enemies come. initial position outside is super exposed
+# but there are several fallback points along it with better cover and/or more
+# favorable conditions for a defender. notably, however, the cave ends in a dead
+# end. you kill them before youre pushed back that far, or theres no way out.
+# also, light gets worse the further in you go"; the name is the user's.)
+# A box canyon runs up to a cliff, and in the cliff is the cave's mouth: you
+# start on the bare apron before it, and the whole wave comes up the canyon at
+# you (every garrison spot is out there: the reserve, the capped and the strays
+# come in from it too). The cave winds about 290 m back and down into the rock
+# and stops. The places to hold on the way: the lip (a shelf over the mouth,
+# behind a parapet of fallen rock), the knot (a chamber past a squeeze, two
+# pillars to fight round), the bridge (a hall split by a pit, one spine of rock
+# across it), the rockfall (a ridge of boulders with one gap in it) and the
+# grotto (the end). The day comes in at the mouth and goes; past the bridge the
+# only light is your own (T).
+#
+# The cave is one tube of rock swept along FB_PATH (`_fb_cave`), a ring of
+# FB_RING points every metre: a floor, walls that only ever bow outward (so
+# nothing in it is narrower or lower than FB_PATH says), a vaulted roof. Past
+# FB_DAY it is drawn on FB_DARK, a render layer the sun does not light (its
+# shadows end 160 m from you, and past them the cave would be lit inside), and
+# reflection probes (`_fb_gloom`) take its ambient light down section by section.
+const FB_PATH := [   # the cave's line: [x, floor y, z, floor width, roof over the floor, where the walls turn into the roof]
+	[0.0, 0.0, 0.0, 18.0, 11.0, 5.0],        # 0 the mouth, in the cliff (z 0)
+	[0.0, 0.3, 12.0, 22.0, 13.0, 6.0],
+	[1.0, 3.2, 27.0, 20.0, 11.0, 5.0],       # 2 the lip
+	[4.0, 3.2, 38.0, 17.0, 9.0, 4.5],
+	[14.0, 2.4, 51.0, 12.0, 7.0, 4.0],
+	[27.0, 1.2, 60.0, 9.0, 6.0, 4.0],
+	[36.0, 0.6, 67.0, 6.5, 4.8, 3.6],        # 6 the squeeze
+	[42.0, 0.3, 76.0, 6.0, 4.6, 3.6],
+	[45.0, 0.0, 88.0, 15.0, 8.0, 4.5],       # 8 the knot
+	[42.0, -0.6, 100.0, 13.0, 7.0, 4.5],
+	[30.0, -1.5, 112.0, 10.0, 6.5, 4.0],
+	[16.0, -2.5, 124.0, 16.0, 10.0, 5.0],
+	[8.0, -3.0, 138.0, 28.0, 16.0, 7.0],     # 12 the hall, the pit and the bridge
+	[4.0, -3.0, 154.0, 26.0, 15.0, 7.0],
+	[2.0, -3.0, 166.0, 14.0, 8.0, 4.5],
+	[-4.0, -6.0, 186.0, 10.0, 6.5, 4.0],     # 15 the slope
+	[-10.0, -9.5, 204.0, 10.0, 6.5, 4.0],
+	[-20.0, -11.0, 216.0, 12.0, 7.0, 4.5],   # 17 the rockfall
+	[-30.0, -11.5, 230.0, 20.0, 10.0, 5.0],  # 18 the grotto
+	[-34.0, -11.5, 244.0, 18.0, 9.0, 4.5],
+	[-36.0, -11.5, 251.0, 4.0, 3.5, 3.0],    # 20 the end
+]
+const FB_RING := 32               # points round a ring: the floor's 11, the right wall's 4, the roof's 13, the left wall's 4
+const FB_FLOOR := [-1.0, -0.75, -0.5, -0.3, -0.18, 0.0, 0.18, 0.3, 0.5, 0.75, 1.0]   # the floor's points across, shares of its half width
+const FB_WALL := [0.2, 0.45, 0.7, 1.0]       # the right wall's up, shares of its height (the left wall's are these the other way)
+const FB_DARK := 1 << 12          # render layer 13: the cave's rock past the mouth, which the sun never lights
+const FB_DAY := 20.0              # how far in (m along the line) the rock is drawn in the day's layer
+const FB_PIT := 6.0               # the hall's pit, how deep
+const FB_SPINE := [2.0, 2.6]      # the spine of rock across it: half its top's width, half its foot's
+const FB_CLIFF := Rect2(-62.0, -8.0, 124.0, 58.0)    # the cliff's face round the mouth, (x, y) at z 0
+const FB_CLIFF_T := [0.0, 0.03, 0.07, 0.12, 0.18, 0.25, 0.33, 0.42, 0.52, 0.63, 0.75, 0.87, 1.0]   # its rows, from the mouth out to that edge
+const FB_GLOOM := [[0, 1, 1.0], [1, 3, 0.62], [3, 6, 0.38], [6, 10, 0.24], [10, 14, 0.14], [14, 17, 0.065], [17, 20, 0.032]]   # [from, to (FB_PATH points), the ambient light left there]
+const FB_DAYLIGHT := Color(0.78, 0.82, 0.9)
+var _fb := {}                     # the map's materials
+var _fb_n: FastNoiseLite          # the rock's lumps, the canyon's rolls
+var _fb_s: Array = []             # the cave's line walked at 1 m: [floor point, forward (flat), floor width, roof, wall top, how far along, the pit under it, how far its floor is the spine's]
+var _fb_ctl: Array = []           # how far along each FB_PATH point is
+var _fb_rings: Array = []         # the tube's rings (PackedVector3Array each), one to each step of _fb_s
+var _fb_rocks: Array = []         # a few boulders' surface arrays, made once and laid many times
+var _fb_posts: Array = []         # the marksmen's ledges
+
+func _build_fallback_level() -> void:
+	_setup_input()
+	_build_materials()
+	_fb_materials()
+	_fb_env()
+	_new_navregion(AABB(Vector3(-64.0, -16.0, -182.0), Vector3(160.0, 38.0, 444.0)))
+	_fk = FortKit.new(_navregion)
+	_fb_line()
+	_fb_canyon()
+	_fb_cave()
+	_fb_cliff()
+	_fb_canyon_cover()
+	_fb_cave_cover()
+	_fk.commit(self)
+	_fk = null
+	_fb_lights()
+	_fb_gloom()
+	# (the cave's tube meets the canyon's heightfield and the cliff: enough small pieces at the seams that two baked edges can land in one merge slot)
+	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
+	_play_rect = Rect2(-64.0, -182.0, 160.0, 444.0)
+	_bake_nav()
+	_spawn_player(Vector3(0.0, 1.0, -10.0))     # on the apron, the canyon ahead
+	_spawn_fallback_bots()
+	_build_hud()
+	_start_music()
+
+func _fb_materials() -> void:
+	_fb_n = FastNoiseLite.new()
+	Build.props(_fb_n, {seed = 1401, frequency = 0.11, fractal_octaves = 3})
+	_fb = {
+		"rock": _surf(Color(0.34, 0.33, 0.31), 0.86, 0.0, 0.32),
+		"floor": _tex_surf(Tex.gravel(1402, Color(0.22, 0.21, 0.2), Color(0.38, 0.36, 0.33), 4), 0.22, 0.0, 1.1),
+		"ground": _tex_surf(Tex.gravel(1403, Color(0.33, 0.31, 0.28), Color(0.5, 0.48, 0.44), 5), 0.16, 0.0, 1.0),
+		"cliff": _surf(Color(0.3, 0.29, 0.28), 0.92, 0.0, 0.22),
+		"glow": Build.mat({albedo_color = Color(0.0, 0.0, 0.0), emission_enabled = true, emission = Color(0.4, 0.95, 1.0), emission_energy_multiplier = 3.0}),
+		"day": Build.mat({albedo_color = Color(0.0, 0.0, 0.0), emission_enabled = true, emission = Color(0.85, 0.9, 1.0), emission_energy_multiplier = 2.2}),
+	}
+	_fb_rocks.clear()
+	for i in 6:
+		_fb_rocks.append(FortKit.rock(1410 + i, Vector3.ONE).surface_get_arrays(0))
+
+# A grey day: an overcast sun over the canyon, raking across the cliff from its
+# right and in at the cave's mouth; haze in the canyon, and none of the sky's
+# light under the rock.
+func _fb_env() -> void:
+	var sun := DirectionalLight3D.new()
+	Build.props(sun, {
+		rotation = Vector3(deg_to_rad(-34.0), deg_to_rad(142.0), 0.0), light_color = Color(0.88, 0.9, 0.94),
+		light_energy = 1.05, shadow_enabled = true, directional_shadow_max_distance = 160.0, light_angular_distance = 2.0,
+		light_cull_mask = 0xFFFFF & ~FB_DARK, light_volumetric_fog_energy = 1.2,
+	})
+	add_child(sun)
+	var sky_mat := FortKit.sky_material()
+	sky_mat.set_shader_parameter("zenith", Color(0.4, 0.44, 0.5))
+	sky_mat.set_shader_parameter("horizon", Color(0.62, 0.63, 0.65))
+	sky_mat.set_shader_parameter("glow", Color(0.82, 0.8, 0.76))
+	sky_mat.set_shader_parameter("ground", Color(0.2, 0.2, 0.21))
+	sky_mat.set_shader_parameter("cloud_lit", Color(0.8, 0.8, 0.8))
+	sky_mat.set_shader_parameter("cloud_dark", Color(0.4, 0.42, 0.46))
+	sky_mat.set_shader_parameter("coverage", 0.8)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color(0.56, 0.6, 0.66), ambient_light_energy = 0.9,
+		reflected_light_source = Environment.REFLECTION_SOURCE_SKY, tonemap_mode = Environment.TONE_MAPPER_ACES,
+		tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.6, ssao_intensity = 1.6, glow_enabled = true,
+		glow_intensity = 0.5, glow_bloom = 0.05, glow_hdr_threshold = 1.1, fog_enabled = true, fog_density = 0.0024,
+		fog_light_color = Color(0.5, 0.53, 0.58), fog_light_energy = 0.6, fog_sky_affect = 0.3,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.008, volumetric_fog_albedo = Color(0.75, 0.77, 0.8),
+		volumetric_fog_length = 64.0, volumetric_fog_ambient_inject = 0.0,     # (lit by the sun and the lamps only: black in the dark)
+		adjustment_enabled = true, adjustment_saturation = 0.92, adjustment_contrast = 1.05,
+	})
+	_add_env(env)
+
+# ---- the line ----
+
+# FB_PATH through a Catmull-Rom curve, walked at 1 m steps (_fb_s), with how far
+# along each of its points is (_fb_ctl); then the hall's pit and the spine over it.
+func _fb_line() -> void:
+	_fb_s.clear()
+	_fb_ctl.clear()
+	var pts: Array = []
+	for c: Array in FB_PATH:
+		pts.append(Vector3(float(c[0]), float(c[1]), float(c[2])))
+	var n := pts.size()
+	var dense: Array = []          # [point, segment, how far through it]
+	for i in n - 1:
+		var a: Vector3 = pts[i]
+		var b: Vector3 = pts[i + 1]
+		var pre: Vector3 = pts[i - 1] if i > 0 else Vector3(0.0, 0.0, -12.0)    # (straight in out of the cliff)
+		var post: Vector3 = pts[i + 2] if i + 2 < n else b * 2.0 - a
+		for k in 40:
+			dense.append([a.cubic_interpolate(b, pre, post, float(k) / 40.0), i, float(k) / 40.0])
+	dense.append([pts[n - 1], n - 2, 1.0])
+	var s := 0.0
+	var next := 0.0
+	for k in dense.size():
+		var p: Vector3 = dense[k][0]
+		if k > 0:
+			s += p.distance_to(dense[k - 1][0])
+		var t: float = dense[k][2]
+		var last := k == dense.size() - 1
+		if t == 0.0 or last:
+			_fb_ctl.append(s)
+		if s + 0.001 < next and not last:
+			continue
+		if last and s - float(_fb_s[_fb_s.size() - 1][5]) < 0.5:
+			_fb_s.pop_back()           # (no sliver of a step at the end)
+		next = s + 1.0
+		var fw: Vector3 = (dense[mini(k + 1, dense.size() - 1)][0] as Vector3) - (dense[maxi(k - 1, 0)][0] as Vector3)
+		fw.y = 0.0
+		var seg: int = dense[k][1]
+		var c0: Array = FB_PATH[seg]
+		var c1: Array = FB_PATH[seg + 1]
+		var e := smoothstep(0.0, 1.0, t)
+		_fb_s.append([p, fw.normalized(), lerpf(c0[3], c1[3], e), lerpf(c0[4], c1[4], e), lerpf(c0[5], c1[5], e), s, 0.0, 0.0])
+	# the pit: down from 10 m short of the hall's middle point, 6 m deep from 4 m
+	# past it, and a sheer far wall 15 m past it (a way out of it only back up the
+	# slope you came down); the spine runs across it at the floor's level
+	var s12: float = _fb_ctl[12]
+	var far := s12 + 15.0
+	for smp: Array in _fb_s:
+		var sv: float = smp[5]
+		if sv <= far:
+			smp[6] = FB_PIT * smoothstep(s12 - 10.0, s12 + 4.0, sv)
+		smp[7] = smoothstep(s12 - 13.0, s12 - 10.0, sv) * (1.0 - smoothstep(far + 1.0, far + 4.0, sv))
+
+# Where the line is at `s`: [floor point, forward, right, half width, roof, wall top].
+func _fb_at(s: float) -> Array:
+	var i := 0
+	while i < _fb_s.size() - 2 and float(_fb_s[i + 1][5]) < s:
+		i += 1
+	var a: Array = _fb_s[i]
+	var b: Array = _fb_s[i + 1]
+	var k := clampf((s - float(a[5])) / maxf(float(b[5]) - float(a[5]), 0.001), 0.0, 1.0)
+	var f: Vector3 = (a[1] as Vector3).lerp(b[1], k).normalized()
+	return [(a[0] as Vector3).lerp(b[0], k), f, Vector3(-f.z, 0.0, f.x), lerpf(a[2], b[2], k) * 0.5, lerpf(a[3], b[3], k), lerpf(a[4], b[4], k)]
+
+# A point on the cave's floor, `u` across it (right of the line) at `s`.
+func _fb_put(s: float, u: float) -> Vector3:
+	var a := _fb_at(s)
+	return (a[0] as Vector3) + (a[2] as Vector3) * u + Vector3(0.0, 0.35 * pow(minf(absf(u) / float(a[3]), 1.0), 3.0), 0.0)
+
+# The turn that lays a thing's z along the line at `s`.
+func _fb_yaw(s: float) -> float:
+	var f: Vector3 = _fb_at(s)[1]
+	return atan2(f.x, f.z)
+
+# The roof's height over the world at `s`, `u` across (as built, before its lumps).
+func _fb_roof_y(s: float, u: float) -> float:
+	var a := _fb_at(s)
+	var w: float = a[3]
+	var hw: float = a[5]
+	var ru := w + (0.2 * w + 0.4) * 0.55
+	return (a[0] as Vector3).y + hw + (float(a[4]) - hw) * sqrt(maxf(0.0, 1.0 - pow(u / ru, 2.0)))
+
+# ---- the cave ----
+
+# One ring of the tube, from a step of the line: the floor left to right (sunk
+# into the pit either side of the spine where there is one), up the right wall,
+# over the roof, down the left wall. Seen from behind, looking on, it goes round
+# anticlockwise; everything it is moved by the noise is outward.
+func _fb_ring(smp: Array) -> PackedVector3Array:
+	var p: Vector3 = smp[0]
+	var f: Vector3 = smp[1]
+	var r := Vector3(-f.z, 0.0, f.x)
+	var w: float = float(smp[2]) * 0.5
+	var h: float = smp[3]
+	var hw: float = smp[4]
+	var pit: float = smp[6]
+	var spine: float = smp[7]
+	var mouth := float(smp[5]) < 0.01           # (the first ring meets the cliff and the canyon's floor: no lumps in its floor)
+	var lean := 0.2 * w + 0.4                   # how far the walls bow out over their height
+	var amp := 0.45 + 0.08 * w                  # the walls' lumps
+	var amp_r := 0.35 + 0.08 * (h - hw)         # the roof's
+	var out := PackedVector3Array()
+	for k in 11:
+		var fr: float = FB_FLOOR[k]
+		var u := fr * w
+		if k == 3 or k == 7:
+			u = lerpf(u, signf(fr) * float(FB_SPINE[1]), spine)
+		elif k == 4 or k == 6:
+			u = lerpf(u, signf(fr) * float(FB_SPINE[0]), spine)
+		var y := 0.35 * pow(absf(fr), 3.0)
+		if k <= 3 or k >= 7:
+			y -= pit
+		var q := p + r * u + Vector3(0.0, y, 0.0)
+		if not mouth:
+			q.y += 0.07 * _fb_n.get_noise_3dv(q * 2.0)
+		out.append(q)
+	var e := 0.35 - pit                         # the floor's edge
+	for k in 4:
+		var fr: float = FB_WALL[k]
+		var q := p + r * (w + lean * (0.55 * fr + 0.45 * sin(fr * PI))) + Vector3(0.0, lerpf(e, hw, fr), 0.0)
+		out.append(q + r * amp * (0.5 + 0.5 * _fb_n.get_noise_3dv(q)) * sqrt(fr))
+	var ru := w + lean * 0.55
+	for k in range(1, 14):
+		var th := PI * float(k) / 14.0
+		var q := p + r * (ru * cos(th)) + Vector3(0.0, hw + (h - hw) * sin(th), 0.0)
+		out.append(q + (r * cos(th) + Vector3.UP * sin(th)) * amp_r * (0.35 + 0.65 * _fb_n.get_noise_3dv(q)))
+	for k in 4:
+		var fr: float = FB_WALL[3 - k]
+		var q := p - r * (w + lean * (0.55 * fr + 0.45 * sin(fr * PI))) + Vector3(0.0, lerpf(e, hw, fr), 0.0)
+		out.append(q - r * amp * (0.5 + 0.5 * _fb_n.get_noise_3dv(q)) * sqrt(fr))
+	return out
+
+# The tube: a ring a step, joined ring to ring, closed a metre past the last. Its
+# floor and its rock are each a surface; the first FB_DAY m are one mesh, which
+# the sun lights, the rest another on FB_DARK. Each face is wound so its front is
+# inside (a face's right-hand normal points into the rock: the floor's down, as
+# the navmesh needs to walk it), and drawn with shadows both ways, so the sun
+# that would come down through the hill is stopped by the roof. It collides both
+# ways too.
+func _fb_cave() -> void:
+	_fb_rings.clear()
+	for smp: Array in _fb_s:
+		_fb_rings.append(_fb_ring(smp))
+	var verts := PackedVector3Array()
+	for ring: PackedVector3Array in _fb_rings:
+		verts.append_array(ring)
+	var lastring: PackedVector3Array = _fb_rings[_fb_rings.size() - 1]
+	var last: Array = _fb_s[_fb_s.size() - 1]
+	var end_c := Vector3.ZERO
+	for q in lastring:
+		end_c += q
+	end_c = end_c / float(FB_RING) + (last[1] as Vector3) * 1.2
+	var ci := verts.size()
+	verts.append(end_c)
+	var parts := [[], [], [], []]      # the day's floor and rock, the dark's floor and rock
+	var day := 0
+	for smp: Array in _fb_s:
+		if float(smp[5]) < FB_DAY:
+			day += 1
+	for i in _fb_rings.size() - 1:
+		for k in FB_RING:
+			var a := i * FB_RING + k
+			var b := i * FB_RING + (k + 1) % FB_RING
+			var c := a + FB_RING
+			var d := b + FB_RING
+			(parts[(0 if i < day else 2) + (0 if k < 10 else 1)] as Array).append_array([a, c, b, b, c, d])
+	var L := (_fb_rings.size() - 1) * FB_RING
+	var fwd: Vector3 = last[1]
+	for k in FB_RING:
+		var a := L + k
+		var b := L + (k + 1) % FB_RING
+		if (verts[b] - verts[a]).cross(verts[ci] - verts[a]).dot(fwd) > 0.0:
+			(parts[3] as Array).append_array([a, b, ci])
+		else:
+			(parts[3] as Array).append_array([a, ci, b])
+	var all: Array = []
+	for part: Array in parts:
+		all.append_array(part)
+	var nrm := PackedVector3Array()
+	nrm.resize(verts.size())
+	for t in range(0, all.size(), 3):
+		var i0: int = all[t]
+		var i1: int = all[t + 1]
+		var i2: int = all[t + 2]
+		var fn := (verts[i2] - verts[i0]).cross(verts[i1] - verts[i0])     # (toward the inside: the face's front)
+		nrm[i0] += fn
+		nrm[i1] += fn
+		nrm[i2] += fn
+	for i in nrm.size():
+		nrm[i] = nrm[i].normalized()
+	for half in 2:
+		var am := ArrayMesh.new()
+		for m in 2:
+			var ix: Array = parts[half * 2 + m]
+			if ix.is_empty():
+				continue
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = verts
+			arr[Mesh.ARRAY_NORMAL] = nrm
+			arr[Mesh.ARRAY_INDEX] = PackedInt32Array(ix)
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			am.surface_set_material(am.get_surface_count() - 1, _fb["floor"] if m == 0 else _fb["rock"])
+		var mi := MeshInstance3D.new()
+		mi.mesh = am
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		if half == 1:
+			mi.layers = FB_DARK
+		add_child(mi)
+	var faces := PackedVector3Array()
+	for t in all:
+		faces.append(verts[t])
+	_fb_solid(faces)
+
+# A sheet of triangles that collides both ways, under the navmesh.
+func _fb_solid(faces: PackedVector3Array) -> void:
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	var body := StaticBody3D.new()
+	body.add_child(cs)
+	_navregion.add_child(body)
+
+# The cliff's face round the mouth: rows from the mouth's first ring out along
+# the rays from its middle to the edge of FB_CLIFF, bulging out over the canyon
+# between (never back into the hill: the canyon's floor runs under its foot).
+func _fb_cliff() -> void:
+	var inner: PackedVector3Array = _fb_rings[0]
+	var ctr := Vector3(0.0, float(FB_PATH[0][5]), 0.0)
+	var v := PackedVector3Array()
+	for t: float in FB_CLIFF_T:
+		for p in inner:
+			var d := Vector2(p.x - ctr.x, p.y - ctr.y)
+			var tx := INF if absf(d.x) < 0.0001 else ((FB_CLIFF.end.x if d.x > 0.0 else FB_CLIFF.position.x) - ctr.x) / d.x
+			var ty := INF if absf(d.y) < 0.0001 else ((FB_CLIFF.end.y if d.y > 0.0 else FB_CLIFF.position.y) - ctr.y) / d.y
+			var k := minf(tx, ty)
+			var q := p.lerp(Vector3(ctr.x + d.x * k, ctr.y + d.y * k, 0.0), t)
+			var bulge := 2.4 + 4.0 * _fb_n.get_noise_3dv(q * 0.5) + 1.6 * _fb_n.get_noise_3dv(q * 1.7 + Vector3(40.0, 0.0, 0.0))
+			q.z -= maxf(0.3, bulge) * pow(sin(PI * t), 0.6)
+			v.append(q)
+	# (rows go out from the mouth, columns round it anticlockwise as seen from the
+	# canyon looking in: [a, b, c] faces the canyon)
+	var idx := PackedInt32Array()
+	for j in FB_CLIFF_T.size() - 1:
+		for k in FB_RING:
+			var a := j * FB_RING + k
+			var b := j * FB_RING + (k + 1) % FB_RING
+			idx.append_array([a, b, a + FB_RING, b, b + FB_RING, a + FB_RING])
+	var nrm := PackedVector3Array()
+	nrm.resize(v.size())
+	var faces := PackedVector3Array()
+	for t in range(0, idx.size(), 3):
+		var fn := (v[idx[t + 2]] - v[idx[t]]).cross(v[idx[t + 1]] - v[idx[t]])
+		for m in 3:
+			nrm[idx[t + m]] += fn
+			faces.append(v[idx[t + m]])
+	for i in nrm.size():
+		nrm[i] = nrm[i].normalized()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_NORMAL] = nrm
+	arr[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.surface_set_material(0, _fb["cliff"])
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	add_child(mi)
+	_fb_solid(faces)
+	# crags all over it, half sunk in (low down, solid), never across the mouth
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1408
+	for m in 60:
+		var x := rng.randf_range(-58.0, 58.0)
+		var y := rng.randf_range(-3.0, 46.0)
+		if absf(x) < 15.0 and y < 18.0:
+			continue
+		var sz := rng.randf_range(4.0, 12.0)
+		var foot := y - sz * 0.3
+		if foot < 3.0:          # (low ones stand on the canyon floor: one hung a little over it is a roof a man walks in under)
+			foot = -sz * 0.12
+		_fb_rock(_fk, Vector3(x, foot, -0.4 - sz * 0.12), Vector3(sz, sz * rng.randf_range(0.6, 1.1), sz * 0.55), rng.randf_range(-0.4, 0.4), rng.randi(), foot < 3.0)
+	# and a broken brow of them over the mouth, sunk into the face, clear of its opening
+	var ctr2 := Vector2(0.0, float(FB_PATH[0][5]))
+	for k in range(12, 31):
+		if rng.randf() < 0.45:
+			continue
+		var p: Vector3 = inner[k]
+		var d := (Vector2(p.x, p.y) - ctr2).normalized()
+		var sz := rng.randf_range(3.0, 7.5)
+		var at := Vector2(p.x, p.y) + d * (sz * 0.5 + rng.randf_range(0.6, 3.5)) + Vector2(rng.randf_range(-1.2, 1.2), 0.0)
+		var low := at.y - sz * 0.35
+		if low < 3.0:
+			low = -sz * 0.12
+		_fb_rock(_fk, Vector3(at.x, low, rng.randf_range(-0.2, 0.9)), Vector3(sz * rng.randf_range(0.9, 1.4), sz * rng.randf_range(0.6, 1.0), sz * 0.7), rng.randf_range(-0.6, 0.6), rng.randi(), low < 3.0)
+
+# ---- the canyon ----
+
+# Its middle at z: straight out from the mouth, then away east.
+func _fb_c(z: float) -> float:
+	return 26.0 * smoothstep(-60.0, -140.0, z)
+
+# Its half width at the walls' foot.
+func _fb_hw(z: float) -> float:
+	if z > -40.0:
+		return lerpf(24.0, 32.0, -z / 40.0)
+	if z > -100.0:
+		return lerpf(32.0, 40.0, (-z - 40.0) / 60.0)
+	return lerpf(40.0, 34.0, clampf((-z - 100.0) / 60.0, 0.0, 1.0))
+
+# The ground: flat on the apron, rolling and rising away up the canyon, walls up
+# either side, and its head climbing away into the rock past its far end.
+func _fb_h(x: float, z: float) -> float:
+	var y := 7.0 * smoothstep(-22.0, -160.0, z) + 44.0 * smoothstep(-166.0, -192.0, z)
+	y += 0.8 * _fb_n.get_noise_2d(x * 0.5, z * 0.5) * smoothstep(-40.0, -58.0, z)
+	var d := absf(x - _fb_c(z)) - _fb_hw(z)
+	if d > 0.0:
+		y += 50.0 * smoothstep(0.0, 16.0, d) + 7.0 * _fb_n.get_noise_2d(x * 0.9 + 300.0, z * 0.9) * smoothstep(0.0, 6.0, d)
+	return y
+
+# The canyon's ground as one height field (its floor gravel, its walls rock, by
+# how steep each face is), and the unseen walls that keep you in it: up each side
+# 8 m up the scree, across its head, and over the hill behind the cliff.
+func _fb_canyon() -> void:
+	const STEP := 2.0
+	var nx := 81      # x -64..96
+	var nz := 101     # z -200..0
+	var v := PackedVector3Array()
+	v.resize(nx * nz)
+	for j in nz:
+		for i in nx:
+			var x := -64.0 + float(i) * STEP
+			var z := -200.0 + float(j) * STEP
+			v[j * nx + i] = Vector3(x, _fb_h(x, z), z)
+	var nm := PackedVector3Array()
+	nm.resize(v.size())
+	for j in nz:
+		for i in nx:
+			var hl := v[j * nx + maxi(i - 1, 0)].y
+			var hr := v[j * nx + mini(i + 1, nx - 1)].y
+			var hd := v[maxi(j - 1, 0) * nx + i].y
+			var hu := v[mini(j + 1, nz - 1) * nx + i].y
+			nm[j * nx + i] = Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
+	var flat := PackedInt32Array()
+	var steep := PackedInt32Array()
+	var faces := PackedVector3Array()
+	for j in nz - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			var b := a + 1
+			var c := a + nx
+			var d := c + 1
+			var up := (nm[a] + nm[b] + nm[c] + nm[d]).normalized().y
+			if up > 0.8:        # (one at a time: a packed array picked out of an expression is a copy)
+				flat.append_array([a, b, c, b, d, c])
+			else:
+				steep.append_array([a, b, c, b, d, c])
+			faces.append_array([v[a], v[b], v[c], v[b], v[d], v[c]])
+	var am := ArrayMesh.new()
+	for part in [[flat, _fb["ground"]], [steep, _fb["cliff"]]]:
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nm
+		arr[Mesh.ARRAY_INDEX] = part[0]
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(am.get_surface_count() - 1, part[1])
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	add_child(mi)
+	var cs := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	cs.shape = shape
+	var body := StaticBody3D.new()
+	body.add_child(cs)
+	_navregion.add_child(body)
+	var walls := StaticBody3D.new()       # (off the navmesh)
+	add_child(walls)
+	var wall := func(size: Vector3, xf: Transform3D) -> void:
+		var ws := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = size
+		ws.shape = bs
+		ws.transform = xf
+		walls.add_child(ws)
+	for side: float in [-1.0, 1.0]:
+		var z := 6.0
+		while z > -172.0:
+			var z1 := maxf(z - 12.0, -172.0)
+			var a := Vector3(_fb_c(z) + side * (_fb_hw(z) + 8.0), 0.0, z)
+			var b := Vector3(_fb_c(z1) + side * (_fb_hw(z1) + 8.0), 0.0, z1)
+			var mid := (a + b) * 0.5
+			wall.call(Vector3(2.0, 130.0, a.distance_to(b) + 1.5), Transform3D(Basis(Vector3.UP, atan2(b.x - a.x, b.z - a.z)), Vector3(mid.x, 45.0, mid.z)))
+			z = z1
+	wall.call(Vector3(170.0, 130.0, 2.0), Transform3D(Basis.IDENTITY, Vector3(16.0, 45.0, -171.0)))
+	wall.call(Vector3(200.0, 100.0, 268.0), Transform3D(Basis.IDENTITY, Vector3(16.0, 96.0, 134.0)))     # (over the cliff: from its top, 46 m, up)
+
+# A boulder: one of the map's few, turned, sized, its foot at `at`, and a box
+# inside it to stand against unless `solid` is false.
+func _fb_rock(fk: FortKit, at: Vector3, size: Vector3, yaw: float, k: int, solid: bool) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	fk.arrays(_fb_rocks[absi(k) % _fb_rocks.size()], Transform3D(b * Basis.from_scale(size), at + Vector3(0.0, size.y * 0.12, 0.0)), _fb["rock"])
+	if solid:
+		fk.collide_box(Vector3(size.x * 0.9, size.y * 0.58, size.z * 0.9), Transform3D(b, at + Vector3(0.0, size.y * 0.29, 0.0)))
+
+# The canyon's cover, thin on the apron (two low rocks, and two by the cliff's
+# foot well off the mouth) and thicker up the canyon where the garrison comes
+# from: two broken ridges across it and boulders between; and the marksmen's
+# ledges, shelves of rock 8.5 m up its walls.
+func _fb_canyon_cover() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1406
+	var on := func(u: float, z: float) -> Vector3:
+		var x := _fb_c(z) + u
+		return Vector3(x, _fb_h(x, z) - 0.12, z)
+	for r: Array in [[-11.0, -17.0, 1.8, 1.1, 1.4], [10.0, -24.0, 2.2, 1.2, 1.6], [-5.0, -38.0, 1.4, 0.9, 1.2],
+			[-19.0, -3.0, 3.4, 2.6, 3.0], [21.0, -4.0, 4.0, 3.0, 3.4],
+			[-18.0, -72.0, 3.0, 2.1, 2.4], [-10.0, -73.0, 2.6, 2.0, 2.2], [-3.0, -71.0, 2.2, 1.9, 2.0], [8.0, -72.0, 3.0, 2.2, 2.6], [15.0, -74.0, 2.4, 2.0, 2.2],
+			[20.0, -88.0, 4.2, 3.4, 3.6], [-14.0, -98.0, 3.6, 3.0, 3.2], [4.0, -104.0, 3.0, 2.4, 2.6],
+			[-16.0, -115.0, 2.8, 2.1, 2.4], [-8.0, -116.0, 2.4, 2.0, 2.2], [5.0, -114.0, 3.0, 2.2, 2.6], [13.0, -116.0, 2.6, 2.0, 2.2], [20.0, -113.0, 2.4, 1.9, 2.0],
+			[-22.0, -124.0, 4.0, 3.2, 3.4], [12.0, -130.0, 3.2, 2.6, 2.8], [-5.0, -144.0, 3.4, 2.8, 3.0], [18.0, -150.0, 3.6, 2.8, 3.0], [-18.0, -156.0, 3.0, 2.4, 2.6]]:
+		_fb_rock(_fk, on.call(float(r[0]), float(r[1])), Vector3(float(r[2]), float(r[3]), float(r[4])), rng.randf_range(0.0, TAU), rng.randi(), true)
+	# scree at the walls' foot: seen, never stood against (the walls are)
+	var z := -6.0
+	while z > -164.0:
+		for side: float in [-1.0, 1.0]:
+			var sz := rng.randf_range(1.0, 2.6)
+			_fb_rock(_fk, on.call(side * (_fb_hw(z) + rng.randf_range(-0.5, 1.5)), z), Vector3(sz, sz * 0.7, sz * 0.9), rng.randf_range(0.0, TAU), rng.randi(), false)
+		z -= rng.randf_range(5.0, 9.0)
+	# the ledges
+	_fb_posts.clear()
+	for l: Array in [[-1.0, -78.0], [1.0, -96.0], [-1.0, -128.0], [1.0, -146.0]]:
+		var side: float = l[0]
+		var lz: float = l[1]
+		var x := _fb_c(lz) + side * (_fb_hw(lz) + 2.5)
+		var top := _fb_h(_fb_c(lz) + side * (_fb_hw(lz) - 2.0), lz) + 8.5
+		var yaw := atan2(_fb_c(lz - 1.0) - _fb_c(lz + 1.0), -2.0)
+		_fk.box(Vector3(5.0, 1.2, 3.6), Transform3D(Basis(Vector3.UP, yaw), Vector3(x, top - 0.6, lz)), _fb["rock"], true, 0.3)
+		_fb_rock(_fk, Vector3(x + side * 0.5, top - 9.0, lz), Vector3(6.0, 11.5, 5.0), yaw, rng.randi(), false)     # (the crag it stands on)
+		_fb_rock(_fk, Vector3(x - side * 1.6, top - 0.2, lz + 1.1), Vector3(1.0, 0.8, 0.9), rng.randf_range(0.0, TAU), rng.randi(), true)
+		_fb_posts.append(Vector3(x - side * 0.4, top + 1.0, lz - 0.6))
+
+# The cave's cover, place by place along the line; and the hall's hanging rock,
+# the knot's crack of daylight, a little scree down the walls everywhere. All of
+# it past FB_DAY is on FB_DARK with the rock round it.
+func _fb_cave_cover() -> void:
+	var dk := FortKit.new(_navregion)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1405
+	var rk := func(s: float, u: float, size: Vector3, solid: bool) -> void:
+		_fb_rock(_fk if s < FB_DAY else dk, _fb_put(s, u) - Vector3(0.0, 0.1, 0.0), size, _fb_yaw(s) + rng.randf_range(-0.25, 0.25), rng.randi(), solid)
+	var c := func(i: int) -> float:
+		return float(_fb_ctl[i])
+	# the mouth: two fallen boulders off to the sides
+	rk.call(5.0, -6.6, Vector3(2.6, 1.8, 2.2), true)
+	rk.call(10.0, 8.0, Vector3(2.0, 1.6, 2.0), true)
+	# the lip: a parapet at the top of the rise, chest high, two gaps through it
+	var lip: float = c.call(2) + 0.5
+	for r: Array in [[-8.4, 2.6, 2.1], [-6.1, 2.2, 2.0], [-1.3, 2.4, 2.2], [1.0, 2.0, 1.9], [5.8, 2.6, 2.1], [8.2, 2.4, 2.0]]:
+		rk.call(lip, float(r[0]), Vector3(float(r[1]), float(r[2]), 1.8), true)
+	rk.call(c.call(3) - 2.0, -5.5, Vector3(2.2, 1.6, 2.0), true)
+	# the knot: two pillars to fight round, boulders
+	var kn: float = c.call(8)
+	for pl: Array in [[kn - 2.5, -3.6], [kn + 3.0, 3.8]]:
+		var foot := _fb_put(float(pl[0]), float(pl[1])) - Vector3(0.0, 0.2, 0.0)
+		var tall := _fb_roof_y(float(pl[0]), float(pl[1])) - foot.y + 1.6
+		# (a column: a stalagmite and a stalactite grown together round a core)
+		var turn := rng.randf_range(0.0, TAU)
+		dk.cyl(1.0, 0.85, tall, Transform3D(Basis(Vector3.UP, turn), foot + Vector3(0.0, tall * 0.5, 0.0)), _fb["rock"], false, 10)
+		dk.collide_cyl(1.3, tall, Transform3D(Basis.IDENTITY, foot + Vector3(0.0, tall * 0.5, 0.0)))
+		_fb_rock(dk, foot, Vector3(3.2, tall * 0.8, 3.0), turn, rng.randi(), false)
+		dk.arrays(_fb_rocks[rng.randi() % _fb_rocks.size()], Transform3D(Basis(Vector3.RIGHT, PI) * Basis(Vector3.UP, turn) * Basis.from_scale(Vector3(2.8, tall * 0.75, 2.6)), foot + Vector3(0.0, tall - 0.6, 0.0)), _fb["rock"])
+		for m in 3:
+			var a := rng.randf_range(0.0, TAU)
+			_fb_rock(dk, foot + Vector3(cos(a), 0.0, sin(a)) * 1.3, Vector3(1.4, 1.0, 1.2), a, rng.randi(), false)
+	rk.call(kn - 6.0, 4.8, Vector3(2.2, 1.7, 2.0), true)
+	rk.call(kn + 6.0, -4.4, Vector3(2.6, 1.9, 2.2), true)
+	rk.call(kn + 1.0, -6.0, Vector3(1.8, 1.4, 1.6), true)
+	# the knot's roof: a crack with the day in it, and its light down through the haze
+	var ka := _fb_at(kn + 0.5)
+	var crack := (ka[0] as Vector3) + (ka[2] as Vector3) * 0.8
+	var cy := _fb_yaw(kn + 0.5) + 0.3
+	var along := Vector3(sin(cy), 0.0, cos(cy))
+	var across := Vector3(cos(cy), 0.0, -sin(cy))
+	for m in 7:     # (a ragged line of slivers, not a bar)
+		var q := crack + along * (float(m) - 3.0) * 0.75 + across * rng.randf_range(-0.18, 0.18)
+		q.y = _fb_roof_y(kn + 0.5, 0.8) + 0.3
+		dk.box(Vector3(rng.randf_range(0.06, 0.2), 0.6, 0.8), Transform3D(Basis(Vector3.UP, cy + rng.randf_range(-0.5, 0.5)), q), _fb["day"], false, 0.0, false)
+	# the bridge's far side: a line of boulders either side of where it lands
+	var far: float = c.call(12) + 15.0
+	for r: Array in [[3.4, 2.2, 2.0], [5.8, 2.4, 2.1], [8.6, 2.6, 2.0], [11.0, 2.0, 1.8]]:
+		for side: float in [-1.0, 1.0]:
+			rk.call(far + 1.6, side * float(r[0]), Vector3(float(r[1]), float(r[2]), 1.8), true)
+	# rubble fallen at the foot of the pit's far wall
+	for m in 9:
+		var u := rng.randf_range(3.5, float(_fb_at(far)[3]) - 1.5) * (-1.0 if m % 2 == 0 else 1.0)
+		var at := _fb_put(far - 1.2, u)
+		at.y -= FB_PIT + 0.1
+		var sz := rng.randf_range(1.2, 2.6)
+		_fb_rock(dk, at, Vector3(sz, sz * 0.8, sz * 0.9), rng.randf_range(0.0, TAU), rng.randi(), true)
+	# the hall's hanging rock
+	for m in 26:
+		var hs: float = rng.randf_range(c.call(12) - 12.0, c.call(13) + 6.0)
+		var u := rng.randf_range(-1.0, 1.0) * (float(_fb_at(hs)[3]) - 3.0)
+		var long := rng.randf_range(1.4, 4.2)
+		var at := _fb_put(hs, u)
+		at.y = _fb_roof_y(hs, u) + 1.0
+		dk.cyl(0.03, rng.randf_range(0.25, 0.6), long + 1.0, Transform3D(Basis.IDENTITY, at - Vector3(0.0, (long + 1.0) * 0.5, 0.0)), _fb["rock"], false, 7)
+	# the slope
+	rk.call(c.call(15) - 4.0, 3.2, Vector3(2.2, 1.6, 2.0), true)
+	rk.call(c.call(15) + 6.0, -3.0, Vector3(2.0, 1.5, 1.8), true)
+	# the rockfall: a ridge right across, chest high, with one gap 2.5 m wide right of the middle
+	var rf: float = c.call(17)
+	for r: Array in [[-4.7, 2.2], [-2.7, 2.2], [-0.7, 2.2], [0.7, 1.4], [5.0, 1.8]]:
+		rk.call(rf, float(r[0]), Vector3(float(r[1]), 2.1, 2.2), true)
+	for m in 5:
+		rk.call(rf + rng.randf_range(-1.0, 1.0), rng.randf_range(-4.5, 0.2), Vector3(1.0, 0.8, 0.9), false)
+	rk.call(rf + 2.6, -3.8, Vector3(1.8, 1.4, 1.6), true)
+	rk.call(rf - 2.8, 4.8, Vector3(1.6, 1.2, 1.4), true)
+	# the grotto: the last of the cover, and stalagmites
+	rk.call(c.call(18) + 2.0, -6.0, Vector3(3.0, 2.4, 2.6), true)
+	rk.call(c.call(18) + 6.0, 5.0, Vector3(2.6, 2.2, 2.4), true)
+	rk.call(c.call(19) - 1.0, -2.0, Vector3(2.2, 1.8, 2.0), true)
+	for m in 6:
+		var gs: float = rng.randf_range(c.call(18) - 4.0, c.call(19) + 2.0)
+		var side := -1.0 if m % 2 == 0 else 1.0
+		var foot := _fb_put(gs, side * (float(_fb_at(gs)[3]) - rng.randf_range(1.0, 2.2)))
+		var tall := rng.randf_range(1.2, 2.8)
+		dk.cyl(rng.randf_range(0.35, 0.6), 0.04, tall, Transform3D(Basis.IDENTITY, foot + Vector3(0.0, tall * 0.5 - 0.1, 0.0)), _fb["rock"], true, 7)
+	# scree down the walls, the whole way (never in the pit)
+	var sc := 3.0
+	while sc < float(_fb_ctl[_fb_ctl.size() - 1]) - 3.0:
+		if sc < c.call(12) - 12.0 or sc > far + 2.0:
+			var w: float = _fb_at(sc)[3]
+			var sz := rng.randf_range(0.3, 0.8)
+			rk.call(sc, (-1.0 if rng.randf() < 0.5 else 1.0) * (w - rng.randf_range(0.4, 1.2)), Vector3(sz, sz * 0.7, sz * 0.9), false)
+		sc += rng.randf_range(2.5, 5.0)
+	var holder := Node3D.new()
+	add_child(holder)
+	dk.commit(holder)
+	for g in holder.get_children():
+		if g is GeometryInstance3D:
+			(g as GeometryInstance3D).layers = FB_DARK
+	_fb_glow()
+
+# The hall's roof is alive with glow-worms: a few hundred cold specks on the rock.
+func _fb_glow() -> void:
+	var s0: float = float(_fb_ctl[12]) - 14.0
+	var s1: float = float(_fb_ctl[13]) + 8.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1407
+	var spots: Array = []
+	for i in _fb_rings.size() - 1:
+		var sv: float = _fb_s[i][5]
+		if sv < s0 or sv > s1:
+			continue
+		var a: PackedVector3Array = _fb_rings[i]
+		var b: PackedVector3Array = _fb_rings[i + 1]
+		var axis: Vector3 = (_fb_s[i][0] as Vector3) + Vector3(0.0, float(_fb_s[i][4]), 0.0)
+		for m in 22:
+			var k := rng.randi_range(15, 26)
+			var u := rng.randf()
+			var q := a[k].lerp(a[k + 1], u).lerp(b[k].lerp(b[k + 1], u), rng.randf())
+			spots.append(q + (axis - q).normalized() * 0.08)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var sph := SphereMesh.new()
+	Build.props(sph, {radius = 0.035, height = 0.07, radial_segments = 6, rings = 3})
+	mm.mesh = sph
+	mm.instance_count = spots.size()
+	for i in spots.size():
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, spots[i]))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = _fb["glow"]
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+# The light: the day spilling in at the mouth, fainter the further in; the shaft
+# down through the knot's crack; the glow-worms' cold light in the hall. Past the
+# bridge, nothing.
+func _fb_lights() -> void:
+	for l: Array in [[4.0, 4.5, 20.0, 1.0], [16.0, 5.0, 17.0, 0.6], [30.0, 5.5, 15.0, 0.32]]:
+		_omni((_fb_at(float(l[0]))[0] as Vector3) + Vector3(0.0, float(l[1]), 0.0), FB_DAYLIGHT, float(l[2]), float(l[3]))
+	var kn: float = float(_fb_ctl[8]) + 0.5
+	var ka := _fb_at(kn)
+	var foot := (ka[0] as Vector3) + (ka[2] as Vector3) * 0.8
+	var sp := SpotLight3D.new()
+	Build.props(sp, {
+		position = Vector3(foot.x, _fb_roof_y(kn, 0.8) - 0.4, foot.z), rotation = Vector3(-PI * 0.5, 0.0, 0.0),
+		light_color = FB_DAYLIGHT, light_energy = 7.0, spot_range = 14.0, spot_angle = 16.0, spot_attenuation = 0.6,
+		light_volumetric_fog_energy = 4.0,
+	})
+	add_child(sp)
+	_omni(foot + Vector3(0.0, 1.5, 0.0), FB_DAYLIGHT, 8.0, 0.35)
+	for s: float in [float(_fb_ctl[12]) - 6.0, float(_fb_ctl[12]) + 6.0, float(_fb_ctl[13]) + 2.0]:
+		var o := _omni(_fb_put(s, 0.0) + Vector3(0.0, _fb_roof_y(s, 0.0) - _fb_put(s, 0.0).y - 2.5, 0.0), Color(0.35, 0.85, 1.0), 15.0, 0.3)
+		o.light_volumetric_fog_energy = 0.5
+
+# The dark, a section at a time: a reflection probe round each stretch of the
+# line (FB_GLOOM) whose ambient light stands in for the sky's, less and less of it.
+func _fb_gloom() -> void:
+	for g: Array in FB_GLOOM:
+		var s0: float = _fb_ctl[int(g[0])]
+		var s1: float = _fb_ctl[int(g[1])]
+		var box := AABB()
+		var first := true
+		for smp: Array in _fb_s:
+			var sv: float = smp[5]
+			if sv < s0 - 1.0 or sv > s1 + 1.0:
+				continue
+			var reach := float(smp[2]) * 0.6 + 2.5
+			var low := float(smp[6]) + 1.0
+			var b := AABB((smp[0] as Vector3) - Vector3(reach, low, reach), Vector3(reach * 2.0, low + float(smp[3]) + 3.0, reach * 2.0))
+			box = b if first else box.merge(b)
+			first = false
+		if int(g[0]) == 0:
+			box = box.intersection(AABB(Vector3(-500.0, -500.0, -1.0), Vector3(1000.0, 1000.0, 1000.0)))   # (not out into the canyon)
+		var pr := ReflectionProbe.new()
+		Build.props(pr, {
+			position = box.get_center(), size = box.size, interior = true, ambient_mode = ReflectionProbe.AMBIENT_COLOR,
+			ambient_color = Color(0.55, 0.6, 0.68), ambient_color_energy = float(g[2]),
+			update_mode = ReflectionProbe.UPDATE_ONCE, blend_distance = 4.0,
+		})
+		add_child(pr)
+
+# Everyone starts up the canyon, 50 to 160 m out: riflemen, runners and the rest
+# among the ridges and boulders, sentries behind them, marksmen on the ledges,
+# gunners at the back, drones over it; the field all of its floor from 56 m out.
+func _spawn_fallback_bots() -> void:
+	if _boss_stage_setup(Vector3(0.0, 40.0, -70.0)):
+		return
+	var put := func(list: Array) -> Array:
+		var out: Array = []
+		for q: Array in list:
+			var x := _fb_c(float(q[1])) + float(q[0])
+			out.append(Vector3(x, _fb_h(x, float(q[1])) + 1.0, float(q[1])))
+		return out
+	_pool("rifle", _clear_floor(put.call([[-16, -62], [6, -66], [18, -70], [-6, -80], [12, -86], [-20, -92], [2, -96], [22, -104],
+		[-12, -108], [8, -118], [-24, -122], [16, -126], [-4, -134], [26, -138], [-14, -146], [6, -152], [20, -158], [-8, -160]])))
+	_pool("runner", _clear_floor(put.call([[-12, -66], [10, -76], [-2, -88], [18, -94], [-16, -102], [6, -110], [-8, -150]])))
+	_pool("brute", _clear_floor(put.call([[-4, -110], [14, -134], [-12, -140], [4, -148]])))
+	_pool("warden", _clear_floor(put.call([[10, -100], [-10, -130], [0, -142]])))
+	_pool("signaller", _clear_floor(put.call([[-2, -122], [10, -144]])))
+	_pool("artillery", _clear_floor(put.call([[-6, -154], [14, -158]])))
+	_pool("sentry", _clear_floor(put.call([[-10, -77], [14, -80], [-18, -119], [10, -120]])))
+	_pool("sniper", _fb_posts.duplicate())
+	var air: Array = []
+	for q: Array in [[-8, -90, 18], [14, -110, 22], [-2, -135, 16], [20, -150, 20]]:
+		var x := _fb_c(float(q[1])) + float(q[0])
+		air.append(Vector3(x, _fb_h(x, float(q[1])) + float(q[2]), float(q[1])))
+	_pool("gargoyle", air)
+	var field: Array = []
+	var z := -56.0
+	while z > -164.0:
+		var hw := _fb_hw(z) - 5.0
+		var u := -hw
+		while u <= hw:
+			field.append([u, z])
+			u += 7.0
+		z -= 8.0
+	_pool("field", put.call(field))
+	_muster()
+
 func _start_music() -> void:
 	var m := Node.new()
 	m.set_script(load("res://scripts/music.gd"))
@@ -21582,6 +22780,33 @@ func claim_music(track: int) -> void:
 	if _music != null and is_instance_valid(_music):
 		_music.queue_free()
 		_start_music()
+
+# A boss is down (the Bad Man, Wynard): his music stops dead, as it always did,
+# unless his defeat scene is coming (the story's, boss_defeat_scene), when it
+# plays on through his death and under the scene and is faded once the scene is
+# over (_after_defeat; Egret's the same, egret_beaten). (2026-12-08, asked for:
+# "for boss death cutscenes have the boss music continue to play for them";
+# the scene played the cutscenes' own track over silence.)
+func boss_music_end() -> void:
+	if _story and not _ending and _music != null and is_instance_valid(_music):
+		_defeat_music = true
+		return
+	stop_music()
+
+# The music let go over `t` seconds, then stopped.
+func _fade_music(t: float) -> void:
+	if _music == null or not is_instance_valid(_music):
+		return
+	var m := _music
+	_music = null
+	var pl = m.get("_player")
+	if pl is AudioStreamPlayer:
+		m.process_mode = Node.PROCESS_MODE_ALWAYS
+		var tw := m.create_tween()
+		tw.tween_property(pl, "volume_db", -50.0, t)
+		tw.tween_callback(m.queue_free)
+	else:
+		m.queue_free()
 
 # And when he dies, it stops: silence while the dark lifts.
 func stop_music() -> void:

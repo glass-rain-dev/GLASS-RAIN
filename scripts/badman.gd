@@ -133,7 +133,7 @@ var _turn_t := 0.0             # the pause as it begins
 var _frown := false            # the grin turned over
 var _screamed := false          # the turn's scream given (_begin_phase2, "turning")
 var _hit_waiting := false       # ...and whether he was standing waiting when it landed (melee_struck)
-var _rushed := false            # this flurry came out of a rush (a charge), not your blow on him waiting: its first strike taunts you (tagyou.gd)
+var _rushed := false            # this flurry came out of a charge, not your blow on him waiting: if all of it lands, he taunts you (tagyou.gd)
 var _taunt_wait := false       # came by pod: unseen until its hatch opens on him
 var _in_pod := false           # ...and then in it with you, until just before it opens
 var _intro_done := false
@@ -584,12 +584,14 @@ func _physics_process(delta: float) -> void:
 					_dash_out = _dash_room(ppos, _cling, _dash_to)
 				if _player.has_method("take_damage"):
 					_player.take_damage(HIT_DMG * (2.0 if _enraged else _charge_mult), ppos, self)
-				# a rush you did not stop: the first strike lands with his taunt
-				# across your eyes (tagyou.gd: the hint, never said as one, that a
-				# blow on him as he comes is the answer)
-				if _hit_n == 1 and _rushed:
+				# a charge you did not stop, its whole flurry landed: his taunt across
+				# your eyes as he goes (tagyou.gd: the hint, never said as one, that a
+				# blow on him as he comes is the answer). Not on his second phase's
+				# rushes, and not if your blow stopped the flurry short (2026-12-08,
+				# asked for: it came with the first strike of every charge's flurry).
+				if _hit_n >= FLURRY_HITS and _rushed:
 					_rushed = false
-					if not bool(_player.get("_dying")):
+					if _gauntlet <= 0 and not bool(_player.get("_dying")):
 						get_tree().current_scene.add_child(TagYou.new())
 				if _player.has_method("force_look"):
 					_player.force_look(to_global(Vector3(0.0, 2.2 + RISE, -0.2)))
@@ -1097,7 +1099,7 @@ func _die() -> void:
 	_dead = true
 	_unshroud()
 	get_tree().call_group("game", "flash_hitmarker", true)
-	get_tree().call_group("game", "stop_music")   # the music box stops
+	get_tree().call_group("game", "boss_music_end")   # the music box stops (in the story it plays on into his last words)
 	get_tree().call_group("game", "boss_defeat_scene", "badman", 1.6)   # (the story: his last words, once he is under; before the kill is reported, so the cleared card waits for it)
 	get_tree().call_group("game", "on_boss_killed")
 	_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))

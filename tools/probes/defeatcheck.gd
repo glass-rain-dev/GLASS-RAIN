@@ -6,7 +6,9 @@ extends SceneTree
 # scene comes up (its lines, first and last, the game held), skips it with F
 # and reports the game going on (the cleared card and your pod after it).
 # SHOT=1 (windowed) photographs the scene's LINE (default 0), typed, to
-# out/defeat_<boss>.png.
+# out/defeat_<boss>.png. It prints the music playing (every music.gd node, its
+# track and loudness) as he dies, as the scene comes up, and after it: his own
+# track should play on into the scene and fade after it (2026-12-08).
 var _boss := "badman"
 var _t0 := 0
 var _intro_skipped := -1.0
@@ -70,12 +72,13 @@ func _process(_d: float) -> bool:
 		if c == null and since > kill_at and t > 4.0:
 			b.call("_die")
 			_died = t
-			print("DEFEAT t %.1f: %s killed (_die)" % [t, _boss])
+			print("DEFEAT t %.1f: %s killed (_die); music %s" % [t, _boss, _music()])
 		return false
 	if c != null and not _seen:
 		_seen = true
 		var ls: Array = c.get("lines")
 		print("DEFEAT t %.1f: the defeat scene is up %.1f s after his death: %d lines, paused %s" % [t, t - _died, ls.size(), str(paused)])
+		print("DEFEAT   music under the scene: %s" % _music())
 		print("DEFEAT   first, %s: \"%s\"" % [str(ls[0]["who"]), str(ls[0]["text"]).substr(0, 60)])
 		print("DEFEAT   last, %s: \"%s\"" % [str(ls[ls.size() - 1]["who"]), str(ls[ls.size() - 1]["text"]).substr(0, 60)])
 		if OS.get_environment("SHOT") == "1":
@@ -102,6 +105,7 @@ func _process(_d: float) -> bool:
 			var s: Script = n.get_script()
 			if s != null and s.resource_path.ends_with("droppod.gd") and n.get("enemy") != true:
 				pod = true
+		print("DEFEAT   music 2.5 s after the skip: %s" % _music())
 		print("DEFEAT 2.5 s after the skip: paused %s, the stage cleared %s, the card waiting %s, your pod called %s" % [str(paused), str(get_first_node_in_group("game").get("_cleared")), str(get_first_node_in_group("game").get("_defeat_pending")), str(pod)])
 		quit()
 		return true
@@ -110,3 +114,15 @@ func _process(_d: float) -> bool:
 		quit()
 		return true
 	return false
+
+# Every music.gd node in the tree: its track and its player's loudness.
+func _music() -> String:
+	var out: Array = []
+	var todo: Array[Node] = [get_root()]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children())
+		if n.get_script() != null and (n.get_script() as Script).resource_path.ends_with("music.gd") and not n.is_queued_for_deletion():
+			var pl = n.get("_player")
+			out.append("track %s at %.0f dB" % [str(n.get("track")), (pl as AudioStreamPlayer).volume_db if pl is AudioStreamPlayer else -99.0])
+	return "none" if out.is_empty() else ", ".join(out)

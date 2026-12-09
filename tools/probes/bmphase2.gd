@@ -5,7 +5,8 @@ extends SceneTree
 # (_gauntlet), whether his grin is turned over (_frown), and the toll's time
 # (_calm_limit). MODE melee swings at each rush as it arrives (a blow on one
 # should send him off to come again, never stun him); MODE take lets each rush
-# land and strike. Ends when he is back in the dark after the third.
+# land and strike. Ends when he is back in the dark after the third. It
+# counts his taunts (tagyou.gd): none, in either mode (2026-12-08).
 # SHOT=1 (windowed): a picture of his face as it turns over, out/bm_frown.png.
 # MASKSHOT=1 (windowed): a soldier wearing his face, frozen, once the grin has
 # turned: out/bm_mask.png.
@@ -19,6 +20,7 @@ var _last := ""
 var _swung_at := -1.0
 var _rushes := 0
 var _shot_f := 0
+var _tags := 0
 
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
@@ -26,6 +28,9 @@ func _init() -> void:
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()
+	node_added.connect(func(n: Node) -> void:
+		if n.get_script() != null and (n.get_script() as Script).resource_path.ends_with("tagyou.gd"):
+			_tags += 1)
 
 func _act(a: String, down: bool) -> void:
 	var e := InputEventAction.new()
@@ -107,7 +112,7 @@ func _process(_d: float) -> bool:
 				_act("melee", true)
 				_act("melee", false)
 			if st == "hiding" and int(_b.get("_gauntlet")) == 0 and bool(_b.get("_frown")):
-				print("BMP2 done at %.2f s: back in the dark; the toll's time now %.1f s (was %.1f); stunned ever: %s" % [t - _mark, float(_b.call("_calm_limit")), float(_b.get("CALM_LIMIT")), "see log"])
+				print("BMP2 done at %.2f s: back in the dark; the toll's time now %.1f s (was %.1f); stunned ever: %s; taunts %d (should be 0)" % [t - _mark, float(_b.call("_calm_limit")), float(_b.get("CALM_LIMIT")), "see log", _tags])
 				quit()
 				return true
 			if t - _mark > 40.0:

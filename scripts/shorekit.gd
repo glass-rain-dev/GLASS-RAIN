@@ -27,7 +27,7 @@ const T2 := 13.0            # the bluff
 const GULLY1 := [[-46.0, 5.0], [-12.0, 5.5], [14.0, 5.5], [46.0, 5.0]]
 const GULLY2 := [[-28.0, 4.5], [0.0, 3.6], [30.0, 4.5]]
 # ground levelled for what stands on it [x, z, radius, height]
-const FLAT := [[-34.0, 40.0, 8.5, 6.3], [34.0, 40.0, 8.5, 6.3], [16.0, 60.0, 8.5, 13.3], [-48.0, 62.0, 6.5, 13.3]]
+const FLAT := [[-34.0, 40.0, 8.5, 6.3], [34.0, 40.0, 8.5, 6.3], [16.0, 60.0, 8.5, 13.3], [-48.0, 60.5, 9.0, 13.3]]
 
 static var _n: FastNoiseLite
 static var _g: FastNoiseLite
