@@ -34,11 +34,11 @@ jobs:
     env:
       GODOT: /c/godot/Godot_v4.4-stable_win64_console.exe
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Godot (cached)
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: C:\godot
           key: godot-4.4-stable-win64-templates-rcedit2

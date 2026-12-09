@@ -26,10 +26,14 @@ const GRIME := Color(0.085, 0.088, 0.098)
 # is thrown away whenever this file's text changes (a builder edited). In one
 # session a trio still held by a material is handed out again (weakly held: no
 # map keeps another's textures alive). Every builder that returns a trio opens
-# with `_key` / `_hit` / `_got` and returns through `_keep`.
+# with `_key` / `_hit` / `_got` and returns through `_keep`. An exported build
+# (the beta exe) keeps its own, BUILD_DIR: the source and the exe share user://,
+# and each threw the other's away whenever the two were played in turn.
 const CACHE_DIR := "user://texcache"
+const BUILD_DIR := "user://texcache_build"
 const CACHE_VER := "1"     # (bump to throw the whole cache away anywhere)
 static var _ready_dir := false
+static var _dir := CACHE_DIR
 static var _live := {}     # key -> [WeakRef albedo, normal, rough]
 static var _last := {}     # the trio _hit just found, for _got
 
@@ -37,18 +41,22 @@ static func _key(name: String, args: Array) -> String:
 	if not _ready_dir:
 		_ready_dir = true
 		# this file's text; in an export (its scripts compiled) there is none, and
-		# the game's version stands in (the patch notes' top entry, updates.gd), so a
-		# build that updates itself throws away textures an older one baked
+		# the commit the build was made from stands in (build_stamp.gd; the patch
+		# notes' top entry if it has none), so a build that updates itself throws
+		# away textures an older one baked
 		var txt := FileAccess.get_file_as_string("res://scripts/tex.gd")
 		if txt == "":
-			var n: Array = load("res://scripts/changelog.gd").NOTES[0]
-			txt = "%s|%d" % [n[0], (n[2] as Array).size()]
+			_dir = BUILD_DIR
+			txt = str(load("res://scripts/build_stamp.gd").COMMIT)
+			if txt == "":
+				var n: Array = load("res://scripts/changelog.gd").NOTES[0]
+				txt = "%s|%d" % [n[0], (n[2] as Array).size()]
 		var src := txt.md5_text() + CACHE_VER
-		DirAccess.make_dir_recursive_absolute(CACHE_DIR)
-		if FileAccess.get_file_as_string(CACHE_DIR + "/src.txt") != src:
-			for f in DirAccess.get_files_at(CACHE_DIR):
-				DirAccess.remove_absolute(CACHE_DIR + "/" + f)
-			var fa := FileAccess.open(CACHE_DIR + "/src.txt", FileAccess.WRITE)
+		DirAccess.make_dir_recursive_absolute(_dir)
+		if FileAccess.get_file_as_string(_dir + "/src.txt") != src:
+			for f in DirAccess.get_files_at(_dir):
+				DirAccess.remove_absolute(_dir + "/" + f)
+			var fa := FileAccess.open(_dir + "/src.txt", FileAccess.WRITE)
 			if fa != null:
 				fa.store_string(src)
 	return ("%s|%s|%d" % [name, str(args), SIZE]).md5_text()
@@ -63,7 +71,7 @@ static func _hit(k: String) -> bool:
 			return true
 	var got := {}
 	for part in ["albedo", "normal", "rough"]:
-		var p: String = "%s/%s_%s.png" % [CACHE_DIR, k, part.substr(0, 1)]
+		var p: String = "%s/%s_%s.png" % [_dir, k, part.substr(0, 1)]
 		if not FileAccess.file_exists(p):
 			return false
 		var img := Image.load_from_file(p)
@@ -89,7 +97,7 @@ static func _keep(k: String, d: Dictionary) -> Dictionary:
 	for i in 3:
 		var im := (imgs[i] as Image).duplicate() as Image
 		im.clear_mipmaps()
-		im.save_png("%s/%s_%s.png" % [CACHE_DIR, k, parts[i]])
+		im.save_png("%s/%s_%s.png" % [_dir, k, parts[i]])
 	_hold(k, d)
 	return d
 
