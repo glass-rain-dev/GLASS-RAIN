@@ -22,6 +22,12 @@ const FACE := [
 	"...###...",
 ]
 const OUT := "res://glass_rain.ico"
+# How much of the tile the face spans, at every size: the 256 px icon's (189 of
+# 256). It was whole face-pixels of floor(size * 0.75 / 9) at each size, so the
+# small ones came out zoomed out (at 32 px the face spanned 56% of the tile, at
+# 20 px 45%), and the running game's taskbar icon looked unlike the exe's
+# (2026-12-08, asked for: "the jumbo [256 px icon] is what i want for both").
+const FILL := 189.0 / 256.0
 
 func _init() -> void:
 	var imgs: Array[Image] = []
@@ -35,22 +41,38 @@ func _init() -> void:
 	print("ICON wrote %s (%d sizes)" % [ProjectSettings.globalize_path(OUT), SIZES.size()])
 	quit()
 
-# The face at `size` px: whole face-pixels only (so it stays crisp), centred on
-# a black rounded tile with a hairline rim, glowing faintly from 32 px up.
+# The face at `size` px, spanning FILL of it, centred on a black rounded tile
+# with a hairline rim, glowing faintly from 32 px up. Where whole face-pixels
+# of one size come within 3% of FILL they are used (crisp and even: 24, 48, 96,
+# 256); elsewhere each face-pixel's edges are snapped to the nearest pixel,
+# mirrored about the middle, so it stays crisp and symmetrical and only some
+# face-pixels are a pixel wider than others.
 static func face(size: int) -> Image:
-	var cell := maxi(1, int(floor(float(size) * 0.75 / 9.0)))
-	var span := cell * 9
-	var x0 := (size - span) / 2
-	var y0 := (size - span) / 2 + (1 if size >= 24 else 0)
+	var cell_f := float(size) * FILL / 9.0
+	var cell := maxi(1, roundi(cell_f))
+	var lift := 1 if size >= 24 else 0
+	var xs: Array[int] = []
+	var ys: Array[int] = []
+	if absf(float(cell * 9) / float(size) - FILL) <= 0.03:
+		var x0 := (size - cell * 9) / 2
+		for k in 10:
+			xs.append(x0 + k * cell)
+			ys.append(x0 + k * cell + lift)
+	else:
+		for k in 10:
+			var o := (float(k) - 4.5) * cell_f
+			var e := int(signf(o) * floorf(absf(o) + 0.5))
+			xs.append(size / 2 + e)
+			ys.append(size / 2 + e + lift)
 	var lit: Array[Rect2i] = []
 	for r in FACE.size():
 		var row: String = FACE[r]
 		for c in row.length():
 			if row[c] == "#":
-				lit.append(Rect2i(x0 + c * cell, y0 + r * cell, cell, cell))
+				lit.append(Rect2i(xs[c], ys[r], xs[c + 1] - xs[c], ys[r + 1] - ys[r]))
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var rad := float(size) * 0.2
-	var glow_r := float(cell) * 0.9
+	var glow_r := cell_f * 0.9
 	for y in size:
 		for x in size:
 			var p := Vector2(float(x) + 0.5, float(y) + 0.5)

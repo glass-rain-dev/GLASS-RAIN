@@ -147,7 +147,6 @@ const LAST_RESORT_CAP := [0.0, 30.0, 45.0, 50.0]
 var _air_t := 0.0             # seconds off the ground (DEATH FROM ABOVE III)
 var _k_tap_ms := -100000      # last K tap (double-tap = end the run)
 var _sliding := false         # mid crouch-slide
-var _heart_t := 0.0           # low-health heartbeat interval timer
 
 func _ready() -> void:
 	# held to the ground going down stairs and slopes (a step's depth of snap, so
@@ -354,7 +353,6 @@ func _wish() -> float:
 
 func _exit_tree() -> void:
 	Main._rush = 1.0     # ADRENALINE's speed goes with the player who earned it
-	Engine.time_scale = 1.0   # (never leave the world stopped by a blow's hit-stop)
 
 # A kill (each soldier reports his own death): SKYHOOK III gives a jump back
 # while you are in the air, never past the most you can hold; LAST RESORT gives
@@ -633,8 +631,9 @@ func recoil_heat() -> float:
 # Reworked 2026-12-08 (asked for: "a slightly more visceral punch for the melee
 # ... perhaps adding a small charge forward"): the swing charges you at the man
 # in your sights (_melee_begin), the blow is a sweep of rays (gun.gd
-# melee_strike), and a blow that lands stops the world for a moment
-# (_hitstop), punches the view, rebounds the gun and knocks him back. ----
+# melee_strike), and a blow that lands punches the view, rebounds the gun and
+# knocks him back (it stopped the world for a moment too, a hit-stop, until the
+# same day: asked for, "get rid of the slomo entirely for hits"). ----
 const MELEE_WIND := 0.0375            # the snap back
 const MELEE_WHIP := 0.051             # the whip across
 const MELEE_SETTLE := 0.163           # back to rest
@@ -661,8 +660,6 @@ const MELEE_STEP := 0.9
 const MELEE_COMING := 7.0             # m/s toward you: no charge at him
 const MELEE_LUNGE_T := 0.06           # the charge takes this, and...
 const MELEE_LUNGE_PER := 0.034        # ...this a metre (3.2 m in 0.17 s)
-const MELEE_HITSTOP := Vector2(0.05, 0.085)   # real seconds the world stands still as a blow lands: a man, a kill
-const MELEE_HITSTOP_SCALE := 0.04
 var _hand: Node3D
 var _melee_t := -1.0                  # time into the swing, or -1 when idle
 var _melee_cd := 0.0
@@ -674,7 +671,6 @@ var _lunge_t := 0.0                   # the charge's time left
 var _lunge_v := 0.0                   # its speed
 var _lunge_dir := Vector3.ZERO
 var _lunge_to: Node3D = null          # the man it is going for, or none
-var _hitstop_ms := 0
 
 func _melee_update(delta: float) -> void:
 	if unarmed:
@@ -852,7 +848,6 @@ func _melee_land() -> void:
 		return
 	add_shake(0.1 if kind == 2 else 0.08)
 	_melee_punch(-1.8, 1.3)                                    # the shock of it
-	_hitstop(MELEE_HITSTOP.y if kind == 2 else MELEE_HITSTOP.x)
 	if _lunge_t > 0.0:
 		_lunge_t = 0.0                                         # you stop dead on him
 		velocity.x *= 0.15
@@ -867,16 +862,6 @@ func _melee_punch(pitch_deg: float, yaw_deg: float) -> void:
 	rotate_y(ky)
 	_rc_yaw += ky
 	_rc_roll += ky * 1.8
-
-# The world stands nearly still for `secs` of real time as a blow lands.
-func _hitstop(secs: float) -> void:
-	_hitstop_ms = Time.get_ticks_msec() + int(secs * 1000.0)
-	Engine.time_scale = MELEE_HITSTOP_SCALE
-	get_tree().create_timer(secs, true, false, true).timeout.connect(_hitstop_end)
-
-func _hitstop_end() -> void:
-	if Time.get_ticks_msec() >= _hitstop_ms - 3:
-		Engine.time_scale = 1.0
 
 # Spring the view back through the recovering part of the last kicks.
 func _recoil_settle(delta: float) -> void:
@@ -1445,7 +1430,7 @@ func _fly(delta: float) -> void:
 	_was_on_floor = false
 	_air_t = 0.0
 
-# After the move: the view's feel, the hit flash, the heartbeat, the vignette,
+# After the move: the view's feel, the hit flash, the vignette,
 # the damage arcs.
 func _after_move(delta: float, now_floor: bool) -> void:
 	_update_view_feel(delta, now_floor)
@@ -1457,16 +1442,6 @@ func _after_move(delta: float, now_floor: bool) -> void:
 		flash_a = clampf(_dmg_t / 0.25, 0.0, 1.0) * 0.34
 	if _dmg_flash != null:
 		_dmg_flash.color = Color(0.85, 0.0, 0.0, flash_a)
-	# low-health heartbeat: a quiet lub-dub that quickens the closer you are to death
-	var hpfrac := _hp / _hp_max
-	if not _dying and hpfrac < 0.28:
-		_heart_t -= delta
-		if _heart_t <= 0.0:
-			_heart_t = lerpf(0.52, 1.15, clampf(hpfrac / 0.28, 0.0, 1.0))
-			Sfx.play_2d(self, "heartbeat", -9.0, 1.0)
-	else:
-		_heart_t = 0.0
-
 	# low-health danger vignette (edge glow, pulsing) — uses the run's real max HP
 	var low := clampf(1.0 - _hp / (_hp_max * 0.4), 0.0, 1.0)
 	var t := float(Time.get_ticks_msec()) * 0.001

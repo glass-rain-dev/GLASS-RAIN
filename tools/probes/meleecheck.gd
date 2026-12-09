@@ -4,8 +4,8 @@ extends SceneTree
 # rifleman (KIND=brute a brute, ELITE=1 an elite) that far in front of you,
 # turned toward him, presses MELEE through the real key and prints how far the
 # charge carried you and how fast, when the blow landed, what it did to him
-# (hp, dead, how far he was knocked), and the hit-stop (Engine.time_scale)
-# seen. OFF=deg turns you that far off him first, to test the cone and sweep.
+# (hp, dead, how far he was knocked), and whether the world slowed
+# (Engine.time_scale: it must not, the hit-stop was taken out 2026-12-08). OFF=deg turns you that far off him first, to test the cone and sweep.
 var _t0 := 0
 var _m: Node
 var _p: CharacterBody3D
