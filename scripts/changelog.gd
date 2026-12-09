@@ -28,7 +28,7 @@ const NOTES := [
 		"Beta builds keep their own texture cache, rebuilt once after each update.",
 		"THE HOST's scene: MISSION's lines are crimson red (were green).",
 		"C4: two new mods in the shop, offered like a gun's (C4 is always held): DEMOLITIONIST (+2 charges carried and +2 down at once: 5 and 5), then SHELLSHOCK.",
-		"C4 SHELLSHOCK: every enemy a charge leaves alive within 15 m (twice its blast) is shellshocked for 10 s: a quarter of his speed, no leaps or dashes, no lock on you, and his shots go wide (about 16 degrees off on average, against 5); lobbed shells and grenades land 5 to 11 m off. A faint grey static flickers over him while it lasts. Bosses are not affected.",
+		"C4 SHELLSHOCK: every enemy a charge leaves alive within 15 m (twice its blast) is shellshocked for 10 s: a quarter of his speed, no leaps or dashes, no lock on you, and his shots go wide (about 16 degrees off on average, against 5); lobbed shells and grenades land 5 to 11 m off. A faint grey static flickers over him while it lasts. Manglers too: a quarter of their speed (their swings and slams unaffected). Bosses are not affected.",
 	]],
 	["07 DEC 2026", "STRAYS AND THE RAISED", [
 		"Soldiers and drones that end up where you can't reach them (outside a map's walls, far off the walkable ground for 8 s, or a drone over 100 m above you) are set down again out of your sight, so a wave can't be left with one you can never kill.",

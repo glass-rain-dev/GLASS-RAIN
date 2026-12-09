@@ -28,6 +28,7 @@ var _post_t := 0.0
 var _last := {}                # man -> last position
 var _moved := {}               # man -> [actual, meant] (pre), [actual, meant] (post)
 var _lockmax := {}
+var _slams := {}
 var _C4: GDScript
 
 func _env(k: String, d: String) -> String:
@@ -54,7 +55,9 @@ func _fwd() -> Vector3:
 	return f.normalized()
 
 func _overlays(b: Node) -> int:
-	var rig: Node = b.get("_rig")
+	var rig: Node = _g(b, "_rig", null)
+	if rig == null:
+		rig = _g(b, "_root", null)
 	var n := 0
 	var todo: Array[Node] = []
 	if rig != null:
@@ -106,8 +109,11 @@ func _physics_process(delta: float) -> bool:
 				_moved[b][k * 2] += got
 				_moved[b][k * 2 + 1] += meant
 		_last[b] = pos
+		if e["name"] == "mangler" and str(b.get("_state")) == "wind_slam" and not _slams.has(b.get("_slam_at")):
+			_slams[b.get("_slam_at")] = true
+			print("SHOCK  mangler marks a slam %.1f m from you (%s)" % [(b.get("_slam_at") as Vector3).distance_to(_p.global_position), "shocked" if float(b.get("_shock_t")) > 0.0 else "not shocked"])
 		if float(b.get("_shock_t")) > 0.0:
-			_lockmax[b] = maxf(float(_lockmax.get(b, 0.0)), float(b.get("_lock")))
+			_lockmax[b] = maxf(float(_lockmax.get(b, 0.0)), float(_g(b, "_lock", 0.0)))
 	match _step:
 		0:
 			print("SHOCK  C4.cap() %d, carried %d, the HUD's bricks %d" % [_C4.cap(), int(_p.get("_c4")), int((_p.get("_c4_ui") as Object).get("most"))])
@@ -131,6 +137,14 @@ func _physics_process(delta: float) -> bool:
 					var b = all[all.size() - 1]
 					_men.append({"b": b, "name": k, "r": float(pl[1]), "spot": at})
 					_moved[b] = [0.0, 0.0, 0.0, 0.0]
+			# a Mangler, between it and you
+			var mg := CharacterBody3D.new()
+			mg.set_script(load("res://scripts/mangler.gd"))
+			var ma := deg_to_rad(150.0)
+			mg.position = _b + (_fwd() * cos(ma) + side * sin(ma)) * 9.0
+			current_scene.add_child(mg)
+			_men.append({"b": mg, "name": "mangler", "r": 9.0, "spot": mg.position})
+			_moved[mg] = [0.0, 0.0, 0.0, 0.0]
 			_step = 1
 			_ts = t
 		1:
@@ -144,7 +158,7 @@ func _physics_process(delta: float) -> bool:
 				_pre_t = t - _ts
 				# the runner back where he was set down, to be caught in it
 				for e in _men:
-					if e["name"] == "runner" and _alive(e["b"]):
+					if e["name"] in ["runner", "mangler"] and _alive(e["b"]):
 						(e["b"] as Node3D).global_position = e["spot"]
 						_last.erase(e["b"])
 				var c: Node3D = _C4.new()
@@ -177,7 +191,7 @@ func _physics_process(delta: float) -> bool:
 			if t - _ts > 3.0:
 				var calm = null
 				for e in _men:
-					if _alive(e["b"]) and float(e["b"].get("_shock_t")) <= 0.0 and e["b"].get("_muzzle") != null and not bool(e["b"].get("is_gargoyle")):
+					if _alive(e["b"]) and float(e["b"].get("_shock_t")) <= 0.0 and e["b"].get("_muzzle") != null and not bool(_g(e["b"], "is_gargoyle", false)):
 						calm = e["b"]
 				for e in _men:
 					var b = e["b"]
@@ -204,7 +218,7 @@ func _physics_process(delta: float) -> bool:
 				for e in _men:
 					var b = e["b"]
 					if _alive(b):
-						print("SHOCK  %-9s after: shock %.1f s, static on %d meshes, lock %.2f" % [e["name"], float(b.get("_shock_t")), _overlays(b), float(b.get("_lock"))])
+						print("SHOCK  %-9s after: shock %.1f s, static on %d meshes, lock %.2f" % [e["name"], float(b.get("_shock_t")), _overlays(b), float(_g(b, "_lock", 0.0))])
 				print("SHOCK  done")
 				quit()
 	return false
@@ -224,7 +238,7 @@ func _face(b: Node3D) -> void:
 func _pick(shocked: bool) -> Node3D:
 	for e in _men:
 		var b = e["b"]
-		if _alive(b) and not bool(b.get("is_gargoyle")) and (float(b.get("_shock_t")) > 0.0) == shocked:
+		if _alive(b) and not bool(_g(b, "is_gargoyle", false)) and (float(b.get("_shock_t")) > 0.0) == shocked:
 			return b
 	return null
 
@@ -246,3 +260,7 @@ func _pics(s: float) -> void:
 	elif _pic == 2 and s > 1.6:
 		get_root().get_texture().get_image().save_png("res://tools/probes/out/shock_calm.png")
 		_pic = 3
+
+func _g(b: Object, k: String, d: Variant) -> Variant:
+	var v: Variant = b.get(k)
+	return d if v == null else v

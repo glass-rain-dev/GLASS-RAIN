@@ -129,6 +129,8 @@ var _head_shape: CollisionShape3D
 var _hitbox: Hitbox               # the torso and head, to shoot at: nothing walks into them
 const HITBOX_LAYER := 1 << 9      # a layer nobody's movement looks for (every round's ray does)
 var _prog_pos := Vector3.ZERO
+var _shock_t := 0.0               # SHELLSHOCK (shellshock)
+const SHOCK_PACE := 0.25          # (a quarter: its pace is set outright, nothing jostles it on as it does the soldiers, Bot.SHOCK_SLOW)
 var _prog_t := 2.0
 
 func _ready() -> void:
@@ -421,6 +423,11 @@ func _physics_process(delta: float) -> void:
 	if _dead:
 		return
 	_hit_flash = maxf(0.0, _hit_flash - delta)
+	if _shock_t > 0.0:
+		_shock_t -= delta
+		if _shock_t <= 0.0:
+			_shock_t = 0.0
+			Bot.shock_overlay(_root, false)
 	_cd -= delta
 	_st += delta
 	_headroom(delta)
@@ -478,6 +485,8 @@ func _physics_process(delta: float) -> void:
 					_cd = ATTACK_CD
 		if _state == "wind_slam" and _st >= SLAM_WIND:
 			_go("slam")
+	if _shock_t > 0.0:
+		want *= SHOCK_PACE             # (SHELLSHOCK: and its gait with it, _spd)
 	velocity.x = want.x
 	velocity.z = want.z
 	if not _step_over(Vector3(want.x, 0.0, want.z) * delta):
@@ -605,7 +614,7 @@ func _unstick(want: Vector3, delta: float) -> void:
 	_prog_pos = global_position
 	var to := _player.global_position - global_position
 	to.y = 0.0
-	if _state != "hunt" or to.length() < SWEEP_REACH or moved > SPEED * 0.6:
+	if _state != "hunt" or to.length() < SWEEP_REACH or moved > SPEED * 0.6 or _shock_t > 0.0:   # (shellshocked, it is meant to be slow)
 		_stuck_t = maxf(0.0, _stuck_t - 2.0)
 		return
 	_stuck_t += 2.0
@@ -842,6 +851,16 @@ func is_head_point(point: Vector3) -> bool:
 func _in_core(point: Vector3) -> bool:
 	return point != Vector3.ZERO and _torso.to_local(point).distance_to(Vector3(0.0, 1.05, 0.2)) < 0.85
 
+# SHELLSHOCK (C4's second mod, 2026-12-08; bot.gd shellshock: asked for, the
+# Manglers too, then "dont have manglers accuracy in slamming affected; theyre
+# melee guys. just make em slow"): for `secs` it walks at SHOCK_PACE of its
+# pace, its blows as they were; the static over it.
+func shellshock(secs: float) -> void:
+	if _dead:
+		return
+	_shock_t = maxf(_shock_t, secs)
+	Bot.shock_overlay(_root, true)
+
 func take_damage(amount: float, point: Vector3) -> void:
 	if _dead:
 		return
@@ -882,6 +901,9 @@ func _die() -> void:
 	if _dead:
 		return
 	_dead = true
+	if _shock_t > 0.0:
+		_shock_t = 0.0
+		Bot.shock_overlay(_root, false)
 	_die_t = 0.0
 	if _slam_mark != null and is_instance_valid(_slam_mark):
 		_slam_mark.queue_free()

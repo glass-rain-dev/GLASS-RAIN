@@ -1957,7 +1957,7 @@ func flinch() -> void:
 # SHELLSHOCK (C4's second mod, wu_c4_shock, 2026-12-08, asked for: anyone a
 # charge did not kill, or within twice its reach, "is massively slowed and loses
 # all lockon for 10 seconds", and "their shots are massively wide and
-# inaccurate for that period"). For SHOCK_TIME he moves at SHOCK_SLOW of his
+# inaccurate for that period"; the Manglers too, mangler.gd). For SHOCK_TIME he moves at SHOCK_SLOW of his
 # pace (on the floor, and a drone in the air: a man in mid-leap is left to land
 # where his leap was solved to), never leaps, hops or dashes, his `_lock` on you
 # is held at nothing, and everything he looses goes wide: every round from
@@ -2009,18 +2009,22 @@ void fragment() {
 static var _shock_mat: ShaderMaterial
 
 func _shock_fx(on: bool) -> void:
-	if _rig == null:
-		return
+	if _rig != null:
+		shock_overlay(_rig, on, [_glint, _flash])
+
+# The static laid over (or taken off) every mesh under `root` but `skip`: the
+# Mangler's too (mangler.gd).
+static func shock_overlay(root: Node, on: bool, skip: Array = []) -> void:
 	if on and _shock_mat == null:
 		var sh := Shader.new()
 		sh.code = SHOCK_SHADER
 		_shock_mat = ShaderMaterial.new()
 		_shock_mat.shader = sh
-	var todo: Array[Node] = [_rig]
+	var todo: Array[Node] = [root]
 	while not todo.is_empty():
 		var n: Node = todo.pop_back()
 		todo.append_array(n.get_children())
-		if n is MeshInstance3D and n != _glint and n != _flash:
+		if n is MeshInstance3D and not n in skip:
 			(n as MeshInstance3D).material_overlay = _shock_mat if on else null
 
 # What his slide is scaled by: SHOCK_SLOW while shellshocked, but not in a leap
