@@ -11,3 +11,6 @@ Thumbs.db
 desktop.ini
 # builds (the beta build's, .github/workflows/beta.yml)
 build/
+# shortcuts carry the PC's name; the taskbar shot showed the desktop
+*.lnk
+extras/taskbar_check.png
