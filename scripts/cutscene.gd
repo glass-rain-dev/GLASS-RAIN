@@ -39,7 +39,7 @@ const SPEAKERS := {
 	"behemoth": {"name": "THE BEHEMOTH", "col": Color(1.0, 0.38, 0.3), "side": 1, "portrait": "res://portraits/behemoth.res"},
 	"egret": {"name": "EGRET", "col": Color(1.0, 0.38, 0.3), "side": 1, "portrait": "res://portraits/behemoth.res"},   # (the Behemoth: Egret is its name)
 	"rain": {"name": "RAIN", "col": Color(0.52, 0.82, 1.0), "side": 1, "portrait": "res://portraits/rain.res"},
-	"magdelaine": {"name": "MAGDELAINE", "col": Color(0.8, 0.66, 1.0), "side": 1, "portrait": null},
+	"magdelaine": {"name": "MAGDELAINE", "col": Color(0.8, 0.66, 1.0), "side": 1, "portrait": "res://portraits/magdelaine.res"},   # (magdelaine.gd, rendered by tools/make_portrait.gd)
 	"racquel": {"name": "DR. RACQUEL", "col": Color(0.86, 0.92, 0.74), "side": 1, "portrait": null},
 	"mission": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": null},   # (crimson, 2026-12-08, asked for; her words too, not whitened)
 	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},

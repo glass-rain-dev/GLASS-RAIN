@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["10 DEC 2026", "MAGDELAINE", [
+		"Magdelaine has a portrait in her scenes (was a placeholder).",
+	]],
 	["09 DEC 2026", "QUEEN OF CORPSES", [
 		"THE HOST now has two stages. The first has 9750 HP (was 15000); bringing it to 0 starts the second.",
 		"THE HOST: soldiers near it, or inside its ring, turn and fight it. Their rounds do half damage to it, and it still raises them.",

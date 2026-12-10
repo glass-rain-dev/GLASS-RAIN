@@ -10,7 +10,10 @@ extends SceneTree
 # guard his shield fills the picture);
 # re-rendered 2026-11-21), or BOSS=daybreak (you: scripts/daybreak.gd, stood alone,
 # no map, turned TURN (radians, default 0.35) toward the right of the picture,
-# where whoever he talks to stands in a scene). Env PREVIEW=1 writes out/portrait_<name>.png and
+# where whoever he talks to stands in a scene), or BOSS=magdelaine (scripts/magdelaine.gd,
+# sat at her desk, no map, turned TURN (default -0.2) toward the left of the picture:
+# she speaks from the right; lit only by her own lamp, her shadow her own
+# shader's; TOP default 1.7, LOW 0.36: the desk under the scene's box, her hands over it). Env PREVIEW=1 writes out/portrait_<name>.png and
 # leaves the .res alone. He is put on his own render layer and shot by a camera
 # in a SubViewport that sees only that layer, under its own clear environment. Its lights
 # must be on that layer too: a camera's cull mask hides lights as well (RAIN's,
@@ -29,12 +32,12 @@ func _env(k: String, d: String) -> String:
 	return OS.get_environment(k) if OS.get_environment(k) != "" else d
 
 func _init() -> void:
-	if _env("BOSS", "rain") == "daybreak":
+	if _env("BOSS", "rain") in ["daybreak", "magdelaine"]:
 		_m = Node3D.new()
 		get_root().add_child(_m); current_scene = _m
-		_b = load("res://scripts/daybreak.gd").new()
+		_b = load("res://scripts/%s.gd" % _env("BOSS", "rain")).new()
 		_m.add_child(_b)
-		_b.rotation.y = float(_env("TURN", "0.35"))
+		_b.rotation.y = float(_env("TURN", "0.35" if _env("BOSS", "rain") == "daybreak" else "-0.2"))
 		return
 	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", 5 if _env("BOSS", "rain") == "wynard" else 8)
@@ -68,6 +71,11 @@ func _process(_d: float) -> bool:
 			head = Vector3(0.0, 1.69, 0.0)
 			top = float(_env("TOP", "1.9"))
 			low = float(_env("LOW", "0.72"))      # (LOW=0 TOP=1.9: head to toe, to look him over)
+			fwd = Vector3(0.0, 0.0, -1.0)
+		elif _env("BOSS", "rain") == "magdelaine":
+			head = Vector3(0.0, 1.5, 0.0)
+			top = float(_env("TOP", "1.7"))
+			low = float(_env("LOW", "0.36"))
 			fwd = Vector3(0.0, 0.0, -1.0)
 		else:
 			if Time.get_ticks_msec() - _t0 < 7000:
@@ -126,9 +134,9 @@ func _process(_d: float) -> bool:
 		var env := Environment.new()
 		Build_props(env, {
 			background_mode = Environment.BG_CLEAR_COLOR, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
-			ambient_light_color = Color(0.55, 0.6, 0.72), ambient_light_energy = float(_env("AMB", "0.35" if _env("BOSS", "rain") == "daybreak" else "0.7")),
+			ambient_light_color = Color(0.55, 0.6, 0.72), ambient_light_energy = float(_env("AMB", {"daybreak": "0.35", "magdelaine": "0.2"}.get(_env("BOSS", "rain"), "0.7"))),
 			tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = float(_env("EXPO", "1.1")),
-			glow_enabled = _env("BOSS", "rain") == "daybreak", glow_intensity = 0.35, glow_hdr_threshold = 1.0,
+			glow_enabled = _env("BOSS", "rain") in ["daybreak", "magdelaine"], glow_intensity = 0.35, glow_hdr_threshold = 1.0,
 			glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE,
 		})
 		var cam := Camera3D.new()
@@ -142,7 +150,7 @@ func _process(_d: float) -> bool:
 		cam.current = true
 		# a key light from before him, high and to his right (KEY: on for Wynard,
 		# whose black plate is nothing under the room's light alone)
-		var key_e := float(_env("KEY", {"wynard": "1.6", "daybreak": "0.9"}.get(_env("BOSS", "rain"), "0.0")))
+		var key_e := float(_env("KEY", {"wynard": "1.6", "daybreak": "0.9", "magdelaine": "0.0"}.get(_env("BOSS", "rain"), "0.0")))
 		if key_e > 0.0:
 			var key := DirectionalLight3D.new()
 			Build_props(key, {light_color = Color(1.0, 0.9, 0.78), light_energy = key_e, light_cull_mask = LAYER, layers = LAYER})
@@ -151,7 +159,7 @@ func _process(_d: float) -> bool:
 			key.look_at_from_position(Vector3.ZERO, -fwd * 2.0 + side * 1.2 + Vector3(0.0, -1.4, 0.0), Vector3.UP)
 		# a cold rim from behind him, so the char reads against nothing
 		var rim := DirectionalLight3D.new()
-		Build_props(rim, {light_color = Color(0.55, 0.75, 1.0), light_energy = float(_env("RIM", {"wynard": "1.4", "daybreak": "1.8"}.get(_env("BOSS", "rain"), "0.0"))), light_cull_mask = LAYER, layers = LAYER})
+		Build_props(rim, {light_color = Color(0.55, 0.75, 1.0), light_energy = float(_env("RIM", {"wynard": "1.4", "daybreak": "1.8", "magdelaine": "0.0"}.get(_env("BOSS", "rain"), "0.0"))), light_cull_mask = LAYER, layers = LAYER})
 		_m.add_child(rim)
 		rim.look_at_from_position(Vector3.ZERO, fwd * 2.0 + Vector3(0.0, -0.6, 0.0), Vector3.UP)
 		return false
@@ -161,6 +169,16 @@ func _process(_d: float) -> bool:
 	var img := _vp.get_texture().get_image()
 	img.convert(Image.FORMAT_RGBA8)
 	var name := _env("BOSS", "rain")
+	if name == "magdelaine":
+		# her desk runs out beside the scene's box: its foot faded out, not cut off
+		var h := img.get_height()
+		for y in range(int(h * 0.7), h):
+			var k := clampf(1.0 - (float(y) - h * 0.7) / (h * 0.22), 0.0, 1.0)
+			k = k * k * (3.0 - 2.0 * k)
+			for x in img.get_width():
+				var c := img.get_pixel(x, y)
+				c.a *= k
+				img.set_pixel(x, y, c)
 	img.save_png("res://tools/probes/out/portrait_%s.png" % name)
 	if _env("PREVIEW", "") == "":
 		ResourceSaver.save(ImageTexture.create_from_image(img), "res://portraits/%s.res" % name)
