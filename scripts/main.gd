@@ -1427,7 +1427,7 @@ func _setup_input() -> void:
 		"move_right": [KEY_D],
 		"jump": [KEY_SPACE],
 		"sprint": [KEY_SHIFT],
-		"crouch": [KEY_C],
+		"crouch": [KEY_CTRL],
 		"melee": [KEY_V],
 		"weapon_pistol": [KEY_1],
 		"weapon_smg": [KEY_2],
@@ -25771,7 +25771,7 @@ func _build_hud() -> void:
 				out.append("[b][color=#ffa947]%s[/color][/b] %s" % [p[0], p[1]])
 			return "    ".join(out)
 		# three short lines: in two, the second ran under the count's hairline at 16:10 (2026-12-09)
-		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["C", "crouch"], ["SHIFT+C", "slide"]]) \
+		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["CTRL", "crouch"], ["SHIFT+CTRL", "slide"]]) \
 			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["V", "melee"]]) \
 			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"]])
 		layer.add_child(hint)

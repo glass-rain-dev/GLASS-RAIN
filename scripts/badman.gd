@@ -848,6 +848,7 @@ func _gauntlet_rush(first := false) -> void:
 		velocity = Vector3.ZERO
 	_state = "hiding"                  # (_begin_charge will not start one from a charge or a flurry)
 	_begin_charge()
+	_charge_mult = PROVOKED            # (the pace and blows of the charge he usually makes, 2026-12-10, asked for: these were the full charge)
 	_charge_t = 999.0
 	_rage_t = 0.0
 

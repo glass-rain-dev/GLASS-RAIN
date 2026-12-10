@@ -301,6 +301,7 @@ const NECK := 1.55                 # rig units above the feet (times the bot's s
 # head of the nearest other man within SKULL_CHAIN, a headshot too (_skull_chain).
 const SKULL_STUN := 1.5
 const SKULL_CHAIN := 10.0
+const SKULL_HALF := 0.5           # III's chained blow is this much of the first (2026-12-10, asked for: it was too strong)
 const SKULL_STUN_SLOW := 0.05      # how much of his slide he keeps, stunned (_shock_k)
 # --- Signaller: the support officer, who never fires. He hangs back with the
 #     handset at his ear and a radio set on his back, its whip antenna over his
@@ -3772,7 +3773,7 @@ func _skull_chain(amount: float, src: String) -> void:
 	var to: Vector3 = best.head_point()
 	Main._chaining = true
 	Main._src = src
-	best.take_damage(amount, to)
+	best.take_damage(amount * SKULL_HALF, to)
 	Main._src = ""
 	Main._chaining = false
 	var scene := get_tree().current_scene

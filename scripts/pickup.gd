@@ -69,7 +69,8 @@ func _on_body_entered(body: Node) -> void:
 			# and paid on a later pickup, so four shells average 15% more rather
 			# than rounding up to a whole extra shell every time
 			var slung := IN_HAND if bool(w.get("active")) and not pistol_out else 1.0   # (the gun in your hands gets half)
-			var due := float(w.get("PICKUP_AMMO")) * AMMO_MULT * slung + float(w.get_meta("ammo_carry", 0.0))
+			var flat = w.get("PICKUP_FLAT")   # (a gun that names its own whole count: the launcher's two)
+			var due := (float(flat) if flat != null else float(w.get("PICKUP_AMMO")) * AMMO_MULT * slung) + float(w.get_meta("ammo_carry", 0.0))
 			var give := int(due)
 			w.set_meta("ammo_carry", due - float(give))
 			w.add_reserve(give)

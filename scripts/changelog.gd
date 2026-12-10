@@ -14,6 +14,10 @@ const NOTES := [
 		"Magdelaine has a portrait in her scenes (was a placeholder).",
 		"Title screen: a fourth backdrop, Magdelaine at her desk in her office waiting for Daybreak's report.",
 		"THE HOST: the soldiers' rounds now hurt it in both stages (most were hitting a part of its body that didn't count).",
+		"Grenade launcher: an ammo pack gives 2 grenades, held or not (was under 1 while held).",
+		"SKULLCRACKER III: the chained headshot does half damage.",
+		"The Bad Man: his three rushes at half health come at the speed and damage of his usual charge (they were his full-strength charge).",
+		"Crouch is now CTRL by default (was C).",
 		"Code cleanup: duplicated enemy, gun and map code merged and unused code removed. Nothing plays differently.",
 	]],
 	["09 DEC 2026", "QUEEN OF CORPSES", [
