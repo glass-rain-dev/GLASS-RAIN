@@ -40,15 +40,19 @@ func _inf() -> String:
 	var n := 0
 	var a := 0
 	var f := 0
+	var fi := 0
 	for b in get_nodes_in_group("bots"):
 		if not bool(b.get("_dead")) and b != _w:
 			a += 1
 			if b.is_in_group("infested"):
 				n += 1
 			elif b.get("_foe") != null and is_instance_valid(b.get("_foe")):
-				f += 1
+				if b.get("_foe") == _w:
+					f += 1
+				else:
+					fi += 1
 	var g := float(_w.get("garrison_taken")) if _w != null and is_instance_valid(_w) else 0.0
-	return "infested %d alive %d, %d at it, the garrison's rounds %.0f" % [n, a, f, g]
+	return "infested %d alive %d, %d at it, %d at its risen, the garrison's rounds %.0f" % [n, a, f, fi, g]
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 15)

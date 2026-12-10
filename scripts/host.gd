@@ -196,6 +196,7 @@ func _ready() -> void:
 	_hitbox.add_to_group("host_foe")     # (what the garrison's rounds at it are aimed to hit: projectile.gd)
 	add_child(_hitbox)
 	add_to_group("host_boss")             # (what the garrison turns on: bot.gd _fight_host)
+	add_to_group("host_foe")              # (its own capsule too: a round at its chest meets that between the hitbox's bones, and counted for nothing)
 	# what a round can hit: the head, the chest and waist, the limbs, the tail
 	var T := HostBody.TAIL
 	_part(HostBody.SKULL, Vector3(0.0, 0.02, -0.03), Vector3(0.0, 0.28, 0.0), 0.185)

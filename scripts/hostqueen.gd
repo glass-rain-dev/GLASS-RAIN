@@ -196,6 +196,7 @@ func _shape(s: Shape3D, r: float, h: float, at: Vector3) -> CollisionShape3D:
 # Its fight starts: its bar, its music, and its scream.
 func _begin() -> void:
 	add_to_group("host_boss")        # (the garrison turns on it: bot.gd _fight_host)
+	add_to_group("host_foe")         # (its body as well as its hitbox: host.gd)
 	get_tree().call_group("game", "boss_bar_init", BAR_NAME, 2)
 	get_tree().call_group("game", "boss_hp", 1.0)
 	get_tree().call_group("game", "resume_music", THEME)
