@@ -40,7 +40,7 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
 
 # Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
 # asked for: what would be warmed in play warmed there instead). One at a time
@@ -256,6 +256,7 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		21: return _compose_breach()
 		22: return _compose_city()
 		24: return _compose_fallback()
+		25: return _compose_host_frantic()
 		_: return _compose_fort()
 
 func _vol_for(id: int) -> float:
@@ -268,6 +269,7 @@ func _vol_for(id: int) -> float:
 		4: return -11.5      # (the remix of 2026-11-29 runs 2 dB hotter than the other maps' themes)
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)
+		25: return -12.0     # (its frantic remix, hotter still)
 		_: return -9.5
 
 func _saw(ph: float) -> float:
@@ -3979,6 +3981,125 @@ func _compose_host(hot: bool) -> AudioStreamWAV:
 		var wr := wet[i - hw] if i >= hw else wet[n - hw + i]
 		L[i] = tanh((L[i] + wl * 0.6) * 1.15)
 		R[i] = tanh((R[i] + wr * 0.6) * 1.15)
+	var peak := 0.0
+	for i in n:
+		peak = maxf(peak, maxf(absf(L[i]), absf(R[i])))
+	var gn := 0.9 / maxf(peak, 0.05)
+	for i in n:
+		L[i] *= gn
+		R[i] *= gn
+	return _wav_loop_stereo(L, R)
+
+# ---------------------------------------------------- 25 · LULLABY, FRANTIC
+# THE HOST's second form (hostqueen.gd, 2026-12-09, QUEEN OF CORPSES, asked
+# for: "frantic remix of music plays, of course"). The cradle song at 140, in
+# C-sharp minor still, and his voice gone out of it: hers alone on the tune,
+# an octave up and further off true; under her a kick on every beat pumping a
+# distorted bass in eighths, the war drums with a roll into every fourth bar, a
+# snare on two and four, hats in sixteenths, the choir, a braam every second
+# bar, the bell every fourth, and the music box shattered: its tines in
+# sixteenths, octaves thrown about, some of them gone.
+func _compose_host_frantic() -> AudioStreamWAV:
+	var bpm := 140.0
+	var beat := 60.0 / bpm
+	var bar := beat * 4.0
+	var bars := 16
+	var n := int(RATE * bar * float(bars))
+	var L := PackedFloat32Array()
+	L.resize(n)
+	var R := PackedFloat32Array()
+	R.resize(n)
+	var W := PackedFloat32Array()
+	W.resize(n)
+	var kick := _kick_cata()
+	var snare := _snare_cata()
+	var hat := _hat_cata(0.05)
+	var drum := _drum(1.0)
+	for b in bars:
+		for q in 4:
+			var at := float(b) * bar + float(q) * beat
+			_lay(L, R, W, kick, int(RATE * at), 0.52, 0.0, 0.05)
+			if q == 1 or q == 3:
+				_lay(L, R, W, snare, int(RATE * at), 0.28, 0.05, 0.3)
+			if q == 0 or q == 2:
+				_lay(L, R, W, drum, int(RATE * at), 0.42, -0.1, 0.35)
+		if b % 2 == 1:
+			_lay(L, R, W, kick, int(RATE * (float(b) * bar + 3.5 * beat)), 0.36, 0.0, 0.05)
+		for e in 16:
+			_lay(L, R, W, hat, int(RATE * (float(b) * bar + float(e) * beat * 0.25)), 0.05 + (0.03 if e % 4 == 2 else 0.0), 0.5 if e % 2 == 0 else -0.5, 0.2)
+		if b % 4 == 3:
+			for r in 8:
+				_lay(L, R, W, drum, int(RATE * (float(b) * bar + 2.0 * beat + float(r) * beat * 0.25)), 0.18 + 0.04 * float(r), _rng.randf_range(-0.4, 0.4), 0.35)
+	# the bass, distorted, pumped by the kick
+	var basses := {}
+	for b in bars:
+		var root: float = float(HOST_ROOTS[b % 8]) * 2.0
+		var key := int(root * 10.0)
+		if not basses.has(key):
+			var note := PackedFloat32Array()
+			note.resize(int(RATE * beat * 0.5))
+			for i in note.size():
+				var t := float(i) / RATE
+				var x := _saw(root * t) + _saw(root * 1.006 * t) * 0.8 + sin(TAU * root * 0.5 * t) * 1.2
+				var env := minf(t * 400.0, 1.0) * (1.0 - 0.75 * smoothstep(0.0, beat * 0.5, t))
+				note[i] = tanh(x * 2.2) * env * (1.0 - exp(-t * 14.0) * 0.85)
+			basses[key] = note
+		for e in 8:
+			_lay(L, R, W, basses[key], int(RATE * (float(b) * bar + float(e) * beat * 0.5)), 0.16 if e % 2 == 0 else 0.12, 0.0, 0.05)
+	# her, alone on the tune
+	var mel: Array = HOST_MEL_A + HOST_MEL_B + HOST_MEL_A + HOST_MEL_B.slice(0, HOST_MEL_B.size() - 1) + [[0, 4.0]]
+	var bt := 0.0
+	for nt in mel:
+		var semi: int = int(nt[0])
+		var secs: float = float(nt[1]) * beat
+		var f := 138.59 * pow(2.0, float(semi) / 12.0)
+		_lay(L, R, W, _host_note(f * 4.0, secs * 0.92, HOST_EE, 0.03, 1.012), int(RATE * bt * beat), 0.26, 0.15, 0.8)
+		if bt >= 32.0:
+			_lay(L, R, W, _glass(f * 2.0, minf(secs + 0.6, 1.8)), int(RATE * (bt + 1.0) * beat), 0.1, -0.45, 0.8)
+		bt += float(nt[1])
+	# the choir, the bell, the braam
+	for b in bars:
+		_lay(L, R, W, _wyn_pad(HOST_PADS[b % 8], bar), int(RATE * float(b) * bar), 0.12, 0.15 * sin(float(b)), 0.85)
+	var toll := _bell(138.59, minf(bar * 2.0, 4.0), 0.8, 0.4)
+	for b in range(0, bars, 4):
+		_lay(L, R, W, toll, int(RATE * float(b) * bar), 0.26, 0.0, 0.7)
+	var braam := _wyn_braam_hit()
+	for b in range(0, bars, 2):
+		_lay(L, R, W, braam, int(RATE * float(b) * bar), 0.26, 0.0, 0.6)
+	# the music box, shattered
+	var tines := {}
+	for b in bars:
+		var ch: Array = HOST_PADS[b % 8]
+		for e in 16:
+			if _rng.randf() < 0.3:
+				continue
+			var f: float = float(ch[_rng.randi() % 3]) * (8.0 if _rng.randf() < 0.45 else 4.0)
+			var key := int(f * 10.0)
+			if not tines.has(key):
+				tines[key] = _tine(f, 0.5)
+			_lay(L, R, W, tines[key], int(RATE * (float(b) * bar + float(e) * beat * 0.25)), _rng.randf_range(0.04, 0.08), _rng.randf_range(-0.7, 0.7), 0.6)
+	# the last bar rises back into the first
+	for i in int(RATE * bar):
+		var k := n - int(RATE * bar) + i
+		var u := float(i) / (RATE * bar)
+		var x := _rng.randf_range(-1.0, 1.0) * u * u * 0.06
+		L[k] += x
+		R[k] += x
+		W[k] += x
+	var pre := int(RATE * 2.0)
+	var src := PackedFloat32Array()
+	src.resize(pre + n)
+	for i in pre:
+		src[i] = W[n - pre + i]
+	for i in n:
+		src[pre + i] = W[i]
+	var wet := _reverb(src, 2.6, 0.3).slice(pre)
+	var hw := int(RATE * 0.011)
+	for i in n:
+		var wl := wet[i]
+		var wr := wet[i - hw] if i >= hw else wet[n - hw + i]
+		L[i] = tanh((L[i] + wl * 0.45) * 1.3)
+		R[i] = tanh((R[i] + wr * 0.45) * 1.3)
 	var peak := 0.0
 	for i in n:
 		peak = maxf(peak, maxf(absf(L[i]), absf(R[i])))

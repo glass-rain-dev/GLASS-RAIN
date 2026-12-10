@@ -59,11 +59,16 @@ func _pose(name: String) -> void:
 	var fwd := -_h.global_transform.basis.z
 	var fd := float(OS.get_environment("FEEDAT")) if OS.get_environment("FEEDAT") != "" else 9.0
 	_feed_to = _h.global_position + (fwd * 0.8 + _h.global_transform.basis.x * 0.6).normalized() * fd + Vector3(0, 0.5, 0)
-	_h.set("_feed_phase", 2 if name == "feed" else 0)
-	_h.set("_spine_len", (float(OS.get_environment("FEEDLEN")) if OS.get_environment("FEEDLEN") != "" else 1.0) if name == "feed" else 0.0)
-	_h.set("_spine_to", _feed_to)
+	# (its first spine of FEEDS, hostspine.gd, since QUEEN OF CORPSES)
+	if (_h.get("_feeds") as Array).is_empty():
+		_h.call("_make_feeds")
+	var sp: Node = (_h.get("_feeds") as Array)[0]
+	sp.set("phase", 2 if name == "feed" else 0)
+	sp.set("length", (float(OS.get_environment("FEEDLEN")) if OS.get_environment("FEEDLEN") != "" else 1.0) if name == "feed" else 0.0)
+	sp.set("to", _feed_to)
 	_h.set("_t", 3.7)
-	_h.call("_draw_spine")
+	var root: Array = _h.call("_spine_root", 0)
+	sp.call("draw", root[0], root[1])
 	if spd > 0.0:
 		_h.set("_gait", float(OS.get_environment("GAIT")) if OS.get_environment("GAIT") != "" else 0.1)
 		_h.call("_pose", 0.0)

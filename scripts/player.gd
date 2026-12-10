@@ -150,7 +150,8 @@ const LAST_RESORT_CAP := [0.0, 50.0, 80.0, 100.0]   # (30, 45, 50 until 2026-12-
 # melee_reach); II twice the melee damage (gun.gd melee_strike); III a melee
 # kill takes RAV_GUARD off every blow for RAV_TIME, started over by the next.
 const RAV_REACH := 8.5        # the charge's reach (MELEE_REACH 6)
-const RAV_LUNGE := 4.8        # ...and how far it carries you at most (MELEE_LUNGE 3.2)
+const RAV_LUNGE := 5.0        # ...and how far it carries you at most (MELEE_LUNGE 3.2; 4.8 until 2026-12-09)
+const RAV_DASH := 5.0         # with no one to charge, every swing drives you on this far (2026-12-09, asked for: "propel forward, say, 5m as you strike"; it was MELEE_STEP's 0.9)
 const RAV_SPEED := 1.4
 const RAV_CD := 0.32          # (MELEE_CD 0.45)
 const RAV_GUARD := 0.4
@@ -170,7 +171,7 @@ var _oda_last := ""           # what made your last kill (on_kill's src)
 # again on every map. II: once a map, a blow that would kill you leaves you at
 # 1 HP and raises the shield, recharging or not. III: a longer shield, a
 # shorter recharge.
-const PANIC_DMG := 60.0
+const PANIC_DMG := 45.0            # (60 until 2026-12-09, asked for: "make PR 45")
 const PANIC_WINDOW := 2.0
 const PANIC_SHIELD := [0.0, 3.0, 3.0, 4.5]
 const PANIC_CD := [0.0, 45.0, 45.0, 35.0]
@@ -891,6 +892,19 @@ func _melee_begin() -> void:
 		var tv = _lunge_to.get("velocity")
 		if tv is Vector3 and (tv as Vector3).dot(-go) > MELEE_COMING:
 			dist = 0.0
+	elif Main.tier("ravaging") >= 1:
+		# RAVAGING STRIKES: on RAV_DASH with the swing, in the air too; on the
+		# ground only as far as there is floor (half way and at the end)
+		go = -_cam.global_basis.z
+		go.y = 0.0
+		go = go.normalized()
+		if go.length() > 0.5:
+			dist = RAV_DASH
+			if is_on_floor():
+				while dist > 1.5 and not (_melee_floor(go * dist) and _melee_floor(go * dist * 0.5)):
+					dist -= 1.0
+				if dist <= 1.5:
+					dist = MELEE_STEP if _melee_floor(go * 1.3) else 0.0
 	elif is_on_floor():
 		go = -_cam.global_basis.z
 		go.y = 0.0
@@ -1848,11 +1862,13 @@ func rearm() -> void:
 # room; what you hold (everything under the camera, on VIEW_LAYER) is neither
 # lit by it (beside it, it washed out) nor throws a shadow from it (your gun.s
 # shadow would lie across all you look at).
-const TORCH_RANGE := 34.0
-const TORCH_ANGLE := 25.0                    # (half the cone, degrees)
-const TORCH_ENERGY := 2.2
+# (2026-12-09, asked for: "MUCH more powerful and go MUCH farther"; it was 34 m,
+# 25 degrees, 2.2 and a falloff of 0.4: 0.9 at 9 m, 0.6 at 25)
+const TORCH_RANGE := 90.0
+const TORCH_ANGLE := 28.0                    # (half the cone, degrees)
+const TORCH_ENERGY := 4.5
 const TORCH_COL := Color(0.93, 0.96, 1.0)
-const TORCH_FALL := 0.4                     # its falloff with distance, 1/d^0.4: 2.2 a metre off, 0.9 at 9 m, 0.6 at 25 (inverse square, 2.0, lit a wall a metre off white and nothing at 15 m)
+const TORCH_FALL := 0.2                     # its falloff with distance, 1/d^0.2: 4.5 a metre off, 2.9 at 9 m, 2.4 at 25, 2.0 at 60 (inverse square, 2.0, lit a wall a metre off white and nothing at 15 m)
 const TORCH_AT := Vector3(0.2, -0.16, 0.0)   # from the eye
 const VIEW_LAYER := 1 << 17                  # render layer 18: what you hold
 var _torch: SpotLight3D = null

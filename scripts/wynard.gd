@@ -707,6 +707,11 @@ func _physics_process(delta: float) -> void:
 	_sky_cd -= delta
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player")
+		if still:
+			# the title's: no player ever comes, so this was all he ran, and he hung
+			# where he was set down, over the stage (2026-12-09): he settles onto it
+			velocity = Vector3(0.0, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, 0.0)
+			move_and_slide()
 		return
 	var ppos: Vector3 = _player.global_position
 	if _pprev == Vector3.ZERO:

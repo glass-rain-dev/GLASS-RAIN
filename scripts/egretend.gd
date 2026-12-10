@@ -22,6 +22,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
 const Rain = preload("res://scripts/rain.gd")
+const Main = preload("res://scripts/main.gd")
 
 const TAKE := 2.0             # the gun lowered, your head brought round onto it, before it speaks
 const TAKE_MAX := 7.0         # ...or longer, while it comes round to where you can see it (never more than this)
@@ -499,12 +500,24 @@ func _raise_tick(delta: float) -> void:
 		_flash(0.85, 1.0)
 		_light(_rain.call("_chest_c") + Vector3.UP * 6.0, 14.0, 1.2)
 		get_tree().call_group("game", "storm_up_live")
+		_ground_drones()
 		Sfx.play_2d(self, "thunder", 8.0, 0.8)
 		_shake(0.55)
 		_rain.set("_ph", 1)             # (his rain goes up, with the rest)
 		_rain.call("_set_pose", "scream")
 		Sfx.play_2d(self, "rain_scream", 6.0, 1.0)
 		_go("scream")
+
+# The storm takes everything still flying (2026-12-09, asked for: "kill all
+# remaining drones on the egret fight when rain does his storm"): the Behemoth's
+# hunters and minelayers go down sparking where they are (Main._src "storm": no
+# kill of yours, bot.gd _die).
+func _ground_drones() -> void:
+	Main._src = "storm"
+	for b in get_tree().get_nodes_in_group("bots"):
+		if bool(b.get("is_gargoyle")) and not bool(b.get("_dead")) and b.has_method("take_damage"):
+			b.call("take_damage", 1.0e6, (b as Node3D).global_position)
+	Main._src = ""
 
 func _scream_tick(delta: float) -> void:
 	_look(_rain.call("_head_c"), 3.0, delta)

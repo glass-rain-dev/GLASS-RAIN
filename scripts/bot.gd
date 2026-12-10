@@ -457,7 +457,7 @@ var _so_plant_t := 0.0             # ...or how long more he stays planted
 var ambient := false              # set before add_child: the title screen's garrison, at ease (no player; never fights)
 var amb_watch := Vector3.INF      # set before add_child, with ambient: a point he stands looking at (the title's Wynard), never walking off
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
-var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch, it melts when it dies)
+var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch; its corpse its second form can raise again)
 const INFESTED_HP := 12.25         # (7 times the 1.75 it was until 2026-11-29, asked for: "so they are HARD to kill")
 const INFESTED_SPEED := 1.35        # (a brute half that much more)
 const INFESTED_EYE := Color(0.0, 1.0, 0.06)    # the raised dead's eyes: THE HOST's green (a hard yellow until 2026-11-29: they could not be told from the garrison)
@@ -2196,6 +2196,8 @@ func take_damage(amount: float, point: Vector3) -> void:
 			Fx.impact(get_tree().current_scene, point, -off, Color(1.0, 0.82, 0.55), 0.75, false, false)
 			Sfx.play_3d(self, point, "shield_ping", -5.0, randf_range(1.15, 1.35))
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
+	if infested and Main._src == "garrison":
+		amount *= INF_TAKEN              # (THE INFECTED: the garrison's blows tell on them)
 	# EXECUTIONER: the wounded die faster (Main.execute has the tiers)
 	amount = Main.execute(amount, _hp, _hp_max, is_subop, head)   # (a SubOperative is a miniboss: a boss's lines)
 	_hp -= amount
@@ -2237,26 +2239,28 @@ func _die() -> void:
 		_shock_t = 0.0
 		_shock_fx(false)
 	if infested:
-		# THE HOST's: it does not lie there, it melts into its creep
+		# THE HOST's: its creep spreads from under it. It lies where it fell (it
+		# melted away until 2026-12-09, QUEEN OF CORPSES: the second form raises
+		# the Host's own dead again, hostqueen.gd)
 		var at := global_position
 		get_tree().create_timer(1.4, false).timeout.connect(func() -> void:
-			if is_instance_valid(self):
-				visible = false
-				if Creep.live != null and is_instance_valid(Creep.live):
-					Creep.live.add_patch(at, 2.6, 30.0, 0.05))
+			if Creep.live != null and is_instance_valid(Creep.live):
+				Creep.live.add_patch(at, 2.6, 30.0, 0.05))
 	# the death: blood and pieces thrown, a pool spreading under the body; a big
 	# enough blow (a blast, a brute's worth of lead) tears him apart. A drone is
 	# armour plate: it goes down sparking and smoking, and goes up where it lands.
 	var gpos := global_position + Vector3(0.0, 1.0 * _scale, 0.0)
 	# the anti-tank rifle's round (atrifle.gd, Main._at_round while it strikes)
-	# leaves nothing of a man smaller than a brute: no body falls (Fx.pulverize)
-	var pulped := Main._at_round == self and not (is_brute or is_subop or is_gargoyle)
+	# leaves nothing of a man smaller than a brute: no body falls (Fx.pulverize);
+	# nor does your C4 (2026-12-09, asked for: "C4 should gore bodies like the
+	# anti tank gun: the grenade launcher should not")
+	var pulped := (Main._at_round == self or _last_src == "c4") and not (is_brute or is_subop or is_gargoyle)
 	if is_gargoyle:
 		_g_floor = _floor_below()
 	elif pulped:
 		Fx.pulverize(get_tree().current_scene, gpos, global_transform.basis * _hit_dir, _scale, _base_col.lightened(0.04), [get_rid()])
 	else:
-		Fx.gibs(get_tree().current_scene, gpos, _scale, _base_col.lightened(0.04), _last_hit >= 90.0, [get_rid()])
+		Fx.gibs(get_tree().current_scene, gpos, _scale, _base_col.lightened(0.04), _last_hit >= 90.0 and _last_src != "launcher", [get_rid()])   # (your launcher's kills fall whole)
 	if _aim_line != null and is_instance_valid(_aim_line):
 		_aim_line.queue_free()   # the red line dies with the marksman
 		_aim_line = null
@@ -2271,15 +2275,20 @@ func _die() -> void:
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b != self and b is Node3D and b.has_method("ally_down") and global_position.distance_squared_to((b as Node3D).global_position) < 36.0:
 			b.ally_down(global_position)
-	get_tree().call_group("game", "flash_hitmarker", true)
+	var yours := not (_last_src in ["host", "garrison", "storm", "infected"])   # (another's kill is none of your markers or perks)
+	if yours:
+		get_tree().call_group("game", "flash_hitmarker", true)
 	if is_instance_valid(_shield):
 		_shield.break_shield()   # drop the shield so the corpse stops blocking fire
 	if is_warden and _throw_t >= 0.0 and _throw_stage == 1:
 		_fumble()                # killed with the pin out: it drops, live
-	get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY
+	if yours:   # (nor one the storm downed: egretend.gd, nor one the infected had)
+		get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY (not a man THE HOST killed, or one of his own: host.gd _hit_men)
 	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signaller, at II: his radio's batteries). (III
 	# used to set off whatever a blast killed, in chains: far too strong. It is
 	# the Mangler's now: mangler.gd _nuke.)
+	if _last_src == "infected" and not infested and not is_gargoyle and not is_subop:
+		_rise_infected()             # (THE INFECTED: up again as one of them)
 	var fuse := Main.tier("fuse")
 	var chain := Main._blast_depth
 	if fuse >= 1 and (is_brute or (is_signaller and fuse >= 2)):
@@ -2444,7 +2453,8 @@ func _physics_process(delta: float) -> void:
 	_think_acc += delta
 	if _think_now():
 		_v0 = velocity
-		_engage(_think_acc)
+		if not _fight_host(_think_acc):
+			_engage(_think_acc)
 		_think_acc = 0.0
 		_want_v = _road_v if _road_f == Engine.get_physics_frames() else Vector3(velocity.x, 0.0, velocity.z)
 	_crowd_step()
@@ -5090,6 +5100,264 @@ func _fuse_blast(depth := 0, k := 1.0) -> void:
 	# the blast itself (spawned on the scene so it outlives this corpse)
 	Fx.explosion(get_tree().current_scene, pos, 1.6 * reach / 9.0, Color(1.0, 0.45, 0.12), Vector3.ZERO, reach, 40.0 / 170.0)
 
+# ---- THE HOST, turned on (2026-12-09, QUEEN OF CORPSES, asked for: "enemies
+# fight the host when they are nearby and/or within their radius"). The
+# garrison is what it feeds on, and they know it: a man with THE HOST (or what
+# comes of it, hostqueen.gd: whatever is in group "host_boss") in sight within
+# FOE_NEAR of him, or himself inside its reach for the dead (its ring_radius),
+# turns his weapon on it and leaves you be. A rifleman stands and fires at it
+# (backing off it inside FOE_BACK), a brute puts his Maul's shells flat into it,
+# a runner goes in with the knife. Their rounds are aimed to hit it
+# (projectile.gd targets "host_foe", its hitbox; Main._src "garrison") and do it
+# half what they would do you (host.gd GARRISON_MULT). Signallers, gunners,
+# drones, SubOperatives and its own risen keep to you. He looks again every
+# FOE_LOOK, and holds to it FOE_HOLD after he last had it.
+const FOE_NEAR := 14.0
+const FOE_LOOK := 0.5
+const FOE_HOLD := 2.0
+const FOE_BACK := 7.0
+const FOE_SPREAD := 0.035
+const FOE_KNIFE := 18.0
+const FOE_SHELL := 30.0
+# ---- THE INFECTED (2026-12-09, asked for: "infected fight normal enemies (and
+# vice versa). normal enemies, when killed by infected, come back as infected
+# themselves - infected, when killed, just die"). THE HOST's raised, and the
+# infected a wave brings from wave 16 (main.gd THE INFECTED), are the
+# garrison's foes as THE HOST is: a man with one in sight within FOE_NEAR turns
+# on it, and one of them with a man nearer than you in sight within INF_NEAR
+# goes for him (_pick_foe). Their blows on a man (INF_CUT a cut, INF_MAUL a
+# brute's club) are Main._src "infected", and a man they kill gets up one of
+# them INF_RISE later (_rise_infected), the body gone. The garrison's rounds and
+# knives take INF_TAKEN times what they would off them (made to be hard for you,
+# they have 12.25 times a man's health, and the garrison barely marked them).
+const INF_NEAR := 16.0
+const INF_CUT := 24.0
+const INF_MAUL := 60.0
+const INF_RISE := 2.6
+const INF_TAKEN := 3.0
+var _maul_foe: Node3D = null
+var _foe: Node3D = null
+var _foe_t := 0.0
+var _foe_hold := 0.0
+
+func _fight_host(delta: float) -> bool:
+	if is_gargoyle or is_subop or ambient or rising > 0.0 or has_meta("host_taken") or (not infested and (is_signaller or is_artillery)):
+		return false
+	_foe_t -= delta
+	_foe_hold = maxf(0.0, _foe_hold - delta)
+	if _foe_t <= 0.0:
+		_foe_t = FOE_LOOK * randf_range(0.8, 1.25)
+		var f := _pick_foe()
+		if f != null:
+			_foe = f
+			_foe_hold = FOE_HOLD
+		elif _foe_hold <= 0.0:
+			_foe = null
+	if not _foe_ok(_foe):
+		_foe = null
+		return false
+	var aim := _foe_aim(_foe)
+	var to := _foe.global_position - global_position
+	to.y = 0.0
+	var dist := to.length()
+	var dir := to / maxf(dist, 0.01)
+	rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-8.0 * delta))
+	_aim_pos = aim
+	_slow_aim = aim
+	var want := Vector3.ZERO
+	_fire_t -= delta
+	var reach: float = float(_foe.call("melee_reach")) if _foe.has_method("melee_reach") else 2.0
+	var quick := INFESTED_SPEED if infested else 1.0
+	if _rush:
+		# in with the knife (or the bare hand: one of the infected)
+		if dist > RUNNER_MELEE_RANGE * _scale + reach:
+			want = _foe_road(delta) * RUNNER_MOVE_SPEED * quick
+		elif _fire_t <= 0.0 and _stagger_t <= 0.0:
+			_fire_t = randf_range(0.7, 1.0)
+			_swing_t = RUNNER_SWING_TIME
+			Sfx.play_3d(self, global_position + Vector3(0.0, 1.4 * _scale, 0.0), "swing", 0.0, randf_range(1.05, 1.2))
+			_foe_hit(_foe, INF_CUT if infested else FOE_KNIFE)
+	elif _maul:
+		# an infected brute: in, and the Maul for a club (its blow lands as on you, _maul_tick)
+		if _maul_t > 0.0:
+			_maul_t -= delta
+			if not _maul_hit and MAUL_TIME - _maul_t >= MAUL_LAND:
+				_maul_hit = true
+				_flv += Vector3(-2.8, randf_range(-0.4, 0.4), 0.0)
+				_dipv += 1.0
+				_fhv.x -= 1.3
+				if _foe_ok(_maul_foe) and global_position.distance_to(_maul_foe.global_position) <= MAUL_RANGE * _scale * 1.2 + 0.6:
+					_foe_hit(_maul_foe, INF_MAUL)
+					Sfx.play_3d(self, _maul_foe.global_position, "flesh", 2.0, 0.7)
+		elif dist > MAUL_RANGE * _scale:
+			want = _foe_road(delta) * BRUTE_MOVE_SPEED * MAUL_SPEED
+		elif _fire_t <= 0.0 and _stagger_t <= 0.0:
+			_fire_t = MAUL_CD
+			_maul_swing()
+			_maul_foe = _foe
+	else:
+		if dist < FOE_BACK + reach and _ground_ahead(-dir):
+			want = -dir * (BRUTE_MOVE_SPEED if is_brute else MOVE_SPEED) * 0.8
+		if not is_brute and _reload_t < 0.0 and _rounds <= 0:
+			_reload_t = 0.0
+			_reload_sfx = 0
+		if _fire_t <= 0.0 and _stagger_t <= 0.0 and (is_brute or (_reload_t < 0.0 and _rounds > 0)):
+			if is_brute:
+				_fire_t = BRUTE_FIRE_CD * _rof_mul()
+			else:
+				_fire_t = FIRE_INTERVAL * _rof_mul() * (0.6 if is_elite else 1.0) * randf_range(0.85, 1.2)
+			_foe_round(aim)
+	var acc := 1.0 - exp(-8.0 * delta)
+	velocity.x = lerpf(velocity.x, want.x, acc)
+	velocity.z = lerpf(velocity.z, want.z, acc)
+	return true
+
+# THE HOST, if it is near enough to turn on and he can see it; else the
+# nearest of the infected he can see. One of the infected: the nearest of the
+# garrison he can see, if nearer than you.
+func _pick_foe() -> Node3D:
+	if infested:
+		return _pick_near(false)
+	var h := get_tree().get_first_node_in_group("host_boss") as Node3D
+	if h != null and h.has_method("aim_point"):
+		var d := global_position.distance_to(h.global_position)
+		var reach: float = float(h.call("ring_radius")) if h.has_method("ring_radius") else 0.0
+		if d <= maxf(FOE_NEAR, reach):
+			var space := get_world_3d().direct_space_state
+			var q := PhysicsRayQueryParameters3D.create(_eyes.global_position, h.call("aim_point"))
+			q.collide_with_areas = false
+			q.exclude = [get_rid()]
+			var hit := space.intersect_ray(q)
+			if hit.is_empty() or (hit.collider is Node and ((hit.collider as Node).is_in_group("host_foe") or hit.collider == h)):
+				return h
+	return _pick_near(true)
+
+func _pick_near(want_infected: bool) -> Node3D:
+	var list := get_tree().get_nodes_in_group("infested" if want_infected else "bots")
+	if list.is_empty():
+		return null
+	var bd := FOE_NEAR if want_infected else INF_NEAR
+	if not want_infected and _player != null:
+		bd = minf(bd, global_position.distance_to(_player.global_position))
+	var best: Node3D = null
+	for b in list:
+		if b == self or not _foe_ok(b):
+			continue
+		var d := global_position.distance_to((b as Node3D).global_position)
+		if d < bd:
+			bd = d
+			best = b
+	if best == null:
+		return null
+	var q := PhysicsRayQueryParameters3D.create(_eyes.global_position, _foe_aim(best))
+	q.collide_with_areas = false
+	q.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return best if hit.is_empty() or hit.collider == best else null
+
+# Whether `f` is still his to fight: THE HOST (never for its own), or one of
+# the other side alive and on his feet (a man of the garrison for the infected:
+# never a drone or a SubOperative).
+func _foe_ok(f) -> bool:
+	if f == null or not is_instance_valid(f) or not (f is Node3D):
+		return false
+	if (f as Node).is_in_group("host_boss"):
+		return not infested
+	if (f as Node).get_script() != get_script() or f.get("_dead") == true or f.get("ambient") == true or (f as Node).has_meta("host_taken"):
+		return false
+	if float(f.get("rising")) > 0.0:
+		return false
+	var fi: bool = f.get("infested") == true
+	if fi == infested:
+		return false
+	return fi or not (f.get("is_gargoyle") == true or f.get("is_subop") == true)
+
+func _foe_aim(f: Node3D) -> Vector3:
+	if f.has_method("aim_point"):
+		return f.call("aim_point")
+	return f.global_position + Vector3(0.0, 1.3 * float(f.get("_scale")), 0.0)
+
+# A blow on it: THE HOST takes who struck; a man, only the blow.
+func _foe_hit(f: Node3D, amount: float) -> void:
+	if not _foe_ok(f):
+		return
+	Main._src = "infected" if infested else "garrison"
+	if f.has_method("aim_point"):
+		f.call("take_damage", amount, _foe_aim(f), self)
+	else:
+		f.call("take_damage", amount, _foe_aim(f))
+	Main._src = ""
+
+# The way to it, along the navmesh.
+func _foe_road(delta: float) -> Vector3:
+	_repath_t -= delta
+	if _repath_t <= 0.0:
+		_repath_t = REPATH_TIME
+		_resubmit(_foe.global_position)
+	var go := _agent.get_next_path_position() - global_position
+	go.y = 0.0
+	return go.normalized() if go.length() > 0.1 else Vector3.ZERO
+
+# Killed by one of the infected: up as one of them, the body gone.
+func _rise_infected() -> void:
+	get_tree().create_timer(INF_RISE, false).timeout.connect(func() -> void:
+		if not is_instance_valid(self) or not visible or has_meta("host_taken"):
+			return
+		var main := get_tree().get_first_node_in_group("game")
+		if main == null or not main.has_method("raise_infested"):
+			return
+		var at := global_position
+		visible = false
+		main.call("raise_infested", at + Vector3(0.0, 0.3, 0.0), self)
+		Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.8, 0.0), Vector3.UP, INFESTED_EYE, 1.2)
+		Sfx.play_3d(self, at, "host_squelch", 0.0, 0.8))
+
+# One round at it (a brute's, a shell).
+func _foe_round(aim: Vector3) -> void:
+	_pose_now()
+	var from := _muzzle.global_position
+	var dir := (aim - from).normalized() + Vector3(randf_range(-FOE_SPREAD, FOE_SPREAD), randf_range(-FOE_SPREAD, FOE_SPREAD), randf_range(-FOE_SPREAD, FOE_SPREAD))
+	var proj := Projectile.new()
+	get_tree().current_scene.add_child(proj)
+	if is_brute:
+		proj.setup(from, dir.normalized(), self, FOE_SHELL, BRUTE_SHELL_SPEED, PackedStringArray(["host_foe", "infested"]), Color(1.0, 0.35, 0.18))
+		proj.scale = Vector3.ONE * 2.2
+		_gun_recoil = 0.5
+		_brute_recoil()
+		Sfx.play_3d(self, from, "explosion", -7.0, 0.95)
+	else:
+		proj.setup(from, dir.normalized(), self, Projectile.DAMAGE, Projectile.SPEED, PackedStringArray(["host_foe", "infested"]), ELITE_TRACER if is_elite else Color(1.0, 0.6, 0.25))
+		_kickv += 6.0
+		_flv.x += 0.4
+		_gun_recoil = 0.22
+		_rounds -= 1
+		Sfx.play_3d(self, from, "en_rifle", -4.0, randf_range(0.93, 1.03))
+	_fire_fx()
+
+# One of the garrison THE HOST has already had, lying where he fell (main
+# host_bodies, 2026-12-09: it wakes among them): dead, with no kill, no drop and
+# no sound, and limp on the floor.
+func lie_dead() -> void:
+	_dead = true
+	_hp = 0.0
+	_shape.disabled = true
+	if _hitbox != null:
+		_hitbox.queue_free()
+		_hitbox = null
+	_flash.visible = false
+	if _flash_light != null:
+		_flash_light.visible = false
+	if _aim_line != null and is_instance_valid(_aim_line):
+		_aim_line.queue_free()
+		_aim_line = null
+	if _glint != null:
+		_glint.visible = false
+		_glint = null
+	_hit_dir = Vector3(randf_range(-0.4, 0.4), 0.0, 0.6 if randf() < 0.5 else -0.6)
+	_death_t = 0.0
+	_death_begin()
+	_book_limp()
+
 func _runner_swing() -> void:
 	_swing_t = RUNNER_SWING_TIME
 	Sfx.play_3d(self, global_position + Vector3(0.0, 1.4 * _scale, 0.0), "swing", 0.0, randf_range(1.05, 1.2))
@@ -5502,12 +5770,29 @@ func _ml_tick(delta: float) -> void:
 # MINELAYER_LOITER from you on its orbit's bearing (`orbit`: the hunter's point).
 func _ml_desired(ppos: Vector3, orbit: Vector3) -> Vector3:
 	if _ml_goal != Vector3.INF:
-		return _ml_goal + Vector3.UP * MINELAYER_DROP_H
+		return _ml_headroom(_ml_goal, _ml_goal + Vector3.UP * MINELAYER_DROP_H)
 	var o := orbit - ppos
 	o.y = 0.0
 	if o.length() < 0.1:
 		o = Vector3.FORWARD
-	return ppos + o.normalized() * MINELAYER_LOITER.x + Vector3.UP * MINELAYER_LOITER.y
+	var at := ppos + o.normalized() * MINELAYER_LOITER.x
+	return _ml_headroom(at, at + Vector3.UP * MINELAYER_LOITER.y)
+
+# Held under whatever roofs the place (2026-12-09: loitering 10 m up, in the
+# Penthouse they flew into its ceiling and over it, and hung there): a ray up
+# from the floor, cast again only when the place has moved.
+var _ml_cap_at := Vector3.INF
+var _ml_cap := INF
+func _ml_headroom(foot: Vector3, want: Vector3) -> Vector3:
+	if _ml_cap_at == Vector3.INF or Vector2(foot.x - _ml_cap_at.x, foot.z - _ml_cap_at.z).length() > 1.5 or absf(foot.y - _ml_cap_at.y) > 1.0:
+		_ml_cap_at = foot
+		var q := PhysicsRayQueryParameters3D.create(foot + Vector3.UP * 0.6, want + Vector3.UP * 2.0)
+		q.collision_mask = 1
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		_ml_cap = INF if hit.is_empty() else float((hit.position as Vector3).y) - 2.0
+	if want.y > _ml_cap:
+		want.y = maxf(_ml_cap, foot.y + 0.8)
+	return want
 
 # A place on your way, on the navmesh, MINE_FROM_YOU off you and MINE_APART
 # from any other mine: one you have walked (you come back through a map's ways:

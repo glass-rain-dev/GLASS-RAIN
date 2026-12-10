@@ -1,10 +1,14 @@
 extends SceneTree
-# A fight with Wynard (env LVL map, MODE duel|behind|kite|idle, SECS cap, DPS):
-# the player is driven or placed per MODE, cannot die (its HP is reset, the hits
-# counted by what he was doing), and "shoots" him for DPS a second from where it
-# stands, so the guard's parry and reflection are in play. Logs every change of
-# state, the rally, the death, the stage clearing, and him standing stuck.
+# THE HOST's fight, both forms (env LVL map, default 15 the Plant; MODE
+# duel|behind|kite|mid|idle, SECS cap, DPS, KILL=s a garrison man killed by its
+# side every s seconds, KILLINF=s the risen nearest you killed every s seconds, POD=1, OUT=x,y,z, SHOT=1): the player is driven or placed
+# per MODE, cannot die (its HP is reset, the hits counted by the boss's state),
+# and "shoots" it for DPS a second while it is in sight. Logs every change of
+# state, the bodies raised, the first form brought down and handed over to the
+# second (hostqueen.gd), its death, the stage clearing, and it standing stuck;
+# at the end what the garrison's rounds took off each form (garrison_taken).
 var _t0 := 0
+var _found := false        # the first form found (a freed one reads as null after)
 var _m: Node
 var _w: Node3D
 var _p: Node3D
@@ -26,21 +30,28 @@ var _home := Vector3.ZERO
 var _min_y := 999.0
 var _max_y := -999.0
 var _kill_t := 6.0
+var _killinf_t := 4.0
 var _shots := {}
 var _shot_at := -1.0
 var _shot_tag := ""
+var _g1 := 0.0
+var _r1 := 0
 func _inf() -> String:
 	var n := 0
 	var a := 0
+	var f := 0
 	for b in get_nodes_in_group("bots"):
 		if not bool(b.get("_dead")) and b != _w:
 			a += 1
 			if b.is_in_group("infested"):
 				n += 1
-	return "infested %d alive %d" % [n, a]
+			elif b.get("_foe") != null and is_instance_valid(b.get("_foe")):
+				f += 1
+	var g := float(_w.get("garrison_taken")) if _w != null and is_instance_valid(_w) else 0.0
+	return "infested %d alive %d, %d at it, the garrison's rounds %.0f" % [n, a, f, g]
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 0)
+	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 15)
 	if OS.get_environment("POD") == "1":
 		ms.set("_pod_arriving", true)     # come in by pod at the map's arrival site, as a run does
 	ms.set("_stage", 19)
@@ -79,7 +90,7 @@ func _process(d: float) -> bool:
 		set_meta("out", true)
 		var o := OS.get_environment("OUT").split(",")
 		_p.global_position = Vector3(float(o[0]), float(o[1]), float(o[2]))   # out of the pod, into the open
-	if _w == null:
+	if not _found:
 		for b in get_nodes_in_group("bots"):
 			if b.get_script() != null and str(b.get_script().resource_path).ends_with("host.gd"):
 				_w = b
@@ -89,6 +100,7 @@ func _process(d: float) -> bool:
 				quit()
 				return true
 			return false
+		_found = true
 		_home = _w.global_position
 		print("HOSTF %6.2f  start on level %s, mode %s, he is at %s, you at %s" % [_s(), OS.get_environment("LVL"), _mode, _w.global_position, _p.global_position])
 	# the player cannot die: every drop in health is a hit, counted
@@ -102,9 +114,23 @@ func _process(d: float) -> bool:
 	_p.set("_hp", _p.get("_hp_max"))
 	_hp_prev = float(_p.get("_hp_max"))
 	if not is_instance_valid(_w):
-		print("HOSTF %6.2f  he is gone (freed)" % _s())
-		_end()
-		return true
+		# the first form gone: the second takes the fight (hostqueen.gd)
+		var q: Node3D = null
+		for b in get_nodes_in_group("bots"):
+			if b.get_script() != null and str(b.get_script().resource_path).ends_with("hostqueen.gd") and not bool(b.get("_dead")):
+				q = b
+		if q == null:
+			print("HOSTF %6.2f  it is gone (freed), no second form" % _s())
+			_end()
+			return true
+		print("HOSTF %6.2f  STAGE 2: the queen at %s, hp %.0f (the first form's garrison share %.0f)" % [_s(), q.global_position, float(q.get("_hp")), _g1])
+		_w = q
+		_last = ""
+		_hp_prev = -1.0
+		return false
+	if str(_w.get_script().resource_path).ends_with("host.gd"):
+		_g1 = float(_w.get("garrison_taken"))
+		_r1 = int(_w.get("raised"))
 	var wpos := _w.global_position
 	_min_y = minf(_min_y, wpos.y)
 	_max_y = maxf(_max_y, wpos.y)
@@ -145,8 +171,8 @@ func _process(d: float) -> bool:
 
 	# ---- the player ----
 	if _frame % 600 == 0:
-		var pth: PackedVector3Array = _w.get("_path")
-		print("HOSTF %6.2f  track: he at %s, you at %s, dist %.1f, path %d pts (at %d), lane %s, his speed %.1f" % [_s(), wpos, _p.global_position, dist, pth.size(), int(_w.get("_path_i")), str(_w.get("_lane")), Vector2((_w.get("velocity") as Vector3).x, (_w.get("velocity") as Vector3).z).length()])
+		var pth = _w.get("_path")
+		print("HOSTF %6.2f  track: it at %s, you at %s, dist %.1f, hp %.0f, path %d pts, its speed %.1f, %s" % [_s(), wpos, _p.global_position, dist, float(_w.get("_hp")), (pth as PackedVector3Array).size() if pth is PackedVector3Array else -1, Vector2((_w.get("velocity") as Vector3).x, (_w.get("velocity") as Vector3).z).length(), _inf()])
 	var dead := bool(_w.get("_dead"))
 	if not dead:
 		_p.call("force_look", wpos + Vector3(0.0, 2.6, 0.0))
@@ -189,12 +215,19 @@ func _process(d: float) -> bool:
 	_shot -= d
 	var clear := true
 	if _shot <= 0.0:
-		var sq := PhysicsRayQueryParameters3D.create(_p.global_position + Vector3(0.0, 1.5, 0.0), wpos + Vector3(0.0, 2.6, 0.0))
-		sq.exclude = [(_w as CollisionObject3D).get_rid(), (_p as CollisionObject3D).get_rid()]
-		var hbx = _w.get("_hitbox")
-		if hbx != null and is_instance_valid(hbx):
-			sq.exclude = sq.exclude + [(hbx as CollisionObject3D).get_rid()]
-		clear = _p.get_world_3d().direct_space_state.intersect_ray(sq).is_empty()
+		# (through the world only: a crowd of its risen round you is shot past, as a player aims between them)
+		var sq := PhysicsRayQueryParameters3D.create(_p.global_position + Vector3(0.0, 1.5, 0.0), wpos + Vector3(0.0, 2.6, 0.0), 1)
+		var skip: Array[RID] = [(_w as CollisionObject3D).get_rid(), (_p as CollisionObject3D).get_rid()]
+		clear = false
+		for k in 8:
+			sq.exclude = skip
+			var sh := _p.get_world_3d().direct_space_state.intersect_ray(sq)
+			if sh.is_empty():
+				clear = true
+				break
+			if not (sh["collider"] is CharacterBody3D):
+				break
+			skip.append(sh["rid"])
 	if _shot <= 0.0 and not dead and st != "emerge" and clear:
 		_shot = 0.2
 		var chest := wpos + Vector3(0.0, 2.6, 0.0) + (-off).normalized() * 0.2
@@ -219,6 +252,24 @@ func _process(d: float) -> bool:
 					if bool(bb.get("_dead")):
 						break
 					bb.call("take_damage", 40.0, Vector3.ZERO)
+	# KILLINF=s: one of its risen nearest you put down every s seconds (you clearing them: the garrison comes in again)
+	if OS.get_environment("KILLINF") != "" and not dead:
+		_killinf_t -= d
+		if _killinf_t <= 0.0:
+			_killinf_t = float(OS.get_environment("KILLINF"))
+			var ib: Node3D = null
+			var idd := 1e9
+			for b in get_nodes_in_group("bots"):
+				if b != _w and not bool(b.get("_dead")) and b.is_in_group("infested") and b is Node3D:
+					var dd := (b as Node3D).global_position.distance_to(_p.global_position)
+					if dd < idd:
+						idd = dd
+						ib = b
+			if ib != null:
+				for z in 200:
+					if bool(ib.get("_dead")):
+						break
+					ib.call("take_damage", 60.0, Vector3.ZERO)
 	if _shot_at > 0.0 and _s() >= _shot_at:
 		_shot_at = -1.0
 		get_root().get_texture().get_image().save_png("res://tools/probes/out/hf_%s.png" % _shot_tag)
@@ -241,7 +292,9 @@ func _end() -> void:
 		Input.action_release(a)
 	print("HOSTF states %s" % str(_counts))
 	if is_instance_valid(_w):
-		print("HOSTF raised %d bodies (the Host's own standing now: %d)" % [int(_w.get("raised")), get_nodes_in_group("infested").size()])
+		print("HOSTF raised %d bodies (the first form %d; the Host's own standing now: %d)" % [int(_w.get("raised")), _r1, get_nodes_in_group("infested").size()])
+		var g2 := float(_w.get("garrison_taken")) if str(_w.get_script().resource_path).ends_with("hostqueen.gd") else 0.0
+		print("HOSTF the garrison's rounds took %.0f off the first form, %.0f off the second" % [_g1, g2])
 	print("HOSTF hits taken (by his state: [count, damage]) %s" % str(_hits))
 	print("HOSTF his height ranged %.2f .. %.2f (home %.2f)" % [_min_y, _max_y, _home.y])
 	quit()

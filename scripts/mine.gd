@@ -13,6 +13,12 @@ extends Node3D
 # blinks slowly, and fast with a tick while you are within WARN. When the map is
 # cleared every mine goes dark and stays harmless (main _level_complete:
 # disarm). At most Main.MINE_CAP are down on a map at once.
+#   Made bigger and brighter the same day (asked for: "larger, have a much more
+# noticeable glow, and have that glow penetrate through water in the flooded
+# levels"): SIZE times the first model, a steady red halo (AURA) and a light on
+# the ground round it (GLOW_*) as well as the blink, which flares both; under a
+# flood the halo and the light are lifted to the water's surface over it
+# (_surface: the flood's water is opaque, and it hid a mine whole).
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -36,7 +42,14 @@ const DMG_MEN := 160.0
 const DMG_MEN_EDGE := 30.0
 const THROW := 9.0                 # what it throws you with at its heart (C4's 24) down to...
 const THROW_EDGE := 3.0            # ...this at REACH
-const R := 0.21                    # its radius
+const SIZE := 1.6                  # the whole model, against the first (0.21 m across the radius)
+const R := 0.21 * SIZE             # its radius
+const AURA := 1.5                  # the steady halo's size (m)...
+const AURA_A := 0.42               # ...and how strong
+const FLARE := 2.4                 # the blink's halo
+const GLOW_RANGE := 3.4            # its light on the ground round it
+const GLOW_E := 0.9                # steady (dim till armed)...
+const GLOW_BLINK := 4.0            # ...and on the blink
 const LED := Color(1.0, 0.12, 0.06)
 
 static var _meshes := {}
@@ -51,6 +64,8 @@ var _t := 0.0
 var _blink_t := 0.0
 var _life := 6.0                   # falling: one that never lands is gone
 var _lit: Node3D                   # the light on (blinking)
+var _aura: Node3D                  # the steady halo and the light (at the water's surface under a flood)
+var _glow: OmniLight3D
 var _pl: Node3D
 
 func _ready() -> void:
@@ -75,6 +90,7 @@ func _physics_process(delta: float) -> void:
 	if not _armed:
 		if _t >= ARM:
 			_armed = true
+			_glow.light_energy = GLOW_E
 			Sfx.play_3d(self, global_position, "mine_tick", -6.0, 0.8)
 		return
 	if _pl == null or not is_instance_valid(_pl):
@@ -88,9 +104,11 @@ func _physics_process(delta: float) -> void:
 	if _blink_t <= 0.0:
 		_blink_t = BLINK_NEAR if near else BLINK
 		_lit.visible = true
+		_glow.light_energy = GLOW_BLINK
 		get_tree().create_timer(0.12, false).timeout.connect(func() -> void:
 			if is_instance_valid(_lit):
-				_lit.visible = false)
+				_lit.visible = false
+				_glow.light_energy = GLOW_E)
 		if near:
 			Sfx.play_3d(self, global_position, "mine_tick", -12.0, 1.0)
 	# stepped on (not by a puppet, nor flying through it)
@@ -134,12 +152,32 @@ func _land(at: Vector3, n: Vector3) -> void:
 	var cs := CollisionShape3D.new()
 	var cyl := CylinderShape3D.new()
 	cyl.radius = R + 0.04
-	cyl.height = 0.16
+	cyl.height = 0.16 * SIZE
 	cs.shape = cyl
-	cs.position = Vector3(0.0, 0.06, 0.0)
+	cs.position = Vector3(0.0, 0.06 * SIZE, 0.0)
 	body.add_child(cs)
 	add_child(body)
 	Sfx.play_3d(self, at, "mine_land", -3.0, randf_range(0.94, 1.06))
+	var top := _surface(at)
+	_aura.global_position = Vector3(at.x, maxf(at.y + 0.12, top + 0.05), at.z)
+	_aura.visible = true
+	if top > at.y + 0.02:
+		_lit.top_level = true             # (the blink with it, on the water)
+		_lit.global_position = _aura.global_position + Vector3(0.0, 0.02, 0.0)
+
+# Where the water stands over `at`, or -INF: the flood's surface, or the map's own
+# water (Main._wet_fn) found by stepping up out of it.
+func _surface(at: Vector3) -> float:
+	if not Main.wet_at(at):
+		return -INF
+	if not Main._wet_fn.is_valid() and Main._flood_y > -INF:
+		return Main._flood_y
+	var y := at.y
+	for i in 60:
+		if not Main.wet_at(Vector3(at.x, y + 0.05, at.z)):
+			break
+		y += 0.05
+	return y + 0.05 - 0.15
 
 # A blast of yours went off at `at`, reaching `reach` (grenade.gd, c4.gd).
 func blast_near(at: Vector3, reach: float) -> void:
@@ -162,6 +200,8 @@ func disarm() -> void:
 	_dark = true
 	if _lit != null:
 		_lit.visible = false
+	if _aura != null:
+		_aura.visible = false
 	for c in get_children():
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh == _meshes["led"]:
 			(c as MeshInstance3D).visible = false   # (its standing light out too)
@@ -223,23 +263,31 @@ func _build() -> void:
 			blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
 			albedo_texture = Fx._glow_tex(), albedo_color = Color(LED.r, LED.g, LED.b, 0.9),
 		})
-		_meshes["body"] = _cyl(R, R * 0.92, 0.075, olive, 20)
-		_meshes["band"] = _cyl(R + 0.006, R + 0.006, 0.022, band, 20)
-		_meshes["lip"] = _cyl(R * 0.94, R, 0.016, dark, 20)
-		_meshes["plate"] = _cyl(R * 0.6, R * 0.62, 0.022, dark, 16)
-		_meshes["prong"] = _cyl(0.011, 0.008, 0.05, dark, 6)
-		_meshes["led"] = _sphere(0.017, led_off)
-		_meshes["led_on"] = _sphere(0.02, led_on)
+		var aura := halo.duplicate() as StandardMaterial3D
+		aura.albedo_color = Color(LED.r, LED.g, LED.b, AURA_A)
+		var k := SIZE
+		_meshes["body"] = _cyl(R, R * 0.92, 0.075 * k, olive, 20)
+		_meshes["band"] = _cyl(R + 0.006 * k, R + 0.006 * k, 0.022 * k, band, 20)
+		_meshes["lip"] = _cyl(R * 0.94, R, 0.016 * k, dark, 20)
+		_meshes["plate"] = _cyl(R * 0.6, R * 0.62, 0.022 * k, dark, 16)
+		_meshes["prong"] = _cyl(0.011 * k, 0.008 * k, 0.05 * k, dark, 6)
+		_meshes["led"] = _sphere(0.017 * k, led_off)
+		_meshes["led_on"] = _sphere(0.02 * k, led_on)
 		var hq := QuadMesh.new()
-		hq.size = Vector2(0.4, 0.4)
+		hq.size = Vector2(FLARE, FLARE)
 		hq.material = halo
 		_meshes["halo"] = hq
+		var aq := QuadMesh.new()
+		aq.size = Vector2(AURA, AURA)
+		aq.material = aura
+		_meshes["aura"] = aq
+	var k := SIZE
 	for part: Array in [["lip", 0.008], ["body", 0.05], ["band", 0.05], ["plate", 0.096]]:
-		_part(_meshes[part[0]], Vector3(0.0, part[1], 0.0), self)
+		_part(_meshes[part[0]], Vector3(0.0, float(part[1]) * k, 0.0), self)
 	for i in 3:
 		var a := TAU * float(i) / 3.0
-		_part(_meshes["prong"], Vector3(cos(a) * 0.045, 0.125, sin(a) * 0.045), self)
-	var at := Vector3(R * 0.78, 0.09, 0.0)
+		_part(_meshes["prong"], Vector3(cos(a) * 0.045 * k, 0.125 * k, sin(a) * 0.045 * k), self)
+	var at := Vector3(R * 0.78, 0.09 * k, 0.0)
 	_part(_meshes["led"], at, self)
 	_lit = Node3D.new()
 	_lit.position = at
@@ -247,6 +295,16 @@ func _build() -> void:
 	add_child(_lit)
 	_part(_meshes["led_on"], Vector3.ZERO, _lit)
 	_part(_meshes["halo"], Vector3(0.0, 0.03, 0.0), _lit)
+	# the steady glow: a halo and a light, up off the ground (set where it lands)
+	_aura = Node3D.new()
+	_aura.top_level = true
+	_aura.visible = false
+	add_child(_aura)
+	_part(_meshes["aura"], Vector3.ZERO, _aura)
+	_glow = OmniLight3D.new()
+	Build.props(_glow, {light_color = LED, light_energy = GLOW_E * 0.4, omni_range = GLOW_RANGE, omni_attenuation = 1.6,
+		shadow_enabled = false, position = Vector3(0.0, 0.3, 0.0)})
+	_aura.add_child(_glow)
 
 static func _cyl(top: float, bottom: float, h: float, mat: Material, seg: int) -> CylinderMesh:
 	var m := CylinderMesh.new()

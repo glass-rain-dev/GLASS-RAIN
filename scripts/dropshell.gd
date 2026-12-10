@@ -48,6 +48,7 @@ var state := IDLE
 var main: Node
 var cargo: Array = []
 var site := Vector3.ZERO
+var _roof := -1.0             # a roof's hole over the site it breaks coming in (main _hole_top: the Cathedral's vault), or -1
 var _t := 0.0
 var _body: Node3D
 var _petals: Array = []          # {pivot, a (round the axis), hinge, theta}
@@ -98,6 +99,8 @@ static func line_in(space: PhysicsDirectSpaceState3D, at: Vector3, toward: Vecto
 # turned toward `toward`.
 func drop(at: Vector3, toward: Vector3, axis: Vector3) -> void:
 	site = at
+	if main != null and is_instance_valid(main):
+		_roof = float(main.call("_hole_top", at))
 	add_to_group("drop_shell")              # (main _drop_pod keeps yours off it)
 	var d := Vector3(toward.x, 0.0, toward.z)
 	if d.length() < 0.01:
@@ -169,6 +172,9 @@ func _at(when: float, delta: float) -> bool:
 func _fly() -> void:
 	var u := clampf(_t / FLY_T, 0.0, 1.0)
 	_body.position = _body.basis.y * FLY * (1.0 - u)
+	if _roof >= 0.0 and _body.global_position.y < _roof + 2.5 and main != null and is_instance_valid(main):
+		main.call("_break_hole", site)       # (through the roof, as your pod comes)
+		_roof = -1.0
 	if _glow != null:
 		_glow.light_energy = 7.0 + 6.0 * u
 	_hot.emission_energy_multiplier = 1.5 + 2.5 * u      # (any brighter and the stub of nose left showing reads as a lamp at its foot)

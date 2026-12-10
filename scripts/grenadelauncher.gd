@@ -20,7 +20,7 @@ const Grenade = preload("res://scripts/grenade.gd")
 
 const FIRE_RATE := 0.7
 const MAG_SIZE := 4
-const PICKUP_AMMO := 4             # a full cylinder
+const PICKUP_AMMO := 1.2           # with AMMO_MULT about one and a half a pack, the fraction carried to the next (2026-12-09, asked for: "only like 1-2 per ammop"; it was 4, a full cylinder)
 const RESERVE_START := 12
 const RESERVE_CAP := 80          # the most carried past the cylinder (2026-12-09)
 const RELOAD_TIME := 2.6

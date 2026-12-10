@@ -72,6 +72,14 @@ const FOLD_TOP := 2.8
 
 var _dead := false
 var _last_src := ""
+# THE HOST's own (2026-12-09, QUEEN OF CORPSES, asked for: its second form's
+# desperation "summons 3 infected manglers", hostqueen.gd): set before
+# add_child. Pitch black where it was grey and red, its knot and cords THE
+# HOST's green, INFESTED_HP of it, and it comes up out of the ground (RISE).
+var infested := false
+const INFESTED_HP := 4800.0
+const RISE := 2.4
+var _rise := 0.0
 var _hp := MAX_HP
 var _hp_max := MAX_HP
 var _player: Node3D
@@ -136,6 +144,11 @@ var _prog_t := 2.0
 
 func _ready() -> void:
 	add_to_group("bots")
+	if infested:
+		add_to_group("infested")
+		_hp = INFESTED_HP
+		_hp_max = INFESTED_HP
+		_rise = RISE
 	_rng.randomize()
 	_player = get_tree().get_first_node_in_group("player")
 	floor_snap_length = STEP_UP + 0.05   # (and down off them again without a hop)
@@ -257,13 +270,22 @@ func _build_model() -> void:
 	var skin := _wet(Color(0.5, 0.51, 0.47), 0.8)             # a dead man's: grey, a little green under it
 	var livid := _wet(Color(0.36, 0.3, 0.32), 0.8)            # where the blood has settled in him: hands, feet
 	var cloth := _wet(Color(0.2, 0.215, 0.18), 0.95)           # what is left of his uniform
+	var green := Color(0.72, 1.0, 0.3)
+	if infested:
+		# THE HOST's: pitch black, its lacquer's wine in the cords, its green in the knot
+		_fibre_mats = [_wet(Color(0.07, 0.012, 0.03), 0.25), _wet(Color(0.1, 0.02, 0.045), 0.22), _wet(Color(0.05, 0.01, 0.025), 0.3), _wet(Color(0.13, 0.03, 0.06), 0.25)]
+		_tendon = _wet(Color(0.62, 0.58, 0.48), 0.3)
+		skin = _wet(Color(0.03, 0.03, 0.032), 0.35)
+		livid = _wet(Color(0.02, 0.018, 0.02), 0.35)
+		cloth = _wet(Color(0.025, 0.026, 0.024), 0.9)
+		green = Bot.INFESTED_EYE
 	var leather := _wet(Color(0.08, 0.07, 0.06), 0.8)
 	var nail := _wet(Color(0.55, 0.5, 0.42), 0.4)
 	var maw := _wet(Color(0.06, 0.01, 0.01), 0.5)
 	_glow = Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(0.72, 1.0, 0.3), emission_energy_multiplier = 2.4,
-		albedo_color = Color(0.72, 1.0, 0.3),
+		emission = green, emission_energy_multiplier = 2.4,
+		albedo_color = green,
 	})
 	_root = _node(self)
 
@@ -415,6 +437,18 @@ func _physics_process(delta: float) -> void:
 		return
 	if _dead:
 		_dying(delta)
+		return
+	if _rise > 0.0:
+		# up out of the ground, clawing, before it walks
+		_rise = maxf(0.0, _rise - delta)
+		var u := 1.0 - _rise / RISE
+		_animate(delta)
+		_root.position.y = -STAND_TOP * (1.0 - smoothstep(0.0, 1.0, u))
+		_twitch = Vector3(_rng.randf_range(-0.1, 0.1), 0.0, _rng.randf_range(-0.1, 0.1)) * (1.0 - u)
+		if _rng.randf() < delta * 8.0 * (1.0 - u):
+			Fx.impact(get_tree().current_scene, global_position + Vector3(_rng.randf_range(-1.0, 1.0), 0.2, _rng.randf_range(-1.0, 1.0)), Vector3.UP, Color(0.06, 0.05, 0.05), 1.2)
+		if _rise <= 0.0:
+			_root.position.y = 0.0
 		return
 	if not is_on_floor():
 		velocity.y -= GRAVITY * delta
@@ -863,7 +897,7 @@ func shellshock(secs: float) -> void:
 	Bot.shock_overlay(_root, true)
 
 func take_damage(amount: float, point: Vector3) -> void:
-	if _dead:
+	if _dead or _rise > RISE * 0.5:
 		return
 	if Main._src != "":
 		_last_src = Main._src           # (what of yours struck it, for player.gd on_kill)

@@ -26,12 +26,12 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 static var _level := -1
 static var _input_done := false
 const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14]   # every map a fight is had on: the rotation, and the Auditorium (5: Wynard's ring, only ever by the story's choice)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
 const SKY_MAPS := [0, 2, 4, 8, 10]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -61,6 +61,7 @@ const SHELL_STAGES := [10, 11, 12, 13]
 const ENDING_AT := {8: Vector2(2.0, 13.0)}
 const ENDING_FROM := {8: Vector2(1.5, 1.0)}
 const LEVEL_VOID := 11                # the void after it (_build_void_level)
+const LEVEL_PLANT := 15               # THE HOST's arena, the geothermal plant (2026-12-09, QUEEN OF CORPSES: _build_plant_level)
 static var _intro_shop := false    # in the opening shop: leaving it deploys stage 1, not 2
 static var _first_landing := false # a run (or a debug deploy) has yet to touch down: that touchdown is made without the hull's thud
 static var _briefed := false       # the story's opening scene (Magdelaine's briefing) has played this run
@@ -131,7 +132,7 @@ static func wet_at(p: Vector3) -> bool:
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -158,7 +159,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE MIRE", 5: "THE AUDITORIUM",
-	12: "BREACHSITE", 13: "THE CITY", 14: "FALLBACK",
+	12: "BREACHSITE", 13: "THE CITY", 14: "FALLBACK", 15: "THE PLANT",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
@@ -171,13 +172,14 @@ const POD_SITES := {
 	10: [[Vector3(-3.8, 0.35, 116.2), false], [Vector3(-4.7, 0.35, 130.3), false], [Vector3(-12.8, 0.35, 138.5), false]],   # (0.35 up, clear of the water: the north end of the way, s 318-341)
 	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false]],
 	6: [[Vector3(-14.5, 0.0, 14.2), true], [Vector3(36.0, 0.0, 18.5), true]],   # the lounge and the media room, in through the roof
-	9: [[Vector3(0.0, 0.0, 7.8), true], [Vector3(34.45, 0.0, 7.8), true]],     # the crossing and the south transept, in through the vault
+	9: [[Vector3(0.0, 0.0, 7.8), true], [Vector3(34.45, 0.0, 7.8), true], [Vector3(-34.45, 0.0, 7.8), true]],     # the crossing and the transepts, in through the vault
 	5: [[Vector3(0.0, 0.0, 6.0), false], [Vector3(0.0, 1.4, -19.0), false]],   # down through the bombs' holes: into the house, onto the stage
 	12: [[Vector3(0.0, 60.0, 27.0), false], [Vector3(-24.0, 60.0, -4.0), false], [Vector3(24.0, 60.0, -14.0), false],
 		[Vector3(-2.5, 0.0, 1.5), false]],   # out on the stone; and down the shaft to its floor (BR_POD: a column clear to the sky over it)
 	13: [[Vector3(-30.0, 0.0, 0.0), false], [Vector3(0.0, 0.0, -54.0), false], [Vector3(56.0, 0.0, 22.0), false], [Vector3(32.0, 0.0, 0.0), false],
 		[Vector3(0.0, 0.0, 12.0), false]],   # the cross street either side of the boulevard, the boulevard's north end and its middle, the east street (the narrower streets have heaps in them)
 	14: [[Vector3(0.0, 0.0, -16.0), false], [Vector3(-13.0, 0.04, -28.0), false], [Vector3(14.0, 0.2, -36.0), false]],   # the apron before the cave
+	15: [[Vector3(18.0, 0.0, 14.6), false], [Vector3(-19.0, 0.0, 14.6), false], [Vector3(0.0, 0.0, 14.4), false]],   # the plant's yard, clear of the lid over its apron (PL_LID_Z)
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -195,6 +197,7 @@ const POD_ARRIVE := {
 	12: [Vector3(0.0, 60.0, 27.0), 0.0, false],                # in the yard, hatch to the headhouse
 	13: [Vector3(0.0, 0.0, 56.0), 0.0, false],                  # the boulevard's south end, hatch up it
 	14: [Vector3(0.0, 0.0, -12.0), 0.0, false],                 # the apron before the cave, hatch down the canyon
+	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -549,7 +552,7 @@ const PERK_NAMES := {
 	"skullcracker": "SKULLCRACKER\nA HEADSHOT STUNS FOR 1.5 S",
 	"medic": "MEDICAL EXPERT\nCARRY 7 MEDKITS",
 	"onedayarmy": "ONE DAY ARMY\nCARRY A THIRD GUN",
-	"panicroom": "PANIC ROOM\n60+ DMG IN 2 S: INVULNERABLE FOR 3 S · 45 S RECHARGE",
+	"panicroom": "PANIC ROOM\n45+ DMG IN 2 S: INVULNERABLE FOR 3 S · 45 S RECHARGE",
 }
 # Each perk's II and III: a tier joins the pod's pool once you hold the one
 # under it, and takes no slot of its own. A tier keeps everything below it; a
@@ -704,6 +707,8 @@ func _ready() -> void:
 			_build_city_level()
 		14:
 			_build_fallback_level()
+		LEVEL_PLANT:
+			_build_plant_level()
 		MAP_SHOP:
 			_build_shop_level()
 		LEVEL_VOID:
@@ -1339,6 +1344,7 @@ const GRADE := {
 	12: [Color(0.95, 0.98, 1.06), Color(1.0, 1.0, 1.0), 1.06, 0.98],     # Breachsite: cold, the lamps red
 	13: [Color(0.95, 0.99, 1.06), Color(1.0, 1.0, 1.03), 1.07, 1.12],   # the city: blue shade, a cold light, its colours kept
 	14: [Color(0.95, 0.99, 1.05), Color(1.02, 1.0, 0.97), 1.07, 0.96],   # Fallback: a grey day, the cave's dark
+	15: [Color(0.94, 0.98, 1.06), Color(1.06, 1.0, 0.92), 1.05, 1.02],   # the Plant: the storm's grey outside, the heaters' amber in
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -4070,7 +4076,7 @@ func _map_pool() -> Array:
 	elif _story_boss() == "rain" or _dbg_boss == "rain":
 		return [8]                   # (the Shoreline, so the ending's walk is always the same one)
 	elif _story_boss() == "host":
-		from = HOST_MAPS
+		return [LEVEL_PLANT]         # (the Plant: THE HOST's own ground since QUEEN OF CORPSES)
 	var pool := []
 	for m in from:
 		if m != _last_map:
@@ -4279,7 +4285,61 @@ func infest_living(b: Node) -> void:
 	_bots_alive = maxi(0, _bots_alive - 1)
 	_update_enemy_label()
 
-# THE HOST's dead, up again: what the corpse was, infested (host.gd _raise).
+# THE HOST's dead, laid round where it is set down (2026-12-09, QUEEN OF CORPSES,
+# asked for: "the host starts ringed by about 6 bodies to create infected"):
+# one of each of `kinds` (rifle, runner, brute) at `r` (min, max) from `at`, on
+# the floor and in the clear, laid dead (bot.gd lie_dead: no kill, no drop).
+func host_bodies(at: Vector3, r: Vector2, kinds: Array) -> void:
+	if _ending or _cleared:
+		return
+	var space := get_world_3d().direct_space_state
+	var turn := randf() * TAU
+	for i in kinds.size():
+		var ang := turn + TAU * float(i) / float(kinds.size()) + randf_range(-0.3, 0.3)
+		var p := at
+		for t in 8:
+			var c := at + Vector3(cos(ang), 0.0, sin(ang)) * randf_range(r.x, r.y)
+			var q := PhysicsRayQueryParameters3D.create(c + Vector3(0.0, 2.5, 0.0), c + Vector3(0.0, -4.0, 0.0))
+			q.collision_mask = 1
+			var h := space.intersect_ray(q)
+			if not h.is_empty() and (h.normal as Vector3).y > 0.8 and absf((h.position as Vector3).y - at.y) < 1.2:
+				p = (h.position as Vector3) + Vector3(0.0, 0.1, 0.0)
+				break
+			ang += 0.4
+		var kind: String = kinds[i]
+		_spawn_bot(p, kind == "brute", false, kind == "runner")
+		var b: Node = get_child(get_child_count() - 1)
+		if b is Node3D and b.has_method("lie_dead"):
+			(b as Node3D).rotation.y = randf() * TAU
+			b.call("lie_dead")
+
+# THE HOST's second form has come up out of the first (host.gd _devour_tick,
+# 2026-12-09): the fight, the boss watch and the bar are its now.
+func boss_handover(b: Node3D) -> void:
+	if b == null or not is_instance_valid(b):
+		return
+	_boss_node = b
+	_boss_home = b.global_position
+	_boss_gone = 0
+	_runlog("stage %d: THE HOST's second form at %s" % [_stage, str(_boss_home.snapped(Vector3(0.1, 0.1, 0.1)))])
+
+# One of THE HOST's own Manglers up out of the ground at `pos`, facing `look`
+# (its second form's desperation, hostqueen.gd; mangler.gd `infested`).
+func spawn_infested_mangler(pos: Vector3, look: Vector3) -> void:
+	if _ending or _cleared:
+		return
+	var m := CharacterBody3D.new()
+	m.set_script(load("res://scripts/mangler.gd"))
+	m.set("infested", true)
+	m.position = _free_spawn(pos) + Vector3(0.0, 0.3, 0.0)
+	var to := look - pos
+	m.rotation.y = atan2(to.x, to.z)
+	add_child(m)
+	_bots_alive += 1
+	_update_enemy_label()
+
+# THE HOST's dead, up again: what the corpse was, infested (host.gd _raise;
+# bot.gd _rise_infected, a man THE INFECTED killed).
 func raise_infested(pos: Vector3, was: Node) -> void:
 	if _ending or _cleared:
 		return
@@ -4361,7 +4421,7 @@ func on_boss_killed() -> void:
 	_level_complete()   # the round payout (below) covers the boss too
 
 # The full-width boss healthbar across the top of the screen.
-func boss_bar_init(bname: String) -> void:
+func boss_bar_init(bname: String, notches := 4) -> void:
 	if _boss_bar_layer != null:
 		_boss_bar_layer.queue_free()
 	_boss_bar_layer = CanvasLayer.new()
@@ -4381,7 +4441,7 @@ func boss_bar_init(bname: String) -> void:
 	box.add_child(_boss_name_lbl)
 	var bar := Hud.SegBar.new()
 	bar.cells = 1
-	bar.notches = 4
+	bar.notches = notches              # (its quarters; THE HOST's thirds, its second form's halves)
 	bar.slant = 8.0
 	bar.fill = Color(0.84, 0.14, 0.1)
 	bar.position = Vector2(0.0, 32.0)
@@ -7126,6 +7186,8 @@ func _pane(st: SurfaceTool, ctr: Vector3, right: Vector3, pw: float, ph: float, 
 # these are real quads, baked into one mesh per building so a couple of hundred
 # panes stay a single draw call. Unshaded with vertex colours: the colour you
 # set is the colour that ships, no lighting pass involved.
+const ROOF_POWER := 0.07       # the share of the panes still lit (about 3%)
+const ROOF_LAMP := 0.55        # and how bright, against what a lit floor was
 func _facade_windows(cx: float, cz: float, w: float, d: float, h: float, bottom := 2.6) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(cx * 131.0 + cz * 17.0 + w * 7.0)
@@ -7158,14 +7220,16 @@ func _facade_windows(cx: float, cz: float, w: float, d: float, h: float, bottom 
 		var cols := int((float(f[2]) - 1.6) / pitch)
 		for r in rows:
 			# lights cluster by floor rather than sprinkling evenly: a couple of
-			# storeys run mostly dark, one or two are nearly full
-			var floor_lit := rng.randf_range(0.22, 0.80)
+			# storeys run mostly dark, one or two are nearly full. The power is
+			# out (2026-12-09, asked for: the towers were lit up): ROOF_POWER of
+			# that is left, a lamp on a generator here and there, dimmer
+			var floor_lit := rng.randf_range(0.22, 0.80) * ROOF_POWER
 			for c in cols:
 				var off := (float(c) - float(cols - 1) * 0.5) * pitch
 				var ctr := Vector3(cx, y0 + float(r) * storey, cz) + Vector3(f[0]) + right * off
 				var col := dark
 				if rng.randf() < floor_lit:
-					col = lit[rng.randi() % lit.size()] * rng.randf_range(0.18, 0.85)
+					col = lit[rng.randi() % lit.size()] * rng.randf_range(0.18, 0.85) * ROOF_LAMP
 				_pane(st, ctr + out * 0.025, right, ww + 0.30, wh + 0.26, reveal)
 				_pane(st, ctr + out * 0.055, right, ww, wh, col)
 	var pane := StandardMaterial3D.new()
@@ -9458,16 +9522,16 @@ func _build_catacombs_level() -> void:
 		for pit: Array in CT_PITS:
 			_hole_begin(pit[0], float(pit[1]) - 0.1, true)   # (the typhoon: the ground come down through the vault, _catacombs_typhoon)
 	# one continuous flagstone floor under the whole warren
-	_add_box(Vector3(200.0, 1.0, 470.0), Vector3(0.0, -0.5, -106.0), _cm_floor, 0.0)
+	_add_box(Vector3(200.0, 1.0, 402.0), Vector3(0.0, -0.5, -77.0), _cm_floor, 0.0)   # (z 124 to -278: to -341 until the far end was cut)
 	# outer boundary wall + roof around the whole footprint — a hard backstop so a
 	# stray gap between a chamber and its tunnel can never dump you into the void.
 	# The roof has one hole in it: over the drowned yard, the only open sky down here.
 	_solid_box(Vector3(195.0, 22.0, 3.0), Vector3(0.0, 11.0, 122.0), Vector3.ZERO, _cm_stone)      # back (z+)
-	_solid_box(Vector3(195.0, 22.0, 3.0), Vector3(0.0, 11.0, -334.0), Vector3.ZERO, _cm_stone)     # front (z-)
-	_solid_box(Vector3(3.0, 22.0, 459.0), Vector3(96.0, 11.0, -106.0), Vector3.ZERO, _cm_stone)    # east
-	_solid_box(Vector3(3.0, 22.0, 459.0), Vector3(-96.0, 11.0, -106.0), Vector3.ZERO, _cm_stone)   # west
+	_solid_box(Vector3(195.0, 22.0, 3.0), Vector3(0.0, 11.0, -275.0), Vector3.ZERO, _cm_stone)     # front (z-; -334 until 2026-12-09)
+	_solid_box(Vector3(3.0, 22.0, 400.0), Vector3(96.0, 11.0, -76.5), Vector3.ZERO, _cm_stone)    # east
+	_solid_box(Vector3(3.0, 22.0, 400.0), Vector3(-96.0, 11.0, -76.5), Vector3.ZERO, _cm_stone)   # west
 	_solid_box(Vector3(195.0, 1.0, 309.5), Vector3(0.0, 22.0, -31.25), Vector3.ZERO, _cm_stone, false)   # roof cap, this side of the yard
-	_solid_box(Vector3(195.0, 1.0, 99.5), Vector3(0.0, 22.0, -285.75), Vector3.ZERO, _cm_stone, false)   # ...beyond it
+	_solid_box(Vector3(195.0, 1.0, 41.0), Vector3(0.0, 22.0, -256.5), Vector3.ZERO, _cm_stone, false)   # ...beyond it
 	for sx in [-1.0, 1.0]:
 		_solid_box(Vector3(65.5, 1.0, 50.0), Vector3(sx * 64.75, 22.0, -211.0), Vector3.ZERO, _cm_stone, false)   # ...and either side
 	_cata_antechamber()
@@ -9952,9 +10016,10 @@ func _cata_deep() -> void:
 	_cata_cross()
 	_cata_graveyard()
 	_cata_lodge()
-	_cata_maze()
 	_cata_collapse()
-	_cata_sepulchre()
+	# (the maze and the founders' sepulchre, the far end, were cut 2026-12-09,
+	# asked for: "juuust a bit smaller, right now its awkwardly large"; their
+	# builders are kept, unused: _cata_maze, _cata_sepulchre)
 	var s := _cm_stone
 	var b := _cm_brick
 	# the two long flank passages, out of the ossuary and the hypostyle
@@ -9974,18 +10039,9 @@ func _cata_deep() -> void:
 	_tunnel([Vector2(60.0, -152.75), Vector2(60.0, -160.0), Vector2(57.0, -176.0), Vector2(50.0, -192.0), Vector2(44.0, -206.0), Vector2(32.75, -206.0)], s)
 	# the chapel to the collapsed gallery
 	_tunnel([Vector2(70.0, -152.75), Vector2(70.0, -164.0), Vector2(74.0, -180.0), Vector2(74.0, -199.25)], b)
-	# the cistern's long way round the west to the maze: narrower, the oldest dig
-	_tunnel([Vector2(-76.75, -140.0), Vector2(-84.0, -140.0), Vector2(-88.0, -152.0), Vector2(-86.0, -176.0), Vector2(-89.0, -200.0),
-		Vector2(-84.0, -218.0), Vector2(-81.75, -226.0), Vector2(-81.75, -235.25)], b, 3.8)
-	# the yard to the lodge, the lodge to the sepulchre
+	# the yard to the lodge, the lodge out to the gallery
 	_tunnel([Vector2(0.0, -236.75), Vector2(0.0, -251.25)], s)
-	_tunnel([Vector2(0.0, -266.75), Vector2(0.0, -281.25)], s)
-	# the lodge out to the maze and to the gallery
-	_tunnel([Vector2(-7.75, -259.0), Vector2(-16.0, -259.0), Vector2(-27.0, -264.0), Vector2(-37.0, -260.75), Vector2(-45.25, -260.75)], b)
 	_tunnel([Vector2(7.75, -259.0), Vector2(16.0, -259.0), Vector2(28.0, -254.0), Vector2(40.0, -262.0), Vector2(52.0, -258.0), Vector2(61.25, -258.0)], b)
-	# the maze and the gallery round to the sepulchre's flanks
-	_tunnel([Vector2(-45.25, -288.25), Vector2(-39.0, -288.25), Vector2(-33.0, -296.0), Vector2(-26.75, -296.0)], s)
-	_tunnel([Vector2(61.25, -292.0), Vector2(52.0, -292.0), Vector2(40.0, -298.0), Vector2(34.0, -296.0), Vector2(26.75, -296.0)], s)
 
 # A deep-warren tunnel along a polyline of (x, z) points, its ends at the outer
 # faces of the walls it joins and square to them. Every corner is rounded into
@@ -10090,7 +10146,7 @@ func _tunnel_dress(path: Array, width: float, h: float) -> void:
 # middle choked to the brim with bones under a winch, four great piers holding
 # the vault and the dry channels that once ran to it across the floor.
 func _cata_cistern() -> void:
-	_room_box(-76.0, -46.0, -152.0, -104.0, 0.0, 10.0, {"E": [[-112.0, 5.0], [-140.0, 5.0]], "N": [[-66.0, 5.0]], "S": [[-61.0, 5.0]], "W": [[-140.0, 5.0]]}, _cm_brick, _cm_stone)
+	_room_box(-76.0, -46.0, -152.0, -104.0, 0.0, 10.0, {"E": [[-112.0, 5.0], [-140.0, 5.0]], "N": [[-66.0, 5.0]], "S": [[-61.0, 5.0]]}, _cm_brick, _cm_stone)
 	var c := Vector3(-61.0, 0.0, -128.0)
 	_deco(Vector3(0.7, 0.02, 46.0), c + Vector3(0.0, 0.012, 0.0), _cm_dark)     # the channels, under everything
 	_deco(Vector3(28.0, 0.02, 0.7), c + Vector3(0.0, 0.012, 0.0), _cm_dark)
@@ -10175,7 +10231,7 @@ func _cata_cross() -> void:
 # the yard and the sepulchre, coffins stacked ready in its corners, their
 # shovels against the walls, a lantern burning.
 func _cata_lodge() -> void:
-	_room_box(-7.0, 7.0, -266.0, -252.0, 0.0, 7.0, {"N": [[0.0, 5.0]], "S": [[0.0, 5.0]], "W": [[-259.0, 5.0]], "E": [[-259.0, 5.0]]}, _cm_brick, _cm_stone)
+	_room_box(-7.0, 7.0, -266.0, -252.0, 0.0, 7.0, {"N": [[0.0, 5.0]], "E": [[-259.0, 5.0]]}, _cm_brick, _cm_stone)
 	for corner: Vector2 in [Vector2(-4.6, -254.0), Vector2(4.6, -254.0), Vector2(-4.6, -264.0), Vector2(4.6, -264.0)]:
 		for k in 2 + randi() % 2:
 			_solid_box(Vector3(2.0, 0.55, 0.75), Vector3(corner.x, 0.28 + float(k) * 0.56, corner.y), Vector3(0.0, randf_range(-6.0, 6.0), 0.0), _mat_wood)
@@ -10233,8 +10289,8 @@ func _cata_maze() -> void:
 # broken slabs still hanging from what held overhead; the way through is down
 # either side of the fall.
 func _cata_collapse() -> void:
-	_room_box(62.0, 86.0, -300.0, -200.0, 0.0, 9.0, {"N": [[74.0, 5.0]], "W": [[-258.0, 5.0], [-292.0, 5.0]]}, _cm_stone, _cm_stone)
-	for zi in range(9):
+	_room_box(62.0, 86.0, -272.0, -200.0, 0.0, 9.0, {"N": [[74.0, 5.0]], "W": [[-258.0, 5.0]]}, _cm_stone, _cm_stone)   # (to -300 until 2026-12-09)
+	for zi in range(6):
 		var z := -210.0 - 10.0 * float(zi)
 		for sx in [67.0, 81.0]:
 			if z <= -240.0 and z >= -260.0:
@@ -10252,13 +10308,13 @@ func _cata_collapse() -> void:
 		_solid_box(Vector3(randf_range(1.4, 3.2), hgt, randf_range(1.4, 3.2)), p + Vector3(0.0, hgt * 0.5, 0.0), Vector3(randf_range(-8.0, 8.0), randf_range(0.0, 90.0), randf_range(-8.0, 8.0)), _cm_stone)
 	for k in 7:
 		_deco(Vector3(randf_range(2.0, 4.0), 0.5, randf_range(1.5, 3.0)), Vector3(74.0 + randf_range(-5.0, 5.0), randf_range(6.8, 8.2), -250.0 + randf_range(-9.0, 9.0)), _cm_stone, Vector3(randf_range(-35.0, 35.0), randf_range(0.0, 90.0), randf_range(-35.0, 35.0)))
-	_loculi(false, 86.0, -299.0, -201.0, 0.5, 3, -1.0)
-	_loculi(false, 62.0, -289.2, -260.8, 0.5, 3, 1.0)
+	_loculi(false, 86.0, -271.0, -201.0, 0.5, 3, -1.0)
+	_loculi(false, 62.0, -271.0, -260.8, 0.5, 3, 1.0)
 	_loculi(false, 62.0, -255.2, -201.0, 0.5, 3, 1.0)
-	for z in [-215.0, -235.0, -265.0, -285.0]:
+	for z in [-215.0, -235.0, -265.0]:
 		_torch(Vector3(84.9, 3.6, z), 15.0)
 	_torch(Vector3(63.1, 3.6, -225.0), 15.0)
-	_torch(Vector3(63.1, 3.6, -275.0), 15.0)
+	_torch(Vector3(63.1, 3.6, -267.0), 15.0)
 
 # The founders' sepulchre at the very end of the warren: a tall hall of two
 # colonnades, the founders laid in rows of stone coffins down either side and
@@ -10627,7 +10683,7 @@ func _build_catacomb_env() -> void:
 	# under the roof cap: nothing walks on it. Radius 1: a brute's shoulders, so paths never
 	# squeeze him between two headstones; climb 0.25: the daises, tomb tiers and
 	# benches are obstacles here.
-	_new_navregion(AABB(Vector3(-98.0, -3.0, -336.0), Vector3(196.0, 21.0, 460.0)), 1.0, 0.25)
+	_new_navregion(AABB(Vector3(-98.0, -3.0, -277.0), Vector3(196.0, 21.0, 401.0)), 1.0, 0.25)
 
 # ---- THE CATACOMBS' TYPHOON (2026-12-01, asked for: "a similarly fucked
 # version of catacombs, again to start playing after 15", after the
@@ -10649,7 +10705,7 @@ const CT_PITS := [
 	[Rect2(2.0, 61.0, 10.0, 10.0), 14.0],      # the rotunda (rect in x, z; the underside of the chamber's vault)
 	[Rect2(45.0, 36.0, 11.0, 10.0), 11.0],     # the hypostyle (two of its pillars went down with it)
 	[Rect2(-18.0, -99.0, 12.0, 12.0), 16.0],   # the great crypt
-	[Rect2(-6.5, -305.0, 13.0, 14.0), 11.6],   # the sepulchre (its vault is at 12; from 11.5 the hole takes the whole crown of the rib across it, z -298, which at 11.9 was left a 0.25 m sliver over the shaft: broken ends now)
+	#[Rect2(-6.5, -305.0, 13.0, 14.0), 11.6],   # the sepulchre (cut with it, 2026-12-09) (its vault is at 12; from 11.5 the hole takes the whole crown of the rib across it, z -298, which at 11.9 was left a 0.25 m sliver over the shaft: broken ends now)
 ]
 const CT_DARK := 0.5         # the share of the torches and braziers put out
 const CT_SURFACE := 22.5     # the ground over the warren (the roof cap's top)
@@ -10698,12 +10754,11 @@ func _catacombs_typhoon() -> void:
 		_ty_shafts.append([_grave_moon, _grave_moon.light_energy])
 	# (the sheen it would take off the torch-lit walls, which no reflection here
 	# gives it, is its `sky`: a mirror reflecting nothing, it was a black floor)
-	_ty_flood(Vector3(0.0, 0.0, -106.0), Vector2(200.0, 470.0), Color(0.34, 0.27, 0.2), 0.45, Color(0.11, 0.1, 0.085), Color(0.19, 0.165, 0.13), 0.22)
+	_ty_flood(Vector3(0.0, 0.0, -77.0), Vector2(200.0, 402.0), Color(0.34, 0.27, 0.2), 0.45, Color(0.11, 0.1, 0.085), Color(0.19, 0.165, 0.13), 0.22)
 	# what the flood carries, through every chamber: coffin boards, bones, skulls
 	var rooms := [Rect2(-12.0, 97.0, 24.0, 19.0), Rect2(-17.0, 41.0, 34.0, 34.0), Rect2(-55.0, 43.0, 20.0, 28.0),
 		Rect2(35.0, 25.0, 30.0, 34.0), Rect2(-4.5, -48.0, 9.0, 82.0), Rect2(-26.0, -104.0, 52.0, 48.0),
-		Rect2(47.0, -151.0, 28.0, 46.0), Rect2(-30.0, -234.0, 60.0, 46.0), Rect2(63.0, -299.0, 22.0, 98.0),
-		Rect2(-25.0, -325.0, 50.0, 42.0)]
+		Rect2(47.0, -151.0, 28.0, 46.0), Rect2(-30.0, -234.0, 60.0, 46.0), Rect2(63.0, -271.0, 22.0, 70.0)]   # (the sepulchre's cut, 2026-12-09)
 	var area := 0.0
 	for rr: Rect2 in rooms:
 		area += rr.get_area()
@@ -11834,6 +11889,8 @@ func _penthouse_shell() -> void:
 			[Vector3(15.0, 0, 14.0), Color(1.0, 0.82, 0.6), 1.8], [Vector3(37.0, 0, 14.0), Color(0.62, 0.68, 0.95), 1.5],
 			[Vector3(15.0, 0, -15.0), Color(1.0, 0.8, 0.62), 1.5], [Vector3(37.0, 0, -15.0), Color(0.9, 0.95, 1.0), 1.9],
 			[Vector3(0.0, 0, 30.0), Color(1.0, 0.84, 0.62), 1.9], [Vector3(0.0, 0, -31.0), Color(1.0, 0.84, 0.62), 1.9]]:
+		if _typhoon and _ty_hash(r[0] + Vector3(0.5, 0.0, 0.5)) < PENT_TY_DARK * 0.7:
+			continue                           # (the typhoon: the power's going)
 		var l := OmniLight3D.new()
 		Build.props(l, {light_color = r[1], omni_range = 16.0, light_energy = r[2]})
 		var rp: Vector3 = r[0]
@@ -11890,6 +11947,9 @@ func _pent_skylight() -> void:
 		_pent_ty_teeth(Vector3(0.0, 6.5, 0.0), 3.2, true, m["skyglass"])   # (the typhoon: blown out, the rain coming down the shaft: _pent_typhoon)
 	else:
 		_fk.box(Vector3(6.4, 0.04, 6.4), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.5, 0.0)), m["skyglass"], false, 0.0, false)
+	# the shaft shut unseen over the glass (2026-12-09: the glass never collided,
+	# and the minelayers rose up the shaft and out over the roof, and hung there)
+	_fk.collide_box(Vector3(6.8, 0.4, 6.8), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.9, 0.0)))
 	for g in [-1.6, 0.0, 1.6]:
 		_pb(Vector3(0.1, 0.1, 6.4), Vector3(g, 6.45, 0.0), m["black"], false, 0.01)
 		_pb(Vector3(6.4, 0.1, 0.1), Vector3(0.0, 6.45, g), m["black"], false, 0.01)
@@ -11913,8 +11973,11 @@ func _pent_skylight() -> void:
 # share of the hall lights are out (PENT_TY_DARK); the storm through the glass
 # is the worst (_pent_weather: TYPHOON, whatever the run's). Nothing it does
 # stands in anyone's way: the navmesh is the plain penthouse's.
-const PENT_TY_BROKEN := [[0, 4], [0, 12], [0, 13], [0, 17], [1, 3], [1, 8], [1, 9]]   # [side, bay]: side 0 the north glass (z -35, bays 5 m wide from x -50), 1 the east (x 50, from z -35)
-const PENT_TY_DARK := 0.4                   # the share of the hall lights out
+# (2026-12-09, asked for: "fuck up apartment a bit more for typhoon variant, kill
+# some of the lights": 16 bays from 7, PENT_TY_DARK 0.4 to 0.6 and on the rooms'
+# lamps too, more paper)
+const PENT_TY_BROKEN := [[0, 2], [0, 4], [0, 7], [0, 9], [0, 12], [0, 13], [0, 15], [0, 17], [0, 18], [1, 1], [1, 3], [1, 5], [1, 8], [1, 9], [1, 11], [1, 12]]   # [side, bay]: side 0 the north glass (z -35, bays 5 m wide from x -50), 1 the east (x 50, from z -35)
+const PENT_TY_DARK := 0.6                   # the share of the hall lights and the rooms' lamps out
 
 # A bay of the windward glass: [its middle, along the glass, into the room].
 static func _pent_ty_bay(side: int, bay: int) -> Array:
@@ -12021,8 +12084,8 @@ func _pent_typhoon() -> void:
 			var at := foot + into * (0.35 + 4.4 * pow(rng.randf(), 1.6)) + along * rng.randf_range(-2.8, 2.8)
 			var sc := rng.randf_range(0.5, 1.6)
 			shards.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1.0, sc * rng.randf_range(0.5, 1.2))), at + Vector3(0.0, 0.04, 0.0)))
-		for j in 22:
-			var at := foot + into * rng.randf_range(1.0, 7.0) + along * rng.randf_range(-6.0, 6.0)
+		for j in 40:
+			var at := foot + into * rng.randf_range(1.0, 9.0) + along * rng.randf_range(-6.0, 6.0)
 			papers.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.05, 0.05)), at + Vector3(0.0, 0.042, 0.0)))
 		var snd := AudioStreamPlayer3D.new()
 		Build.props(snd, {stream = Sfx._stream("rain"), volume_db = 2.0, unit_size = 5.0, max_distance = 40.0, position = foot + into + Vector3(0.0, 2.0, 0.0)})
@@ -12614,6 +12677,8 @@ func _lring(xf: Transform3D, r: float, tube: float, p: Vector3, mat: Material, r
 
 func _pent_omni(p: Vector3, col: Color, rng: float, e: float) -> OmniLight3D:
 	var l := _omni(p, col, rng, e)
+	if _typhoon and col.g > 0.6 and _ty_hash(p) < PENT_TY_DARK:
+		l.visible = false                      # (the typhoon: a lamp out; never a fire's glow)
 	return l
 
 # A hand-knotted rug: the baked rug texture on a plane over a thin pile edge,
@@ -14808,6 +14873,8 @@ func _process(delta: float) -> void:
 		_br_tick(delta)
 	if _level == 13:
 		_city_tick(delta)
+	if _level == LEVEL_PLANT:
+		_pl_tick(delta)
 	if not _fires.is_empty():
 		_fire_tick(delta)
 	if _menu_cam != null:
@@ -15081,13 +15148,24 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 70}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 104}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
 
 # Where this map lets a kind stand.
+# The Catacombs' far end, cut 2026-12-09 (the sepulchre, the maze, the gallery's
+# last 28 m, the old dig round the west to the maze): no one is set down there.
+func _cata_cut(p: Vector3) -> bool:
+	if p.z < -267.0 and not (p.x > 61.0 and p.z > -272.0):
+		return true
+	if p.x < -44.0 and p.z < -234.0:
+		return true                          # (the maze)
+	return p.x < -77.5 and p.z < -141.0 and p.z > -236.0   # (the old dig)
+
 func _pool(kind: String, spots: Array) -> void:
+	if _level == 1:
+		spots = spots.filter(func(p: Vector3) -> bool: return not _cata_cut(p))   # (the far end, cut)
 	if _level == 1 and _typhoon:
 		spots = spots.filter(func(p: Vector3) -> bool: return not _ct_pit_at(p))   # (the Catacombs' typhoon: none set down in a sinkhole's heap)
 	elif _level == 0 and _typhoon:
@@ -15175,6 +15253,12 @@ func _ebrute_roll() -> bool:
 
 # Called last by every map's spawner, once it has given its pools: roll the
 # wave, put it on the map, and hold back what comes later.
+# A map's wave times this (2026-12-09, asked for: "double the enemies on fallback;
+# this should really feel like a last stand against overwhelming odds"; then
+# "lets reduce the buffed number on fallback by like...20%", 2.0 to 1.6; its
+# ALIVE_CAP went 70 to 104 with it)
+const MUSTER_MAP := {14: 1.6}
+
 func _muster() -> void:
 	var wave := _stage + 1
 	if _pools.has("field"):
@@ -15202,7 +15286,7 @@ func _muster() -> void:
 	# its share (half again what its odds would buy), so a wave leans the way its
 	# theme says without one kind swallowing it; only when every kind is past its
 	# share does the rest go to whoever still has room.
-	var budget := full * d * swing
+	var budget := full * d * swing * float(MUSTER_MAP.get(_level, 1.0))
 	var weight := {}
 	var cap := {}
 	var count := {}
@@ -15212,7 +15296,7 @@ func _muster() -> void:
 		if n == 0 or k == "field" or wave < int(MUSTER_UNLOCK[k]):
 			continue
 		weight[k] = float(n) * float(odds.get(k, 1.0))
-		cap[k] = int(MUSTER_CAP.get(k, ceili(float(n) * maxf(d, 1.0) * 1.6)))
+		cap[k] = int(MUSTER_CAP.get(k, ceili(float(n) * maxf(d, 1.0) * 1.6 * float(MUSTER_MAP.get(_level, 1.0)))))
 		count[k] = 0
 		priced += float(weight[k]) * float(MUSTER_COST[k])
 	if cap.has("sentry"):      # a post is a post: never crowded onto a battlement, only spilled onto the marksmen's lookouts
@@ -15242,6 +15326,7 @@ func _muster() -> void:
 		left -= float(MUSTER_COST[pick])
 	if _sum(count) == 0 and _pools.has("rifle"):
 		count["rifle"] = 1             # (never an empty map)
+	var infected := _infected_take(count, wave)   # THE INFECTED, waves 16 to 19
 	# held back, on some waves: walkers and fliers, a share of the bill
 	_reserve_at = []
 	_reserve = []
@@ -15268,14 +15353,14 @@ func _muster() -> void:
 	_capped = []
 	_capped_at = []
 	var cap_n: int = ALIVE_CAP.get(_level, 0)
-	if cap_n > 0 and _sum(count) > cap_n:
+	if cap_n > 0 and _sum(count) + infected.size() > cap_n:
 		var mobile := []
 		for k: String in count:
 			if k in MUSTER_MOBILE:
 				for i in count[k]:
 					mobile.append(k)
 		mobile.shuffle()
-		var over := _sum(count) - cap_n
+		var over := _sum(count) + infected.size() - cap_n
 		while over > 0 and not mobile.is_empty():
 			var k: String = mobile.pop_back()
 			_capped.append(k)
@@ -15327,13 +15412,14 @@ func _muster() -> void:
 		for p: Vector3 in at:
 			_spawn_kind(k, p)
 		made += n
+	made += _spawn_infected(infected, ground, taken)
 	_bots_alive = made + _reserve.size() + _capped.size()
 	_bots_alive += _spawn_manglers()      # THE MANGLER, from the seventh wave
 	_bots_alive += _spawn_minelayers()    # THE MINELAYER, from the fifth
 	_bots_alive += _spawn_subops()        # the SubOperatives, from wave SUBOP_FROM
 	_first_n = _on_field()
 	_muster_plan = {"wave": wave, "theme": theme[0], "mood": mood, "swing": swing, "spread": spread,
-		"budget": budget, "count": count, "reserve": _reserve.duplicate(), "capped": _capped.duplicate()}
+		"budget": budget, "count": count, "reserve": _reserve.duplicate(), "capped": _capped.duplicate(), "infected": infected.size()}
 	_update_enemy_label()
 
 # The field spots with room to stand in on this load (a map's loose pieces land
@@ -15540,8 +15626,8 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 	var space := get_world_3d().direct_space_state
 	var cands: Array = []
 	for s: Array in POD_SITES.get(_level, []):
-		if not bool(s[1]):
-			cands.append(s[0])
+		if not bool(s[1]) or _hole_top(s[0]) >= 0.0:
+			cands.append(s[0])           # (a roofed one only where the roof is a hole your pod breaks: the shell comes straight down and breaks it too, the Cathedral's way in)
 	var rest := ground.duplicate()
 	rest.shuffle()
 	cands.append_array(rest.slice(0, 60))
@@ -15583,8 +15669,8 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 		q.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, 3.3, 0.0))
 		if not space.intersect_shape(q, 1).is_empty() or _tree_near(at, DropShell.CLEAR):
 			continue
-		# its line in, clear
-		var axis := DropShell.line_in(space, at, pl.global_position - at, ex)
+		# its line in, clear (through a roof's hole, straight down)
+		var axis := Vector3.UP if _hole_top(at) >= 0.0 else DropShell.line_in(space, at, pl.global_position - at, ex)
 		if axis == Vector3.ZERO:
 			continue
 		out.append([at, axis])
@@ -15796,8 +15882,29 @@ func _spawn_minelayers() -> int:
 		start = (pl as Node3D).global_position
 	var spots: Array = (_pools.get("gargoyle", []) as Array).duplicate()
 	if spots.is_empty():
+		# over the floor, but under whatever roofs it (2026-12-09: 6 m over the
+		# Penthouse's floor was inside its ceiling, and they hung there for good)
+		# and with room round its airframe (one set down 0.65 m from the glass was
+		# pushed out through it)
+		var space := get_world_3d().direct_space_state
+		var frame := BoxShape3D.new()
+		frame.size = Vector3(2.5, 0.5, 2.5)      # (the airframe, 1.9 by 1.6, and a margin; its middle 1.4 over its origin)
+		var fit := PhysicsShapeQueryParameters3D.new()
+		fit.shape = frame
+		fit.collision_mask = 1
+		var ex: Array[RID] = []
+		for b in get_tree().get_nodes_in_group("bots"):
+			if b is CollisionObject3D:
+				ex.append((b as CollisionObject3D).get_rid())
+		fit.exclude = ex
 		for p: Vector3 in _pools.get("field", []):
-			spots.append(p + Vector3.UP * 6.0)
+			var up := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.5, p + Vector3.UP * 8.0)
+			up.collision_mask = 1
+			var hit := space.intersect_ray(up)
+			var h := 6.0 if hit.is_empty() else clampf(float((hit.position as Vector3).y) - p.y - 1.9, 0.8, 6.0)
+			fit.transform = Transform3D(Basis.IDENTITY, p + Vector3.UP * (h + 1.4))
+			if space.intersect_shape(fit, 1).is_empty():
+				spots.append(p + Vector3.UP * h)
 	if spots.is_empty():
 		return 0
 	var far: Array = spots.filter(func(p: Vector3) -> bool:
@@ -15806,10 +15913,97 @@ func _spawn_minelayers() -> int:
 	if far.is_empty():
 		far = spots
 	far.shuffle()
+	var room := get_world_3d().direct_space_state
 	for i in n:
-		_spawn_bot((far[i % far.size()] as Vector3) + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0)),
-			false, false, false, false, false, false, false, false, false, false, false, false, true)
+		# nudged off the spot, never through a wall (2026-12-09: off a spot by the
+		# Penthouse's glass they were set down outside it, 100 m up, and went over the roof)
+		var at: Vector3 = far[i % far.size()]
+		var off := at + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0))
+		var q := PhysicsRayQueryParameters3D.create(at, off + (off - at).normalized() * 0.8)
+		q.collision_mask = 1
+		if not room.intersect_ray(q).is_empty():
+			off = at
+		_spawn_bot(off, false, false, false, false, false, false, false, false, false, false, false, false, true)
 	return n
+
+# ---- THE INFECTED (2026-12-09, asked for: "Infected of increasing frequency in
+# waves 16-19"; they fight the garrison and it them, and a man they kill gets
+# up one of them: bot.gd THE INFECTED; then: "reduce the starting numbers of
+# infected so they spread a bunch. remember the point isnt a [fair] fight": a
+# few come, and the garrison is turned). A share of a wave (INFECTED_SHARE,
+# rising from INFECTED_FROM to INFECTED_TO, at least INFECTED_MIN; none after:
+# THE HOST is met on wave 20) is taken off its riflemen, runners and brutes
+# (_infected_take) and comes as THE HOST's raised (infested: black, green-eyed,
+# 12.25 times the health, bare-handed or clubbing), set down in bands of about
+# INFECTED_BAND, each at least INFECTED_FAR from where you come in and 25 m from
+# the next (_spawn_infected). Env INFECTED=x forces the share on any wave.
+const INFECTED_FROM := 16
+const INFECTED_TO := 19
+const INFECTED_SHARE := Vector2(0.04, 0.1)
+const INFECTED_MIN := 2
+const INFECTED_BAND := 3
+const INFECTED_FAR := 40.0
+
+static func infected_share(wave: int) -> float:
+	var env := OS.get_environment("INFECTED")
+	if env != "":
+		return float(env)
+	if wave < INFECTED_FROM or wave > INFECTED_TO:
+		return 0.0
+	return lerpf(INFECTED_SHARE.x, INFECTED_SHARE.y, float(wave - INFECTED_FROM) / float(INFECTED_TO - INFECTED_FROM))
+
+# The infected's kinds, taken off the bill.
+func _infected_take(count: Dictionary, wave: int) -> Array:
+	var share := infected_share(wave)
+	if share <= 0.0:
+		return []
+	var pool := []
+	for k: String in ["rifle", "runner", "brute"]:
+		for i in int(count.get(k, 0)):
+			pool.append(k)
+	pool.shuffle()
+	var out := []
+	for i in mini(maxi(roundi(share * float(_sum(count))), INFECTED_MIN), pool.size()):
+		var k: String = pool[i]
+		count[k] -= 1
+		out.append(k)
+	return out
+
+func _spawn_infected(kinds: Array, ground: Array, taken: Dictionary) -> int:
+	if kinds.is_empty() or ground.is_empty():
+		return 0
+	var bands := clampi(ceili(float(kinds.size()) / float(INFECTED_BAND)), 1, 6)
+	var far := ground.filter(func(p: Vector3) -> bool: return p.distance_to(_start_at) >= INFECTED_FAR and not taken.has(p))
+	if far.is_empty():
+		far = ground.duplicate()
+	far.shuffle()
+	var heads: Array = []
+	for p: Vector3 in far:
+		if heads.size() >= bands:
+			break
+		var apart := true
+		for h: Vector3 in heads:
+			if h.distance_to(p) < 25.0:
+				apart = false
+				break
+		if apart:
+			heads.append(p)
+	while heads.size() < bands:
+		heads.append(far[heads.size() % far.size()])
+	for i in kinds.size():
+		var head: Vector3 = heads[i % heads.size()]
+		# the nearest spot to its band's head not yet taken, else crowded in beside it
+		var p := head + Vector3(randf_range(-1.5, 1.5), 0.0, randf_range(-1.5, 1.5))
+		var best := 18.0
+		for q: Vector3 in ground:
+			var d := q.distance_to(head)
+			if d < best and not taken.has(q):
+				best = d
+				p = q
+		taken[p] = true
+		var k: String = kinds[i]
+		_spawn_bot(p, k == "brute", false, k == "runner", false, false, false, false, false, false, true, k == "rifle" and _elite_roll())
+	return kinds.size()
 
 # Your trail (THE MINELAYER's): a point each TRAIL_STEP you go on the ground.
 func _trail_tick(delta: float) -> void:
@@ -16045,7 +16239,8 @@ func _build_cathedral_level() -> void:
 	_cathedral_env()
 	_new_navregion(AABB(Vector3(-68.0, -2.0, -75.0), Vector3(136.0, 26.0, 150.0)))   # (up to the triforium)
 	_hole_begin(Rect2(-5.6, 2.2, 11.2, 11.2), 34.0)   # the vault the drop pod breaks (POD_SITES): over the crossing,
-	_hole_begin(Rect2(29.85, 2.2, 9.2, 11.2), 34.0)   # ...and over the south transept
+	_hole_begin(Rect2(29.85, 2.2, 9.2, 11.2), 34.0)   # ...and over the south transept,
+	_hole_begin(Rect2(-39.05, 2.2, 9.2, 11.2), 34.0)  # ...and the north (2026-12-09: with every roof whole, the reserves' shells found nowhere to come in)
 	if _typhoon:
 		_hole_begin(TY_VAULT, 30.0, true)                 # (the typhoon: the vault torn open over the nave)
 	# every block of it merged by material into a few meshes, its edges chamfered
@@ -18211,11 +18406,16 @@ func _mire_materials() -> void:
 # through the trees, and mist everywhere: a volumetric haze through the whole
 # swamp, a thick, slow-moving bank lying on the water, and walls of it at the
 # edges where the swamp goes on into nothing.
+# Lit up 2026-12-09 (asked for: "TOO FUCKING DARK. like unplayably dark"; at
+# storm 3 the swamp was near black): the sun 0.8 to 1.25, the ambient a
+# grey-green of its own (it was the sky's, 0.75, and the storm's sky is black), the exposure 1.05 to 1.4, the fog's light and the volumetric fog's
+# ambient up, so the murk is grey-green, not black. The weather takes its
+# light down from these.
 func _mire_env() -> void:
 	var sun := DirectionalLight3D.new()
 	Build.props(sun, {
 		rotation = Vector3(deg_to_rad(-30.0), deg_to_rad(52.0), 0.0), light_color = Color(0.86, 0.85, 0.64),
-		light_energy = 0.8, shadow_enabled = true, directional_shadow_max_distance = 110.0, light_angular_distance = 1.2,
+		light_energy = 1.25, shadow_enabled = true, directional_shadow_max_distance = 110.0, light_angular_distance = 1.2,
 		light_volumetric_fog_energy = 1.6,
 	})
 	add_child(sun)
@@ -18223,17 +18423,17 @@ func _mire_env() -> void:
 	sky.sky_material = MireKit.sky_material()
 	var env := Environment.new()
 	Build.props(env, {
-		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_SKY,
-		ambient_light_energy = 0.75, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
-		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.05, ssao_enabled = true,
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color(0.44, 0.5, 0.42), ambient_light_energy = 1.35, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.4, ssao_enabled = true,
 		ssao_radius = 1.4, ssao_intensity = 1.6, ssr_enabled = true, ssr_max_steps = 40, ssr_fade_in = 0.1,
 		ssr_fade_out = 2.0, glow_enabled = true, glow_intensity = 0.7, glow_bloom = 0.08,
-		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.34, 0.38, 0.31),
+		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.47, 0.52, 0.43),
 		fog_density = 0.011, fog_sky_affect = 0.8, fog_height = 2.5, fog_height_density = 0.05,
 		volumetric_fog_enabled = true, volumetric_fog_density = 0.022,
 		volumetric_fog_albedo = Color(0.66, 0.7, 0.6), volumetric_fog_length = 70.0,
 		volumetric_fog_detail_spread = 1.6, volumetric_fog_anisotropy = 0.45,
-		volumetric_fog_ambient_inject = 0.35, volumetric_fog_sky_affect = 0.6, adjustment_enabled = true,
+		volumetric_fog_ambient_inject = 0.65, volumetric_fog_sky_affect = 0.6, adjustment_enabled = true,
 		adjustment_saturation = 0.88, adjustment_contrast = 1.06,
 	})
 	_add_env(env)
@@ -23241,13 +23441,16 @@ func _fb_cliff() -> void:
 func _fb_c(z: float) -> float:
 	return 26.0 * smoothstep(-60.0, -140.0, z)
 
-# Its half width at the walls' foot.
+# Its half width at the walls' foot, FB_WIDE of what it was built at (2026-12-09,
+# asked for: "make the open area on fallback a bit smaller"): the cover, the
+# spawns and the marksmen's ledges are laid across it in the same shares.
+const FB_WIDE := 0.8
 func _fb_hw(z: float) -> float:
 	if z > -40.0:
-		return lerpf(24.0, 32.0, -z / 40.0)
+		return lerpf(24.0, 32.0, -z / 40.0) * FB_WIDE
 	if z > -100.0:
-		return lerpf(32.0, 40.0, (-z - 40.0) / 60.0)
-	return lerpf(40.0, 34.0, clampf((-z - 100.0) / 60.0, 0.0, 1.0))
+		return lerpf(32.0, 40.0, (-z - 40.0) / 60.0) * FB_WIDE
+	return lerpf(40.0, 34.0, clampf((-z - 100.0) / 60.0, 0.0, 1.0)) * FB_WIDE
 
 # The ground: flat on the apron, rolling and rising away up the canyon, walls up
 # either side, and its head climbing away into the rock past its far end.
@@ -23353,7 +23556,7 @@ func _fb_canyon_cover() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1406
 	var on := func(u: float, z: float) -> Vector3:
-		var x := _fb_c(z) + u
+		var x := _fb_c(z) + u * FB_WIDE
 		return Vector3(x, _fb_h(x, z) - 0.12, z)
 	for r: Array in [[-11.0, -17.0, 1.8, 1.1, 1.4], [10.0, -24.0, 2.2, 1.2, 1.6], [-5.0, -38.0, 1.4, 0.9, 1.2],
 			[-19.0, -3.0, 3.4, 2.6, 3.0], [21.0, -4.0, 4.0, 3.0, 3.4],
@@ -23963,7 +24166,7 @@ func _spawn_fallback_bots() -> void:
 	var put := func(list: Array) -> Array:
 		var out: Array = []
 		for q: Array in list:
-			var x := _fb_c(float(q[1])) + float(q[0])
+			var x := _fb_c(float(q[1])) + float(q[0]) * FB_WIDE
 			out.append(Vector3(x, _fb_h(x, float(q[1])) + 1.0, float(q[1])))
 		return out
 	_pool("rifle", _clear_floor(put.call([[-16, -62], [6, -66], [18, -70], [-6, -80], [12, -86], [-20, -92], [2, -96], [22, -104],
@@ -23977,13 +24180,13 @@ func _spawn_fallback_bots() -> void:
 	_pool("sniper", _fb_posts.duplicate())
 	var air: Array = []
 	for q: Array in [[-8, -90, 18], [14, -110, 22], [-2, -135, 16], [20, -150, 20]]:
-		var x := _fb_c(float(q[1])) + float(q[0])
+		var x := _fb_c(float(q[1])) + float(q[0]) * FB_WIDE
 		air.append(Vector3(x, _fb_h(x, float(q[1])) + float(q[2]), float(q[1])))
 	_pool("gargoyle", air)
 	var field: Array = []
 	var z := -56.0
 	while z > -164.0:
-		var hw := _fb_hw(z) - 5.0
+		var hw := (_fb_hw(z) - 5.0) / FB_WIDE   # (put lays them FB_WIDE across)
 		var u := -hw
 		while u <= hw:
 			field.append([u, z])
@@ -23991,6 +24194,1357 @@ func _spawn_fallback_bots() -> void:
 		z -= 8.0
 	_pool("field", put.call(field))
 	_muster()
+
+# ============================== LEVEL 15: THE PLANT ==============================
+# THE HOST's arena (2026-12-09, QUEEN OF CORPSES, asked for: "a sort of
+# geothermal power plant, and the warehouse attached to it ... 70% inside, 30%
+# outside ... designed around making the host fight good - long rows of shelves
+# that partially block but a triple jumper (or a host) can jump over,
+# moderately high ceilings, the inside should be filled with space heaters and
+# be heavily bright/warm while the outside only leaks into a side office. this
+# is missions attempt to get warm. outside is a hellhole, of course, as the
+# storm ravages everything"; the Host's alone, not in the rotation). The name is
+# a placeholder; no lore, no signs.
+#   The warehouse (x PL_W0..PL_WALL, z PL_N..PL_S, its trusses at 10.6 under a
+# roof at PL_WH_H): three rows of pallet racking north to south (PL_RACKS),
+# PL_RACK_H tall (over a double jump, under a triple), broken by cross aisles.
+# The middle row's gap is the nest (PL_NEST), where the Host kneels among its
+# dead in a ring of heaters, on blankets, mattresses and insulation. Heaters
+# down every aisle, their cords run to the columns; the dock doors on the south
+# wall shut and sealed with sheeting and mattresses, heaters turned on them. The
+# turbine hall (x PL_WALL..PL_E, z PL_N..PL_SPLIT, PL_TH_H): two turbine sets on
+# low plinths, still running (the heaters' power), a crane over them. The office
+# (z PL_SPLIT..PL_S, PL_OF_H): the one way out, its windows blown in, the
+# storm's rain and its cold light in across the floor, its heaters knocked over
+# and dark. The yard (z PL_S..PL_YARD): wellheads, a silencer, a pipe rack with
+# a span down, a separator, containers, a floodlight mast down, flooded.
+#   The light: the warehouse and the turbine hall are laid in a kit of their own
+# (_pl_ki) on PL_IN, a render layer the storm's sun never lights, lit by the
+# heaters and the lamps; the office and the yard (_pl_ko) are the storm's.
+# Indoors the ambient is the heaters' warmth (PL_WARM) and the storm's fog is
+# thinned to a haze, swapped by where the camera is (_pl_tick).
+
+const PL_W0 := -40.0            # the warehouse's west wall
+const PL_WALL := 4.0            # the wall between the warehouse and the plant (the turbine hall, the office)
+const PL_E := 36.0              # the plant's east wall
+const PL_N := -46.0             # the north wall
+const PL_S := 4.0               # the south wall (the warehouse's docks, the office's windows)
+const PL_SPLIT := -10.0         # between the turbine hall (north) and the office (south)
+const PL_YARD := 26.0           # the yard's far edge
+const PL_WH_H := 12.0           # the warehouse's roof (its trusses' foot at 10.6)
+const PL_TH_H := 16.0           # the turbine hall's
+const PL_OF_H := 8.0            # the office's (the second form stands 7.7 to its crown)
+const PL_SKIN := 0.2            # a wall's skin: an inner one in the dark kit, an outer one the storm lights
+const PL_DADO := 3.0            # the block wall under the cladding, inside
+const PL_RACK_H := 3.6          # a rack's top: over a double jump (3.4), under a triple (5.1)
+const PL_RACK_D := 2.4          # two racks back to back
+const PL_BAY := 2.7
+const PL_RACKS := [             # [x, [[z0, z1], ...]]: the rows and their runs
+	[-34.0, [[-44.0, -31.0], [-27.0, -14.0], [-10.0, 0.5]]],
+	[-22.0, [[-44.0, -33.0], [-11.0, 0.5]]],
+	[-10.0, [[-44.0, -31.0], [-27.0, -14.0], [-10.0, 0.5]]]]
+const PL_NEST := Vector3(-22.0, 0.0, -22.0)     # where the Host kneels (GROUND_BOSS_AT)
+const PL_COLS_Z := [-38.0, -26.0, -14.0, -2.0]  # the warehouse's columns, in the rows (two stand in the nest)
+const PL_LAMPS_X := [-28.0, -16.0, -3.0]        # its high bays, over the aisles
+const PL_DOORS_TH := [[-38.0, -32.0, 8.0], [-22.0, -16.0, 8.0]]   # the warehouse into the turbine hall [z0, z1, head]
+const PL_DOOR_OF := [-6.0, 0.0, 7.6]            # the warehouse into the office
+const PL_DOOR_TO := [8.0, 14.0, 7.6]            # the turbine hall into the office [x0, x1, head]
+const PL_DOCKS := [-32.0, -20.0, -8.0]          # the dock doors (x), shut
+const PL_TURBINES := [-35.0, -21.0]             # the two sets' axes (z); each runs x 7 to 31.5
+const PL_OPENINGS := [[6.0, 10.0, 5.6, 1.0], [12.0, 17.0, 5.6, 1.0], [20.0, 26.0, 6.4], [29.0, 34.0, 5.6, 0.9]]   # the office's south wall (x): two windows, the breach, a window blown in
+const PL_RACK_Z := 23.5         # the yard's pipe rack runs along here...
+const PL_RACK_Y := 5.0          # ...its beams this high
+const PL_WATER := 0.08          # the water standing over the yard
+const PL_IN := 1 << 12          # render layer 13 (Fallback's FB_DARK): never lit by the storm
+const PL_OUT := 1 << 1           # render layer 2: the storm's side (the inside's lamps leave it alone: they would light the yard through the walls)
+const PL_LID := 8.5             # the lid of nothing over the apron, from here up...
+const PL_LID_Z := 9.5           # ...to here
+const PL_WARM := Color(1.0, 0.66, 0.42)   # the ambient indoors (the warehouse, the hall)...
+const PL_WARM_E := 1.5          # ...and its strength
+
+var _pl := {}                   # the plant's materials
+var _pl_ki: FortKit = null      # the warehouse's and turbine hall's kit (on PL_IN)
+var _pl_ko: FortKit = null      # the office's and the yard's
+var _pl_flick: Array = []       # [light, its energy, how it fails, its emitter or null]
+var _pl_heats: Array = []      # [where a lit heater throws its warmth, indoors]
+var _pl_spark: CPUParticles3D = null
+var _pl_spark_at := Vector3.ZERO
+var _pl_spark_t := 2.0
+var _pl_spark_light: OmniLight3D = null
+var _pl_fog := 0.0              # the storm's fog as the weather last set it
+var _pl_fog_k := 1.0            # how much of it is let in where you are
+var _pl_fog_wrote := -1.0
+var _pl_amb := [Color(0.42, 0.47, 0.56), 0.75]   # the storm's ambient, as the weather last set it
+var _pl_amb_wrote := [Color.BLACK, -1.0]
+var _pl_in := 1.0               # how far the ambient is the warmth's (1 indoors, 0 in the office and the yard)
+
+func _build_plant_level() -> void:
+	_setup_input()
+	_build_materials()
+	_rng.seed = 15015
+	_pl_materials()
+	_pl_env()
+	# (the navmesh only to 2 m: no islands on the racks, the turbines, the containers or the roofs)
+	_new_navregion(AABB(Vector3(PL_W0 - 1.0, -1.0, PL_N - 1.0), Vector3(PL_E - PL_W0 + 2.0, 3.0, PL_YARD - PL_N + 2.0)))
+	_pl_ki = FortKit.new(_navregion)
+	_pl_ko = FortKit.new(_navregion)
+	_fk = _pl_ki
+	_pl_shell()
+	_pl_warehouse()
+	_pl_racks()
+	_pl_nest()
+	_pl_turbines()
+	_pl_heaters()
+	_fk = _pl_ko
+	_pl_office()
+	_pl_yard()
+	_pl_field()
+	_fk = null
+	var inside := Node3D.new()
+	inside.name = "Inside"
+	add_child(inside)
+	_pl_ki.commit(inside)
+	for g in inside.get_children():
+		(g as GeometryInstance3D).layers = PL_IN
+	var outside := Node3D.new()
+	outside.name = "Outside"
+	add_child(outside)
+	_pl_ko.commit(outside)
+	for g in outside.get_children():
+		(g as GeometryInstance3D).layers = PL_OUT
+	_pl_ki = null
+	_pl_ko = null
+	_pl_lights()
+	_pl_water()
+	_pl_sounds()
+	_play_rect = Rect2(PL_W0, PL_N, PL_E - PL_W0, PL_YARD - PL_N)
+	_bake_nav()
+	_spawn_player(Vector3(16.0, 1.0, 12.0))      # in the yard, the office's breach ahead
+	_spawn_plant_bots()
+	_build_hud()
+	_start_music()
+
+func _pl_materials() -> void:
+	var glow := func(c: Color, e: float) -> StandardMaterial3D:
+		return Build.mat({albedo_color = c * 0.5, emission_enabled = true, emission = c, emission_energy_multiplier = e, roughness = 0.4})
+	var clear := func(c: Color) -> StandardMaterial3D:
+		return Build.mat({albedo_color = c, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, roughness = 0.08, metallic = 0.3,
+			cull_mode = BaseMaterial3D.CULL_DISABLED})
+	_pl = {
+		"floor": _tex_surf(Tex.panels(1501, Color(0.47, 0.45, 0.41), 3, 3, 0.45), 0.125, 0.0, 0.8),      # sealed concrete in 8 m bays
+		"floor_th": _tex_surf(Tex.panels(1502, Color(0.30, 0.37, 0.34), 4, 4, 0.55), 0.125, 0.0, 0.8),    # the hall's, painted green, worn
+		"floor_of": _tex_surf(Tex.panels(1503, Color(0.42, 0.43, 0.41), 8, 8, 0.6), 0.25, 0.0, 0.6),      # vinyl tiles
+		"block": _tex_surf(Tex.blocks(1504, Color(0.58, 0.57, 0.53), Color(0.42, 0.41, 0.39), 8, 4, 0.06, 0.06, 0.3), 0.3),
+		"clad": _tex_surf(Tex.ribbed(1505, Color(0.64, 0.64, 0.62), 10, Color(0.42, 0.26, 0.14), 0.12), 0.25, 0.45, 1.0),
+		"clad_out": _tex_surf(Tex.ribbed(1506, Color(0.34, 0.39, 0.42), 10, Color(0.36, 0.19, 0.1), 0.55), 0.25, 0.45, 1.0),
+		"deck": _tex_surf(Tex.ribbed(1507, Color(0.5, 0.5, 0.49), 14, Color(0.3, 0.2, 0.12), 0.2), 0.3, 0.5, 1.0),
+		"membrane": _surf(Color(0.1, 0.1, 0.11), 0.85, 0.0, 1.0),
+		"plaster": _tex_surf(Tex.plaster(1508, Color(0.70, 0.71, 0.66), 0.22), 0.2),
+		"shutter": _tex_surf(Tex.ribbed(1509, Color(0.55, 0.57, 0.58), 22, Color(0.4, 0.24, 0.12), 0.3), 0.35, 0.6, 1.0),
+		"steel": _surf(Color(0.21, 0.23, 0.25), 0.5, 0.75, 0.5),
+		"steel_dark": _surf(Color(0.09, 0.1, 0.1), 0.55, 0.7, 0.5),
+		"chrome": _surf(Color(0.62, 0.62, 0.64), 0.22, 0.95, 1.0),
+		"upright": _surf(Color(0.08, 0.22, 0.52), 0.45, 0.5, 1.0),
+		"beam": _surf(Color(0.88, 0.38, 0.06), 0.42, 0.5, 1.0),
+		"yellow": _surf(Color(0.86, 0.66, 0.1), 0.45, 0.35, 1.0),
+		"red": _surf(Color(0.6, 0.09, 0.06), 0.45, 0.35, 1.0),
+		"black": _surf(Color(0.05, 0.05, 0.05), 0.75, 0.1, 1.0),
+		"cord": _surf(Color(0.03, 0.03, 0.03), 0.6, 0.0, 1.0),
+		"cream": _surf(Color(0.82, 0.8, 0.72), 0.4, 0.2, 1.0),
+		"grille": _surf(Color(0.1, 0.1, 0.1), 0.6, 0.7, 2.0),
+		"flue": _surf(Color(0.025, 0.025, 0.025), 1.0, 0.0, 1.0),
+		"line": _surf(Color(0.85, 0.66, 0.08), 0.6, 0.0, 1.0),
+		"pallet": _tex_surf(Tex.planks(1511, Color(0.55, 0.42, 0.26), Color(0.2, 0.15, 0.1), 5, 1), 0.6),
+		"card": _surf(Color(0.58, 0.43, 0.27), 0.92, 0.0, 1.2),
+		"card2": _surf(Color(0.49, 0.36, 0.22), 0.92, 0.0, 1.2),
+		"wrap": _surf(Color(0.8, 0.82, 0.84), 0.16, 0.0, 1.0),
+		"sack": _surf(Color(0.66, 0.6, 0.47), 0.95, 0.0, 1.0),
+		"drum_b": _surf(Color(0.08, 0.2, 0.46), 0.4, 0.6, 1.0),
+		"drum_r": _surf(Color(0.55, 0.1, 0.07), 0.4, 0.6, 1.0),
+		"crate": _tex_surf(Tex.planks(1513, Color(0.5, 0.37, 0.22), Color(0.16, 0.11, 0.07), 4, 2), 0.5),
+		"mattress": _surf(Color(0.74, 0.71, 0.62), 0.95, 0.0, 1.0),
+		"blanket": _surf(Color(0.42, 0.12, 0.1), 0.98, 0.0, 1.0),
+		"blanket2": _surf(Color(0.3, 0.31, 0.33), 0.98, 0.0, 1.0),
+		"blanket3": _surf(Color(0.18, 0.24, 0.4), 0.98, 0.0, 1.0),
+		"insul": _surf(Color(0.88, 0.58, 0.55), 0.95, 0.0, 1.0),
+		"sheet": clear.call(Color(0.86, 0.88, 0.9, 0.42)),     # the polythene over the docks
+		"strip": clear.call(Color(0.72, 0.8, 0.82, 0.3)),      # the strip curtain at the office's door
+		"turbine": _surf(Color(0.25, 0.35, 0.31), 0.4, 0.45, 0.6),
+		"gen": _surf(Color(0.17, 0.23, 0.31), 0.4, 0.5, 0.6),
+		"plinth": _tex_surf(Tex.panels(1515, Color(0.52, 0.51, 0.48), 2, 2, 0.5), 0.3),
+		"pipe": _surf(Color(0.68, 0.7, 0.72), 0.32, 0.85, 1.0),       # clad steam lines
+		"rust": _tex_surf(Tex.rusted(1517, Color(0.3, 0.36, 0.34), 0.6), 0.5, 0.4),
+		"rust_red": _tex_surf(Tex.rusted(1518, Color(0.5, 0.12, 0.08), 0.45), 0.6, 0.4),
+		"cont": _tex_surf(Tex.ribbed(1519, Color(0.12, 0.27, 0.42), 16, Color(0.42, 0.22, 0.1), 0.5), 0.35, 0.4, 1.0),
+		"cont2": _tex_surf(Tex.ribbed(1520, Color(0.5, 0.2, 0.1), 16, Color(0.35, 0.18, 0.08), 0.6), 0.35, 0.4, 1.0),
+		"truck": _tex_surf(Tex.rusted(1521, Color(0.52, 0.14, 0.07), 0.3), 0.5, 0.4),
+		"concrete": _tex_surf(Tex.panels(1523, Color(0.45, 0.45, 0.43), 3, 2, 0.7), 0.12),
+		"pad": _tex_surf(Tex.panels(1525, Color(0.32, 0.32, 0.31), 3, 3, 0.75), 0.15, 0.0, 1.0),
+		"ground": _tex_surf(Tex.gravel(1527, Color(0.19, 0.19, 0.19), Color(0.36, 0.34, 0.32), 5), 0.3, 0.0, 1.0),
+		"desk": _surf(Color(0.55, 0.47, 0.36), 0.5, 0.0, 1.0),
+		"grey": _surf(Color(0.46, 0.48, 0.47), 0.45, 0.6, 1.0),        # cabinets, lockers
+		"fabric": _surf(Color(0.3, 0.35, 0.42), 0.98, 0.0, 1.0),       # the partitions
+		"paper": _surf(Color(0.86, 0.86, 0.82), 0.9, 0.0, 1.0),
+		"screen": _surf(Color(0.04, 0.05, 0.05), 0.15, 0.3, 1.0),
+		"glass": clear.call(Color(0.5, 0.6, 0.66, 0.32)),
+		"fence": clear.call(Color(0.45, 0.47, 0.49, 0.38)),
+		"wet": Build.mat({albedo_color = Color(0.02, 0.025, 0.03, 0.55), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+			roughness = 0.02, metallic = 0.2}),
+		"glow": glow.call(Color(1.0, 0.42, 0.12), 5.0),       # a heater's mouth, its element
+		"glow_red": glow.call(Color(1.0, 0.24, 0.08), 4.0),   # a radiant panel's face
+		"dead": _surf(Color(0.12, 0.1, 0.09), 0.7, 0.3, 1.0), # ...gone out
+		"lamp": glow.call(Color(1.0, 0.84, 0.6), 6.0),        # the high bays' lenses
+		"cold_lamp": glow.call(Color(0.8, 0.9, 1.0), 6.0),    # the yard's floods
+		"tube": glow.call(Color(0.85, 0.92, 1.0), 3.0),       # the office's last tube
+		"gauge": glow.call(Color(0.6, 1.0, 0.65), 1.4),
+		"amber": glow.call(Color(1.0, 0.6, 0.12), 2.5),
+		"alarm": glow.call(Color(1.0, 0.08, 0.04), 3.0),
+	}
+
+# The storm's light (on everything but PL_IN) under its sky; the inside's warmth
+# is the probes' and the lamps' (_pl_lights).
+func _pl_env() -> void:
+	var sun := DirectionalLight3D.new()
+	Build.props(sun, {
+		rotation = Vector3(deg_to_rad(-36.0), deg_to_rad(18.0), 0.0), light_color = Color(0.62, 0.69, 0.82),
+		light_energy = 0.6, shadow_enabled = true, directional_shadow_max_distance = 120.0, light_angular_distance = 1.5,
+		light_cull_mask = 0xFFFFF & ~PL_IN, shadow_caster_mask = 0xFFFFF & ~PL_IN, light_volumetric_fog_energy = 0.8,
+	})
+	add_child(sun)
+	var sky_mat := FortKit.sky_material()
+	sky_mat.set_shader_parameter("zenith", Color(0.22, 0.25, 0.3))
+	sky_mat.set_shader_parameter("horizon", Color(0.38, 0.4, 0.43))
+	sky_mat.set_shader_parameter("glow", Color(0.48, 0.5, 0.52))
+	sky_mat.set_shader_parameter("ground", Color(0.12, 0.12, 0.13))
+	sky_mat.set_shader_parameter("cloud_lit", Color(0.5, 0.52, 0.55))
+	sky_mat.set_shader_parameter("cloud_dark", Color(0.18, 0.19, 0.22))
+	sky_mat.set_shader_parameter("coverage", 0.9)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color(0.42, 0.47, 0.56), ambient_light_energy = 0.75,
+		reflected_light_source = Environment.REFLECTION_SOURCE_SKY, tonemap_mode = Environment.TONE_MAPPER_ACES,
+		tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.4, ssao_intensity = 1.5, glow_enabled = true,
+		glow_intensity = 0.7, glow_bloom = 0.08, glow_hdr_threshold = 1.0, fog_enabled = true, fog_density = 0.003,
+		fog_light_color = Color(0.42, 0.46, 0.52), fog_light_energy = 0.6, fog_sky_affect = 0.4,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.012, volumetric_fog_albedo = Color(0.86, 0.83, 0.79),
+		volumetric_fog_length = 48.0, volumetric_fog_ambient_inject = 0.0,     # (lit by the lamps: the heaters' air glows)
+		adjustment_enabled = true, adjustment_saturation = 1.0, adjustment_contrast = 1.04,
+	})
+	_add_env(env)
+
+# ---- kit helpers ----
+
+func _pl_b(k: FortKit, size: Vector3, at: Vector3, mat: Material, collide := false, yaw := 0.0, shadow := true) -> void:
+	k.box(size, Transform3D(Basis(Vector3.UP, yaw), at), mat, collide, -1.0, shadow)
+
+func _pl_bx(k: FortKit, size: Vector3, xf: Transform3D, mat: Material, collide := false, shadow := true) -> void:
+	k.box(size, xf, mat, collide, -1.0, shadow)
+
+func _pl_c(k: FortKit, r0: float, r1: float, h: float, xf: Transform3D, mat: Material, collide := false, seg := 16, shadow := true) -> void:
+	k.cyl(r0, r1, h, xf, mat, collide, seg, shadow)
+
+func _pl_slab(k: FortKit, x0: float, x1: float, z0: float, z1: float, y0: float, y1: float, mat: Material, collide := true, shadow := true) -> void:
+	k.box(Vector3(x1 - x0, y1 - y0, z1 - z0), Transform3D(Basis.IDENTITY, Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5)), mat, collide, -1.0, shadow)
+
+# A transform that lays a cylinder's axis (its Y) from a to b.
+static func _pl_along(a: Vector3, b: Vector3) -> Transform3D:
+	var y := (b - a).normalized()
+	var x := y.cross(Vector3.UP if absf(y.y) < 0.95 else Vector3.RIGHT).normalized()
+	return Transform3D(Basis(x, y, x.cross(y)), (a + b) * 0.5)
+
+func _pl_pipe(k: FortKit, a: Vector3, b: Vector3, r: float, mat: Material, collide := false, shadow := true) -> void:
+	if a.distance_to(b) < 0.01:
+		return
+	k.cyl(r, r, a.distance_to(b), _pl_along(a, b), mat, collide, 14 if r > 0.15 else 8, shadow)
+
+# A cord on the floor from a to b, round the corner (along x, then z).
+func _pl_cord(k: FortKit, a: Vector3, b: Vector3) -> void:
+	var m := Vector3(b.x, 0.0, a.z)
+	for seg: Array in [[a, m], [m, b]]:
+		var p: Vector3 = seg[0]
+		var q: Vector3 = seg[1]
+		var l := Vector2(q.x - p.x, q.z - p.z).length()
+		if l > 0.05:
+			_pl_b(k, Vector3(0.035, 0.024, l), Vector3((p.x + q.x) * 0.5, 0.012, (p.z + q.z) * 0.5), _pl["cord"], false, atan2(q.x - p.x, q.z - p.z), false)
+
+# A wall in the plane x = const (axis 0: it runs along z) or z = const (axis
+# 1), t0..t1 through it, a..b along it, h tall, with openings [from, to, head,
+# sill] in order along it (no sill: a doorway); `dado` lays the block wall under
+# the cladding to PL_DADO.
+func _pl_wall(k: FortKit, axis: int, t0: float, t1: float, a: float, b: float, h: float, holes: Array, mat: Material, dado := false) -> void:
+	var s := a
+	for o: Array in holes:
+		var o0 := float(o[0])
+		var o1 := float(o[1])
+		var head := float(o[2])
+		var sill := float(o[3]) if o.size() > 3 else 0.0
+		if o0 > s:
+			_pl_strip(k, axis, t0, t1, s, o0, 0.0, h, mat, dado)
+		if head < h:
+			_pl_strip(k, axis, t0, t1, o0, o1, head, h, mat, dado)
+		if sill > 0.0:
+			_pl_strip(k, axis, t0, t1, o0, o1, 0.0, sill, mat, dado)
+		s = o1
+	if b > s:
+		_pl_strip(k, axis, t0, t1, s, b, 0.0, h, mat, dado)
+
+func _pl_strip(k: FortKit, axis: int, t0: float, t1: float, a: float, b: float, y0: float, y1: float, mat: Material, dado: bool) -> void:
+	if dado and y0 < PL_DADO - 0.01 and y1 > PL_DADO + 0.01:
+		_pl_strip(k, axis, t0, t1, a, b, y0, PL_DADO, mat, dado)
+		_pl_strip(k, axis, t0, t1, a, b, PL_DADO, y1, mat, dado)
+		return
+	var m: Material = _pl["block"] if dado and y1 <= PL_DADO + 0.01 else mat
+	if axis == 0:
+		_pl_slab(k, t0, t1, a, b, y0, y1, m)
+	else:
+		_pl_slab(k, a, b, t0, t1, y0, y1, m)
+
+# ---- the shell ----
+
+# The floors, the outer walls (an inner skin in the dark kit, an outer one the
+# storm lights), the roofs (the same) and the walls between. The office is all
+# the storm's: its walls and roof are laid in _pl_office.
+func _pl_shell() -> void:
+	var ki := _pl_ki
+	var ko := _pl_ko
+	var s := PL_SKIN
+	_pl_slab(ki, PL_W0 - 2.0 * s, PL_WALL, PL_N - 2.0 * s, PL_S + 2.0 * s, -1.0, 0.0, _pl["floor"])
+	_pl_slab(ki, PL_WALL, PL_E + 2.0 * s, PL_N - 2.0 * s, PL_SPLIT, -1.0, 0.0, _pl["floor_th"])
+	# the warehouse: west, north, south (its docks), inside...
+	_pl_wall(ki, 0, PL_W0 - s, PL_W0, PL_N - s, PL_S + s, PL_WH_H, [], _pl["clad"], true)
+	_pl_wall(ki, 1, PL_N - s, PL_N, PL_W0, PL_WALL - s, PL_WH_H, [], _pl["clad"], true)
+	_pl_wall(ki, 1, PL_S, PL_S + s, PL_W0, PL_WALL - s, PL_WH_H, [], _pl["clad"], true)
+	# ...and out
+	_pl_wall(ko, 0, PL_W0 - 2.0 * s, PL_W0 - s, PL_N - 2.0 * s, PL_S + 2.0 * s, PL_WH_H, [], _pl["clad_out"])
+	_pl_wall(ko, 1, PL_N - 2.0 * s, PL_N - s, PL_W0 - s, PL_WALL, PL_WH_H, [], _pl["clad_out"])
+	_pl_wall(ko, 1, PL_S + s, PL_S + 2.0 * s, PL_W0 - s, PL_WALL + s, PL_WH_H, [], _pl["clad_out"])
+	# the turbine hall: north and east, inside and out
+	_pl_wall(ki, 1, PL_N - s, PL_N, PL_WALL + s, PL_E + s, PL_TH_H, [], _pl["clad"], true)
+	_pl_wall(ki, 0, PL_E, PL_E + s, PL_N, PL_SPLIT, PL_TH_H, [], _pl["clad"], true)
+	_pl_wall(ko, 1, PL_N - 2.0 * s, PL_N - s, PL_WALL, PL_E + 2.0 * s, PL_TH_H, [], _pl["clad_out"])
+	_pl_wall(ko, 0, PL_E + s, PL_E + 2.0 * s, PL_N - s, PL_SPLIT, PL_TH_H, [], _pl["clad_out"])
+	# the wall between the warehouse and the plant: the warehouse's face, the
+	# turbine hall's (the office's is the office's)
+	_pl_wall(ki, 0, PL_WALL - s, PL_WALL, PL_N - s, PL_SPLIT, PL_TH_H, PL_DOORS_TH, _pl["clad"], true)
+	_pl_wall(ki, 0, PL_WALL - s, PL_WALL, PL_SPLIT, PL_S + s, PL_WH_H, [PL_DOOR_OF], _pl["clad"], true)
+	_pl_wall(ki, 0, PL_WALL, PL_WALL + s, PL_N - s, PL_SPLIT, PL_TH_H, PL_DOORS_TH, _pl["clad"], true)
+	# the turbine hall's face of the wall onto the office (the office's own face is the office's)
+	_pl_wall(ki, 1, PL_SPLIT - s, PL_SPLIT, PL_WALL + s, PL_E, PL_TH_H, [PL_DOOR_TO], _pl["clad"], true)
+	# the roofs: the deck under, the membrane over
+	_pl_slab(ki, PL_W0 - s, PL_WALL, PL_N - s, PL_S + s, PL_WH_H, PL_WH_H + s, _pl["deck"])
+	_pl_slab(ko, PL_W0 - 2.0 * s - 0.5, PL_WALL, PL_N - 2.0 * s - 0.5, PL_S + 2.0 * s + 0.5, PL_WH_H + s, PL_WH_H + 2.0 * s, _pl["membrane"])
+	_pl_slab(ki, PL_WALL, PL_E + s, PL_N - s, PL_SPLIT, PL_TH_H, PL_TH_H + s, _pl["deck"])
+	_pl_slab(ko, PL_WALL - 2.0 * s, PL_E + 2.0 * s + 0.5, PL_N - 2.0 * s - 0.5, PL_SPLIT + s, PL_TH_H + s, PL_TH_H + 2.0 * s, _pl["membrane"])
+	# the turbine hall's walls stand over the warehouse's roof and the office's: clad, outside
+	_pl_slab(ko, PL_WALL - 2.0 * s, PL_WALL - s, PL_N - s, PL_SPLIT, PL_WH_H + 2.0 * s, PL_TH_H, _pl["clad_out"])
+	_pl_slab(ko, PL_WALL, PL_E + 2.0 * s, PL_SPLIT, PL_SPLIT + s, PL_OF_H + 2.0 * s, PL_TH_H, _pl["clad_out"])
+	_pl_slab(ko, PL_WALL, PL_WALL + s, PL_SPLIT + s, PL_S + s, PL_OF_H + 2.0 * s, PL_WH_H, _pl["clad_out"])
+	# gutters, and the eaves' flashing
+	for e: Array in [[PL_W0 - 0.9, PL_WALL + 0.2, PL_S + 0.95, PL_WH_H + 0.3], [PL_WALL - 0.2, PL_E + 0.9, PL_S + 0.95, PL_OF_H + 0.3]]:
+		_pl_slab(ko, float(e[0]), float(e[1]), float(e[2]) - 0.15, float(e[2]) + 0.15, float(e[3]) - 0.1, float(e[3]) + 0.12, _pl["steel_dark"], false)
+	for x: float in [-38.0, -22.0, -2.0, 18.0, 34.5]:
+		var top := PL_WH_H if x < PL_WALL else PL_OF_H
+		_pl_b(ko, Vector3(0.14, top, 0.14), Vector3(x, top * 0.5, PL_S + 2.0 * s + 0.1), _pl["steel_dark"], false)   # downpipes
+
+# ---- the warehouse ----
+
+# Its columns, trusses, purlins and high bays; the floor's lines; the docks,
+# shut and sealed; the doors through to the plant; a forklift, pallets, wrap.
+func _pl_warehouse() -> void:
+	var k := _pl_ki
+	for row: Array in PL_RACKS:
+		for z: float in PL_COLS_Z:
+			_pl_b(k, Vector3(0.36, 10.6, 0.36), Vector3(float(row[0]), 5.3, z), _pl["steel"], true)
+			_pl_b(k, Vector3(0.6, 0.04, 0.6), Vector3(float(row[0]), 0.02, z), _pl["steel_dark"], false, 0.0, false)
+	# a truss over each line of columns, purlins over them
+	for z: float in [-44.0] + PL_COLS_Z + [2.6]:
+		_pl_b(k, Vector3(PL_WALL - PL_W0, 0.2, 0.22), Vector3((PL_W0 + PL_WALL) * 0.5, 10.7, z), _pl["steel"], false, 0.0, false)
+		_pl_b(k, Vector3(PL_WALL - PL_W0, 0.2, 0.22), Vector3((PL_W0 + PL_WALL) * 0.5, 11.85, z), _pl["steel"], false, 0.0, false)
+		var x := PL_W0 + 0.2
+		var up := true
+		while x < PL_WALL - 2.0:
+			_pl_b(k, Vector3(0.12, 1.15, 0.12), Vector3(x, 11.27, z), _pl["steel"], false, 0.0, false)
+			var a := Vector3(x, 10.8 if up else 11.75, z)
+			var b := Vector3(x + 2.75, 11.75 if up else 10.8, z)
+			_pl_bx(k, Vector3(0.1, a.distance_to(b), 0.1), _pl_along(a, b), _pl["steel"], false, false)
+			up = not up
+			x += 2.75
+	var px := PL_W0 + 1.4
+	while px < PL_WALL:
+		_pl_b(k, Vector3(0.12, 0.16, PL_S - PL_N), Vector3(px, 11.92, (PL_N + PL_S) * 0.5), _pl["steel"], false, 0.0, false)
+		px += 2.75
+	# the high bays, hung off the trusses' foot
+	for lx: float in PL_LAMPS_X:
+		for z: float in PL_COLS_Z:
+			_pl_b(k, Vector3(0.03, 0.7, 0.03), Vector3(lx, 10.25, z), _pl["steel_dark"], false, 0.0, false)
+			_pl_c(k, 0.46, 0.2, 0.5, Transform3D(Basis.IDENTITY, Vector3(lx, 9.65, z)), _pl["steel_dark"], false, 18, false)
+			_pl_c(k, 0.42, 0.42, 0.03, Transform3D(Basis.IDENTITY, Vector3(lx, 9.39, z)), _pl["lamp"], false, 18, false)
+	# the floor's lines: down both faces of every run, a walkway along the plant's wall
+	for row: Array in PL_RACKS:
+		for seg: Array in row[1]:
+			var z0 := float(seg[0])
+			var z1 := float(seg[1])
+			for side: float in [-1.0, 1.0]:
+				_pl_b(k, Vector3(0.1, 0.006, z1 - z0 + 1.0), Vector3(float(row[0]) + side * (PL_RACK_D * 0.5 + 0.45), 0.003, (z0 + z1) * 0.5), _pl["line"], false, 0.0, false)
+	for lx: float in [PL_WALL - 1.2, PL_WALL - 2.6]:
+		_pl_b(k, Vector3(0.1, 0.006, PL_S - PL_N - 2.0), Vector3(lx, 0.003, (PL_N + PL_S) * 0.5), _pl["line"], false, 0.0, false)
+	# the docks: shutters down, sheeting over them, mattresses against them
+	for dx: float in PL_DOCKS:
+		for z: float in [PL_S - 0.05, PL_S + 2.0 * PL_SKIN + 0.05]:
+			var kk := k if z < PL_S else _pl_ko
+			_pl_b(kk, Vector3(4.8, 5.0, 0.08), Vector3(dx, 2.5, z), _pl["shutter"], false, 0.0, false)
+			for sx: float in [-1.0, 1.0]:
+				_pl_b(kk, Vector3(0.26, 5.4, 0.22), Vector3(dx + sx * 2.53, 2.7, z), _pl["yellow"] if kk == _pl_ko else _pl["steel"], false)
+			_pl_b(kk, Vector3(5.3, 0.4, 0.26), Vector3(dx, 5.2, z), _pl["steel"], false)
+		for sx: float in [-1.0, 1.0]:      # the bumpers, outside
+			_pl_b(_pl_ko, Vector3(0.3, 0.5, 0.3), Vector3(dx + sx * 1.6, 1.0, PL_S + 2.0 * PL_SKIN + 0.2), _pl["black"], false)
+		_pl_b(k, Vector3(5.6, 5.7, 0.02), Vector3(dx, 2.85, PL_S - 0.3), _pl["sheet"], false, 0.0, false)
+		for i in 4:
+			var mx := dx - 1.9 + float(i) * 1.25 + _rng.randf_range(-0.15, 0.15)
+			var lean := Basis(Vector3.UP, _rng.randf_range(-0.12, 0.12)) * Basis(Vector3.RIGHT, -_rng.randf_range(0.12, 0.22))
+			_pl_bx(k, Vector3(0.92, 1.95, 0.2), Transform3D(lean, Vector3(mx, 0.97, PL_S - 0.62)), _pl["mattress"] if i % 2 == 0 else _pl["blanket2"], false, false)
+		k.collide_box(Vector3(5.6, 2.0, 0.7), Transform3D(Basis.IDENTITY, Vector3(dx, 1.0, PL_S - 0.55)))
+	# the doors through to the plant: steel frames, the hazard paint on their jambs
+	var frame := func(z0: float, z1: float, head: float) -> void:
+		for fz: float in [z0, z1]:
+			_pl_b(k, Vector3(0.6, head, 0.24), Vector3(PL_WALL, head * 0.5, fz + (0.12 if fz == z0 else -0.12)), _pl["steel"], false)
+			for i in 6:
+				_pl_b(k, Vector3(0.62, 0.22, 0.25), Vector3(PL_WALL, 0.3 + float(i) * 0.42, fz + (0.12 if fz == z0 else -0.12)), _pl["yellow"] if i % 2 == 0 else _pl["black"], false, 0.0, false)
+		_pl_b(k, Vector3(0.6, 0.3, z1 - z0), Vector3(PL_WALL, head - 0.15, (z0 + z1) * 0.5), _pl["steel"], false)
+	for d: Array in PL_DOORS_TH:
+		frame.call(float(d[0]), float(d[1]), float(d[2]))
+	frame.call(float(PL_DOOR_OF[0]), float(PL_DOOR_OF[1]), float(PL_DOOR_OF[2]))
+	# the strip curtain in the office's door, pushed aside in the middle
+	var sz := float(PL_DOOR_OF[0]) + 0.15
+	while sz < float(PL_DOOR_OF[1]) - 0.1:
+		var mid := absf(sz - (float(PL_DOOR_OF[0]) + float(PL_DOOR_OF[1])) * 0.5)
+		if mid > 1.1:
+			var swing := Basis(Vector3.FORWARD, _rng.randf_range(-0.06, 0.06))
+			_pl_bx(k, Vector3(0.006, 7.3, 0.22), Transform3D(swing, Vector3(PL_WALL - 0.45, 3.85, sz)), _pl["strip"], false, false)
+		sz += 0.2
+	# a forklift parked by the turbine hall's doors
+	_pl_forklift(k, Vector3(-3.4, 0.0, -41.0), 0.3)
+	# empty pallets stacked along the north wall, wrapped loads along the west
+	for i in 6:
+		var p := Vector3(-36.0 + float(i) * 4.4 + _rng.randf_range(-0.6, 0.6), 0.0, PL_N + 1.0)
+		var n := _rng.randi_range(4, 10)
+		for j in n:
+			_pl_b(k, Vector3(1.2, 0.14, 1.0), p + Vector3(_rng.randf_range(-0.03, 0.03), 0.07 + float(j) * 0.145, 0.0), _pl["pallet"], false, _rng.randf_range(-0.04, 0.04), false)
+		k.collide_box(Vector3(1.2, float(n) * 0.145, 1.0), Transform3D(Basis.IDENTITY, p + Vector3(0.0, float(n) * 0.0725, 0.0)))
+	for z: float in [-30.0, -16.5, -6.0]:
+		_pl_b(k, Vector3(1.1, 1.5, 1.1), Vector3(PL_W0 + 0.9, 0.75, z), _pl["wrap"], true)
+		_pl_b(k, Vector3(1.2, 0.14, 1.0), Vector3(PL_W0 + 0.9, 0.07, z), _pl["pallet"], false, 0.0, false)
+
+func _pl_forklift(k: FortKit, at: Vector3, yaw: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
+	var put := func(size: Vector3, p: Vector3, mat: Material) -> void:
+		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, false)
+	put.call(Vector3(1.15, 0.9, 2.1), Vector3(0.0, 0.75, -0.2), _pl["yellow"])        # the body
+	put.call(Vector3(1.1, 0.6, 0.5), Vector3(0.0, 0.7, -1.3), _pl["steel_dark"])      # the counterweight
+	put.call(Vector3(0.5, 0.45, 0.5), Vector3(0.0, 1.4, -0.5), _pl["black"])          # the seat
+	for sx: float in [-0.5, 0.5]:
+		for sz: float in [-0.95, 0.55]:
+			put.call(Vector3(0.06, 1.25, 0.06), Vector3(sx, 1.82, sz * 0.9), _pl["steel_dark"])   # the cage's posts
+		put.call(Vector3(0.1, 2.6, 0.12), Vector3(sx * 0.7, 1.3, 1.0), _pl["steel_dark"])        # the mast
+		put.call(Vector3(0.12, 0.05, 1.1), Vector3(sx * 0.4, 0.1, 1.6), _pl["steel_dark"])       # the forks
+	put.call(Vector3(1.1, 0.05, 1.6), Vector3(0.0, 2.45, -0.2), _pl["steel_dark"])
+	for sx: float in [-0.55, 0.55]:
+		for sz: float in [-1.0, 0.6]:
+			_pl_c(k, 0.28, 0.28, 0.22, xf * Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx, 0.28, sz)), _pl["black"], false, 14)
+	k.collide_box(Vector3(1.3, 2.5, 2.9), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.25, 0.0)))
+
+# ---- the racks ----
+
+func _pl_racks() -> void:
+	for row: Array in PL_RACKS:
+		for seg: Array in row[1]:
+			_pl_rack(float(row[0]), float(seg[0]), float(seg[1]))
+
+# One run: solid to PL_RACK_H (the loads, the uprights and beams drawn over
+# it, a dark flue down the middle so it reads as racking, not a wall).
+func _pl_rack(x: float, z0: float, z1: float) -> void:
+	var k := _pl_ki
+	var d := PL_RACK_D
+	var h := PL_RACK_H
+	var run := z1 - z0
+	var mid := (z0 + z1) * 0.5
+	k.collide_box(Vector3(d, h, run), Transform3D(Basis.IDENTITY, Vector3(x, h * 0.5, mid)))
+	_pl_b(k, Vector3(0.16, h - 0.2, run - 0.2), Vector3(x, (h - 0.2) * 0.5, mid), _pl["flue"], false, 0.0, true)
+	var bays := maxi(1, int(round(run / PL_BAY)))
+	var bw := run / float(bays)
+	for side: float in [-1.0, 1.0]:
+		var fx := x + side * (d * 0.5 - 0.05)
+		var bx := x + side * 0.12
+		for i in bays + 1:
+			var z := clampf(z0 + bw * float(i), z0 + 0.05, z1 - 0.05)
+			_pl_b(k, Vector3(0.09, h, 0.08), Vector3(fx, h * 0.5, z), _pl["upright"], false, 0.0, false)
+			_pl_b(k, Vector3(0.09, h, 0.08), Vector3(bx, h * 0.5, z), _pl["upright"], false, 0.0, false)
+			if i == 0 or i == bays:
+				var y := 0.2
+				var up := true
+				while y < h - 0.6:     # the frame's lacing, seen in the cross aisles
+					var a := Vector3(fx, y, z)
+					var b := Vector3(bx, y + 0.55, z)
+					if not up:
+						a = Vector3(bx, y, z)
+						b = Vector3(fx, y + 0.55, z)
+					_pl_bx(k, Vector3(0.04, a.distance_to(b), 0.04), _pl_along(a, b), _pl["upright"], false, false)
+					y += 0.55
+					up = not up
+				_pl_b(k, Vector3(0.24, 0.4, 0.2), Vector3(fx + side * 0.06, 0.2, z), _pl["yellow"], false, 0.0, false)   # the end guard
+		for y: float in [1.2, 2.4, h - 0.02]:
+			_pl_b(k, Vector3(0.06, 0.12, run - 0.1), Vector3(fx, y - 0.06, mid), _pl["beam"], false, 0.0, false)
+		for i in bays:
+			for lv in 3:
+				for half in 2:
+					if _rng.randf() < 0.17:
+						continue
+					var cz := z0 + bw * (float(i) + 0.27 + 0.46 * float(half))
+					_pl_load(k, Vector3(x + side * 0.62, float(lv) * 1.2, cz), 0.88 if lv == 0 else 0.92)
+
+# A pallet and what is on it, `at` the middle of its foot, `room` the most it stands.
+func _pl_load(k: FortKit, at: Vector3, room: float) -> void:
+	_pl_b(k, Vector3(1.0, 0.13, 1.0), at + Vector3(0.0, 0.065, 0.0), _pl["pallet"], false, 0.0, false)
+	var top := at.y + 0.13
+	var hh := _rng.randf_range(0.4, room)
+	var r := _rng.randf()
+	if r < 0.36:          # cartons, in courses
+		var courses := 2 if hh < 0.7 else 3
+		var ch := hh / float(courses)
+		for c in courses:
+			for q in 2:
+				for p in 2:
+					if c == courses - 1 and _rng.randf() < 0.3:
+						continue
+					_pl_b(k, Vector3(0.47, ch - 0.012, 0.47), Vector3(at.x + (float(p) - 0.5) * 0.49, top + ch * (float(c) + 0.5), at.z + (float(q) - 0.5) * 0.49),
+						_pl["card"] if _rng.randf() < 0.6 else _pl["card2"], false, _rng.randf_range(-0.04, 0.04), false)
+	elif r < 0.6:         # wrapped
+		_pl_b(k, Vector3(0.96, hh, 0.96), Vector3(at.x, top + hh * 0.5, at.z), _pl["wrap"], false, 0.0, false)
+	elif r < 0.76:        # drums
+		for q in 2:
+			for p in 2:
+				_pl_c(k, 0.23, 0.23, minf(0.86, room), Transform3D(Basis.IDENTITY, Vector3(at.x + (float(p) - 0.5) * 0.5, top + minf(0.86, room) * 0.5, at.z + (float(q) - 0.5) * 0.5)),
+					_pl["drum_b"] if _rng.randf() < 0.6 else _pl["drum_r"], false, 12, false)
+	elif r < 0.9:         # sacks, laid crosswise in courses
+		var n := int(hh / 0.17)
+		for c in n:
+			for s in 2:
+				var yaw := 0.0 if c % 2 == 0 else PI * 0.5
+				var off := Vector3((float(s) - 0.5) * 0.46, 0.0, 0.0) if c % 2 == 0 else Vector3(0.0, 0.0, (float(s) - 0.5) * 0.46)
+				_pl_b(k, Vector3(0.44, 0.16, 0.86), Vector3(at.x, top + 0.085 + float(c) * 0.165, at.z) + off, _pl["sack"], false, yaw + _rng.randf_range(-0.08, 0.08), false)
+	else:                 # a crate
+		_pl_b(k, Vector3(0.92, hh, 0.92), Vector3(at.x, top + hh * 0.5, at.z), _pl["crate"], false, 0.0, false)
+
+# ---- the nest ----
+
+# Where it kneels: the middle row's gap, heaped with what it dragged there to
+# lie in (mattresses, blankets, insulation in rolls) and ringed by heaters all
+# turned on it, their cords run to a box at the column.
+func _pl_nest() -> void:
+	var k := _pl_ki
+	var c := PL_NEST
+	for i in 30:
+		var a := _rng.randf() * TAU
+		var r := _rng.randf_range(0.3, 4.2)
+		var p := c + Vector3(cos(a) * r, 0.0, sin(a) * r)
+		var lay := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-0.08, 0.08))
+		var y := 0.09 + 0.16 * float(i % 4)
+		if i < 12:
+			_pl_bx(k, Vector3(1.9, 0.18, 0.9), Transform3D(lay, p + Vector3(0.0, y, 0.0)), _pl["mattress"], false, false)
+		else:
+			_pl_bx(k, Vector3(1.6, 0.05, 1.3), Transform3D(lay, p + Vector3(0.0, y + 0.1, 0.0)), [_pl["blanket"], _pl["blanket2"], _pl["blanket3"]][i % 3], false, false)
+	for i in 7:
+		var a := _rng.randf() * TAU
+		var p := c + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(3.2, 5.0)
+		var lay := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
+		_pl_c(k, 0.32, 0.32, 1.2, Transform3D(lay, p + Vector3(0.0, 0.32, 0.0)), _pl["insul"], false, 14, false)
+	var box := c + Vector3(0.0, 0.0, -4.0)        # the column at z -26
+	_pl_b(k, Vector3(0.55, 0.45, 0.4), box + Vector3(0.0, 0.25, 0.4), _pl["yellow"], false)
+	_pl_b(k, Vector3(0.06, 6.0, 0.06), box + Vector3(0.12, 3.2, 0.2), _pl["cord"], false, 0.0, false)
+	for i in 10:
+		var a := TAU * float(i) / 10.0 + 0.3
+		var p := c + Vector3(cos(a), 0.0, sin(a)) * 9.8
+		var to := c - p
+		_pl_heater(k, 0 if i % 2 == 0 else 1, p, atan2(to.x, to.z))
+		_pl_cord(k, p, box + Vector3(0.0, 0.0, 0.4))
+
+# ---- the turbine hall ----
+
+# Two sets, each on a plinth a step high: the turbine's casing (three sections
+# swelling to the low-pressure end), a bearing pedestal, the generator, its
+# exciter; the steam down to each from the header along the east wall; the
+# crane over them; the switchgear between the doors, the gauges on the north wall.
+func _pl_turbines() -> void:
+	var k := _pl_ki
+	var hor := Basis(Vector3.FORWARD, PI * 0.5)     # a cylinder laid along x
+	for tz: float in PL_TURBINES:
+		_pl_slab(k, 7.0, 31.5, tz - 3.4, tz + 3.4, 0.0, 0.4, _pl["plinth"])
+		for e in 2:
+			_pl_slab(k, 7.0, 31.5, tz - 3.4 + float(e) * 6.7 - 0.0, tz - 3.3 + float(e) * 6.7, 0.4, 0.41, _pl["yellow"], false, false)
+		_pl_slab(k, 8.0, 23.5, tz - 1.8, tz + 1.8, 0.4, 1.9, _pl["turbine"])
+		for sec: Array in [[8.0, 12.5, 1.3], [12.5, 18.0, 1.55], [18.0, 23.5, 1.8]]:
+			var x0 := float(sec[0])
+			var x1 := float(sec[1])
+			var r := float(sec[2])
+			_pl_c(k, r, r, x1 - x0, Transform3D(hor, Vector3((x0 + x1) * 0.5, 1.9, tz)), _pl["turbine"], false, 28)
+			_pl_c(k, r + 0.1, r + 0.1, 0.16, Transform3D(hor, Vector3(x1 - 0.08, 1.9, tz)), _pl["steel"], false, 28)
+		for sz: float in [-1.0, 1.0]:
+			_pl_slab(k, 8.0, 23.5, tz + sz * 1.86 - 0.08, tz + sz * 1.86 + 0.08, 1.82, 1.98, _pl["steel"], false)    # the casing's split flange
+		k.collide_box(Vector3(15.5, 3.4, 3.8), Transform3D(Basis.IDENTITY, Vector3(15.75, 2.1, tz)))
+		_pl_slab(k, 23.5, 24.5, tz - 1.1, tz + 1.1, 0.4, 2.6, _pl["steel"])                 # the bearing pedestal
+		_pl_c(k, 0.36, 0.36, 1.0, Transform3D(hor, Vector3(24.0, 1.9, tz)), _pl["chrome"], false, 16)
+		_pl_slab(k, 24.5, 29.5, tz - 1.7, tz + 1.7, 0.4, 3.4, _pl["gen"])
+		for i in 9:
+			_pl_slab(k, 24.8 + float(i) * 0.52, 25.0 + float(i) * 0.52, tz - 1.4, tz + 1.4, 3.4, 3.75, _pl["steel"], false)   # the cooler's fins
+		for ex: float in [24.6, 29.4]:
+			_pl_c(k, 1.45, 1.45, 0.3, Transform3D(hor, Vector3(ex, 1.9, tz)), _pl["steel"], false, 24)
+		_pl_slab(k, 29.8, 31.0, tz - 0.7, tz + 0.7, 0.4, 2.0, _pl["gen"])                    # the exciter
+		_pl_c(k, 0.2, 0.2, 0.6, Transform3D(hor, Vector3(29.6, 1.9, tz)), _pl["chrome"], false, 12)
+		# its steam, down from the header onto the high-pressure end
+		var drop := Vector3(9.5, 9.0, tz)
+		_pl_pipe(k, Vector3(PL_E - 1.2, 9.0, tz), drop, 0.42, _pl["pipe"])
+		_pl_pipe(k, drop, Vector3(9.5, 3.0, tz), 0.42, _pl["pipe"])
+		_pl_c(k, 0.5, 0.5, 0.9, Transform3D(Basis.IDENTITY, drop), _pl["pipe"], false, 16)
+		_pl_c(k, 0.56, 0.56, 0.18, Transform3D(Basis.IDENTITY, Vector3(9.5, 5.0, tz)), _pl["steel"], false, 16)
+		_pl_c(k, 0.5, 0.5, 0.05, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(9.5, 5.6, tz + 0.75)), _pl["red"], false, 18)   # the stop valve's wheel
+		_pl_pipe(k, Vector3(9.5, 5.6, tz + 0.2), Vector3(9.5, 5.6, tz + 0.75), 0.04, _pl["steel"])
+		for hx: float in [14.0, 22.0, 30.0]:
+			_pl_b(k, Vector3(0.05, PL_TH_H - 9.5, 0.05), Vector3(hx, (PL_TH_H + 9.5) * 0.5, tz), _pl["steel_dark"], false, 0.0, false)   # its hangers
+	# the header: in over the office's roof, down the east wall
+	_pl_pipe(k, Vector3(PL_E - 1.2, 9.0, PL_SPLIT + 0.1), Vector3(PL_E - 1.2, 9.0, PL_N + 3.0), 0.5, _pl["pipe"])
+	for hz in range(int(PL_N + 4.0), int(PL_SPLIT), 6):
+		_pl_b(k, Vector3(1.2, 0.14, 0.14), Vector3(PL_E - 0.6, 8.45, float(hz)), _pl["steel"], false, 0.0, false)     # its brackets
+	# the crane: rails along the long walls, the bridge across, the hook down
+	for rz: float in [PL_N + 0.45, PL_SPLIT - 0.45]:
+		_pl_slab(k, PL_WALL + 0.2, PL_E, rz - 0.25, rz + 0.25, 12.0, 12.5, _pl["steel"], false)
+		for cx in range(int(PL_WALL) + 3, int(PL_E), 6):
+			_pl_slab(k, float(cx) - 0.2, float(cx) + 0.2, rz - 0.3, rz + 0.3, 11.4, 12.0, _pl["steel"], false, false)
+	for gx: float in [19.4, 21.0]:
+		_pl_slab(k, gx - 0.4, gx + 0.4, PL_N + 0.2, PL_SPLIT - 0.2, 12.5, 13.7, _pl["yellow"], false)
+	_pl_slab(k, 18.8, 21.6, -29.0, -27.0, 13.0, 14.0, _pl["yellow"], false)                      # the trolley
+	for cx2: float in [19.8, 20.6]:
+		_pl_b(k, Vector3(0.04, 5.3, 0.04), Vector3(cx2, 10.35, -28.0), _pl["steel_dark"], false, 0.0, false)
+	_pl_b(k, Vector3(1.0, 0.9, 0.45), Vector3(20.2, 7.3, -28.0), _pl["yellow"], false)          # the block
+	_pl_c(k, 0.06, 0.06, 0.6, Transform3D(Basis.IDENTITY, Vector3(20.2, 6.6, -28.0)), _pl["steel"], false, 8)
+	_pl_c(k, 0.28, 0.28, 0.1, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(20.2, 6.15, -28.0)), _pl["steel"], false, 14)   # the hook's eye
+	# the switchgear between the doors, its lamps lit
+	for i in 8:
+		var z := -31.2 + float(i) * 1.0
+		_pl_b(k, Vector3(0.8, 2.3, 0.96), Vector3(PL_WALL + 0.6, 1.15, z), _pl["grey"], false, 0.0, true)
+		for j in 3:
+			_pl_b(k, Vector3(0.03, 0.05, 0.05), Vector3(PL_WALL + 1.01, 1.9 - float(j) * 0.1, z - 0.25 + float(j) * 0.25), [_pl["gauge"], _pl["amber"], _pl["alarm"]][(i + j) % 3], false, 0.0, false)
+	k.collide_box(Vector3(0.8, 2.3, 8.0), Transform3D(Basis.IDENTITY, Vector3(PL_WALL + 0.6, 1.15, -27.7)))
+	_pl_slab(k, PL_WALL + 0.2, PL_WALL + 0.5, -31.6, -23.8, 4.8, 5.0, _pl["steel"], false)      # the cable tray, on through the wall
+	# the gauge boards along the north wall
+	for i in 6:
+		var x := 12.0 + float(i) * 3.2
+		_pl_slab(k, x - 1.4, x + 1.4, PL_N, PL_N + 0.7, 0.0, 2.1, _pl["grey"])
+		for g in 4:
+			_pl_c(k, 0.13, 0.13, 0.03, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x - 0.9 + float(g) * 0.6, 1.6, PL_N + 0.72)), _pl["gauge"], false, 14, false)
+		_pl_slab(k, x - 1.2, x + 1.2, PL_N + 0.7, PL_N + 0.72, 0.9, 1.1, _pl["amber"], false, false)
+	# a cooling-water line along the floor by the east wall, on saddles
+	_pl_pipe(k, Vector3(PL_E - 1.2, 0.75, PL_N + 2.5), Vector3(PL_E - 1.2, 0.75, PL_SPLIT - 2.5), 0.6, _pl["rust"], true)
+	for sz in range(int(PL_N) + 4, int(PL_SPLIT) - 2, 5):
+		_pl_slab(k, PL_E - 1.9, PL_E - 0.5, float(sz) - 0.15, float(sz) + 0.15, 0.0, 0.5, _pl["concrete"], false)
+
+# ---- the heaters ----
+
+# A space heater, its business end toward local +z turned through yaw: 0 a
+# forced-air drum on wheels, 1 a patio tower, 2 a radiant panel on a tripod, 3
+# an oil-filled radiator, 4 a fan heater. Unlit, dark; `down`, knocked over.
+func _pl_heater(k: FortKit, kind: int, at: Vector3, yaw: float, lit := true, down := false) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	if down:
+		b = b * Basis(Vector3.FORWARD, PI * 0.5)
+	var xf := Transform3D(b, at + (Vector3(0.0, 0.26, 0.0) if down else Vector3.ZERO))
+	var glow: Material = _pl["glow"] if lit else _pl["dead"]
+	if lit and kind < 3:
+		_pl_heats.append([xf * Vector3(0.0, 0.9, 0.7), k == _pl_ki])
+	var hz := Basis(Vector3.RIGHT, PI * 0.5)      # a cylinder's Y laid along +z
+	var hx := Basis(Vector3.FORWARD, PI * 0.5)    # ...along x
+	var put := func(size: Vector3, p: Vector3, mat: Material) -> void:
+		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, false, false)
+	var cyl := func(r0: float, r1: float, h: float, bb: Basis, p: Vector3, mat: Material, seg: int) -> void:
+		_pl_c(k, r0, r1, h, xf * Transform3D(bb, p), mat, false, seg, false)
+	match kind:
+		0:
+			cyl.call(0.25, 0.25, 1.0, hz, Vector3(0.0, 0.56, 0.0), _pl["yellow"], 16)
+			cyl.call(0.27, 0.27, 0.07, hz, Vector3(0.0, 0.56, 0.5), _pl["steel_dark"], 16)
+			cyl.call(0.2, 0.2, 0.02, hz, Vector3(0.0, 0.56, 0.54), glow, 16)
+			cyl.call(0.24, 0.24, 0.04, hz, Vector3(0.0, 0.56, -0.52), _pl["grille"], 16)
+			put.call(Vector3(0.44, 0.22, 0.8), Vector3(0.0, 0.24, -0.05), _pl["red"])
+			for s: float in [-1.0, 1.0]:
+				cyl.call(0.1, 0.1, 0.06, hx, Vector3(s * 0.25, 0.1, -0.32), _pl["black"], 10)
+				put.call(Vector3(0.03, 0.4, 0.03), Vector3(s * 0.17, 0.98, 0.22), _pl["steel_dark"])
+			put.call(Vector3(0.37, 0.03, 0.03), Vector3(0.0, 1.18, 0.22), _pl["steel_dark"])
+			if not down:
+				k.collide_box(Vector3(0.6, 0.85, 1.15), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.42, 0.0)))
+		1:
+			cyl.call(0.34, 0.3, 0.08, Basis.IDENTITY, Vector3(0.0, 0.04, 0.0), _pl["steel_dark"], 18)
+			cyl.call(0.24, 0.24, 0.9, Basis.IDENTITY, Vector3(0.0, 0.53, 0.0), _pl["steel_dark"], 16)
+			cyl.call(0.04, 0.04, 1.1, Basis.IDENTITY, Vector3(0.0, 1.53, 0.0), _pl["chrome"], 8)
+			cyl.call(0.12, 0.12, 0.5, Basis.IDENTITY, Vector3(0.0, 2.05, 0.0), glow, 14)
+			cyl.call(0.15, 0.15, 0.04, Basis.IDENTITY, Vector3(0.0, 1.8, 0.0), _pl["chrome"], 14)
+			cyl.call(0.52, 0.06, 0.18, Basis.IDENTITY, Vector3(0.0, 2.4, 0.0), _pl["chrome"], 20)
+			if not down:
+				k.collide_cyl(0.3, 1.0, xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.5, 0.0)))
+		2:
+			for i in 3:
+				var a := TAU * float(i) / 3.0
+				var top := Vector3(0.0, 0.72, 0.0)
+				var foot := Vector3(cos(a) * 0.42, 0.0, sin(a) * 0.42)
+				_pl_bx(k, Vector3(0.03, top.distance_to(foot), 0.03), xf * _pl_along(top, foot), _pl["steel_dark"], false, false)
+			put.call(Vector3(0.04, 1.0, 0.04), Vector3(0.0, 1.2, 0.0), _pl["steel_dark"])
+			var head := xf * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(28.0)), Vector3(0.0, 1.78, 0.0))
+			_pl_bx(k, Vector3(0.76, 0.5, 0.12), head, _pl["red"], false, false)
+			_pl_bx(k, Vector3(0.66, 0.4, 0.02), head * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.065)), _pl["glow_red"] if lit else _pl["dead"], false, false)
+			for j in 4:
+				_pl_bx(k, Vector3(0.7, 0.012, 0.012), head * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.15 + float(j) * 0.1, 0.085)), _pl["grille"], false, false)
+		3:
+			for i in 9:
+				put.call(Vector3(0.045, 0.58, 0.24), Vector3(-0.26 + float(i) * 0.065, 0.39, 0.0), _pl["cream"])
+			for s: float in [-1.0, 1.0]:
+				put.call(Vector3(0.05, 0.08, 0.36), Vector3(s * 0.2, 0.04, 0.0), _pl["black"])
+			put.call(Vector3(0.1, 0.18, 0.2), Vector3(0.34, 0.56, 0.0), _pl["cream"])
+			put.call(Vector3(0.02, 0.04, 0.04), Vector3(0.395, 0.6, 0.0), _pl["amber"] if lit else _pl["dead"])
+			if not down:
+				k.collide_box(Vector3(0.7, 0.7, 0.3), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.35, 0.0)))
+		_:
+			put.call(Vector3(0.36, 0.42, 0.22), Vector3(0.0, 0.25, 0.0), _pl["cream"] if posmod(int(at.x * 7.0), 2) == 0 else _pl["red"])
+			put.call(Vector3(0.28, 0.3, 0.01), Vector3(0.0, 0.27, 0.112), glow)
+			for j in 5:
+				put.call(Vector3(0.012, 0.3, 0.012), Vector3(-0.12 + float(j) * 0.06, 0.27, 0.122), _pl["grille"])
+			put.call(Vector3(0.42, 0.03, 0.28), Vector3(0.0, 0.015, 0.0), _pl["black"])
+
+# Down every aisle, turned into it, each corded to a box at the nearest column;
+# along the docks, turned on them; round the plant's doors and in the hall.
+func _pl_heaters() -> void:
+	var k := _pl_ki
+	var boxes := {}
+	for ax: float in [-37.6, -28.0, -16.0, -2.4]:
+		var z := -42.5 + _rng.randf_range(0.0, 2.0)
+		var flip := 1.0
+		while z < -0.5:
+			var p := Vector3(ax + flip * _rng.randf_range(0.7, 1.5) * (0.55 if ax < -36.0 else 1.0), 0.0, z)
+			if Vector2(p.x - PL_NEST.x, p.z - PL_NEST.z).length() > 11.5:
+				var kind: int = [0, 0, 1, 1, 2, 3, 4][_rng.randi() % 7]
+				_pl_heater(k, kind, p, (PI * 0.5 if flip < 0.0 else -PI * 0.5) + _rng.randf_range(-0.5, 0.5))
+				var cx := -34.0 if p.x < -28.0 else (-22.0 if p.x < -16.0 else -10.0)
+				var cz: float = PL_COLS_Z[0]
+				for q: float in PL_COLS_Z:
+					if absf(q - p.z) < absf(cz - p.z):
+						cz = q
+				var end := Vector3(cx + signf(p.x - cx) * 1.3, 0.0, cz)
+				_pl_cord(k, p, end)
+				boxes[str(end)] = end
+			z += _rng.randf_range(5.0, 7.0)
+			flip = -flip
+	for e: Vector3 in boxes.values():
+		_pl_b(k, Vector3(0.24, 0.32, 0.5), e + Vector3(0.0, 0.16, 0.0), _pl["yellow"], false)
+	for dx: float in PL_DOCKS:
+		for sx: float in [-1.0, 1.0]:
+			var p := Vector3(dx + sx * 1.5, 0.0, PL_S - 3.2)
+			_pl_heater(k, 0, p, sx * -0.15)
+			_pl_cord(k, p, Vector3(dx + sx * 3.0, 0.0, PL_S - 6.0))
+	for h: Array in [[1, Vector3(6.2, 0.0, -43.6), 0.0], [1, Vector3(6.2, 0.0, -12.4), 0.0], [0, Vector3(26.0, 0.0, -28.0), PI * 0.5],
+			[2, Vector3(33.0, 0.0, -40.0), -PI * 0.5], [3, Vector3(12.0, 0.0, -44.7), 0.0], [0, Vector3(1.0, 0.0, -3.0), PI * 0.5],
+			[1, Vector3(1.6, 0.0, -36.5), 0.0], [4, Vector3(2.8, 0.0, -18.5), -PI * 0.5]]:
+		_pl_heater(k, int(h[0]), h[1], float(h[2]))
+
+# ---- the office ----
+
+# The storm's way in: its south wall's windows blown in and a bay torn out,
+# rain driven across the floor, its tubes out but one, its heaters knocked
+# over and dark; the desks shoved about, partitions down, lockers, the plant's
+# control desk under the windows.
+func _pl_office() -> void:
+	var k := _pl_ko
+	var s := PL_SKIN
+	var x0 := PL_WALL + s
+	_pl_slab(k, PL_WALL, PL_E + 2.0 * s, PL_SPLIT, PL_S + 2.0 * s, -1.0, 0.0, _pl["floor_of"])
+	_pl_wall(k, 1, PL_S, PL_S + s, x0, PL_E + s, PL_OF_H, PL_OPENINGS, _pl["plaster"])
+	_pl_wall(k, 1, PL_S + s, PL_S + 2.0 * s, x0, PL_E + 2.0 * s, PL_OF_H, PL_OPENINGS, _pl["clad_out"])
+	var east := [[-6.5, -2.5, 5.6, 1.0]]
+	_pl_wall(k, 0, PL_E, PL_E + s, PL_SPLIT, PL_S, PL_OF_H, east, _pl["plaster"])
+	_pl_wall(k, 0, PL_E + s, PL_E + 2.0 * s, PL_SPLIT, PL_S + s, PL_OF_H, east, _pl["clad_out"])
+	_pl_slab(k, PL_E, PL_E + 2.0 * s, -6.5, -2.5, 1.0, 5.6, _pl["glass"], true, false)     # (that one held: past it is the map's edge)
+	_pl_wall(k, 0, PL_WALL, PL_WALL + s, PL_SPLIT, PL_S + s, PL_OF_H, [PL_DOOR_OF], _pl["plaster"])
+	_pl_wall(k, 1, PL_SPLIT, PL_SPLIT + s, x0, PL_E, PL_OF_H, [PL_DOOR_TO], _pl["plaster"])
+	_pl_slab(k, x0, PL_E, PL_SPLIT + s, PL_S, PL_OF_H, PL_OF_H + s, _pl["deck"])
+	_pl_slab(k, PL_WALL, PL_E + 2.0 * s + 0.5, PL_SPLIT + s, PL_S + 2.0 * s + 0.5, PL_OF_H + s, PL_OF_H + 2.0 * s, _pl["membrane"])
+	var jx := x0 + 1.0
+	while jx < PL_E:
+		_pl_slab(k, jx - 0.08, jx + 0.08, PL_SPLIT + s, PL_S, PL_OF_H - 0.45, PL_OF_H, _pl["steel"], false, false)
+		jx += 2.4
+	# the openings: the windows' frames and what glass is left; the breach's torn edges
+	for o: Array in PL_OPENINGS:
+		var a := float(o[0])
+		var b := float(o[1])
+		var head := float(o[2])
+		if o.size() > 3:
+			var sill := float(o[3])
+			var blown := a > 28.0
+			_pl_slab(k, a, b, PL_S - 0.1, PL_S + 0.2, sill - 0.06, sill + 0.03, _pl["steel"], false)
+			var n := int((b - a) / 1.25)
+			for i in n + 1:
+				if blown and i > 0 and i < n and _rng.randf() < 0.6:
+					continue
+				var mx := a + (b - a) * float(i) / float(n)
+				_pl_slab(k, mx - 0.04, mx + 0.04, PL_S + 0.08, PL_S + 0.18, sill, head, _pl["steel"], false, false)
+			if not blown:
+				_pl_slab(k, a, b, PL_S + 0.08, PL_S + 0.18, 3.25, 3.35, _pl["steel"], false, false)
+				for i in n:
+					if _rng.randf() < 0.45:
+						var gx := a + (b - a) * (float(i) + 0.5) / float(n)
+						var gw := (b - a) / float(n) - 0.1
+						var gh := _rng.randf_range(0.3, 1.2)
+						var hi := _rng.randf() < 0.5
+						var y0 := 3.35 if hi else sill
+						_pl_slab(k, gx - gw * 0.5, gx + gw * 0.5, PL_S + 0.12, PL_S + 0.14, y0, y0 + gh, _pl["glass"], false, false)
+		else:
+			for i in 12:
+				var side := -1.0 if i % 2 == 0 else 1.0
+				_pl_b(k, Vector3(_rng.randf_range(0.3, 0.7), _rng.randf_range(0.2, 0.5), 0.36), Vector3((a if side < 0.0 else b) - side * _rng.randf_range(0.05, 0.45), _rng.randf_range(0.6, head), PL_S + 0.2),
+					_pl["plaster"], false, _rng.randf_range(-0.6, 0.6))
+			for i in 6:
+				_pl_b(k, Vector3(_rng.randf_range(0.4, 1.0), _rng.randf_range(0.25, 0.6), 0.36), Vector3(_rng.randf_range(a, b), head - _rng.randf_range(0.05, 0.3), PL_S + 0.2), _pl["plaster"], false, _rng.randf_range(-0.3, 0.3))
+			for i in 5:
+				var bend := Basis(Vector3.UP, _rng.randf_range(-0.9, 0.9)) * Basis(Vector3.RIGHT, _rng.randf_range(-0.7, 0.15))
+				_pl_bx(k, Vector3(_rng.randf_range(0.8, 1.5), _rng.randf_range(1.0, 2.0), 0.02), Transform3D(bend, Vector3(_rng.randf_range(a, b), _rng.randf_range(4.2, 6.2), PL_S + 0.7)), _pl["clad_out"], false)
+			for i in 18:     # its rubble, in and out
+				var p := Vector3(_rng.randf_range(a - 0.5, b + 0.5), 0.0, PL_S + _rng.randf_range(-2.5, 2.5))
+				var sz := Vector3(_rng.randf_range(0.15, 0.45), _rng.randf_range(0.08, 0.2), _rng.randf_range(0.15, 0.4))
+				_pl_b(k, sz, p + Vector3(0.0, sz.y * 0.5, 0.0), _pl["plaster"] if i % 3 else _pl["block"], false, _rng.randf() * TAU, false)
+	# the desks, two rows facing across the floor, shoved about; a panel
+	# standing between every other pair of them, some down
+	for row in 2:
+		for i in 5:
+			var p := Vector3(17.6 + float(i) * 3.5, 0.0, -7.1 + float(row) * 4.9)
+			_pl_desk(k, p, _rng.randf_range(-0.1, 0.1) + (0.0 if row == 0 else PI))
+			if i < 4 and (i + row) % 2 == 0:
+				var gx := p.x + 1.75
+				if _rng.randf() < 0.3:
+					_pl_bx(k, Vector3(0.06, 1.5, 1.6), Transform3D(Basis(Vector3.FORWARD, PI * 0.5 * (1.0 if _rng.randf() < 0.5 else -1.0)), Vector3(gx, 0.05, p.z)), _pl["fabric"], false, false)
+				else:
+					_pl_b(k, Vector3(0.06, 1.5, 1.6), Vector3(gx, 0.75, p.z), _pl["fabric"], true, _rng.randf_range(-0.05, 0.05))
+	# the lockers along the hall's wall, one door hanging open
+	_pl_slab(k, 18.0, 34.0, PL_SPLIT + s, PL_SPLIT + s + 0.5, 0.0, 2.1, _pl["grey"])
+	var lx := 18.4
+	while lx < 34.0:
+		_pl_slab(k, lx - 0.012, lx + 0.012, PL_SPLIT + s + 0.5, PL_SPLIT + s + 0.51, 0.05, 2.05, _pl["steel_dark"], false, false)
+		lx += 0.4
+	_pl_bx(k, Vector3(0.38, 1.9, 0.02), Transform3D(Basis(Vector3.UP, -1.2), Vector3(26.0, 1.05, PL_SPLIT + s + 0.68)), _pl["grey"], false, false)
+	# filing cabinets by the east wall, one over on its face
+	for i in 3:
+		_pl_b(k, Vector3(0.62, 1.32, 0.47), Vector3(PL_E - 0.32, 0.66, 0.3 + float(i) * 0.5), _pl["grey"], true)
+	_pl_b(k, Vector3(0.47, 0.62, 1.32), Vector3(PL_E - 1.6, 0.31, -0.8), _pl["grey"], true, 0.4)
+	# the plant's control desk under the west windows: dead screens, one alarm still lit
+	_pl_slab(k, 6.0, 10.4, PL_S - 1.6, PL_S - 0.6, 0.0, 0.8, _pl["grey"])
+	var slope := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-25.0)), Vector3(8.2, 0.95, PL_S - 1.0))
+	_pl_bx(k, Vector3(4.4, 0.06, 0.8), slope, _pl["steel_dark"], false)
+	for i in 5:
+		_pl_bx(k, Vector3(0.62, 0.02, 0.4), slope * Transform3D(Basis.IDENTITY, Vector3(-1.8 + float(i) * 0.9, 0.04, 0.0)), _pl["screen"], false, false)
+	for i in 14:
+		_pl_bx(k, Vector3(0.05, 0.02, 0.05), slope * Transform3D(Basis.IDENTITY, Vector3(-2.0 + float(i) * 0.3, 0.04, 0.3)), _pl["alarm"] if i == 9 else (_pl["amber"] if i % 5 == 2 else _pl["dead"]), false, false)
+	# the whiteboard, the water cooler
+	_pl_slab(k, x0, x0 + 0.03, -9.2, -6.8, 1.0, 2.2, _pl["cream"], false)
+	_pl_c(k, 0.17, 0.17, 1.0, Transform3D(Basis.IDENTITY, Vector3(15.4, 0.5, PL_SPLIT + 0.6)), _pl["cream"], true, 12)
+	_pl_c(k, 0.15, 0.15, 0.45, Transform3D(Basis.IDENTITY, Vector3(15.4, 1.22, PL_SPLIT + 0.6)), _pl["glass"], false, 12, false)
+	# its tubes, hung on chains: all dead but one, which flickers, and one hanging by a chain
+	for tx: float in [10.0, 18.0, 26.0, 32.0]:
+		for tz: float in [-6.0, -1.0]:
+			var hung := tx == 18.0 and tz == -1.0
+			var lit := tx == 26.0 and tz == -1.0
+			var fx := Transform3D(Basis(Vector3.FORWARD, 0.9) if hung else Basis.IDENTITY, Vector3(tx, 5.6 if hung else 6.4, tz))
+			_pl_bx(k, Vector3(1.3, 0.1, 0.3), fx, _pl["steel_dark"], false, false)
+			_pl_bx(k, Vector3(1.2, 0.04, 0.05), fx * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.06, 0.0)), _pl["tube"] if lit else _pl["dead"], false, false)
+			for cx: float in ([0.55] if hung else [-0.55, 0.55]):
+				var top := Vector3(tx + cx, PL_OF_H - 0.45, tz)
+				var bot := fx * Vector3(cx, 0.05, 0.0)
+				_pl_bx(k, Vector3(0.02, top.distance_to(bot), 0.02), _pl_along(top, bot), _pl["steel_dark"], false, false)
+	# its heaters: knocked over and out by the window; one still going by the warehouse's door
+	_pl_heater(k, 0, Vector3(22.5, 0.0, 1.2), 2.4, false, true)
+	_pl_heater(k, 1, Vector3(27.5, 0.0, 0.2), -0.7, false, true)
+	_pl_heater(k, 2, Vector3(14.0, 0.0, 1.4), PI, false)
+	_pl_heater(k, 4, Vector3(31.0, 0.0, -2.2), 1.0, false, true)
+	_pl_heater(k, 1, Vector3(6.0, 0.0, -7.6), 0.0, true)
+	_pl_cord(k, Vector3(6.0, 0.0, -7.6), Vector3(4.5, 0.0, -9.2))
+	# paper everywhere, most of it blown in from the windows
+	for i in 70:
+		var p := Vector3(_rng.randf_range(x0 + 0.5, PL_E - 0.5), 0.0, PL_S - absf(_rng.randfn(0.0, 4.5)) - 0.3)
+		if p.z < PL_SPLIT + 0.8:
+			continue
+		_pl_bx(k, Vector3(0.21, 0.003, 0.3), Transform3D(Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-0.1, 0.1)), p + Vector3(0.0, 0.006 + 0.002 * float(i % 3), 0.0)), _pl["paper"], false, false)
+
+func _pl_desk(k: FortKit, at: Vector3, yaw: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
+	var put := func(size: Vector3, p: Vector3, mat: Material) -> void:
+		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, false, false)
+	put.call(Vector3(1.6, 0.04, 0.8), Vector3(0.0, 0.74, 0.0), _pl["desk"])
+	put.call(Vector3(0.04, 0.72, 0.75), Vector3(-0.78, 0.36, 0.0), _pl["grey"])
+	put.call(Vector3(0.42, 0.7, 0.75), Vector3(0.56, 0.36, 0.0), _pl["grey"])
+	put.call(Vector3(1.5, 0.4, 0.02), Vector3(0.0, 0.45, -0.37), _pl["grey"])
+	if _rng.randf() < 0.6:
+		put.call(Vector3(0.44, 0.38, 0.42), Vector3(-0.2, 0.95, -0.12), _pl["cream"])
+		put.call(Vector3(0.34, 0.27, 0.02), Vector3(-0.2, 0.97, 0.09), _pl["screen"])
+	for i in _rng.randi_range(0, 4):
+		_pl_bx(k, Vector3(0.21, 0.004, 0.3), xf * Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), Vector3(_rng.randf_range(-0.6, 0.6), 0.763 + 0.003 * float(i), _rng.randf_range(-0.25, 0.25))), _pl["paper"], false, false)
+	k.collide_box(Vector3(1.62, 0.78, 0.82), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.39, 0.0)))
+	# its chair, as often as not over on its back
+	var over := _rng.randf() < 0.45
+	var cb := Basis(Vector3.UP, _rng.randf_range(-0.6, 0.6)) * (Basis(Vector3.RIGHT, -PI * 0.5) if over else Basis.IDENTITY)
+	var cxf := xf * Transform3D(cb, Vector3(0.1, 0.25 if over else 0.0, 0.95))
+	_pl_bx(k, Vector3(0.5, 0.08, 0.48), cxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.47, 0.0)), _pl["black"], false, false)
+	_pl_bx(k, Vector3(0.48, 0.55, 0.07), cxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.8, 0.24)), _pl["black"], false, false)
+	_pl_c(k, 0.03, 0.03, 0.4, cxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.25, 0.0)), _pl["chrome"], false, 8, false)
+	_pl_c(k, 0.3, 0.3, 0.04, cxf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.06, 0.0)), _pl["black"], false, 10, false)
+
+# ---- the yard ----
+
+# Outside, the storm's: a concrete apron along the building, gravel past it,
+# water standing over all of it; the transformers by the warehouse sparking,
+# two wellheads, the silencer venting, the pipe rack along the fence with a span
+# down, the separator, containers, a truck, a floodlight mast standing and one
+# down. A lid of nothing over the apron (from PL_LID up) keeps anyone off the
+# roofs: from the containers, the truck or the rack a triple jump reached them.
+func _pl_yard() -> void:
+	var k := _pl_ko
+	var w0 := PL_W0 - 2.0 * PL_SKIN
+	var e1 := PL_E + 2.0 * PL_SKIN
+	_pl_slab(k, w0, e1, PL_S + 2.0 * PL_SKIN, 14.0, -1.0, 0.0, _pl["pad"])
+	_pl_slab(k, w0, e1, 14.0, PL_YARD + 0.6, -1.0, -0.02, _pl["ground"])
+	_pl_slab(k, w0, e1, 13.9, 14.1, -0.02, 0.1, _pl["concrete"], false)
+	for wall: Array in [[w0 - 0.4, w0, PL_S, PL_YARD + 0.4], [e1, e1 + 0.4, PL_S, PL_YARD + 0.4], [w0 - 0.4, e1 + 0.4, PL_YARD, PL_YARD + 0.4]]:
+		k.collide_box(Vector3(float(wall[1]) - float(wall[0]), 44.0, float(wall[3]) - float(wall[2])),
+			Transform3D(Basis.IDENTITY, Vector3((float(wall[0]) + float(wall[1])) * 0.5, 21.0, (float(wall[2]) + float(wall[3])) * 0.5)))
+	k.collide_box(Vector3(e1 - w0 + 0.8, 40.0, PL_LID_Z - PL_S), Transform3D(Basis.IDENTITY, Vector3((w0 + e1) * 0.5, PL_LID + 20.0, (PL_S + PL_LID_Z) * 0.5)))
+	# the transformers by the warehouse's corner, in their fence, one of them sparking (_pl_tick)
+	for i in 3:
+		var p := Vector3(-37.4 + float(i) * 2.9, 0.0, 7.6)
+		_pl_slab(k, p.x - 1.1, p.x + 1.1, p.z - 1.0, p.z + 1.0, 0.0, 0.3, _pl["concrete"])
+		_pl_b(k, Vector3(1.5, 2.0, 1.1), p + Vector3(0.0, 1.3, 0.0), _pl["rust"], true)
+		for f in 5:
+			for sz: float in [-1.0, 1.0]:
+				_pl_b(k, Vector3(0.05, 1.5, 0.28), p + Vector3(-0.6 + float(f) * 0.3, 1.2, sz * 0.69), _pl["rust"], false, 0.0, false)
+		for b in 3:
+			_pl_c(k, 0.06, 0.1, 0.7, Transform3D(Basis.IDENTITY, p + Vector3(-0.45 + float(b) * 0.45, 2.65, -0.2)), _pl["cream"], false, 10)
+		_pl_pipe(k, p + Vector3(0.0, 2.9, -0.2), Vector3(p.x, 6.0, PL_S + 0.5), 0.05, _pl["black"])     # its feed, up into the wall
+	_pl_spark_at = Vector3(-34.5, 3.0, 7.4)
+	var fence := func(a: Vector3, b: Vector3, down := false) -> void:
+		var mid := (a + b) * 0.5
+		var yaw := atan2(b.x - a.x, b.z - a.z)
+		if down:
+			_pl_bx(k, Vector3(0.03, 2.2, a.distance_to(b)), Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, PI * 0.5 - 0.08), mid + Vector3(0.0, 0.12, 0.0)), _pl["fence"], false, false)
+			return
+		_pl_bx(k, Vector3(0.02, 2.2, a.distance_to(b)), Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 1.15, 0.0)), _pl["fence"], false, false)
+		_pl_b(k, Vector3(0.07, 2.5, 0.07), a + Vector3(0.0, 1.25, 0.0), _pl["steel"], false)
+		_pl_bx(k, Vector3(0.04, 0.04, a.distance_to(b)), Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 2.3, 0.0)), _pl["steel"], false, false)
+	fence.call(Vector3(-39.0, 0.0, 4.8), Vector3(-39.0, 0.0, 10.4))
+	fence.call(Vector3(-39.0, 0.0, 10.4), Vector3(-34.0, 0.0, 10.4))
+	fence.call(Vector3(-34.0, 0.0, 10.4), Vector3(-29.5, 0.0, 10.4), true)
+	fence.call(Vector3(-29.5, 0.0, 10.4), Vector3(-29.5, 0.0, 4.8))
+	k.collide_box(Vector3(9.6, 2.4, 5.6), Transform3D(Basis.IDENTITY, Vector3(-34.2, 1.2, 7.6)))
+	# the wellheads: each a valve stack on its cellar's kerb, its wing line up to the rack
+	for wh: Vector3 in [Vector3(-26.0, 0.0, 19.6), Vector3(8.5, 0.0, 19.8)]:
+		_pl_slab(k, wh.x - 1.6, wh.x + 1.6, wh.z - 1.6, wh.z + 1.6, -0.02, 0.25, _pl["concrete"])
+		_pl_c(k, 0.4, 0.4, 0.6, Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 0.55, 0.0)), _pl["red"], false, 14)
+		_pl_c(k, 0.22, 0.22, 1.7, Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 1.65, 0.0)), _pl["red"], false, 12)
+		for vy: float in [1.15, 1.95]:
+			_pl_c(k, 0.34, 0.34, 0.24, Transform3D(Basis.IDENTITY, wh + Vector3(0.0, vy, 0.0)), _pl["steel"], false, 14)
+			_pl_c(k, 0.3, 0.3, 0.04, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), wh + Vector3(0.0, vy, 0.58)), _pl["yellow"], false, 14)
+			_pl_pipe(k, wh + Vector3(0.0, vy, 0.3), wh + Vector3(0.0, vy, 0.58), 0.035, _pl["steel"])
+		_pl_c(k, 0.12, 0.12, 0.14, Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 2.58, 0.0)), _pl["gauge"], false, 10)
+		var wing := wh + Vector3(1.5, 1.55, 0.0)
+		_pl_pipe(k, wh + Vector3(0.2, 1.55, 0.0), wing, 0.13, _pl["red"])
+		_pl_pipe(k, wing, Vector3(wing.x, PL_RACK_Y + 0.35, wing.z), 0.13, _pl["pipe"])
+		_pl_pipe(k, Vector3(wing.x, PL_RACK_Y + 0.35, wing.z - 0.13), Vector3(wing.x, PL_RACK_Y + 0.35, PL_RACK_Z), 0.13, _pl["pipe"])
+		k.collide_box(Vector3(1.3, 2.7, 1.3), Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 1.35, 0.0)))
+	# the silencer by the warehouse, venting
+	var sil := Vector3(-34.5, 0.0, 19.0)
+	_pl_c(k, 2.4, 2.4, 4.6, Transform3D(Basis.IDENTITY, sil + Vector3(0.0, 2.3, 0.0)), _pl["rust"], true, 28)
+	for ry: float in [1.2, 3.4, 4.52]:
+		_pl_c(k, 2.5, 2.5, 0.16, Transform3D(Basis.IDENTITY, sil + Vector3(0.0, ry, 0.0)), _pl["steel_dark"], false, 28)
+	_pl_c(k, 2.15, 2.15, 0.04, Transform3D(Basis.IDENTITY, sil + Vector3(0.0, 4.62, 0.0)), _pl["flue"], false, 24)
+	_pl_pipe(k, sil + Vector3(2.3, 1.6, 0.0), sil + Vector3(5.5, 1.6, 0.0), 0.36, _pl["rust"])
+	_pl_pipe(k, sil + Vector3(5.5, 1.6, 0.0), Vector3(sil.x + 5.5, PL_RACK_Y + 0.45, sil.z), 0.36, _pl["rust"])
+	_pl_pipe(k, Vector3(sil.x + 5.5, PL_RACK_Y + 0.45, sil.z - 0.36), Vector3(sil.x + 5.5, PL_RACK_Y + 0.45, PL_RACK_Z), 0.36, _pl["rust"])
+	for i in 18:      # its ladder
+		_pl_b(k, Vector3(0.5, 0.04, 0.04), sil + Vector3(0.0, 0.3 + float(i) * 0.25, -2.48), _pl["steel"], false, 0.0, false)
+	for sx: float in [-0.25, 0.25]:
+		_pl_b(k, Vector3(0.05, 4.7, 0.05), sil + Vector3(sx, 2.35, -2.48), _pl["steel"], false, 0.0, false)
+	_pl_steam(sil + Vector3(0.0, 4.7, 0.0), 2.0, 14, 3.0, 6.0)
+	# the pipe rack along the fence: posts every 8 m, three lines on it, the
+	# span between -6 and 10 down in a V on the ground, steam out of its break
+	var rx := -38.0
+	while rx <= 34.0:
+		if absf(rx - 2.0) > 1.0:
+			for pz: float in [PL_RACK_Z - 0.7, PL_RACK_Z + 0.7]:
+				_pl_b(k, Vector3(0.3, PL_RACK_Y, 0.3), Vector3(rx, PL_RACK_Y * 0.5, pz), _pl["steel"], true)
+			_pl_b(k, Vector3(0.24, 0.3, 1.8), Vector3(rx, PL_RACK_Y + 0.05, PL_RACK_Z), _pl["steel"], false)
+			_pl_slab(k, rx - 0.5, rx + 0.5, PL_RACK_Z - 1.0, PL_RACK_Z + 1.0, -0.02, 0.18, _pl["concrete"], false)
+		rx += 8.0
+	var lines := [[-0.45, 0.26, _pl["pipe"]], [0.05, 0.2, _pl["rust"]], [0.48, 0.13, _pl["rust_red"]]]
+	for ln: Array in lines:
+		var dz := float(ln[0])
+		var r := float(ln[1])
+		var y := PL_RACK_Y + 0.2 + r
+		var z := PL_RACK_Z + dz
+		_pl_pipe(k, Vector3(-38.5, y, z), Vector3(-6.0, y, z), r, ln[2])
+		_pl_pipe(k, Vector3(10.0, y, z), Vector3(34.0 + dz, y, z), r, ln[2])
+		_pl_pipe(k, Vector3(-6.0, y, z), Vector3(1.4, r + 0.05, z + 0.3), r, ln[2])     # the span down, in two
+		_pl_pipe(k, Vector3(10.0, y, z), Vector3(2.7, r + 0.05, z - 0.2), r, ln[2])
+		# and on: north up the office's east side, up over its roof, in through the turbine hall's wall
+		var cx := 34.0 + dz
+		_pl_pipe(k, Vector3(cx, y, z + r), Vector3(cx, y, 9.0), r, ln[2])
+		_pl_pipe(k, Vector3(cx, y - r, 9.0), Vector3(cx, PL_OF_H + 1.2 + r, 9.0), r, ln[2])
+		_pl_pipe(k, Vector3(cx, PL_OF_H + 1.2 + r, 9.0 + r), Vector3(cx, PL_OF_H + 1.2 + r, PL_SPLIT + 0.5), r, ln[2])
+	for pz2: float in [12.0, 5.5]:
+		_pl_b(k, Vector3(0.3, PL_RACK_Y, 0.3), Vector3(34.0, PL_RACK_Y * 0.5, pz2), _pl["steel"], true)
+	for sz2: float in [-6.0, 0.0]:      # its saddles on the office's roof
+		_pl_b(k, Vector3(1.6, 0.9, 0.3), Vector3(34.0, PL_OF_H + 0.85, sz2), _pl["steel"], false)
+	var post := Transform3D(Basis(Vector3.FORWARD, -1.45) * Basis(Vector3.UP, 0.3), Vector3(2.2, 0.2, PL_RACK_Z + 1.4))
+	_pl_bx(k, Vector3(0.3, PL_RACK_Y, 0.3), post, _pl["steel"], false)        # its post, down beside it
+	k.collide_box(Vector3(6.2, 0.9, 2.2), Transform3D(Basis.IDENTITY, Vector3(2.0, 0.45, PL_RACK_Z)))
+	_pl_steam(Vector3(2.0, 0.6, PL_RACK_Z), 1.0, 10, 1.6, 3.5)
+	# the separator: a vessel on a skirt, its ladder and cage, its relief line
+	var sep := Vector3(29.5, 0.0, 18.6)
+	_pl_c(k, 1.9, 1.9, 0.9, Transform3D(Basis.IDENTITY, sep + Vector3(0.0, 0.45, 0.0)), _pl["concrete"], true, 22)
+	_pl_c(k, 1.7, 1.7, 7.1, Transform3D(Basis.IDENTITY, sep + Vector3(0.0, 4.45, 0.0)), _pl["cream"], true, 24)
+	_pl_c(k, 1.7, 0.5, 0.9, Transform3D(Basis.IDENTITY, sep + Vector3(0.0, 8.45, 0.0)), _pl["cream"], false, 24)
+	for ry2: float in [2.0, 4.5, 7.0]:
+		_pl_c(k, 1.76, 1.76, 0.1, Transform3D(Basis.IDENTITY, sep + Vector3(0.0, ry2, 0.0)), _pl["rust"], false, 24)
+	_pl_pipe(k, sep + Vector3(0.0, 8.9, 0.0), sep + Vector3(0.0, 10.4, 0.0), 0.18, _pl["rust"])
+	_pl_pipe(k, sep + Vector3(-1.7, 3.0, 0.0), Vector3(sep.x - 1.7, PL_RACK_Y + 0.4, PL_RACK_Z), 0.18, _pl["pipe"])
+	# the containers: one standing, one rolled on its side by the wind
+	_pl_container(k, Vector3(-11.0, 0.0, 20.8), 0.08, false, _pl["cont"])
+	_pl_container(k, Vector3(22.5, 0.0, 20.6), 0.26, true, _pl["cont2"])
+	# the truck, abandoned on the apron
+	_pl_truck(k, Vector3(26.5, 0.0, 8.4), -0.22)
+	# the floodlight mast still standing, and one down across the apron
+	var mast := Vector3(34.2, 0.0, 6.6)
+	_pl_c(k, 0.28, 0.16, 14.0, Transform3D(Basis.IDENTITY, mast + Vector3(0.0, 7.0, 0.0)), _pl["steel"], true, 12)
+	_pl_slab(k, mast.x - 0.9, mast.x + 0.9, mast.z - 0.9, mast.z + 0.9, -0.02, 0.35, _pl["concrete"])
+	_pl_b(k, Vector3(2.4, 0.12, 0.6), mast + Vector3(0.0, 13.9, 0.0), _pl["steel"], false)
+	for i in 4:
+		var hx := -0.9 + float(i) * 0.6
+		var head := Transform3D(Basis(Vector3.UP, 0.5) * Basis(Vector3.RIGHT, -0.5), mast + Vector3(hx, 14.2, 0.0))
+		_pl_bx(k, Vector3(0.5, 0.45, 0.2), head, _pl["steel_dark"], false)
+		_pl_bx(k, Vector3(0.42, 0.37, 0.02), head * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.11)), _pl["cold_lamp"], false, false)
+	var base := Vector3(-17.5, 0.0, 6.8)
+	_pl_c(k, 0.3, 0.27, 1.4, Transform3D(Basis.IDENTITY, base + Vector3(0.0, 0.7, 0.0)), _pl["steel"], true, 12)
+	_pl_slab(k, base.x - 0.9, base.x + 0.9, base.z - 0.9, base.z + 0.9, -0.02, 0.35, _pl["concrete"])
+	var tip := Vector3(-5.6, 0.0, 10.6)
+	var foot := base + Vector3(0.6, 0.3, 0.2)
+	_pl_c(k, 0.26, 0.16, foot.distance_to(tip + Vector3(0.0, 0.2, 0.0)), _pl_along(foot, tip + Vector3(0.0, 0.2, 0.0)), _pl["steel"], false, 12)
+	var dirn := (tip - foot).normalized()
+	k.collide_box(Vector3(0.5, 0.5, foot.distance_to(tip)), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z)), (foot + tip) * 0.5 + Vector3(0.0, -0.05, 0.0)))
+	_pl_bx(k, Vector3(2.4, 0.6, 0.12), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z) + PI * 0.5) * Basis(Vector3.RIGHT, 0.4), tip + Vector3(0.0, 0.35, 0.0)), _pl["steel_dark"], false)
+	_pl_bx(k, Vector3(0.42, 0.37, 0.02), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z)), tip + Vector3(0.4, 0.5, 0.25)), _pl["cold_lamp"], false, false)
+	# the fence along the yard's edge, panels leaning or blown flat
+	var fx := PL_W0 - 0.3
+	while fx < PL_E:
+		var nx := minf(fx + 3.0, PL_E + 0.3)
+		var r2 := _rng.randf()
+		fence.call(Vector3(fx, 0.0, PL_YARD - 0.4), Vector3(nx, 0.0, PL_YARD - 0.4), r2 < 0.15)
+		fx = nx
+	# what the wind has thrown about: sheets of tin, planks, a pallet, rubbish
+	for i in 46:
+		var p := Vector3(_rng.randf_range(PL_W0 + 1.0, PL_E - 1.0), 0.0, _rng.randf_range(PL_S + 1.0, PL_YARD - 1.0))
+		var lie := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-0.12, 0.12))
+		match i % 4:
+			0: _pl_bx(k, Vector3(_rng.randf_range(0.8, 1.8), 0.02, _rng.randf_range(0.6, 1.0)), Transform3D(lie, p + Vector3(0.0, 0.1, 0.0)), _pl["clad_out"], false, false)
+			1: _pl_bx(k, Vector3(0.18, 0.04, _rng.randf_range(1.2, 3.0)), Transform3D(lie, p + Vector3(0.0, 0.1, 0.0)), _pl["pallet"], false, false)
+			2: _pl_bx(k, Vector3(0.3, 0.003, 0.22), Transform3D(lie, p + Vector3(0.0, 0.1, 0.0)), _pl["paper"], false, false)
+			_: _pl_bx(k, Vector3(_rng.randf_range(0.2, 0.5), _rng.randf_range(0.1, 0.3), _rng.randf_range(0.2, 0.5)), Transform3D(lie, p + Vector3(0.0, 0.12, 0.0)), _pl["concrete"], false, false)
+
+func _pl_container(k: FortKit, at: Vector3, yaw: float, on_side: bool, mat: Material) -> void:
+	var size := Vector3(6.06, 2.59, 2.44)
+	var b := Basis(Vector3.UP, yaw)
+	if on_side:
+		b = b * Basis(Vector3.RIGHT, PI * 0.5)
+	var xf := Transform3D(b, at + Vector3(0.0, (size.z if on_side else size.y) * 0.5, 0.0))
+	_pl_bx(k, size - Vector3(0.1, 0.1, 0.1), xf, mat, false)
+	for cx: float in [-1.0, 1.0]:
+		for cy: float in [-1.0, 1.0]:
+			for cz: float in [-1.0, 1.0]:
+				_pl_bx(k, Vector3(0.18, 0.12, 0.16), xf * Transform3D(Basis.IDENTITY, Vector3(cx * (size.x * 0.5 - 0.09), cy * (size.y * 0.5 - 0.06), cz * (size.z * 0.5 - 0.08))), _pl["steel_dark"], false, false)
+			_pl_bx(k, Vector3(0.14, size.y, 0.14), xf * Transform3D(Basis.IDENTITY, Vector3(cx * (size.x * 0.5 - 0.07), 0.0, cy * (size.z * 0.5 - 0.07))), mat, false, false)
+	for d in 2:          # the doors, their locking bars
+		var dz := (float(d) - 0.5) * size.z * 0.5
+		_pl_bx(k, Vector3(0.04, size.y - 0.2, size.z * 0.5 - 0.06), xf * Transform3D(Basis.IDENTITY, Vector3(size.x * 0.5 + 0.01, 0.0, dz)), mat, false, false)
+		for bar: float in [-0.3, 0.3]:
+			_pl_bx(k, Vector3(0.05, size.y - 0.3, 0.04), xf * Transform3D(Basis.IDENTITY, Vector3(size.x * 0.5 + 0.05, 0.0, dz + bar * size.z * 0.4)), _pl["steel"], false, false)
+	k.collide_box(size, xf)
+
+func _pl_truck(k: FortKit, at: Vector3, yaw: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
+	var put := func(size: Vector3, p: Vector3, mat: Material, collide := false) -> void:
+		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, collide)
+	put.call(Vector3(7.4, 0.3, 1.0), Vector3(0.0, 0.85, 0.0), _pl["steel_dark"])          # the chassis
+	put.call(Vector3(2.0, 1.9, 2.3), Vector3(2.7, 1.95, 0.0), _pl["truck"])                # the cab
+	put.call(Vector3(0.05, 0.8, 2.1), Vector3(3.71, 2.35, 0.0), _pl["glass"])               # its screen, starred
+	put.call(Vector3(0.3, 0.6, 2.3), Vector3(3.75, 1.2, 0.0), _pl["steel"])                 # the bumper and grille
+	put.call(Vector3(5.0, 0.12, 2.4), Vector3(-1.3, 1.1, 0.0), _pl["pallet"])               # the flatbed
+	for sz: float in [-1.15, 1.15]:
+		put.call(Vector3(5.0, 0.5, 0.06), Vector3(-1.3, 1.4, sz), _pl["truck"])
+	put.call(Vector3(2.4, 1.2, 2.0), Vector3(-2.2, 1.8, 0.0), _pl["wrap"])                  # a wrapped load still on it
+	for wx: float in [2.6, -1.6, -2.9]:
+		for sz: float in [-1.0, 1.0]:
+			_pl_c(k, 0.5, 0.5, 0.32, xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(wx, 0.5, sz)), _pl["black"], false, 16)
+	k.collide_box(Vector3(7.6, 2.9, 2.4), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.45, 0.0)))
+
+# Steam: billows rising off `at`, `w` across, driven down the storm's wind.
+func _pl_steam(at: Vector3, w: float, n: int, size: float, life: float) -> void:
+	var mat := StandardMaterial3D.new()
+	Build.props(mat, {
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
+		albedo_texture = Tex.billow(93, false), vertex_color_use_as_albedo = true, roughness = 1.0,
+	})
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	q.material = mat
+	var g := Gradient.new()
+	g.set_color(0, Color(0.85, 0.86, 0.87, 0.0))
+	g.add_point(0.12, Color(0.82, 0.83, 0.85, 0.55))
+	g.set_color(g.get_point_count() - 1, Color(0.6, 0.62, 0.65, 0.0))
+	var curve := Curve.new()
+	curve.add_point(Vector2(0.0, 0.3))
+	curve.add_point(Vector2(1.0, 1.0))
+	var wind := _gale_dir() * 2.2
+	var p := CPUParticles3D.new()
+	add_child(p)
+	Build.props(p, {
+		mesh = q, amount = n, lifetime = life, local_coords = false, position = at, emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE,
+		emission_sphere_radius = w * 0.5, direction = Vector3.UP, spread = 14.0, gravity = Vector3(wind.x, 1.2, wind.z),
+		initial_velocity_min = 2.0, initial_velocity_max = 3.6, scale_amount_min = size * 0.7, scale_amount_max = size * 1.2,
+		scale_amount_curve = curve, color_ramp = g, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+	})
+	p.layers = PL_OUT
+	p.emitting = true
+
+# Beyond the fence: the ground running on, the field's pipelines on their
+# sleepers, the cooling tower and the other wells' plumes in the murk.
+func _pl_field() -> void:
+	var k := _pl_ko
+	var g := PlaneMesh.new()
+	Build.props(g, {size = Vector2(700.0, 700.0), material = _pl["ground"]})
+	var gi := MeshInstance3D.new()
+	Build.props(gi, {mesh = g, position = Vector3(0.0, -0.12, 0.0), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, layers = PL_OUT})
+	add_child(gi)
+	for pz: float in [34.0, 37.5]:
+		for side: float in [-1.0, 1.0]:
+			var a := Vector3(side * 8.0, 0.9, pz)
+			var b := Vector3(side * 260.0, 0.9, pz + side * 40.0)
+			_pl_pipe(k, a, b, 0.45, _pl["pipe"], false, false)
+		var sx := -120.0
+		while sx < 120.0:
+			_pl_b(k, Vector3(0.4, 0.5, 1.4), Vector3(sx, 0.25, pz + sx * 40.0 / 260.0 * signf(sx)), _pl["concrete"], false, 0.0, false)
+			sx += 7.0
+	_pl_pipe(k, Vector3(-8.0, 0.9, 34.0), Vector3(-8.0, 0.9, PL_YARD + 0.5), 0.45, _pl["pipe"], false, false)
+	_pl_pipe(k, Vector3(8.0, 0.9, 37.5), Vector3(8.0, 0.9, PL_YARD + 0.5), 0.45, _pl["pipe"], false, false)
+	# the cooling tower: a hyperboloid in eight courses, steam going up off it
+	var ct := Vector3(-30.0, 0.0, 110.0)
+	var rs := [28.0, 25.0, 22.5, 20.6, 19.4, 19.0, 19.4, 20.4, 21.8]
+	for i in 8:
+		_pl_c(k, rs[i + 1], rs[i], 8.0, Transform3D(Basis.IDENTITY, ct + Vector3(0.0, 4.0 + float(i) * 8.0, 0.0)), _pl["concrete"], false, 40, false)
+	_pl_steam(ct + Vector3(0.0, 66.0, 0.0), 30.0, 16, 30.0, 14.0)
+	for w: Vector3 in [Vector3(90.0, 0.0, 70.0), Vector3(-120.0, 0.0, 60.0), Vector3(40.0, 0.0, 150.0)]:
+		_pl_c(k, 2.4, 2.4, 5.0, Transform3D(Basis.IDENTITY, w + Vector3(0.0, 2.5, 0.0)), _pl["rust"], false, 18, false)
+		_pl_steam(w + Vector3(0.0, 5.0, 0.0), 3.0, 10, 8.0, 9.0)
+
+# ---- the light, the water, the sound ----
+
+func _pl_lights() -> void:
+	var inside := 0xFFFFF & ~PL_OUT
+	var outside := 0xFFFFF & ~PL_IN
+	# (the warmth indoors is the ambient itself, swapped by where you stand: _pl_tick)
+	# the high bays, every other one lit
+	var i := 0
+	for lx: float in PL_LAMPS_X:
+		for z: float in PL_COLS_Z:
+			i += 1
+			if i % 2 == 0:
+				continue
+			var s := SpotLight3D.new()
+			Build.props(s, {position = Vector3(lx, 9.3, z), rotation = Vector3(-PI * 0.5, 0.0, 0.0), light_color = Color(1.0, 0.8, 0.56),
+				light_energy = 3.6, spot_range = 16.0, spot_angle = 70.0, spot_attenuation = 0.7, light_cull_mask = inside})
+			add_child(s)
+	for tz: float in PL_TURBINES:
+		for lx2: float in [12.0, 27.0]:
+			var s2 := SpotLight3D.new()
+			Build.props(s2, {position = Vector3(lx2, 14.8, tz), rotation = Vector3(-PI * 0.5, 0.0, 0.0), light_color = Color(1.0, 0.88, 0.7),
+				light_energy = 3.4, spot_range = 19.0, spot_angle = 62.0, spot_attenuation = 0.7, light_cull_mask = inside})
+			add_child(s2)
+	# the heaters' own glow, one light to a cluster of them
+	var lit: Array[Vector3] = []
+	for h: Array in _pl_heats:
+		var at: Vector3 = h[0]
+		var near := false
+		for q: Vector3 in lit:
+			if q.distance_to(at) < 5.5:
+				near = true
+				break
+		if near:
+			continue
+		lit.append(at)
+		var l := _omni(at, Color(1.0, 0.46, 0.16), 7.5, 2.1)
+		l.light_cull_mask = inside if bool(h[1]) else outside
+		_pl_flick.append([l, l.light_energy, 0, _rng.randf() * TAU, 0.0, null])
+	var nest := _omni(PL_NEST + Vector3(0.0, 2.0, 0.0), Color(1.0, 0.5, 0.2), 7.8, 2.2)
+	nest.light_cull_mask = inside
+	# the office: the warmth spilling in at the warehouse's door, its last tube
+	# stuttering, the storm's light in at the breach
+	var spill := _omni(Vector3(5.6, 3.2, -3.0), Color(1.0, 0.56, 0.26), 7.0, 1.4)
+	spill.light_cull_mask = outside
+	var tube := _omni(Vector3(26.0, 6.1, -1.0), Color(0.82, 0.9, 1.0), 9.0, 1.1)
+	tube.light_cull_mask = outside
+	_pl_flick.append([tube, tube.light_energy, 1, 0.0, 1.0, _pl["tube"]])
+	var breach := SpotLight3D.new()
+	Build.props(breach, {position = Vector3(23.0, 7.2, 10.0), light_color = Color(0.62, 0.7, 0.84), light_energy = 1.3, spot_range = 20.0,
+		spot_angle = 42.0, spot_attenuation = 0.9, shadow_enabled = true, light_cull_mask = outside})
+	add_child(breach)
+	breach.look_at(Vector3(21.0, 0.0, -4.0))
+	# the yard: the floodlight on its mast, the fallen one's last lamp, the transformers' sparks
+	var flood := SpotLight3D.new()
+	Build.props(flood, {position = Vector3(34.2, 13.8, 6.6), light_color = Color(0.82, 0.9, 1.0), light_energy = 4.0, spot_range = 42.0,
+		spot_angle = 36.0, spot_attenuation = 0.8, shadow_enabled = true, light_cull_mask = outside})
+	add_child(flood)
+	flood.look_at(Vector3(12.0, 0.0, 15.0))
+	var fallen := _omni(Vector3(-5.2, 0.9, 11.1), Color(0.82, 0.9, 1.0), 8.0, 1.6)
+	fallen.light_cull_mask = outside
+	_pl_flick.append([fallen, fallen.light_energy, 1, 0.0, 2.0, null])
+	_pl_spark_light = _omni(_pl_spark_at, Color(0.7, 0.8, 1.0), 12.0, 0.0)
+	_pl_spark_light.light_cull_mask = outside
+	var sq := BoxMesh.new()
+	sq.size = Vector3(0.02, 0.02, 0.12)
+	sq.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(1.0, 0.85, 0.5)})
+	_pl_spark = CPUParticles3D.new()
+	add_child(_pl_spark)
+	Build.props(_pl_spark, {
+		mesh = sq, amount = 40, lifetime = 0.8, one_shot = true, explosiveness = 0.95, position = _pl_spark_at,
+		direction = Vector3.UP, spread = 80.0, initial_velocity_min = 3.0, initial_velocity_max = 7.0, gravity = Vector3(0.0, -9.8, 0.0),
+		particle_flag_align_y = true, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, emitting = false,
+	})
+
+# The water standing over the yard (wet steps there, and in the office by its
+# windows and breach, where the rain has come in).
+func _pl_water() -> void:
+	var plane := PlaneMesh.new()
+	Build.props(plane, {size = Vector2(PL_E - PL_W0 + 0.8, PL_YARD - PL_S - 0.4), material = _ty_water(Color(0.26, 0.29, 0.34), 0.8)})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = plane, position = Vector3((PL_W0 + PL_E) * 0.5, PL_WATER, (PL_S + 0.4 + PL_YARD) * 0.5),
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, layers = PL_OUT})
+	add_child(mi)
+	_flood_y = PL_WATER
+	_flood_rects = [Rect2(PL_W0, PL_S, PL_E - PL_W0, PL_YARD - PL_S), Rect2(PL_WALL, PL_S - 3.5, PL_E - PL_WALL, 3.5)]
+	var prng := RandomNumberGenerator.new()
+	prng.seed = 1531
+	for o: Array in PL_OPENINGS:
+		var a := float(o[0])
+		var b := float(o[1])
+		for j in 3:
+			_pent_ty_puddle(Vector3(prng.randf_range(a, b), 0.0, PL_S - prng.randf_range(0.8, 3.0)), prng.randf_range(0.6, 1.4), prng, _pl["wet"])
+		var mid := Vector3((a + b) * 0.5, float(o[2]) * 0.5 + 0.5, PL_S + 0.6)
+		_pent_ty_gust(mid, Vector3((b - a) * 0.45, float(o[2]) * 0.35, 0.3), Vector3(0.0, -0.4, -1.0), 50 if o.size() < 4 else 28, Vector2(4.0, 7.0), 0.9)
+
+func _pl_sounds() -> void:
+	var loop := func(sname: String, at: Vector3, db: float, pitch: float, unit: float, reach: float) -> void:
+		var a := AudioStreamPlayer3D.new()
+		Build.props(a, {stream = Sfx._stream(sname), position = at, volume_db = db, pitch_scale = pitch, unit_size = unit, max_distance = reach})
+		add_child(a)
+		a.play()
+	for tz: float in PL_TURBINES:
+		loop.call("drone_rotor", Vector3(26.0, 2.0, tz), 0.0, 0.32, 9.0, 70.0)       # the sets, turning
+	loop.call("rain", PL_NEST + Vector3(0.0, 1.0, 0.0), -8.0, 0.42, 5.0, 30.0)     # the heaters round the nest, roaring
+	loop.call("rain", Vector3(-34.5, 5.0, 19.0), 2.0, 1.8, 10.0, 60.0)           # the silencer
+	loop.call("rain", Vector3(2.0, 0.8, PL_RACK_Z), 0.0, 1.6, 7.0, 45.0)          # the break in the rack
+
+# Every frame: the heaters breathing, the bad lamps stuttering, the
+# transformers sparking; and the air by where you stand: indoors the ambient
+# is the heaters' warmth and the storm's fog thinned to a haze, in the office
+# and the yard both are the storm's. (The ambient is one for the whole map:
+# reflection probes' own, tried first, never took here. Nothing outdoors is
+# seen from the warehouse or the hall, so the swap is not seen; going through
+# the office's door it comes on over about a second, as eyes would.)
+func _pl_tick(delta: float) -> void:
+	var t := float(Time.get_ticks_msec()) * 0.001
+	for f: Array in _pl_flick:
+		var l := f[0] as Light3D
+		if not is_instance_valid(l):
+			continue
+		if int(f[2]) == 0:
+			var ph := float(f[3])
+			l.light_energy = float(f[1]) * (0.9 + 0.06 * sin(t * 2.3 + ph) + 0.04 * sin(t * 7.7 + ph * 2.0))
+			continue
+		f[4] = float(f[4]) - delta
+		if float(f[4]) > 0.0:
+			continue
+		var on := l.light_energy < 0.01
+		f[4] = randf_range(0.4, 4.0) if on else randf_range(0.03, 0.22)
+		l.light_energy = float(f[1]) if on else 0.0
+		if f[5] is StandardMaterial3D:
+			(f[5] as StandardMaterial3D).emission_energy_multiplier = 3.0 if on else 0.1
+	_pl_spark_t -= delta
+	if _pl_spark_light != null:
+		_pl_spark_light.light_energy = maxf(0.0, _pl_spark_light.light_energy - delta * 30.0)
+	if _pl_spark_t <= 0.0 and _pl_spark != null:
+		_pl_spark_t = randf_range(2.5, 7.5)
+		_pl_spark.restart()
+		_pl_spark_light.light_energy = 6.0
+		Sfx.play_3d(self, _pl_spark_at, "rt_short", -2.0, randf_range(0.8, 1.2), 14.0)
+	var env := _world_env.environment if _world_env != null else null
+	if env == null:
+		return
+	if not is_equal_approx(env.fog_density, _pl_fog_wrote):
+		_pl_fog = env.fog_density              # (the weather set it)
+	if not env.ambient_light_color.is_equal_approx(_pl_amb_wrote[0]) or not is_equal_approx(env.ambient_light_energy, float(_pl_amb_wrote[1])):
+		_pl_amb = [env.ambient_light_color, env.ambient_light_energy]
+	var want := 1.0
+	var warm := 0.0
+	var eye := get_viewport().get_camera_3d()
+	if eye != null:
+		var p := eye.global_position
+		if p.z < PL_S:
+			var office := p.x > PL_WALL and p.z > PL_SPLIT
+			want = 0.5 if office else 0.12
+			warm = 0.0 if office else 1.0
+	_pl_fog_k = move_toward(_pl_fog_k, want, delta * 0.8)
+	_pl_in = move_toward(_pl_in, warm, delta * 1.2)
+	env.fog_density = _pl_fog * _pl_fog_k
+	_pl_fog_wrote = env.fog_density
+	var k := smoothstep(0.0, 1.0, _pl_in)
+	env.ambient_light_color = (_pl_amb[0] as Color).lerp(PL_WARM, k)
+	env.ambient_light_energy = lerpf(float(_pl_amb[1]), PL_WARM_E, k)
+	_pl_amb_wrote = [env.ambient_light_color, env.ambient_light_energy]
+
+func _spawn_plant_bots() -> void:
+	if _boss_stage_setup(Vector3(0.0, 14.0, 16.0)):
+		return
+	# (only THE HOST is met here in the story; a deploy with no boss still gets
+	# a garrison: down the aisles, in the hall, the office, the yard)
+	_pool("rifle", [Vector3(-37.6, 1.0, -40.0), Vector3(-28.0, 1.0, -6.0), Vector3(-16.0, 1.0, -40.0), Vector3(-2.4, 1.0, -22.0),
+		Vector3(18.0, 1.0, -28.0), Vector3(33.0, 1.0, -14.0)])
+	_pool("runner", [Vector3(-28.0, 1.0, -29.0), Vector3(-16.0, 1.0, -12.0), Vector3(12.0, 1.0, -42.5)])
+	_pool("brute", [Vector3(-2.4, 1.0, -36.0), Vector3(22.0, 1.0, -14.0)])
+	var field := []
+	for x: float in [-37.6, -28.0, -16.0, -2.4]:
+		var z := -42.0
+		while z < 0.0:
+			field.append(Vector3(x, 1.0, z))
+			z += 6.0
+	for z: float in [-42.5, -28.0, -14.0]:
+		for x: float in [8.0, 16.0, 24.0, 32.0]:
+			field.append(Vector3(x, 1.0, z))
+	for x: float in [10.0, 18.0, 28.0]:
+		field.append(Vector3(x, 1.0, -2.0))
+	for x: float in [-30.0, -14.0, 2.0, 16.0]:
+		field.append(Vector3(x, 1.0, 17.0))
+	_pool("field", field)
+	_muster()
+
 
 func _start_music() -> void:
 	var m := Node.new()

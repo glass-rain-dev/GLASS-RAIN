@@ -512,6 +512,18 @@ static func host_intro() -> Array:
 		{"who": "racquel", "text": "You know that isn't true, Daybreak. But if you insist, we will fight for our freedom. I only wish you'd do the same."},
 	]
 
+# THE HOST's first form brought to zero (host.gd _begin_devour, 2026-12-09,
+# QUEEN OF CORPSES): Mission devours Dr. Racquel. PLACEHOLDER: the user's
+# dialogue is pending ("dialogue pending, just do placeholder for now"); these
+# lines only mark who speaks. Replace them as the user gives the scene.
+static func host_devour() -> Array:
+	return [
+		{"who": "racquel", "text": "[PLACEHOLDER: Dr. Racquel's line.]"},
+		{"who": "mission", "text": "[PLACEHOLDER: MISSION'S LINE.]"},
+		{"who": "player", "text": "[PLACEHOLDER: Daybreak's line.]"},
+		{"who": "mission", "text": "[PLACEHOLDER: MISSION DEVOURS HIM.]"},
+	]
+
 # THE BEHEMOTH (story wave 15): Egret, come in over the rooftops, and Daybreak's
 # offer of a pardon.
 static func behemoth_intro() -> Array:

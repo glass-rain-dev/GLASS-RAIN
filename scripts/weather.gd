@@ -118,8 +118,12 @@ const W := [
 		"fog": 0.009, "light": 0.76, "sun": 0.4, "sat": 0.7, "white": 0.7, "frost": 0.0, "veil": 0.04, "seethe": -24.0, "bolt": 0.0},
 	{"flakes": 5000, "size": 0.1, "fall": 3.2, "life": 2.2, "streaks": 9000, "streak": 0.3, "drift": 90, "sheets": 26, "sheet_a": 0.075,
 		"fog": 0.014, "light": 0.66, "sun": 0.18, "sat": 0.5, "white": 0.88, "frost": 0.3, "veil": 0.12, "seethe": -14.0, "bolt": 0.0},
-	{"flakes": 5000, "size": 0.09, "fall": 4.0, "life": 1.5, "streaks": 19000, "streak": 0.5, "drift": 180, "sheets": 46, "sheet_a": 0.1,
-		"fog": 0.034, "light": 0.58, "sun": 0.06, "sat": 0.3, "white": 1.0, "frost": 0.6, "veil": 0.22, "seethe": -7.0, "bolt": 34.0},
+	# WHITEOUT made worse 2026-12-09 (asked for: "more intense and worse for long
+	# term visibility in particular"): fog 0.034 to 0.06 (about 90 m of sight to
+	# 50), streaks 19000 to 26000, sheets 46 to 64 and thicker, the veil and frost
+	# up, the volumetric fog x3.4 (2.2)
+	{"flakes": 6500, "size": 0.09, "fall": 4.4, "life": 1.4, "streaks": 26000, "streak": 0.55, "drift": 240, "sheets": 64, "sheet_a": 0.14,
+		"fog": 0.06, "light": 0.55, "sun": 0.04, "sat": 0.25, "white": 1.0, "frost": 0.7, "veil": 0.3, "seethe": -5.0, "bolt": 34.0},
 ]
 
 var state := 0             # set before add_child (Main.storm_state)
@@ -675,7 +679,7 @@ func _apply_snow_sky() -> void:
 			adjustment_enabled = true, adjustment_saturation = _env.adjustment_saturation * float(w["sat"]),
 		})
 		if _env.volumetric_fog_enabled:
-			_env.volumetric_fog_density *= float([1.0, 1.1, 1.25, 1.5, 2.2][state])    # (with the fog's own: the treeline ghosts at SNOWSTORM, gone at WHITEOUT)
+			_env.volumetric_fog_density *= float([1.0, 1.1, 1.25, 1.5, 3.4][state])    # (with the fog's own: the treeline ghosts at SNOWSTORM, gone at WHITEOUT)
 			_env.volumetric_fog_albedo = _env.volumetric_fog_albedo.lerp(Color(0.88, 0.91, 0.96), white)
 		if _env.sky != null and _env.sky.sky_material is ProceduralSkyMaterial:
 			var sm := _env.sky.sky_material as ProceduralSkyMaterial

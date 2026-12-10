@@ -22,9 +22,11 @@ const HostBody = preload("res://scripts/hostbody.gd")
 const Creep = preload("res://scripts/creep.gd")
 const Projectile = preload("res://scripts/projectile.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
+const HostSpine = preload("res://scripts/hostspine.gd")
 const Build = preload("res://scripts/build.gd")
 
-const MAX_HP := 15000.0
+const MAX_HP := 9750.0            # (15000 until 2026-12-09, QUEEN OF CORPSES: 35% off, with a second stage after it, hostqueen.gd)
+const GARRISON_MULT := 0.5         # what the garrison's rounds do to it (bot.gd _fight_host): half (the same ask)
 const HEADSHOT := 1.75
 const OPEN_MULT := 1.3             # getting up from a pounce: the opening
 const SPEED := 7.5                 # a glide: your walk is 9.1, your sprint 16.4
@@ -50,6 +52,8 @@ const POUNCE_RADIUS := 3.4
 const POUNCE_HIGH := 3.0
 const POUNCE_DMG := 42.0
 const POUNCE_CD := 5.0
+const POUNCE_BLIND := 18.0         # out of its sight, near and the way round long, it goes over what is between (the Plant's racks)
+const ARC_MAX := 8.0
 const LAND_TIME := 0.3
 const RISE_TIME := 1.1             # standing up again after it (OPEN_MULT)
 const THROW := 9.0
@@ -70,22 +74,40 @@ const ERUPT_RADIUS := 3.2
 const ERUPT_DMG := 26.0
 const BURROW_CD := 9.0
 const START_CREEP := 10.0          # the patch it rises out of
-const RING := [24.0, 28.0, 32.0, 36.0]   # its reach for the dead: grows at each desperation, never shrinks
+const RING := [24.0, 28.0, 32.0]   # its reach for the dead: grows at each desperation, never shrinks
 const BURST_TIME := 2.2             # the desperation: rooted, the ring on the ground, then everything in it is its
 const TOWERS_PER := 2
 const TOWER_MAX := 6
-const FEED_CD := 1.0               # between bodies: the dead come first to it
-const SPINE_OUT := 0.3
-const SPASM := 1.0                 # the body jerking on the end of it (your window to cut the spine)
-const SPASM_LIVE := 3.0            # ...a living man, fighting it: three times as long (2026-11-29, asked for: it takes the living too, slower, the dead first)
-const SPINE_BACK := 0.3
+const FEED_CD := 0.35              # between one spine setting out and the next (1.0 between bodies, with one spine, until 2026-12-09)
+const SPINE_OUT := 0.22            # (0.3, 1.0, 3.0, 0.3 until 2026-12-09, QUEEN OF CORPSES: faster at it)
+const SPASM := 0.55                # the body jerking on the end of it (your window to cut the spine)
+const SPASM_LIVE := 1.6            # ...a living man, fighting it: about three times as long (2026-11-29, asked for: it takes the living too, slower, the dead first)
+const SPINE_BACK := 0.25
 const SPINE_HP := 140.0           # shoot the spine while the body jerks on it: cut, the body is denied it for good
 const STAGGER := 0.9               # (and it reels: OPEN_MULT)
 const INFESTED_MAX := 30
 const CROWD := 20                  # the garrison keeps coming while fewer stand (its own count among them)
 const ADD_CD := 2.5
 
-const BURST_AT := [0.75, 0.5, 0.25]
+const BURST_AT := [2.0 / 3.0, 1.0 / 3.0]   # its mass infections (at each quarter until 2026-12-09, QUEEN OF CORPSES, asked for: "only at 2/3 and 1/3 health now")
+# What it wakes among (the same ask: "the host starts ringed by about 6 bodies
+# to create infected"): the garrison's dead laid round it as the map is built
+# (main host_bodies), BODY_R from it. On its own arena (the Plant) it waits
+# knelt among them ("dormant") until you come within WAKE_NEAR with it in
+# sight, or WAKE_CLOSE whatever, or shoot it, or WAKE_LATE after the pod opens.
+const BODIES := ["rifle", "runner", "rifle", "brute", "rifle", "runner"]
+const BODY_R := Vector2(4.5, 8.5)
+const WAKE_NEAR := 26.0
+const WAKE_CLOSE := 12.0
+const WAKE_LATE := 40.0
+const WAKE_TIME := 1.6
+# It does not die at 0 (the same ask): Mission devours Dr. Racquel ("devour":
+# down on its knees, screaming, DEVOUR_SCENE_AT; the scene, in the story,
+# Cutscene.host_devour; then the second form comes up out of him over
+# DEVOUR_GROW, hostqueen.gd, and the fight is its).
+const DEVOUR_SCENE_AT := 1.5
+const DEVOUR_GROW := 3.4
+const HostQueen = preload("res://scripts/hostqueen.gd")
 const THEME := 19                  # music.gd: LULLABY, his cradle song...
 const THEME_HOT := 20              # ...and the same, desperate (from its second desperation)
 
@@ -110,22 +132,8 @@ var _under_t := 0.0
 var _glim: OmniLight3D             # what moves under the creep
 var _puff_t := 0.0
 var _feed_cd := 3.0
-var _corpse: Node3D
-var _corpse_at := Transform3D.IDENTITY
-var _spine: Node3D                 # the spine it raises the dead with (_draw_spine): its parts hang under this
-var _spine_verts: MultiMeshInstance3D
-var _spine_core: MultiMeshInstance3D
-var _spine_tip: MeshInstance3D
-var _spine_beads: Array = []
-var _spine_lamp: OmniLight3D
-var _spine_len := 0.0              # 0 in .. 1 reaching the body
-var _spine_hit: SpineHit
-var _spine_hp := SPINE_HP
-var _feed_phase := 0              # the dead, alongside all else (_feeder): 0 idle, 1 the spine going out, 2 the body jerking on it, 3 the spine coming back
-var _feed_t := 0.0
-var _feed_live := false            # the one on the spine was alive when it took him
-var _spine_to := Vector3.ZERO      # where the spine ends (the body, or where it let go of one)
 var raised := 0                    # bodies it has raised (probes count them)
+var garrison_taken := 0.0          # what the garrison's rounds have taken off it (probes)
 var _add_t := 4.0
 var _ring_i := 0                   # desperations so far
 var _burst_due := false
@@ -133,6 +141,11 @@ var _towers: Array = []
 var _intro_done := false
 var _hum_t := 5.0
 var _tally_t := 0.0                # the boss bar's INFESTED / GARRISON line, refreshed a few times a second
+var _wake_t := 0.0                 # (dormant) time since the pod opened
+var _scene_done := false           # (devour) the scene is over
+var _grow_t := -1.0                # (devour) the second form coming up out of him
+var _queen: Node3D
+var _arc := 3.2                    # this pounce's height over the straight line (POUNCE_ARC, or what clears what is between)
 var _ring: MeshInstance3D            # its reach, on the ground round it
 var _ring_r := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -203,7 +216,9 @@ func _ready() -> void:
 	_hitbox = Hitbox.new()
 	Build.props(_hitbox, {body = self, collision_layer = HITBOX_LAYER, collision_mask = 0})
 	_hitbox.add_to_group("bot_part")
+	_hitbox.add_to_group("host_foe")     # (what the garrison's rounds at it are aimed to hit: projectile.gd)
 	add_child(_hitbox)
+	add_to_group("host_boss")             # (what the garrison turns on: bot.gd _fight_host)
 	# what a round can hit: the head, the chest and waist, the limbs, the tail
 	var T := HostBody.TAIL
 	_part(HostBody.SKULL, Vector3(0.0, 0.02, -0.03), Vector3(0.0, 0.28, 0.0), 0.185)
@@ -238,9 +253,16 @@ func _ready() -> void:
 	_kneel = 1.0
 	_pose(0.016)
 	_place_parts()
-	get_tree().call_group("game", "boss_bar_init", "THE HOST")
+	get_tree().call_group("game", "boss_bar_init", "THE HOST", 3)
 	get_tree().call_group("game", "claim_music", THEME)
-	Sfx.play_3d(self, global_position, "host_burrow", 4.0, 0.8)
+	if Main._level == Main.LEVEL_PLANT:
+		_state = "dormant"               # (its own arena: knelt among its dead, waiting for you)
+		_sink = 0.0
+	else:
+		Sfx.play_3d(self, global_position, "host_burrow", 4.0, 0.8)
+	get_tree().create_timer(0.25, false).timeout.connect(func() -> void:
+		if is_inside_tree() and not _dead:
+			get_tree().call_group("game", "host_bodies", global_position, BODY_R, BODIES))
 
 func _part(bone: int, a: Vector3, b: Vector3, r: float) -> void:
 	var cs := CollisionShape3D.new()
@@ -512,9 +534,6 @@ func _physics_process(delta: float) -> void:
 		_player = get_tree().get_first_node_in_group("player")
 		return
 	if _dead:
-		if _feed_phase != 0:
-			_end_feed()
-			_draw_spine()
 		_dying(delta)
 		return
 	_hit_flash = maxf(0.0, _hit_flash - delta)
@@ -540,7 +559,7 @@ func _physics_process(delta: float) -> void:
 	if _hum_t <= 0.0 and _state == "hunt":
 		_hum_t = _rng.randf_range(7.0, 12.0)   # calm: a man humming, and under it, her
 		Sfx.play_3d(self, global_position + Vector3(0.0, 3.2, 0.0), "host_hum", 3.0, _rng.randf_range(0.95, 1.05))
-	if _state != "emerge" and not Main.enemies_held():
+	if _state != "emerge" and _state != "dormant" and _state != "wake" and _state != "devour" and not Main.enemies_held():
 		_garrison(delta)
 	_tally_t -= delta
 	if _tally_t <= 0.0:
@@ -554,11 +573,30 @@ func _physics_process(delta: float) -> void:
 	var dist := to.length()
 	var want := Vector3.ZERO
 	var airborne := false
-	if _state != "emerge" and Main.enemies_held():
+	if _state != "emerge" and _state != "dormant" and _state != "devour" and Main.enemies_held():
 		_go("hunt")
 	else:
 		_sight(delta)
 		match _state:
+			"dormant":
+				# knelt among its dead, the spine of it working at nothing, until you come
+				_kneel = 1.0
+				_face(to, 0.6, delta)
+				if not Main.enemies_held():
+					_wake_t += delta
+				if (dist < WAKE_NEAR and _los) or dist < WAKE_CLOSE or _wake_t > WAKE_LATE:
+					_wake()
+			"wake":
+				_face(to, 2.0, delta)
+				_kneel = 1.0 - smoothstep(0.0, WAKE_TIME, _st)
+				_flare = 0.6 * sin(PI * clampf(_st / WAKE_TIME, 0.0, 1.0))
+				if _st >= WAKE_TIME:
+					_kneel = 0.0
+					_flare = 0.0
+					_intro()
+					_go("hunt")
+			"devour":
+				_devour_tick(delta)
 			"emerge":
 				_sink = 1.0 - smoothstep(0.0, EMERGE * 0.75, _st)
 				_kneel = 1.0 - smoothstep(EMERGE * 0.6, EMERGE, _st)
@@ -570,11 +608,7 @@ func _physics_process(delta: float) -> void:
 				if _st >= EMERGE:
 					_sink = 0.0
 					_kneel = 0.0
-					if Main._story and not _intro_done:
-						_intro_done = true     # risen, it (they) have things to say to you first
-						get_tree().create_timer(0.4, false).timeout.connect(func() -> void:
-							if is_inside_tree() and not _dead:
-								Cutscene.play(get_tree(), Cutscene.host_intro()))
+					_intro()
 					_go("hunt")
 			"hunt":
 				want = _route(to.normalized() if dist > 0.1 else Vector3.ZERO, delta) * SPEED
@@ -592,6 +626,12 @@ func _physics_process(delta: float) -> void:
 						_go("wind_spit")
 						Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_hiss", 2.0, 0.7)
 					elif _pounce_cd <= 0.0 and dist > POUNCE_MIN and dist < POUNCE_MAX and ahead < 0.8:
+						_go("crouch")
+						_aim_pounce()
+						Sfx.play_3d(self, global_position + Vector3(0.0, 1.5, 0.0), "host_crouch", 4.0, 1.0)
+				elif _pounce_cd <= 0.0 and dist > POUNCE_MIN and dist < POUNCE_BLIND and _path.size() > 2:
+					# (behind a rack, near, the way round long: over it, onto where you were)
+					if _rng.randf() < delta * 1.5:
 						_go("crouch")
 						_aim_pounce()
 						Sfx.play_3d(self, global_position + Vector3(0.0, 1.5, 0.0), "host_crouch", 4.0, 1.0)
@@ -695,11 +735,12 @@ func _physics_process(delta: float) -> void:
 					_go("air")
 					Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_wings", 3.0, 1.0)
 					_jump_from = global_position
+					_arc = _clear_arc()
 					Sfx.play_3d(self, global_position + Vector3(0.0, 1.5, 0.0), "host_whip", 3.0, 0.6)
 			"air":
 				airborne = true
 				var u := clampf(_st / POUNCE_AIR, 0.0, 1.0)
-				var p := _jump_from.lerp(_jump_to, u) + Vector3.UP * (4.0 * POUNCE_ARC * u * (1.0 - u))
+				var p := _jump_from.lerp(_jump_to, u) + Vector3.UP * (4.0 * _arc * u * (1.0 - u))
 				velocity = (p - global_position) / maxf(delta, 0.001)
 				global_position = p
 				_air = sin(PI * u)
@@ -736,8 +777,121 @@ func _physics_process(delta: float) -> void:
 	_pose(delta)
 	_place_parts()
 	_feeder(delta)
-	_draw_spine()
 	_draw_ring(delta)
+
+# Up off its knees among its dead (dormant), and its scene.
+func _wake() -> void:
+	if _state != "dormant":
+		return
+	_go("wake")
+	Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_hum", 4.0, 0.9)
+
+func _intro() -> void:
+	if Main._story and not _intro_done:
+		_intro_done = true     # risen, it (they) have things to say to you first
+		get_tree().create_timer(0.4, false).timeout.connect(func() -> void:
+			if is_inside_tree() and not _dead:
+				Cutscene.play(get_tree(), Cutscene.host_intro()))
+
+# How high this pounce must go over the straight line to clear what is between
+# (a rack, a wall's top): rays down from high over points along it, each top
+# with half a metre to spare at that point of the arc.
+func _clear_arc() -> float:
+	var arc := POUNCE_ARC
+	var space := get_world_3d().direct_space_state
+	var ex: Array[RID] = [get_rid(), _hitbox.get_rid()]
+	if _player is CollisionObject3D:
+		ex.append((_player as CollisionObject3D).get_rid())
+	for i in range(1, 8):
+		var u := float(i) / 8.0
+		var p := _jump_from.lerp(_jump_to, u)
+		var q := PhysicsRayQueryParameters3D.create(p + Vector3(0.0, 9.0, 0.0), p + Vector3(0.0, -1.0, 0.0))
+		q.exclude = ex
+		q.collision_mask = 1
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			continue
+		var over: float = (h.position as Vector3).y + 0.5 - p.y
+		if over > 0.0:
+			arc = maxf(arc, over / (4.0 * u * (1.0 - u)))
+	return minf(arc, ARC_MAX)
+
+# STAGE ONE OVER (2026-12-09, QUEEN OF CORPSES, asked for: "a short cutscene
+# plays ... in which mission devours Dr. Racquel"): its spines let go, its music
+# stops, and it goes down on its knees screaming, her wings thrown open; then the
+# scene (in the story); then what she is without him comes up out of him
+# (hostqueen.gd, growing over DEVOUR_GROW) while he sinks into it, and the fight
+# is hers. Its creep and its towers are handed on.
+func _begin_devour() -> void:
+	if _state == "devour":
+		return
+	_go("devour")
+	_drop_feeds()
+	_burst_due = false
+	_scene_done = not Main._story
+	_grow_t = -1.0
+	remove_from_group("host_boss")         # (the garrison holds its fire while it changes)
+	if _mark != null and is_instance_valid(_mark):
+		_mark.queue_free()
+	_mark = null
+	for g: Array in _globs:
+		if is_instance_valid(g[0]):
+			(g[0] as Node).queue_free()
+	_globs.clear()
+	_quad = 0.0
+	_air = 0.0
+	_sink = 0.0                            # (out of the ground, whatever it was doing)
+	_move_shape.disabled = false
+	get_tree().call_group("game", "stop_music")
+	get_tree().call_group("game", "boss_bar_hide")
+	get_tree().call_group("game", "flash_hitmarker", true)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_shriek", 8.0, 0.8)
+	if _player != null and _player.has_method("add_shake"):
+		_player.call("add_shake", 0.3)
+
+func _devour_tick(delta: float) -> void:
+	_lash = lerpf(_lash, 0.0, 1.0 - exp(-6.0 * delta))
+	_arch = lerpf(_arch, 1.0, 1.0 - exp(-3.0 * delta))
+	if _grow_t < 0.0:
+		_kneel = smoothstep(0.0, 0.9, _st)
+		_flare = smoothstep(0.2, 1.2, _st)
+		if _st > 0.6 and _rng.randf() < delta * 6.0:
+			Fx.blood(get_tree().current_scene, global_position + Vector3(_rng.randf_range(-0.5, 0.5), 2.2, _rng.randf_range(-0.5, 0.5)), Vector3.UP, 0.8, [], false)
+		if not _did and _st >= DEVOUR_SCENE_AT:
+			_did = true
+			if not _scene_done:
+				var c: Node = Cutscene.play(get_tree(), Cutscene.host_devour())
+				c.connect("finished", func() -> void: _scene_done = true)
+		if _did and _scene_done:
+			_grow_t = 0.0
+			_queen = CharacterBody3D.new()
+			_queen.set_script(HostQueen)
+			_queen.set("born", true)
+			_queen.set("raised", raised)
+			_queen.set("_creep", _creep)
+			_queen.set("_towers", _towers)
+			_queen.rotation.y = rotation.y
+			get_tree().current_scene.add_child(_queen)
+			_queen.global_position = global_position
+			Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_erupt", 8.0, 0.55)
+			Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_death", 6.0, 0.7)
+		return
+	_grow_t += delta
+	var u := clampf(_grow_t / DEVOUR_GROW, 0.0, 1.0)
+	_sink = smoothstep(0.15, 0.85, u)          # down into what she is now
+	_kneel = 1.0
+	_flare = 1.0
+	if _rng.randf() < delta * 10.0:
+		Fx.blood(get_tree().current_scene, global_position + Vector3(_rng.randf_range(-1.2, 1.2), _rng.randf_range(0.5, 3.0), _rng.randf_range(-1.2, 1.2)), Vector3.UP, 1.1, [], false)
+	if u >= 1.0:
+		_towers = []
+		_creep = null
+		var main := get_tree().get_first_node_in_group("game")
+		if main != null and main.has_method("boss_handover"):
+			main.call("boss_handover", _queen)
+		_dead = true
+		remove_from_group("bots")
+		queue_free()
 
 func _go(s: String) -> void:
 	_state = s
@@ -796,6 +950,7 @@ func _land_hit() -> void:
 	var scene := get_tree().current_scene
 	Fx.impact(scene, global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.32, 0.26, 0.2), 2.6)
 	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.3)
+	_hit_men(global_position, POUNCE_RADIUS, Vector3.ZERO, PI, POUNCE_DMG * 3.0)
 	var d := _player.global_position - global_position
 	var flat := Vector2(d.x, d.z).length()
 	if _player.has_method("add_shake"):
@@ -965,54 +1120,66 @@ func _usable_living(b: Node) -> bool:
 	return not (bool(b.get("is_gargoyle")) or bool(b.get("is_subop")) or bool(b.get("ambient")) or float(b.get("rising")) > 0.0)
 
 # The dead, alongside whatever else it is doing. A spine goes out of its back
-# to the nearest body in its ring, the body jerks on the end of it, and up it
-# gets, the Host's. It never stops to do it: it stalks, lashes, spits and
-# pounces on while the spine works. Out of reach (a pounce away), gone under
-# the creep, or taking them all in a desperation, it lets go and draws the
-# spine back in (the body can be taken again). Shot through, the body is
-# denied it for good and the Host reels (spine_hit).
-const FEED_BUSY := ["emerge", "dig", "under", "surface", "rise_up", "burst"]
+# to a body in its ring, the body jerks on the end of it, and up it gets, the
+# Host's. It never stops to do it: it stalks, lashes, spits and pounces on while
+# the spines work, FEEDS of them at once (2026-12-09, QUEEN OF CORPSES, asked
+# for: "faster and more efficient at converting to compensate, and can convert
+# multiple at once"; it had one, and a body took it 2.6 s). Out of reach (a
+# pounce away), gone under the creep, or taking them all in a desperation, it
+# lets go and draws them back in (the body can be taken again). Shot through,
+# the body is denied it for good and the Host reels (spine_cut). Each spine is
+# hostspine.gd.
+const FEED_BUSY := ["emerge", "dormant", "dig", "under", "surface", "rise_up", "burst", "devour"]
+const FEEDS := 3
+
+var _feeds: Array = []
+
+func _make_feeds() -> void:
+	for i in FEEDS:
+		var f := Node3D.new()
+		f.set_script(HostSpine)
+		Build.props(f, {boss = self, mats = _mats, glow = COL_GLOW, out_time = SPINE_OUT, spasm = SPASM,
+			spasm_live = SPASM_LIVE, back_time = SPINE_BACK, hp_max = SPINE_HP})
+		get_tree().current_scene.add_child(f)
+		_feeds.append(f)
+
+# Where spine `i` leaves its back, and which way it sets out: three roots
+# across the top of the back, splayed.
+func _spine_root(i: int) -> Array:
+	var rib := _bone_xf(HostBody.RIBS)
+	var a := rib * Vector3((float(i) - float(FEEDS - 1) * 0.5) * 0.2, 0.35, 0.3)
+	return [a, (a - rib.origin).normalized()]
 
 func _feeder(delta: float) -> void:
-	var busy := _state in FEED_BUSY or Main.enemies_held()
-	if _feed_phase == 0:
-		if _feed_cd <= 0.0 and not busy:
-			_try_feed()
-		return
-	_feed_t += delta
-	if _feed_phase < 3:
-		var gone := not _corpse_ok()
-		if gone or busy or global_position.distance_to(_corpse_at.origin) > float(RING[_ring_i]) * 1.25:
-			_let_go()
+	if _feeds.is_empty():
+		if _state == "devour":
 			return
-		_spine_to = _corpse.global_position + Vector3(0.0, 0.5, 0.0)
-	match _feed_phase:
-		1:      # out, and into him
-			_spine_len = smoothstep(0.0, SPINE_OUT, _feed_t)
-			if _feed_t >= SPINE_OUT:
-				_feed_phase = 2
-				_feed_t = 0.0
-				Fx.blood(get_tree().current_scene, _corpse.global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP, 1.0, [], false)
-				Sfx.play_3d(self, _corpse.global_position, "host_squelch", 4.0, 1.0)
-		2:      # the dead man jerks on the end of it (a living one longer, and harder)
-			var spasm := SPASM_LIVE if _feed_live else SPASM
-			var j := (0.2 if _feed_live else 0.12) * (1.0 - _feed_t / spasm)
-			_corpse.global_transform = _corpse_at.translated(Vector3(_rng.randf_range(-j, j), _rng.randf_range(0.0, j * 1.5), _rng.randf_range(-j, j))).rotated_local(Vector3.UP, _rng.randf_range(-j, j))
-			if _rng.randf() < 0.1:
-				Sfx.play_3d(self, _corpse.global_position, "host_squelch", -2.0, _rng.randf_range(0.8, 1.3))
-			if _feed_t >= spasm:
-				_raise()
-				_feed_phase = 3
-				_feed_t = 0.0
-		3:      # back in
-			_spine_len = maxf(0.0, _spine_len - delta / SPINE_BACK)
-			if _spine_len <= 0.0:
-				_end_feed()
+		_make_feeds()
+	var busy := _state in FEED_BUSY or Main.enemies_held()
+	var reach := float(RING[_ring_i]) * 1.25
+	for i in _feeds.size():
+		var f: Node = _feeds[i]
+		f.call("step", delta, busy, reach, global_position)
+		var r := _spine_root(i)
+		f.call("draw", r[0], r[1])
+	if _feed_cd <= 0.0 and not busy:
+		for f: Node in _feeds:
+			if f.call("idle"):
+				_try_feed(f)
+				break
 
-# The nearest body in reach: reach for it (true when it does).
-func _try_feed() -> bool:
-	_feed_cd = 0.5
-	if _infested() >= INFESTED_MAX:
+# How many are on its spines now.
+func _feeding() -> int:
+	var n := 0
+	for f: Node in _feeds:
+		if f.get("phase") == 1 or f.get("phase") == 2:
+			n += 1
+	return n
+
+# The nearest body in reach: reach for it with spine `f` (true when it does).
+func _try_feed(f: Node) -> bool:
+	_feed_cd = FEED_CD
+	if _infested() + _feeding() >= INFESTED_MAX:
 		return false
 	var best: Node3D = null
 	var bd: float = RING[_ring_i]
@@ -1023,7 +1190,7 @@ func _try_feed() -> bool:
 		if d < bd:
 			bd = d
 			best = b
-	_feed_live = false
+	var alive := false
 	if best == null:
 		# no dead in reach: the living, the nearest
 		for b in get_tree().get_nodes_in_group("bots"):
@@ -1033,306 +1200,24 @@ func _try_feed() -> bool:
 			if d < bd:
 				bd = d
 				best = b
-		_feed_live = best != null
+		alive = best != null
 	if best == null:
 		return false
-	_corpse = best
-	_corpse.set_meta("host_taken", true)
-	_corpse_at = _corpse.global_transform
-	_spine_to = _corpse.global_position + Vector3(0.0, 0.5, 0.0)
-	_spine_len = 0.0
-	_spine_hp = SPINE_HP
-	_feed_phase = 1
-	_feed_t = 0.0
-	Sfx.play_3d(self, global_position + Vector3(0.0, 2.5, 0.0), "host_spine", 4.0, 1.0)
+	f.call("take", best, alive)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 2.5, 0.0), "host_spine", 4.0, _rng.randf_range(0.92, 1.08))
 	return true
 
-func _corpse_ok() -> bool:
-	return _corpse != null and is_instance_valid(_corpse) and _corpse.visible
-
-# It gets up: the body goes, and what it was stands where it lay, the Host's.
-func _raise() -> void:
-	if not _corpse_ok():
-		return
-	var at := _corpse_at.origin
-	_corpse.global_transform = _corpse_at
-	_corpse.visible = false
+# (hostspine.gd) one of them got up
+func feed_raised(_f: Node) -> void:
 	raised += 1
-	if OS.get_environment("HOSTLOG") == "1":
-		print("HOSTLOG %.1f raised %s" % [Time.get_ticks_msec() / 1000.0, "a corpse" if bool(_corpse.get("_dead")) else "one of the living"])
-	var main := get_tree().get_first_node_in_group("game")
-	if main != null and main.has_method("raise_infested"):
-		if bool(_corpse.get("_dead")):
-			main.call("raise_infested", at + Vector3(0.0, 0.3, 0.0), _corpse)
-		else:
-			main.call("infest_living", _corpse)      # (taken alive: he is its now, one man and not two)
-	Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.8, 0.0), Vector3.UP, COL_GLOW, 1.4)
-	Sfx.play_3d(self, at, "host_squelch", 2.0, 0.7)
 
-# The body put back as it lay and let go (another try may take it), and the
-# spine drawn back in from wherever it had got to.
-func _let_go() -> void:
-	if _corpse != null and is_instance_valid(_corpse) and _corpse.visible:
-		_corpse.global_transform = _corpse_at
-		_corpse.remove_meta("host_taken")
-	_corpse = null
-	_feed_phase = 3
-	_feed_t = 0.0
-
-func _end_feed() -> void:
-	if _corpse != null and is_instance_valid(_corpse) and _corpse.visible:
-		_corpse.global_transform = _corpse_at
-		if not _corpse.has_meta("host_denied"):
-			_corpse.remove_meta("host_taken")
-	_corpse = null
-	_spine_len = 0.0
-	_feed_phase = 0
-	_feed_cd = FEED_CD
-
-# The spine it raises the dead with (redrawn 2026-11-15, asked for: it was a
-# plain cylinder stretched straight to the body). It comes up out of its back,
-# arcs over and plunges down into the corpse from above, writhing as it goes
-# and thrashing while the body jerks on it: a core of her wine-black lacquer
-# sheathed in ivory vertebrae, each with a thorn raked back off its crown, and
-# a barbed point; while it feeds, beads of her light run up it from the body,
-# and the wound glows. Its parts are made once (_spine_build) and laid along
-# the curve each frame, so a long one costs no more to draw than a short one.
-const SPINE_SLOTS := 72             # the most vertebrae it ever shows
-const SPINE_BEADS := 4
-func _draw_spine() -> void:
-	var on := _spine_len > 0.01 and _feed_phase != 0
-	if not on:
-		if _spine != null:
-			_spine.visible = false
-		_spine_shapes(false)
-		return
-	if _spine == null:
-		_spine_build()
-	var rib := _bone_xf(HostBody.RIBS)
-	var a := rib * Vector3(0.0, 0.35, 0.3)
-	var out := (a - rib.origin).normalized()
-	var b := _spine_to
-	var span := a.distance_to(b)
-	if span < 0.2:
-		_spine.visible = false
-		_spine_shapes(false)
-		return
-	_spine.visible = true
-	var c1 := a + out * (1.0 + 0.3 * span) + Vector3.UP * (0.15 * span)
-	var c2 := b + Vector3.UP * (1.0 + 0.35 * span)
-	var side := (b - a).cross(Vector3.UP)
-	side = side.normalized() if side.length() > 0.01 else Vector3.RIGHT
-	# the curve, out as far as it has reached, sampled; it writhes along its
-	# length (still at both ends), harder and quicker while the body jerks on it
-	var feeding := _feed_phase == 2
-	var amp := (0.18 + 0.02 * span) * (1.0 if feeding else 0.45)
-	var pts := PackedVector3Array()
-	var acc := PackedFloat32Array()
-	var total := 0.0
-	for i in SPINE_SAMPLES + 1:
-		var f := float(i) / float(SPINE_SAMPLES)
-		var p := a.bezier_interpolate(c1, c2, b, _spine_len * f)
-		var w := sin(f * PI) * amp * (sin(_t * (9.0 if feeding else 5.0) - f * 9.0) + (0.35 * sin(_t * 23.0 + f * 4.0) if feeding else 0.0))
-		p += side * w + Vector3.UP * (0.4 * w * cos(_t * 4.0 + f * 6.0))
-		if i > 0:
-			total += p.distance_to(pts[i - 1])
-		pts.append(p)
-		acc.append(total)
-	# the vertebrae, the core between them, the point
-	var sp := clampf(span / 36.0, 0.34, 0.9)
-	var tip_len := minf(clampf(total * 0.08, 0.35, 0.9), total)
-	var body_len := total - tip_len
-	var nv := mini(int(body_len / sp), SPINE_SLOTS)
-	var verts: MultiMesh = _spine_verts.multimesh
-	var core: MultiMesh = _spine_core.multimesh
-	var prev := 0.0
-	for k in nv:
-		var s := sp * (float(k) + 0.5)
-		var r := _spine_r(s, total)
-		var q := _spine_at(pts, acc, s)
-		verts.set_instance_transform(k, Transform3D(_spine_basis(q[1], r, sp * 0.3), q[0]))
-		_spine_seg(core, k, pts, acc, prev, s, total)
-		prev = s
-	_spine_seg(core, nv, pts, acc, prev, body_len, total)
-	verts.visible_instance_count = nv
-	core.visible_instance_count = nv + 1
-	var qt := _spine_at(pts, acc, body_len)
-	var rt := maxf(_spine_r(body_len, total), 0.07) * 1.3
-	_spine_tip.transform = Transform3D(_spine_basis(qt[1], rt, tip_len), qt[0])
-	# her light, running up it from the body, and the wound
-	for k in SPINE_BEADS:
-		var bead: MeshInstance3D = _spine_beads[k]
-		bead.visible = feeding
-		if feeding:
-			var s := body_len * (1.0 - fposmod(_t * 0.9 + float(k) / float(SPINE_BEADS), 1.0))
-			bead.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * _spine_r(s, total) * 1.2), _spine_at(pts, acc, s)[0])
-	_spine_lamp.visible = feeding
-	if feeding:
-		_spine_lamp.position = b
-		_spine_lamp.light_energy = 0.9 + 0.6 * sin(_t * 9.0)
-	_spine_place_hit(pts, acc, total)
-
-const SPINE_SAMPLES := 48
-
-# The core's radius `s` metres out of the back, `total` long: thick at the root,
-# thin at the point.
-static func _spine_r(s: float, total: float) -> float:
-	return lerpf(0.12, 0.045, clampf(s / maxf(total, 0.01), 0.0, 1.0))
-
-# Where the curve is `s` metres along it, and which way it runs there.
-static func _spine_at(pts: PackedVector3Array, acc: PackedFloat32Array, s: float) -> Array:
-	var i := clampi(acc.bsearch(s), 1, pts.size() - 1)
-	var seg := acc[i] - acc[i - 1]
-	var f := clampf((s - acc[i - 1]) / seg, 0.0, 1.0) if seg > 0.0001 else 0.0
-	var d := pts[i] - pts[i - 1]
-	return [pts[i - 1].lerp(pts[i], f), d.normalized() if d.length() > 0.0001 else Vector3.UP]
-
-# A part's basis on the curve: +Y along it (`len` long), +Z its back (as near
-# up as it can be), `r` across.
-static func _spine_basis(t: Vector3, r: float, len: float) -> Basis:
-	var z := Vector3.UP - t * t.dot(Vector3.UP)
-	if z.length() < 0.05:
-		z = Vector3.FORWARD - t * t.dot(Vector3.FORWARD)
-	z = z.normalized()
-	return Basis(t.cross(z) * r, t * len, z * r)
-
-# One length of the core, from `s0` to `s1` along the curve.
-func _spine_seg(core: MultiMesh, k: int, pts: PackedVector3Array, acc: PackedFloat32Array, s0: float, s1: float, total: float) -> void:
-	var p0: Vector3 = _spine_at(pts, acc, s0)[0]
-	var p1: Vector3 = _spine_at(pts, acc, s1)[0]
-	var d := p1 - p0
-	var t := d.normalized() if d.length() > 0.0001 else Vector3.UP
-	core.set_instance_transform(k, Transform3D(_spine_basis(t, _spine_r((s0 + s1) * 0.5, total), maxf(d.length(), 0.01) + 0.04), (p0 + p1) * 0.5))
-
-# The parts, made once: the vertebra (a slim ivory ring round the joint, slot
-# "bone", as her tail is ringed, and a thorn raked back off its crown, slot
-# "plate"), a length of core (her lacquer, swelling between the rings as her
-# almonds do down his back), the barbed point (slot "plate", its texture running from its root
-# so it comes stained out of her), the beads and the glow in the wound. Each is
-# built round +Y with +Z its back at unit size; _draw_spine stretches them.
-func _spine_build() -> void:
-	_spine = Node3D.new()
-	_spine.top_level = true
-	get_tree().current_scene.add_child(_spine)
-	var vm := ArrayMesh.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_lathe(st, [-0.5, -0.25, 0.0, 0.25, 0.5], [0.98, 1.2, 1.27, 1.2, 0.98], 10, Vector3.ZERO, Vector3.UP, Vector3.RIGHT)
-	st.commit(vm)
-	vm.surface_set_material(0, _mats["bone"])
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_lathe(st, [0.0, 0.5, 1.15, 1.8], [0.42, 0.28, 0.12, 0.0], 6, Vector3(0.0, 0.2, 1.15), Vector3(0.0, -0.8, 1.0).normalized(), Vector3.RIGHT)
-	st.commit(vm)
-	vm.surface_set_material(1, _mats["plate"])
-	var cm := ArrayMesh.new()
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_lathe(st, [-0.5, -0.3, -0.05, 0.25, 0.5], [0.86, 1.08, 1.18, 1.08, 0.86], 10, Vector3.ZERO, Vector3.UP, Vector3.RIGHT)
-	st.commit(cm)
-	cm.surface_set_material(0, _mats["shell"])
-	var tm := ArrayMesh.new()
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_lathe(st, [0.0, 0.1, 0.3, 0.55, 0.8, 1.0], [1.0, 1.2, 1.0, 0.62, 0.28, 0.0], 10, Vector3.ZERO, Vector3.UP, Vector3.RIGHT)
-	for k in 3:
-		var ang := TAU * float(k) / 3.0 + 0.5
-		var radial := Vector3(cos(ang), 0.0, sin(ang))
-		var axis := (radial * 0.55 - Vector3.UP).normalized()       # (a hook: back toward the root, and out)
-		var u := axis.cross(Vector3.UP).normalized()
-		_lathe(st, [0.0, 0.18, 0.38], [0.24, 0.12, 0.0], 6, Vector3(0.0, 0.52, 0.0) + radial * 0.7, axis, u)
-	st.commit(tm)
-	tm.surface_set_material(0, _mats["plate"])
-	_spine_verts = _spine_multi(vm)
-	_spine_core = _spine_multi(cm)
-	_spine_tip = MeshInstance3D.new()
-	Build.props(_spine_tip, {mesh = tm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-	_spine.add_child(_spine_tip)
-	var sm := SphereMesh.new()
-	Build.props(sm, {radius = 1.0, height = 2.0, radial_segments = 8, rings = 4, material = _mats["glow"]})
-	_spine_beads = []
-	for k in SPINE_BEADS:
-		var bead := MeshInstance3D.new()
-		Build.props(bead, {mesh = sm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-		_spine.add_child(bead)
-		_spine_beads.append(bead)
-	_spine_lamp = OmniLight3D.new()
-	Build.props(_spine_lamp, {light_color = COL_GLOW, omni_range = 3.5, light_energy = 1.0, shadow_enabled = false})
-	_spine.add_child(_spine_lamp)
-
-func _spine_multi(mesh: Mesh) -> MultiMeshInstance3D:
-	var mm := MultiMesh.new()
-	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = mesh, instance_count = SPINE_SLOTS + 1})
-	mm.visible_instance_count = 0
-	var mi := MultiMeshInstance3D.new()
-	Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-	_spine.add_child(mi)
-	return mi
-
-# A lathe into `st`: rings at `ys` along `axis` from `base`, of radii `rs`,
-# `sides` round, starting from `u` (square to the axis). Wound clockwise from
-# outside, normals out, its texture running round (u) and from the first ring
-# to the last (v).
-static func _lathe(st: SurfaceTool, ys: Array, rs: Array, sides: int, base: Vector3, axis: Vector3, u: Vector3) -> void:
-	var v := u.cross(axis)
-	var n := ys.size()
-	var ring: Array = []
-	for k in n:
-		var dr := float(rs[mini(k + 1, n - 1)]) - float(rs[maxi(k - 1, 0)])
-		var dy := float(ys[mini(k + 1, n - 1)]) - float(ys[maxi(k - 1, 0)])
-		var nl := Vector2(dy, -dr).normalized()
-		var row: Array = []
-		for j in sides + 1:
-			var th := TAU * float(j) / float(sides)
-			var rad := u * cos(th) + v * sin(th)
-			row.append([base + axis * float(ys[k]) + rad * float(rs[k]), (rad * nl.x + axis * nl.y).normalized(),
-				Vector2(float(j) / float(sides), (float(ys[k]) - float(ys[0])) / (float(ys[n - 1]) - float(ys[0])))])
-		ring.append(row)
-	for k in n - 1:
-		for j in sides:
-			var A: Array = ring[k][j]
-			var B: Array = ring[k + 1][j]
-			var C: Array = ring[k][j + 1]
-			var D: Array = ring[k + 1][j + 1]
-			for e: Array in [A, C, B, C, D, B]:
-				st.set_normal(e[1])
-				st.set_uv(e[2])
-				st.add_vertex(e[0])
-
-# What a round can cut: four lengths of it along the curve, while it is out
-# and in the body.
-const SPINE_HITS := 4
-func _spine_place_hit(pts: PackedVector3Array, acc: PackedFloat32Array, total: float) -> void:
-	if _spine_hit == null:
-		_spine_hit = SpineHit.new()
-		Build.props(_spine_hit, {host = self, collision_layer = HITBOX_LAYER, collision_mask = 0})
-		_spine_hit.add_to_group("bot_part")
-		for k in SPINE_HITS:
-			var cs := CollisionShape3D.new()
-			cs.shape = CapsuleShape3D.new()
-			(cs.shape as CapsuleShape3D).radius = 0.24
-			_spine_hit.add_child(cs)
-		get_tree().current_scene.add_child(_spine_hit)
-	var live := (_feed_phase == 1 or _feed_phase == 2) and _spine_len > 0.3
-	_spine_shapes(live)
-	if not live:
-		return
-	_spine_hit.global_transform = Transform3D.IDENTITY
-	for k in SPINE_HITS:
-		var p0: Vector3 = _spine_at(pts, acc, total * float(k) / float(SPINE_HITS))[0]
-		var p1: Vector3 = _spine_at(pts, acc, total * float(k + 1) / float(SPINE_HITS))[0]
-		var d := p1 - p0
-		var cs: CollisionShape3D = _spine_hit.get_child(k)
-		(cs.shape as CapsuleShape3D).height = maxf(d.length() + 0.4, 0.5)
-		var y := d.normalized() if d.length() > 0.0001 else Vector3.UP
-		var x := y.cross(Vector3.UP if absf(y.y) < 0.95 else Vector3.RIGHT).normalized()
-		cs.transform = Transform3D(Basis(x, y, x.cross(y)), (p0 + p1) * 0.5)
-
-func _spine_shapes(live: bool) -> void:
-	if _spine_hit == null:
-		return
-	for cs in _spine_hit.get_children():
-		(cs as CollisionShape3D).disabled = not live
+# Every spine let go and drawn back in at once, and put away (it is dying).
+func _drop_feeds() -> void:
+	for f: Node in _feeds:
+		if is_instance_valid(f):
+			f.call("end")
+			f.queue_free()
+	_feeds.clear()
 
 # Its reach for the dead, drawn on the ground round its feet: faint, pulsing,
 # growing out to the new size at each desperation.
@@ -1348,27 +1233,13 @@ func _draw_ring(delta: float) -> void:
 	m.albedo_color.a = move_toward(m.albedo_color.a, shown * glow, delta * (4.0 if burst else 1.0))
 	_ring.global_transform = Transform3D(Basis.from_scale(Vector3(_ring_r, 0.4, _ring_r)), global_position + Vector3(0.0, 0.25, 0.0))
 
-# A round into the spine (SpineHit): enough of them and it is cut through -
-# the body on the end of it is denied it for good, and the Host reels.
-func spine_hit(amount: float, point: Vector3) -> void:
-	if _dead or (_feed_phase != 1 and _feed_phase != 2):
+# A spine shot through (hostspine.gd cut): the body on the end of it is denied
+# it for good, and it screams and reels, if it is on its feet (in the air, or
+# under the creep, it only screams).
+func spine_cut(_f: Node) -> void:
+	if _dead:
 		return
-	_spine_hp -= amount
-	Fx.impact(get_tree().current_scene, point, Vector3.UP, COL_GLOW, 0.6)
-	if _spine_hp > 0.0:
-		return
-	if _corpse != null and is_instance_valid(_corpse):
-		_corpse.global_transform = _corpse_at
-		_corpse.set_meta("host_denied", true)
-	_corpse = null
-	_feed_phase = 3                 # what is left of it whips back in
-	_feed_t = 0.0
-	Fx.impact(get_tree().current_scene, point, Vector3.UP, COL_GLOW, 2.2)
-	Fx.blood(get_tree().current_scene, point, Vector3.UP, 1.2, [], false)
-	Sfx.play_3d(self, point, "host_cut", 4.0, 1.0)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_shriek", 4.0, 1.25)
-	get_tree().call_group("game", "flash_hitmarker", true)
-	# it reels if it is on its feet (in the air, or under the creep, it only screams)
 	if _state in ["hunt", "settle", "wind_lash", "lash", "wind_spit", "spat", "rise"]:
 		_go("stagger")
 
@@ -1447,6 +1318,24 @@ func _burst() -> void:
 		t.setup(self, _mats, _creep)
 		_towers.append(t)
 
+# What its blows do to the garrison round it (2026-12-09, QUEEN OF CORPSES: they
+# fight it now, bot.gd _fight_host): every man of the living within `reach` of
+# `at` (and within `arc` of `dir`, given one) takes `dmg`, in Main._src "host" so
+# his death is nobody's kill of yours (bot.gd _die). What it kills, it raises.
+func _hit_men(at: Vector3, reach: float, dir: Vector3, arc: float, dmg: float) -> void:
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b == self or not (b is Node3D) or not b.has_method("ally_down") or b.get("_dead") == true or b.is_in_group("infested"):
+			continue
+		var d := (b as Node3D).global_position - at
+		var flat := Vector3(d.x, 0.0, d.z)
+		if flat.length() > reach or absf(d.y) > 3.0:
+			continue
+		if dir != Vector3.ZERO and flat.length() > 1.0 and dir.angle_to(flat.normalized()) > arc:
+			continue
+		Main._src = "host"
+		b.call("take_damage", dmg, (b as Node3D).global_position + Vector3(0.0, 1.2, 0.0))
+		Main._src = ""
+
 func _lash_hit() -> void:
 	var d := _player.global_position - global_position
 	var flat := Vector3(d.x, 0.0, d.z)
@@ -1454,6 +1343,7 @@ func _lash_hit() -> void:
 		return
 	if flat.length() > 1.0 and _facing().angle_to(flat.normalized()) > LASH_ARC:
 		return
+	_hit_men(global_position, LASH_REACH, _facing(), LASH_ARC, LASH_DMG * 3.0)
 	# (the tail comes round from one side: it throws you on toward the other)
 	var across := _facing().cross(Vector3.UP) * _lash_side
 	_strike_player(LASH_DMG, (flat.normalized() + across * 0.8) if flat.length() > 0.1 else across)
@@ -1481,12 +1371,25 @@ func _sight(delta: float) -> void:
 		ex.append((_player as CollisionObject3D).get_rid())
 	var space := get_world_3d().direct_space_state
 	var eye := global_position + Vector3(0.0, lerpf(3.3, 1.6, _quad), 0.0)
-	var q := PhysicsRayQueryParameters3D.create(eye, _player.global_position + Vector3(0.0, 1.2, 0.0))
-	q.exclude = ex
-	_los = space.intersect_ray(q).is_empty()
-	var k := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), _player.global_position + Vector3(0.0, 0.8, 0.0))
-	k.exclude = ex
-	_lane = _los and space.intersect_ray(k).is_empty()
+	_los = _clear_line(space, eye, _player.global_position + Vector3(0.0, 1.2, 0.0), ex)
+	_lane = _los and _clear_line(space, global_position + Vector3(0.0, 0.8, 0.0), _player.global_position + Vector3(0.0, 0.8, 0.0), ex)
+
+# A line clear of the world. What walks (the garrison, its own risen, the
+# dead) is looked past: a crowd of its risen round you hid you from it, and it
+# stood idle beside you (2026-12-09, the Plant).
+func _clear_line(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ex: Array[RID]) -> bool:
+	var skip: Array[RID] = ex.duplicate()
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	for i in 8:
+		q.exclude = skip
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			return true
+		var c: Object = h["collider"]
+		if not (c is CharacterBody3D or (c is Node and ((c as Node).is_in_group("bots") or (c as Node).is_in_group("bot_part")))):
+			return false
+		skip.append(h["rid"])
+	return false
 
 # Straight at you when the way is clear, otherwise along the soldiers' navmesh.
 func _route(dir: Vector3, delta: float) -> Vector3:
@@ -1600,6 +1503,17 @@ func _relocate() -> bool:
 
 # ------------------------------------------------------------------ damage --
 
+# The garrison's side of it (bot.gd _fight_host): where they aim, how far its
+# reach for the dead goes (inside it they turn on it), and how far out its body is.
+func aim_point() -> Vector3:
+	return global_position + Vector3(0.0, lerpf(2.4, 1.3, _quad), 0.0)
+
+func ring_radius() -> float:
+	return float(RING[_ring_i])
+
+func melee_reach() -> float:
+	return 1.0
+
 func is_head_point(point: Vector3) -> bool:
 	if _dead or point == Vector3.ZERO:
 		return false
@@ -1607,16 +1521,24 @@ func is_head_point(point: Vector3) -> bool:
 	return (hx * Vector3(0.0, 0.16, -0.03)).distance_to(point) < 0.3
 
 func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
-	if _dead or _sink > 0.5:
+	if _dead or _sink > 0.5 or _state == "devour":
 		return
+	var garrison := Main._src == "garrison"     # (one of the garrison's rounds: bot.gd _fight_host)
+	if _state == "dormant" and not garrison:
+		_wake()
 	var head := is_head_point(point)
 	if head:
-		amount *= HEADSHOT * Main.head_mult()
-		get_tree().call_group("game", "note_headshot")
+		amount *= HEADSHOT * (1.0 if garrison else Main.head_mult())
+		if not garrison:
+			get_tree().call_group("game", "note_headshot")
 	if _state == "rise" or _state == "land" or _state == "stagger":
 		amount *= OPEN_MULT
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
-	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER
+	if garrison:
+		amount *= GARRISON_MULT
+		garrison_taken += amount
+	else:
+		amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER
 	if _ring_i < BURST_AT.size() and _hp - amount <= MAX_HP * float(BURST_AT[_ring_i]):
 		amount = _hp - MAX_HP * float(BURST_AT[_ring_i])   # (it cannot be driven past a desperation)
 		if not _burst_due and _state != "burst":
@@ -1628,7 +1550,8 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		var ex: Array[RID] = [get_rid(), _hitbox.get_rid()]
 		Fx.blood(get_tree().current_scene, point, (point - _player.global_position).normalized() if _player != null else Vector3.UP, 0.7, ex, false)
 	if _hp <= 0.0:
-		_die()
+		_hp = 0.0
+		_begin_devour()
 
 func _die() -> void:
 	if _dead:
@@ -1651,15 +1574,7 @@ func _die() -> void:
 	_globs.clear()
 	if _glim != null and is_instance_valid(_glim):
 		_glim.queue_free()
-	if _corpse != null and is_instance_valid(_corpse) and _corpse.visible:
-		_corpse.global_transform = _corpse_at
-	_corpse = null
-	if _spine != null and is_instance_valid(_spine):
-		_spine.queue_free()
-	_spine = null
-	if _spine_hit != null and is_instance_valid(_spine_hit):
-		_spine_hit.queue_free()
-	_spine_hit = null
+	_drop_feeds()
 	for t in _towers:
 		if is_instance_valid(t):
 			t.call("fall")
@@ -2081,16 +1996,3 @@ class Tower extends StaticBody3D:
 		tw.tween_property(_vis, "scale", Vector3(1.0, 0.05, 1.0), 0.9)
 		tw.tween_callback(queue_free)
 
-# The spine, to shoot at while it feeds (host.gd _draw_spine places it).
-class SpineHit extends StaticBody3D:
-	var host: Node
-	var _dead: bool:
-		get:
-			return host == null or not is_instance_valid(host) or bool(host.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
-		if host != null and is_instance_valid(host):
-			host.spine_hit(amount * Main.mark_mult(self), point)   # (SUNDER)
-
-	func is_head_point(_point: Vector3) -> bool:
-		return false
