@@ -5272,6 +5272,7 @@ func _build_menu() -> void:
 	_menu_loading.queue_free()
 	_menu_loading = null
 	layer.visible = true
+	get_tree().call_group("menu_live", "wake")      # (Magdelaine in her office starts her idling now it is seen)
 	create_tween().tween_property(curtain, "color:a", 0.0, 1.8).set_trans(Tween.TRANS_SINE)
 
 # THE WARM-UP: what the game would otherwise make the first time it is needed,
@@ -5397,12 +5398,17 @@ func _menu_item(text: String, size: int, font: Font) -> Button:
 #   auditorium   Wynard knelt mid-stage, switched off (wynard.gd `still`), his
 #                handlers stood round him with their eyes on him (bot.gd
 #                `amb_watch`), as if waiting to turn him on
-const MENU_SCENES := ["penthouse", "homestead", "auditorium"]
+#   office       Magdelaine at her desk at night, waiting to hear from Daybreak,
+#                seen from the door across her office (2026-12-10, asked for):
+#                her phone by her, papers, and a Newton's cradle she now and
+#                then sets going (magdelaine.gd `live`)
+const MENU_SCENES := ["penthouse", "homestead", "auditorium", "office"]
 static var _menu_last := ""
 var _menu_scene := ""
 var _menu_eye := Vector3(-53.0, 2.2, 17.5)
 var _menu_look := Vector3(-36.0, 1.4, 15.0)
 var _menu_sway := 1.0            # how far the drift carries the camera (hung off a building: 1)
+var _menu_fov := 62.0
 
 var _menu_cam: Camera3D
 var _menu_loading: CanvasLayer   # the LOADING card, up until the backdrop is built (_build_menu)
@@ -5423,10 +5429,13 @@ func _menu_backdrop() -> void:
 		"auditorium":
 			_menu_auditorium()
 			sound = ["wind", -26.0]
+		"office":
+			_menu_office()
+			sound = ["rain", -33.0]   # (the storm through the walls)
 		_:
 			_menu_penthouse()
 	_menu_cam = Camera3D.new()
-	_menu_cam.fov = 62.0
+	_menu_cam.fov = _menu_fov
 	_menu_cam.far = 900.0
 	add_child(_menu_cam)
 	_menu_cam.current = true
@@ -5570,6 +5579,213 @@ func _menu_auditorium() -> void:
 			[Vector3(-1.6, 2.4, -22.0), 0.0, 1], [Vector3(-3.0, 2.4, -14.5), 0.0, 5],
 			[Vector3(-4.6, 2.4, -20.6), 0.0, 0], [Vector3(-4.0, 2.4, -23.0), 0.0, 3],
 			[Vector3(1.6, 2.4, -22.8), 0.0, 6]], eyes)
+
+# Magdelaine's office at night (2026-12-10, asked for: "waiting in her office
+# to hear the next update from daybreak, landline next to her, papers on her
+# desk, occasionally shifting and even more occasionally playing with one of
+# those newtons cradle knick knacks on her desk ... keep the shadows obscuring
+# her face", seen "from the front of the room, looking to the other side where
+# this woman sits at her desk"; then, the same day: "this is a windowless
+# office, kill the window", "have it be hanging lights that illuminate the
+# areas in front of the desk ... that way the shadow is natural", "make the
+# camera further out"). A panelled room with no window, the Penthouse's
+# furniture and materials: books along the wall behind her desk, two club
+# chairs facing it, and two lamps hung over the space between (`_office_pendants`)
+# throwing their light down on the chairs, the rug and the front of the desk;
+# their pools end before her, so she sits back in the dark past them (and her
+# own lamp shines only down on the desk). A clock on the wall keeps the real
+# time (`_office_clock_tick`); the storm is only rain heard through the walls.
+# She is magdelaine.gd `live`.
+const OFFICE_HER := Vector3(0.6, 0.0, 2.05)
+const OFFICE_W := 3.4                # half the room's width
+const OFFICE_FRONT := -6.2
+const OFFICE_BACK := 3.2             # the back wall's face, behind her
+const OFFICE_H := 3.5
+const OFFICE_HANG := [Vector3(-0.1, 2.25, 0.6), Vector3(1.3, 2.25, 0.6)]   # the hung lamps' shades
+const OFFICE_CLOCK := Vector3(3.4, 2.35, 1.0)
+var _office_hands: Array = []        # the clock's hour, minute and second hands
+var _office_sec := -1
+var _office_tick: AudioStreamPlayer
+
+func _menu_office() -> void:
+	_build_materials()
+	_pent_materials()
+	_office_env()
+	_fk = FortKit.new(self)
+	_office_room()
+	_office_pendants()
+	_office_furnish()
+	_fk.commit(self)
+	_fk = null
+	_office_probe()
+	_office_clock()
+	var mag := Node3D.new()
+	mag.set_script(load("res://scripts/magdelaine.gd"))
+	mag.set("live", true)
+	mag.position = OFFICE_HER
+	add_child(mag)
+	_menu_eye = Vector3(-0.5, 1.72, -5.3)
+	_menu_look = Vector3(1.6, 1.05, 2.0)       # (her right of the middle: the menu is down the left)
+	_menu_sway = 0.14
+	_menu_fov = 34.0
+
+func _office_env() -> void:
+	_pent_sky = FortKit.storm_sky()
+	var sky := Sky.new()
+	sky.sky_material = _pent_sky
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky,
+		ambient_light_source = Environment.AMBIENT_SOURCE_COLOR, ambient_light_color = Color(0.55, 0.52, 0.5),
+		ambient_light_energy = 0.34, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.1, tonemap_white = 5.0,
+		ssao_enabled = true, ssao_radius = 0.8, ssao_intensity = 1.6, ssil_enabled = true, ssil_radius = 3.0,
+		ssil_intensity = 1.0, glow_enabled = true, glow_intensity = 0.55, glow_bloom = 0.05,
+		glow_hdr_threshold = 1.1, fog_enabled = true, fog_density = 0.002,
+		fog_light_color = Color(0.04, 0.04, 0.05), fog_sky_affect = 0.2, adjustment_enabled = true,
+		adjustment_contrast = 1.06, adjustment_saturation = 1.0,
+	})
+	_add_env(env)
+
+# The room: a parquet floor, green damask over a panelled dado, a chair rail,
+# a skirting and a cornice.
+func _office_room() -> void:
+	var m: Dictionary = _pm
+	var wall: Material = m["finish"]["library"]
+	var w := OFFICE_W
+	var zc := (OFFICE_FRONT + OFFICE_BACK) * 0.5
+	var d := OFFICE_BACK - OFFICE_FRONT
+	var h := OFFICE_H
+	_pb(Vector3(w * 2.0 + 0.6, 0.1, d + 0.6), Vector3(0.0, -0.05, zc), m["oak"], false, 0.0)
+	_pb(Vector3(w * 2.0 + 0.6, 0.2, d + 0.6), Vector3(0.0, h + 0.1, zc), m["ceiling"], false, 0.0)
+	for sx in [-1.0, 1.0]:
+		_pb(Vector3(0.3, h, d), Vector3(sx * (w + 0.15), h * 0.5, zc), wall, false, 0.0)
+	_pb(Vector3(w * 2.0 + 0.6, h, 0.3), Vector3(0.0, h * 0.5, OFFICE_FRONT - 0.15), wall, false, 0.0)
+	_pb(Vector3(w * 2.0 + 0.6, h, 0.3), Vector3(0.0, h * 0.5, OFFICE_BACK + 0.15), wall, false, 0.0)
+	# the dado, rail, skirting and cornice along each wall: [centre, length, along x, which way it faces]
+	for run: Array in [[Vector3(0.0, 0.0, OFFICE_BACK), w * 2.0, true, -1.0], [Vector3(0.0, 0.0, OFFICE_FRONT), w * 2.0, true, 1.0],
+			[Vector3(w, 0.0, zc), d, false, -1.0], [Vector3(-w, 0.0, zc), d, false, 1.0]]:
+		var xf := _pent_xf(run[0], run[2], run[3])
+		var l: float = run[1]
+		var dado := 1.0
+		_lb(xf, Vector3(l, dado, 0.04), Vector3(0.0, dado * 0.5, 0.02), m["wainscot"], 0.0)
+		_lb(xf, Vector3(l, 0.05, 0.07), Vector3(0.0, dado + 0.01, 0.035), m["walnut"], 0.01)
+		_lb(xf, Vector3(l, 0.15, 0.06), Vector3(0.0, 0.075, 0.03), m["dkwood"], 0.008)
+		_lb(xf, Vector3(l, 0.14, 0.1), Vector3(0.0, h - 0.07, 0.05), m["cream"], 0.02)
+		_lb(xf, Vector3(l, 0.05, 0.16), Vector3(0.0, h - 0.16, 0.08), m["cream"], 0.015)
+	# a plaster rose over the middle of the room
+	_pc(0.3, 0.3, 0.04, Vector3(0.2, h - 0.02, -0.4), m["cream"], false, 24)
+
+# The two lamps hung over the space before her desk: a brass canopy on the
+# ceiling, a rod, a dark dome shade with its bulb's disc lit under it, and a
+# spot down, leant a little toward the desk (shadowed: the chairs and the
+# desk's edge throw theirs). Its pool takes in the chairs, the desk and her
+# middle; her shoulders and head are past the edge of it, in the dark.
+func _office_pendants() -> void:
+	for p: Vector3 in OFFICE_HANG:
+		var xf := Transform3D(Basis.IDENTITY, p)
+		var top := OFFICE_H - p.y
+		_lc(xf, 0.07, 0.07, 0.03, Vector3(0.0, top - 0.015, 0.0), _pm["brass"], 12)
+		_lrod(xf, Vector3(0.0, top - 0.03, 0.0), Vector3(0.0, 0.16, 0.0), 0.007, _pm["brass"])
+		_lc(xf, 0.035, 0.035, 0.06, Vector3(0.0, 0.17, 0.0), _pm["brass"], 10)
+		_lc(xf, 0.07, 0.24, 0.2, Vector3(0.0, 0.05, 0.0), _pm["black"], 20)
+		_lc(xf, 0.245, 0.245, 0.02, Vector3(0.0, -0.055, 0.0), _pm["brass"], 20)
+		_lc(xf, 0.2, 0.2, 0.008, Vector3(0.0, -0.035, 0.0), _pm["bulb"], 18)
+		var sp := SpotLight3D.new()
+		Build.props(sp, {
+			light_color = Color(1.0, 0.83, 0.6), light_energy = 8.0, spot_range = 4.2, spot_angle = 47.0,
+			spot_attenuation = 0.9, spot_angle_attenuation = 1.6, shadow_enabled = true,
+			position = p + Vector3(0.0, -0.07, 0.0), rotation = Vector3(-PI * 0.5 - 0.3, 0.0, 0.0),   # (leant a little toward the desk)
+		})
+		add_child(sp)
+
+# One reflection probe over the room, so the chrome and brass show the room.
+func _office_probe() -> void:
+	var p := ReflectionProbe.new()
+	Build.props(p, {
+		position = Vector3(0.0, OFFICE_H * 0.5, (OFFICE_FRONT + OFFICE_BACK) * 0.5),
+		size = Vector3(OFFICE_W * 2.0, OFFICE_H, OFFICE_BACK - OFFICE_FRONT), origin_offset = Vector3(0.0, -0.4, 0.0),
+		box_projection = true, interior = true, ambient_mode = ReflectionProbe.AMBIENT_DISABLED,
+		update_mode = ReflectionProbe.UPDATE_ONCE,
+	})
+	add_child(p)
+
+# What is in the room besides her desk: the books along the wall behind her,
+# two club chairs before the desk, a painting, a sideboard and its lamp off
+# to one side, the rug.
+func _office_furnish() -> void:
+	var w := OFFICE_W
+	_pent_shelf(Vector3(0.0, 0.0, OFFICE_BACK - 0.25), true, w * 2.0 - 0.1, -1.0)
+	_pent_rug(Vector3(0.5, 0.0, 0.3), 4.4, 3.8, 1)
+	_office_armchair(Vector3(-0.75, 0.0, 0.25), 0.42)
+	_office_armchair(Vector3(2.0, 0.0, 0.25), -0.42)
+	_pent_art(Vector3(w, 1.75, -0.6), false, 1.1, 0.85, 2, -1.0)
+	_pent_sideboard(Vector3(-w + 0.35, 0.0, -1.6), false, 2.6, 1.0)
+	_pent_lamp(Vector3(-w + 0.35, 1.0, -2.25), true)
+
+# A leather club chair facing +z of its frame: a deep base on short feet, a
+# seat cushion, a raked back and rolled arms.
+func _office_armchair(c: Vector3, yaw: float) -> void:
+	var xf := Transform3D(Basis(Vector3.UP, yaw), c)
+	var lt: Material = _pm["leather"]
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_lc(xf, 0.025, 0.032, 0.08, Vector3(sx * 0.37, 0.04, sz * 0.36), _pm["walnut"], 8)
+	_lb(xf, Vector3(0.88, 0.3, 0.86), Vector3(0.0, 0.23, 0.0), lt, 0.04)
+	_lb(xf, Vector3(0.58, 0.14, 0.64), Vector3(0.0, 0.44, 0.08), lt, 0.05)
+	_lb(xf, Vector3(0.88, 0.56, 0.2), Vector3(0.0, 0.64, -0.33), lt, 0.06, Vector3(-0.12, 0.0, 0.0))
+	for sx in [-1.0, 1.0]:
+		_lb(xf, Vector3(0.15, 0.3, 0.84), Vector3(sx * 0.365, 0.5, 0.0), lt, 0.05)
+		_lc(xf, 0.085, 0.085, 0.84, Vector3(sx * 0.365, 0.64, 0.0), lt, 12, Vector3(PI * 0.5, 0.0, 0.0))
+
+# A round wall clock on the wall at her right, its hands on the real time:
+# a walnut case, a cream face, twelve marks, and three hands that
+# `_office_clock_tick` turns, the second hand ticking.
+func _office_clock() -> void:
+	var at := OFFICE_CLOCK
+	var face := Transform3D(Basis(Vector3.UP, -PI * 0.5), at)       # its +z out of the wall, into the room
+	var kit := FortKit.new(self)
+	kit.cyl(0.25, 0.25, 0.07, face * Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 0.0, 0.035)), _pm["walnut"], false, 32)
+	kit.cyl(0.215, 0.215, 0.01, face * Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 0.0, 0.072)), _pm["cream"], false, 32)
+	kit.cyl(0.225, 0.225, 0.012, face * Transform3D(Basis.from_euler(Vector3(PI * 0.5, 0.0, 0.0)), Vector3(0.0, 0.0, 0.078)), _pm["brass"], false, 32)
+	for k in 12:
+		var a := TAU * float(k) / 12.0
+		var long := 0.04 if k % 3 == 0 else 0.022
+		var p := Vector3(sin(a), cos(a), 0.0) * (0.19 - long * 0.5)
+		kit.box(Vector3(0.012, long, 0.004), face * Transform3D(Basis(Vector3.BACK, -a), p + Vector3(0.0, 0.0, 0.079)), _pm["black"], false, 0.0, false)
+	kit.commit(self)
+	_office_hands.clear()
+	for h: Array in [[0.11, 0.014, 0.081], [0.165, 0.009, 0.084], [0.18, 0.003, 0.087]]:
+		var pivot := Node3D.new()
+		pivot.transform = face * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, float(h[2])))
+		add_child(pivot)
+		var bm := BoxMesh.new()
+		bm.size = Vector3(float(h[1]), float(h[0]) + 0.03, 0.003)
+		var mi := MeshInstance3D.new()
+		Build.props(mi, {mesh = bm, position = Vector3(0.0, float(h[0]) * 0.5 - 0.015, 0.0), material_override = _pm["black"]})
+		pivot.add_child(mi)
+		_office_hands.append(pivot)
+	_office_tick = AudioStreamPlayer.new()
+	Build.props(_office_tick, {stream = Sfx._stream("clock_tick"), volume_db = -15.0})
+	add_child(_office_tick)
+	_office_clock_tick()
+
+func _office_clock_tick() -> void:
+	if _office_hands.size() < 3:
+		return
+	var t := Time.get_time_dict_from_system()
+	var s := int(t["second"])
+	if s == _office_sec:
+		return
+	if _office_sec >= 0 and _menu_loading == null:
+		_office_tick.pitch_scale = 1.0 if s % 2 == 0 else 0.93
+		_office_tick.play()
+	_office_sec = s
+	var mi := float(t["minute"]) + float(s) / 60.0
+	var hr := float(int(t["hour"]) % 12) + mi / 60.0
+	(_office_hands[0] as Node3D).rotation.z = -TAU * hr / 12.0
+	(_office_hands[1] as Node3D).rotation.z = -TAU * mi / 60.0
+	(_office_hands[2] as Node3D).rotation.z = -TAU * float(s) / 60.0
 
 # The camera's drift: a slow, uneven sway, as if hung off the building on a line.
 func _menu_drift(delta: float) -> void:
@@ -14869,6 +15085,8 @@ func _process(delta: float) -> void:
 		_tear_tick(delta)
 	if _level == 5 or _menu_scene == "auditorium":
 		_aud_flicker()
+	if _menu_scene == "office":
+		_office_clock_tick()
 	if _level == 12:
 		_br_tick(delta)
 	if _level == 13:

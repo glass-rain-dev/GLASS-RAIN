@@ -2,8 +2,8 @@ extends SceneTree
 # The title screen's backdrop photographed (windowed, --resolution 1280x720):
 # env MENU the scene (penthouse, homestead, auditorium; main.gd MENU_SCENES),
 # SECS how long after boot (default 8), NOUI=1 hides the menu's layers for a
-# clean picture, EYE=x,y,z and LOOK=x,y,z move the camera (a framing tried out
-# without an edit). Saves out/menu_<scene>.png and prints when the backdrop
+# clean picture, EYE=x,y,z and LOOK=x,y,z move the camera and FOV sets its
+# field of view (a framing tried out without an edit). Saves out/menu_<scene>.png and prints when the backdrop
 # came up, the frame time then, and how many men stand in it. LOAD=1 also
 # photographs the LOADING card shown while the backdrop is built and the game
 # warmed up (out/menu_loading.png) and prints when it went, whether the menu
@@ -56,6 +56,8 @@ func _process(delta: float) -> bool:
 		_m.set("_menu_eye", _v3(OS.get_environment("EYE")))
 	if cam != null and OS.get_environment("LOOK") != "":
 		_m.set("_menu_look", _v3(OS.get_environment("LOOK")))
+	if cam != null and OS.get_environment("FOV") != "":
+		cam.fov = float(OS.get_environment("FOV"))
 	var secs := float(OS.get_environment("SECS")) if OS.get_environment("SECS") != "" else 8.0
 	if _up < 0.0 or t < _up + secs:
 		return false
