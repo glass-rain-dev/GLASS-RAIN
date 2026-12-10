@@ -21,6 +21,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Tex = preload("res://scripts/tex.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
+const Fx = preload("res://scripts/fx.gd")
 
 const A := 3.6           # inside: flat wall to the middle
 const T := 0.35          # wall thickness
@@ -451,7 +452,7 @@ func _process(delta: float) -> void:
 		_beacon_mat.emission_energy_multiplier = 5.0 if on else 0.6
 	match state:
 		FALLING:
-			_fall(delta)
+			_fall()
 		LANDED:
 			if _t > 0.6 and _t - delta <= 0.6:
 				Sfx.play_3d(self, global_position + Vector3(0.0, 1.0, 0.0), "pod_hiss", 2.0, 1.0)
@@ -522,7 +523,7 @@ func _physics_process(_d: float) -> void:
 	if _door_body != null:
 		_door_body.global_transform = _door_pivot.global_transform
 
-func _fall(delta: float) -> void:
+func _fall() -> void:
 	var u := clampf(_t / FALL_T, 0.0, 1.0)
 	global_position = site.origin + Vector3.UP * FALL_H * (1.0 - u)
 	if _glow != null:
@@ -701,21 +702,7 @@ func _fire_trail() -> GPUParticles3D:
 		direction = Vector3(0.0, 1.0, 0.0), spread = 12.0, initial_velocity_min = 4.0,
 		initial_velocity_max = 10.0, gravity = Vector3.ZERO, scale_min = 2.0, scale_max = 4.5,
 	})
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.85, 0.5, 1.0))
-	grad.add_point(0.25, Color(1.0, 0.45, 0.12, 0.8))
-	grad.set_color(grad.get_point_count() - 1, Color(0.15, 0.13, 0.12, 0.0))
-	var gt := GradientTexture1D.new()
-	gt.gradient = grad
-	pm.color_ramp = gt
-	var mat := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		vertex_color_use_as_albedo = true, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
-		albedo_texture = _soft_dot(),
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 1.0)
-	qm.material = mat
+	var qm := _puff_quad(pm, [[0.0, Color(1.0, 0.85, 0.5, 1.0)], [0.25, Color(1.0, 0.45, 0.12, 0.8)], [1.0, Color(0.15, 0.13, 0.12, 0.0)]], true)
 	var p := GPUParticles3D.new()
 	Build.props(p, {
 		amount = 260, lifetime = 1.6,
@@ -734,21 +721,7 @@ func _thrust() -> GPUParticles3D:
 		direction = Vector3(0.0, -1.0, 0.0), spread = 14.0, initial_velocity_min = 14.0,
 		initial_velocity_max = 22.0, gravity = Vector3.ZERO, scale_min = 0.8, scale_max = 2.2,
 	})
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.95, 0.75, 1.0))
-	grad.add_point(0.3, Color(1.0, 0.5, 0.15, 0.7))
-	grad.set_color(grad.get_point_count() - 1, Color(0.3, 0.28, 0.26, 0.0))
-	var gt := GradientTexture1D.new()
-	gt.gradient = grad
-	pm.color_ramp = gt
-	var mat := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		vertex_color_use_as_albedo = true, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
-		albedo_texture = _soft_dot(),
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 1.0)
-	qm.material = mat
+	var qm := _puff_quad(pm, [[0.0, Color(1.0, 0.95, 0.75, 1.0)], [0.3, Color(1.0, 0.5, 0.15, 0.7)], [1.0, Color(0.3, 0.28, 0.26, 0.0)]], true)
 	var p := GPUParticles3D.new()
 	Build.props(p, {
 		amount = 180, lifetime = 0.6, local_coords = false, process_material = pm, draw_pass_1 = qm,
@@ -757,6 +730,25 @@ func _thrust() -> GPUParticles3D:
 	})
 	add_child(p)
 	return p
+
+# The colours a puff goes through over its life (`stops`, [offset, Color] from 0
+# to 1) laid on `pm`, and the soft quad it is drawn with: lit like dust and
+# steam, or `glow`ing like fire.
+func _puff_quad(pm: ParticleProcessMaterial, stops: Array, glow: bool) -> QuadMesh:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array(stops.map(func(s: Array) -> float: return s[0]))
+	grad.colors = PackedColorArray(stops.map(func(s: Array) -> Color: return s[1]))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.0, 1.0)
+	qm.material = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_PIXEL,
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = Fx.soft_dot(),
+	})
+	return qm
 
 # Dust and grit thrown out round the foot of it when it lands.
 func _dust_ring() -> void:
@@ -768,19 +760,7 @@ func _dust_ring() -> void:
 		radial_velocity_max = 16.0, gravity = Vector3(0.0, -2.5, 0.0), damping_min = 4.0, damping_max = 7.0,
 		scale_min = 1.5, scale_max = 3.5,
 	})
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.55, 0.5, 0.45, 0.7))
-	grad.set_color(grad.get_point_count() - 1, Color(0.45, 0.42, 0.4, 0.0))
-	var gt := GradientTexture1D.new()
-	gt.gradient = grad
-	pm.color_ramp = gt
-	var mat := Build.mat({
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
-		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = _soft_dot(),
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 1.0)
-	qm.material = mat
+	var qm := _puff_quad(pm, [[0.0, Color(0.55, 0.5, 0.45, 0.7)], [1.0, Color(0.45, 0.42, 0.4, 0.0)]], false)
 	var p := GPUParticles3D.new()
 	Build.props(p, {
 		amount = 140, lifetime = 2.6, one_shot = true, explosiveness = 0.95, process_material = pm,
@@ -800,19 +780,7 @@ func _vent() -> void:
 		direction = Vector3(0.0, 1.0, 0.0), spread = 25.0, initial_velocity_min = 1.5,
 		initial_velocity_max = 3.5, gravity = Vector3(0.0, 0.4, 0.0), scale_min = 0.8, scale_max = 1.8,
 	})
-	var grad := Gradient.new()
-	grad.set_color(0, Color(0.9, 0.92, 0.95, 0.45))
-	grad.set_color(grad.get_point_count() - 1, Color(0.9, 0.92, 0.95, 0.0))
-	var gt := GradientTexture1D.new()
-	gt.gradient = grad
-	pm.color_ramp = gt
-	var mat := Build.mat({
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
-		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = _soft_dot(),
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 1.0)
-	qm.material = mat
+	var qm := _puff_quad(pm, [[0.0, Color(0.9, 0.92, 0.95, 0.45)], [1.0, Color(0.9, 0.92, 0.95, 0.0)]], false)
 	var p := GPUParticles3D.new()
 	Build.props(p, {
 		amount = 60, lifetime = 1.8, one_shot = true, explosiveness = 0.6, process_material = pm,
@@ -822,21 +790,6 @@ func _vent() -> void:
 	add_child(p)
 	p.emitting = true
 	get_tree().create_timer(2.5, false).timeout.connect(p.queue_free)
-
-static var _dot: Texture2D
-
-static func _soft_dot() -> Texture2D:
-	if _dot == null:
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 1))
-		g.set_color(1, Color(1, 1, 1, 0))
-		var gt := GradientTexture2D.new()
-		Build.props(gt, {
-			gradient = g, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5),
-			fill_to = Vector2(0.5, 0.0), width = 64, height = 64,
-		})
-		_dot = gt
-	return _dot
 
 # Gone: the level forgets it, and it is freed.
 func _gone() -> void:

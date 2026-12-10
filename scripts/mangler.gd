@@ -1,4 +1,4 @@
-extends CharacterBody3D
+extends "res://scripts/giant.gd"
 # THE MANGLER. It was one of the garrison. The parasite in him has drawn his
 # body out to twice a brute's height and starved it thin: grey dead skin pulled
 # taut over bones too long for it, split where the wet red cords of the thing
@@ -82,7 +82,6 @@ const RISE := 2.4
 var _rise := 0.0
 var _hp := MAX_HP
 var _hp_max := MAX_HP
-var _player: Node3D
 var _state := "hunt"
 var _st := 0.0                     # time in the state
 var _did := false
@@ -90,17 +89,6 @@ var _cd := 2.0
 var _side := 0                     # the arm that sweeps
 var _slam_at := Vector3.ZERO
 var _slam_mark: MeshInstance3D
-var _los := false
-var _lane := false
-var _sight_t := 0.0
-var _path := PackedVector3Array()
-var _path_t := 0.0
-var _path_i := 0
-var _stuck_t := 0.0               # hunting and getting nowhere
-var _force_nav := 0.0             # (stuck) follow the navmesh even where the way looks clear
-var _side_t := 0.0                # (stuck longer) step aside
-var _side_dir := Vector3.ZERO
-var _nav_check := 6.5             # once the navmesh is baked: can it get to you at all from here?
 var _gait := 0.0
 var _spd := 0.0
 var _stoop := 0.0
@@ -114,7 +102,6 @@ var _burn_t := 0.0
 var _burn_tick := 0.0
 var _die_t := 0.0
 var _hit_flash := 0.0
-var _rng := RandomNumberGenerator.new()
 # the model
 var _kit := {}
 var _root: Node3D
@@ -135,15 +122,13 @@ var _tendon: StandardMaterial3D
 var _legs_shape: CollisionShape3D
 var _torso_shape: CollisionShape3D
 var _head_shape: CollisionShape3D
-var _hitbox: Hitbox               # the torso and head, to shoot at: nothing walks into them
 const HITBOX_LAYER := 1 << 9      # a layer nobody's movement looks for (every round's ray does)
-var _prog_pos := Vector3.ZERO
 var _shock_t := 0.0               # SHELLSHOCK (shellshock)
 const SHOCK_PACE := 0.25          # (a quarter: its pace is set outright, nothing jostles it on as it does the soldiers, Bot.SHOCK_SLOW)
-var _prog_t := 2.0
 
 func _ready() -> void:
 	add_to_group("bots")
+	_step_up = STEP_UP
 	if infested:
 		add_to_group("infested")
 		_hp = INFESTED_HP
@@ -178,13 +163,6 @@ func _shape(s: Shape3D, r: float, h: float, on: Node = null) -> CollisionShape3D
 	cs.shape = s
 	(on if on != null else self).add_child(cs)
 	return cs
-
-# The garrison's interface (it hears nothing of theirs, and nobody buffs it).
-func alert(_pos: Vector3) -> void:
-	pass
-
-func melee_swung(_pos: Vector3) -> void:
-	pass
 
 # ============================== THE MODEL ==============================
 
@@ -527,40 +505,12 @@ func _physics_process(delta: float) -> void:
 	if not _step_over(Vector3(want.x, 0.0, want.z) * delta):
 		move_and_slide()
 	_spd = Vector2(velocity.x, velocity.z).length()
-	_unstick(want, delta)
+	_unstick(delta, SPEED, SWEEP_REACH, _state != "hunt" or _shock_t > 0.0)   # (shellshocked, it is meant to be slow)
 	_groan_t -= delta
 	if _groan_t <= 0.0:
 		_groan_t = _rng.randf_range(4.5, 9.0)
 		Sfx.play_3d(self, global_position + Vector3(0.0, 4.5, 0.0), "mangler_groan", 3.0, _rng.randf_range(0.85, 1.1))
 	_animate(delta)
-
-# Something low in its stride (a log, a rock, a kerb: what a thin ray at its
-# knees does not see) that its feet would stop dead at: if there is room to
-# lift it over and floor on the far side, it is set down there, moved on by
-# this tick's stride. True if it stepped (as the Bad Man does).
-func _step_over(motion: Vector3) -> bool:
-	if not is_on_floor() or motion.length() < 0.01 or not test_move(global_transform, motion):
-		return false
-	for h: float in [0.35, 0.7, STEP_UP]:   # the least lift that clears it (under a porch roof there is no room for more)
-		var up := Vector3.UP * h
-		if test_move(global_transform, up):
-			return false
-		var raised := global_transform.translated(up)
-		# set down far enough on that its round foot lands on the top, not on the
-		# edge (a tick's stride is a hand's width: the edge again)
-		var fwd := motion.normalized() * maxf(motion.length(), 0.65)
-		if test_move(raised, fwd):
-			continue                       # not clear yet at this height
-		var params := PhysicsTestMotionParameters3D.new()
-		params.from = raised.translated(fwd)
-		params.motion = Vector3.DOWN * (h + 0.05)
-		var res := PhysicsTestMotionResult3D.new()
-		if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
-			global_position += fwd + Vector3.UP * (h + res.get_travel().y)
-			velocity.y = 0.0
-			return true
-		return false
-	return false                           # a wall, not a ledge
 
 func _go(s: String) -> void:
 	_state = s
@@ -594,96 +544,6 @@ func _sight(delta: float) -> void:
 	var k := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.8, 0.0), _player.global_position + Vector3(0.0, 0.8, 0.0))
 	k.exclude = ex
 	_lane = _los and space.intersect_ray(k).is_empty()
-
-# Straight at you when the way is clear, otherwise along the soldiers' navmesh.
-func _route(dir: Vector3, delta: float) -> Vector3:
-	if _lane and _force_nav <= 0.0:
-		_path = PackedVector3Array()
-		return dir
-	_path_t -= delta
-	if _path_t <= 0.0 or _path.is_empty():
-		_path_t = 0.5
-		var map := get_world_3d().navigation_map
-		if NavigationServer3D.map_get_iteration_id(map) == 0:
-			return dir                # the navmesh hasn't synced yet (its first frames): straight on
-		var from := NavigationServer3D.map_get_closest_point(map, global_position)
-		var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-		_path = NavigationServer3D.map_get_path(map, from, goal, true)
-		_path_i = 1
-	while _path_i < _path.size():
-		var d := _path[_path_i] - global_position
-		d.y = 0.0
-		if d.length() > 0.8:
-			return d.normalized()
-		_path_i += 1
-	return dir
-
-# Getting nowhere while it hunts (a rock it will not clear, a dead end, a roof
-# with no way down): first it follows the navmesh even where the way looks
-# open, then it steps aside, and after ten seconds of it, it is simply
-# somewhere else, out of sight, on ground that does reach you.
-func _unstick(want: Vector3, delta: float) -> void:
-	_force_nav = maxf(0.0, _force_nav - delta)
-	# once the navmesh is up: can it reach you from where it stands? If not, it
-	# goes somewhere it can (and asks again until there is a navmesh to ask)
-	if _nav_check > 0.0:
-		_nav_check -= delta
-		if _nav_check <= 0.0:
-			var map := get_world_3d().navigation_map
-			var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-			var here := NavigationServer3D.map_get_closest_point(map, global_position)
-			if goal == Vector3.ZERO or here == Vector3.ZERO:
-				_nav_check = 2.0                       # not baked yet
-			else:
-				var path := NavigationServer3D.map_get_path(map, here, goal, true)
-				if path.size() < 2 or path[path.size() - 1].distance_to(goal) > 3.0:
-					if not _relocate():
-						_nav_check = 3.0
-	# progress, judged every two seconds by how far it really got (scraping
-	# along a wall is not getting anywhere)
-	_prog_t -= delta
-	if _prog_t > 0.0:
-		return
-	_prog_t = 2.0
-	var moved := Vector2(global_position.x - _prog_pos.x, global_position.z - _prog_pos.z).length()
-	_prog_pos = global_position
-	var to := _player.global_position - global_position
-	to.y = 0.0
-	if _state != "hunt" or to.length() < SWEEP_REACH or moved > SPEED * 0.6 or _shock_t > 0.0:   # (shellshocked, it is meant to be slow)
-		_stuck_t = maxf(0.0, _stuck_t - 2.0)
-		return
-	_stuck_t += 2.0
-	if _stuck_t >= 2.0 and _force_nav <= 0.0:
-		_force_nav = 5.0
-		_path = PackedVector3Array()
-	if _stuck_t >= 4.0 and _side_t <= 0.0:
-		_side_dir = Vector3.UP.cross(to.normalized()) * (1.0 if _rng.randf() < 0.5 else -1.0)
-		_side_t = 1.5
-	if _stuck_t >= 10.0:
-		_stuck_t = 0.0
-		_relocate()
-
-func _relocate() -> bool:
-	var map := get_world_3d().navigation_map
-	if NavigationServer3D.map_get_iteration_id(map) == 0:
-		return false
-	var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-	for i in 40:
-		var p := NavigationServer3D.map_get_random_point(map, 1, false)
-		if p == Vector3.ZERO:
-			continue
-		var d := p.distance_to(_player.global_position)
-		if d < 25.0 or d > 70.0:
-			continue
-		var path := NavigationServer3D.map_get_path(map, p, goal, true)
-		if path.size() > 1 and path[path.size() - 1].distance_to(goal) < 2.0:
-			global_position = p + Vector3(0.0, 0.3, 0.0)
-			velocity = Vector3.ZERO
-			_path = PackedVector3Array()
-			_force_nav = 0.0
-			_prog_pos = global_position
-			return true
-	return false
 
 # How much room over it (here and a step ahead): fold down to fit.
 func _headroom(delta: float) -> void:
@@ -809,7 +669,6 @@ func _animate(delta: float) -> void:
 			rear = lerpf(-0.45, 0.35, clampf(_st / SLAM_TIME, 0.0, 1.0))
 	_torso.position = hip
 	_torso.rotation = Vector3(lean + rear + _twitch.x * 0.3, turn + _twitch.y * 0.4, sin(_gait) * 0.06 + _twitch.z * 0.3)
-	var shoulder_c := _torso.transform * Vector3(0.0, SPINE, 0.0)
 	# the head, on its neck, turning to you with a jerk
 	var neck_top := _torso.transform * (Vector3(0.0, SPINE, 0.0) + NECK)
 	_head.position = neck_top
@@ -1020,25 +879,3 @@ func _animate_limp(delta: float) -> void:
 	for side in 2:
 		_hand_at[side] = _hand_at[side].lerp(Vector3((1.0 if side == 0 else -1.0) * 2.2, 0.0, 2.5), 1.0 - exp(-3.0 * delta))
 	_animate(delta)
-
-# The torso and the head, as something to shoot: a body of their own on a
-# layer nothing walks into (so the lean of it and its great head never catch on
-# a pillar or a lintel), that every round's ray still finds, and that hands
-# the blow on to the Mangler. Weapons count it as one of the garrison
-# ("bot_part").
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
-
-	func ignite(t: float) -> void:
-		if body != null and is_instance_valid(body):
-			body.ignite(t)

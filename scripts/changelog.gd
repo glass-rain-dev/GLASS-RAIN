@@ -13,6 +13,7 @@ const NOTES := [
 	["10 DEC 2026", "MAGDELAINE", [
 		"Magdelaine has a portrait in her scenes (was a placeholder).",
 		"Title screen: a fourth backdrop, Magdelaine at her desk in her office waiting for Daybreak's report.",
+		"Code cleanup: duplicated enemy, gun and map code merged and unused code removed. Nothing plays differently.",
 	]],
 	["09 DEC 2026", "QUEEN OF CORPSES", [
 		"THE HOST now has two stages. The first has 9750 HP (was 15000); bringing it to 0 starts the second.",

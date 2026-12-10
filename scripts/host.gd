@@ -1,4 +1,4 @@
-extends CharacterBody3D
+extends "res://scripts/hostkin.gd"
 # THE HOST. What the parasite becomes when it wins: a man it took and did not
 # burst out of, but refined - three and a half metres, long-limbed, upright, his
 # face kept and calm (hostbody.gd has the body). It hunts you on foot, at a
@@ -14,16 +14,12 @@ extends CharacterBody3D
 # Its head is its weak point (HEADSHOT). It is a boss: the bar across the top
 # of the screen, the quarters notched where it will turn desperate.
 
-const Sfx = preload("res://scripts/sfx.gd")
-const Main = preload("res://scripts/main.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Bot = preload("res://scripts/bot.gd")
 const HostBody = preload("res://scripts/hostbody.gd")
 const Creep = preload("res://scripts/creep.gd")
 const Projectile = preload("res://scripts/projectile.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
-const HostSpine = preload("res://scripts/hostspine.gd")
-const Build = preload("res://scripts/build.gd")
 
 const MAX_HP := 9750.0            # (15000 until 2026-12-09, QUEEN OF CORPSES: 35% off, with a second stage after it, hostqueen.gd)
 const GARRISON_MULT := 0.5         # what the garrison's rounds do to it (bot.gd _fight_host): half (the same ask)
@@ -34,7 +30,6 @@ const TURN := 3.2
 const GRAVITY := 22.0
 const STRIDE := 0.85               # a foot's travel either side of the hip
 const STEP_UP := 0.7
-const COL_GLOW := Color(0.72, 1.0, 0.3)
 
 const LASH_REACH := 6.0            # from its feet: the tail's sweep
 const LASH_ARC := 1.6              # rad either side of where it faces
@@ -86,8 +81,6 @@ const SPINE_BACK := 0.25
 const SPINE_HP := 140.0           # shoot the spine while the body jerks on it: cut, the body is denied it for good
 const STAGGER := 0.9               # (and it reels: OPEN_MULT)
 const INFESTED_MAX := 30
-const CROWD := 20                  # the garrison keeps coming while fewer stand (its own count among them)
-const ADD_CD := 2.5
 
 const BURST_AT := [2.0 / 3.0, 1.0 / 3.0]   # its mass infections (at each quarter until 2026-12-09, QUEEN OF CORPSES, asked for: "only at 2/3 and 1/3 health now")
 # What it wakes among (the same ask: "the host starts ringed by about 6 bodies
@@ -113,9 +106,7 @@ const THEME_HOT := 20              # ...and the same, desperate (from its second
 
 var _dead := false
 var is_boss := true                 # (main sends a boss that falls out of the world to _vanish)
-var _home := Vector3.ZERO
 var _hp := MAX_HP
-var _player: Node3D
 var _state := "emerge"
 var _st := 0.0
 var _did := false
@@ -131,10 +122,7 @@ var _dig_to := Vector3.ZERO
 var _under_t := 0.0
 var _glim: OmniLight3D             # what moves under the creep
 var _puff_t := 0.0
-var _feed_cd := 3.0
-var raised := 0                    # bodies it has raised (probes count them)
 var garrison_taken := 0.0          # what the garrison's rounds have taken off it (probes)
-var _add_t := 4.0
 var _ring_i := 0                   # desperations so far
 var _burst_due := false
 var _towers: Array = []
@@ -148,26 +136,12 @@ var _queen: Node3D
 var _arc := 3.2                    # this pounce's height over the straight line (POUNCE_ARC, or what clears what is between)
 var _ring: MeshInstance3D            # its reach, on the ground round it
 var _ring_r := 0.0
-var _rng := RandomNumberGenerator.new()
 var _t := 0.0
 var _hit_flash := 0.0
 var _beat := 0.0                   # her pulse (the veins' glow)
 var _ph_prev := [0.0, 0.0]         # each foot's gait phase last tick (its footfall)
 
 # hunting
-var _los := false
-var _lane := false
-var _sight_t := 0.0
-var _path := PackedVector3Array()
-var _path_t := 0.0
-var _path_i := 0
-var _stuck_t := 0.0
-var _force_nav := 0.0
-var _side_t := 0.0
-var _side_dir := Vector3.ZERO
-var _nav_check := 6.5
-var _prog_pos := Vector3.ZERO
-var _prog_t := 2.0
 
 # the pounce
 var _jump_from := Vector3.ZERO
@@ -191,16 +165,19 @@ var _orb: OmniLight3D              # ...and the orb on the tail
 var _look := Vector3.FORWARD
 var _rig: Node3D
 var _sk: Skeleton3D
-var _mats := {}
 var _rest: Array = []
 
 var _move_shape: CollisionShape3D
-var _hitbox: Hitbox
 var _parts: Array = []             # [CollisionShape3D, bone, from, to (in the bone's space), radius]
 const HITBOX_LAYER := 1 << 9
 
 func _ready() -> void:
 	add_to_group("bots")
+	_step_up = STEP_UP
+	_feeds_n = FEEDS
+	_feed_every = FEED_CD
+	_infested_max = INFESTED_MAX
+	_feed_cd = 3.0
 	_rng.randomize()
 	_player = get_tree().get_first_node_in_group("player")
 	floor_snap_length = STEP_UP + 0.05
@@ -272,19 +249,6 @@ func _part(bone: int, a: Vector3, b: Vector3, r: float) -> void:
 	cs.shape = c
 	_hitbox.add_child(cs)
 	_parts.append([cs, bone, a, b, r])
-
-# Fallen out of the world: back onto ground that reaches you.
-func _vanish() -> void:
-	if not _relocate():
-		global_position = _home
-	velocity = Vector3.ZERO
-
-# The garrison's interface (it answers none of it).
-func alert(_pos: Vector3) -> void:
-	pass
-
-func melee_swung(_pos: Vector3) -> void:
-	pass
 
 # ================================ THE MODEL ================================
 
@@ -773,7 +737,7 @@ func _physics_process(delta: float) -> void:
 			move_and_slide()
 	_spd = Vector2(velocity.x, velocity.z).length() if not airborne else 0.0
 	if _state == "hunt":
-		_unstick(want, delta)
+		_unstick(delta, SPEED, LASH_REACH, want.length() < 0.1)
 	_pose(delta)
 	_place_parts()
 	_feeder(delta)
@@ -898,15 +862,6 @@ func _go(s: String) -> void:
 	_st = 0.0
 	_did = false
 
-func _facing() -> Vector3:
-	return Vector3(-sin(rotation.y), 0.0, -cos(rotation.y))
-
-func _face(dir: Vector3, rate: float, delta: float) -> void:
-	if Vector2(dir.x, dir.z).length() < 0.05:
-		return
-	var want := atan2(-dir.x, -dir.z)
-	rotation.y += clampf(angle_difference(rotation.y, want), -rate * delta, rate * delta)
-
 # Where it will come down: where you are going, a little ahead of you, on the
 # ground, and never further than it can leap.
 func _aim_pounce() -> void:
@@ -957,36 +912,6 @@ func _land_hit() -> void:
 		_player.call("add_shake", clampf(0.35 - flat * 0.015, 0.04, 0.35))
 	if flat < POUNCE_RADIUS and d.y < POUNCE_HIGH and d.y > -1.5:
 		_strike_player(POUNCE_DMG, Vector3(d.x, 0.0, d.z) if flat > 0.1 else -_facing())
-
-# A ring on the ground where something is coming, filling in over `t`.
-func _mark_ring(at: Vector3, radius: float, t: float) -> MeshInstance3D:
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(COL_GLOW.r, COL_GLOW.g, COL_GLOW.b, 0.18),
-	})
-	var cm := CylinderMesh.new()
-	Build.props(cm, {
-		top_radius = radius, bottom_radius = radius, height = 0.05, radial_segments = 28, material = mm,
-	})
-	var mk := MeshInstance3D.new()
-	mk.mesh = cm
-	mk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	get_tree().current_scene.add_child(mk)
-	mk.global_position = at + Vector3(0.0, 0.1, 0.0)
-	var tw := mk.create_tween()
-	tw.tween_property(mm, "albedo_color:a", 0.5, t)
-	tw.tween_callback(mk.queue_free)
-	return mk
-
-# The ground under a point (or the point itself if there is none).
-func _floor_at(at: Vector3) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 3.0, 0.0), at + Vector3(0.0, -8.0, 0.0), 1)
-	var ex: Array[RID] = [get_rid()]
-	if _player is CollisionObject3D:
-		ex.append((_player as CollisionObject3D).get_rid())
-	q.exclude = ex
-	var h := get_world_3d().direct_space_state.intersect_ray(q)
-	return h.position if not h.is_empty() else at
 
 # THE SPORE MORTAR: off the tail's tip, high, onto where you will be.
 func _spit() -> void:
@@ -1079,46 +1004,6 @@ func _erupt() -> void:
 
 # ------------------------------------------------------------ the dead --
 
-# The line under its bar: its own risen against the garrison still living
-# (everyone else standing, drones too).
-func _send_tally() -> void:
-	var inf := 0
-	var live := 0
-	for b in get_tree().get_nodes_in_group("bots"):
-		if b == self or bool(b.get("_dead")):
-			continue
-		if b.is_in_group("infested"):
-			inf += 1
-		else:
-			live += 1
-	get_tree().call_group("game", "boss_tally", inf, live)
-
-func _infested() -> int:
-	var n := 0
-	for b in get_tree().get_nodes_in_group("infested"):
-		if not bool(b.get("_dead")):
-			n += 1
-	return n
-
-# A body it can use: one of the garrison's dead (not a drone), not already its
-# own, not taken or denied. (Torn bodies and fallen sentries are its too: a
-# ragdoll leaves the body lying there.)
-func _usable(b: Node) -> bool:
-	if b == self or not (b is Node3D) or not b.has_method("ally_down") or not bool(b.get("_dead")):
-		return false
-	if b.is_in_group("infested") or b.has_meta("host_taken") or b.has_meta("host_denied") or not (b as Node3D).visible:
-		return false
-	return not bool(b.get("is_gargoyle"))
-
-# One of the living it can take when no dead are in reach: a man of the
-# garrison on his feet (no drone, nothing of its own, no boss, none getting up).
-func _usable_living(b: Node) -> bool:
-	if b == self or not (b is Node3D) or not b.has_method("ally_down") or bool(b.get("_dead")):
-		return false
-	if b.is_in_group("infested") or b.has_meta("host_taken") or b.has_meta("host_denied") or not (b as Node3D).visible:
-		return false
-	return not (bool(b.get("is_gargoyle")) or bool(b.get("is_subop")) or bool(b.get("ambient")) or float(b.get("rising")) > 0.0)
-
 # The dead, alongside whatever else it is doing. A spine goes out of its back
 # to a body in its ring, the body jerks on the end of it, and up it gets, the
 # Host's. It never stops to do it: it stalks, lashes, spits and pounces on while
@@ -1132,16 +1017,12 @@ func _usable_living(b: Node) -> bool:
 const FEED_BUSY := ["emerge", "dormant", "dig", "under", "surface", "rise_up", "burst", "devour"]
 const FEEDS := 3
 
-var _feeds: Array = []
+func _spine_props() -> Dictionary:
+	return {out_time = SPINE_OUT, spasm = SPASM, spasm_live = SPASM_LIVE, back_time = SPINE_BACK, hp_max = SPINE_HP}
 
-func _make_feeds() -> void:
-	for i in FEEDS:
-		var f := Node3D.new()
-		f.set_script(HostSpine)
-		Build.props(f, {boss = self, mats = _mats, glow = COL_GLOW, out_time = SPINE_OUT, spasm = SPASM,
-			spasm_live = SPASM_LIVE, back_time = SPINE_BACK, hp_max = SPINE_HP})
-		get_tree().current_scene.add_child(f)
-		_feeds.append(f)
+# Its ring: the dead in it, and the living when there are none.
+func _feed_reach() -> float:
+	return RING[_ring_i]
 
 # Where spine `i` leaves its back, and which way it sets out: three roots
 # across the top of the back, splayed.
@@ -1168,57 +1049,6 @@ func _feeder(delta: float) -> void:
 				_try_feed(f)
 				break
 
-# How many are on its spines now.
-func _feeding() -> int:
-	var n := 0
-	for f: Node in _feeds:
-		if f.get("phase") == 1 or f.get("phase") == 2:
-			n += 1
-	return n
-
-# The nearest body in reach: reach for it with spine `f` (true when it does).
-func _try_feed(f: Node) -> bool:
-	_feed_cd = FEED_CD
-	if _infested() + _feeding() >= INFESTED_MAX:
-		return false
-	var best: Node3D = null
-	var bd: float = RING[_ring_i]
-	for b in get_tree().get_nodes_in_group("bots"):
-		if not _usable(b):
-			continue
-		var d := global_position.distance_to((b as Node3D).global_position)
-		if d < bd:
-			bd = d
-			best = b
-	var alive := false
-	if best == null:
-		# no dead in reach: the living, the nearest
-		for b in get_tree().get_nodes_in_group("bots"):
-			if not _usable_living(b):
-				continue
-			var d := global_position.distance_to((b as Node3D).global_position)
-			if d < bd:
-				bd = d
-				best = b
-		alive = best != null
-	if best == null:
-		return false
-	f.call("take", best, alive)
-	Sfx.play_3d(self, global_position + Vector3(0.0, 2.5, 0.0), "host_spine", 4.0, _rng.randf_range(0.92, 1.08))
-	return true
-
-# (hostspine.gd) one of them got up
-func feed_raised(_f: Node) -> void:
-	raised += 1
-
-# Every spine let go and drawn back in at once, and put away (it is dying).
-func _drop_feeds() -> void:
-	for f: Node in _feeds:
-		if is_instance_valid(f):
-			f.call("end")
-			f.queue_free()
-	_feeds.clear()
-
 # Its reach for the dead, drawn on the ground round its feet: faint, pulsing,
 # growing out to the new size at each desperation.
 func _draw_ring(delta: float) -> void:
@@ -1242,32 +1072,6 @@ func spine_cut(_f: Node) -> void:
 	Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_shriek", 4.0, 1.25)
 	if _state in ["hunt", "settle", "wind_lash", "lash", "wind_spit", "spat", "rise"]:
 		_go("stagger")
-
-# The garrison keeps coming while the Host lives - it is what it feeds on -
-# while fewer than CROWD stand (its own risen among them, so the more of them
-# it has, the fewer of the living come).
-func _garrison(delta: float) -> void:
-	_add_t -= delta
-	if _add_t > 0.0:
-		return
-	_add_t = ADD_CD
-	var alive := 0
-	for b in get_tree().get_nodes_in_group("bots"):
-		if b != self and not bool(b.get("_dead")):
-			alive += 1
-	var room := mini(2, CROWD - alive)
-	var map := get_world_3d().navigation_map
-	if room <= 0 or NavigationServer3D.map_get_iteration_id(map) == 0:
-		return
-	for i in room:
-		for t in 20:
-			var p := NavigationServer3D.map_get_random_point(map, 1, false)
-			var d := p.distance_to(_player.global_position)
-			if p == Vector3.ZERO or d < 25.0 or d > 60.0:
-				continue
-			var r := _rng.randf()
-			get_tree().call_group("game", "spawn_add", p + Vector3(0.0, 0.3, 0.0), "brute" if r < 0.1 else ("runner" if r < 0.4 else "rifle"))
-			break
 
 # DESPERATION (at each quarter): everything in its ring is its own - every
 # whole body gets up, every man of the garrison standing in it is taken where
@@ -1318,24 +1122,6 @@ func _burst() -> void:
 		t.setup(self, _mats, _creep)
 		_towers.append(t)
 
-# What its blows do to the garrison round it (2026-12-09, QUEEN OF CORPSES: they
-# fight it now, bot.gd _fight_host): every man of the living within `reach` of
-# `at` (and within `arc` of `dir`, given one) takes `dmg`, in Main._src "host" so
-# his death is nobody's kill of yours (bot.gd _die). What it kills, it raises.
-func _hit_men(at: Vector3, reach: float, dir: Vector3, arc: float, dmg: float) -> void:
-	for b in get_tree().get_nodes_in_group("bots"):
-		if b == self or not (b is Node3D) or not b.has_method("ally_down") or b.get("_dead") == true or b.is_in_group("infested"):
-			continue
-		var d := (b as Node3D).global_position - at
-		var flat := Vector3(d.x, 0.0, d.z)
-		if flat.length() > reach or absf(d.y) > 3.0:
-			continue
-		if dir != Vector3.ZERO and flat.length() > 1.0 and dir.angle_to(flat.normalized()) > arc:
-			continue
-		Main._src = "host"
-		b.call("take_damage", dmg, (b as Node3D).global_position + Vector3(0.0, 1.2, 0.0))
-		Main._src = ""
-
 func _lash_hit() -> void:
 	var d := _player.global_position - global_position
 	var flat := Vector3(d.x, 0.0, d.z)
@@ -1373,133 +1159,6 @@ func _sight(delta: float) -> void:
 	var eye := global_position + Vector3(0.0, lerpf(3.3, 1.6, _quad), 0.0)
 	_los = _clear_line(space, eye, _player.global_position + Vector3(0.0, 1.2, 0.0), ex)
 	_lane = _los and _clear_line(space, global_position + Vector3(0.0, 0.8, 0.0), _player.global_position + Vector3(0.0, 0.8, 0.0), ex)
-
-# A line clear of the world. What walks (the garrison, its own risen, the
-# dead) is looked past: a crowd of its risen round you hid you from it, and it
-# stood idle beside you (2026-12-09, the Plant).
-func _clear_line(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ex: Array[RID]) -> bool:
-	var skip: Array[RID] = ex.duplicate()
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
-	for i in 8:
-		q.exclude = skip
-		var h := space.intersect_ray(q)
-		if h.is_empty():
-			return true
-		var c: Object = h["collider"]
-		if not (c is CharacterBody3D or (c is Node and ((c as Node).is_in_group("bots") or (c as Node).is_in_group("bot_part")))):
-			return false
-		skip.append(h["rid"])
-	return false
-
-# Straight at you when the way is clear, otherwise along the soldiers' navmesh.
-func _route(dir: Vector3, delta: float) -> Vector3:
-	if _lane and _force_nav <= 0.0:
-		_path = PackedVector3Array()
-		return dir
-	_path_t -= delta
-	if _path_t <= 0.0 or _path.is_empty():
-		_path_t = 0.5
-		var map := get_world_3d().navigation_map
-		if NavigationServer3D.map_get_iteration_id(map) == 0:
-			return dir
-		var from := NavigationServer3D.map_get_closest_point(map, global_position)
-		var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-		_path = NavigationServer3D.map_get_path(map, from, goal, true)
-		_path_i = 1
-	while _path_i < _path.size():
-		var d := _path[_path_i] - global_position
-		d.y = 0.0
-		if d.length() > 0.8:
-			return d.normalized()
-		_path_i += 1
-	return dir
-
-# A kerb, a log, a low rock in its stride: lifted over it (mangler.gd).
-func _step_over(motion: Vector3) -> bool:
-	if not is_on_floor() or motion.length() < 0.01 or not test_move(global_transform, motion):
-		return false
-	for h: float in [0.35, STEP_UP]:
-		var up := Vector3.UP * h
-		if test_move(global_transform, up):
-			return false
-		var raised := global_transform.translated(up)
-		var fwd := motion.normalized() * maxf(motion.length(), 0.5)
-		if test_move(raised, fwd):
-			continue
-		var params := PhysicsTestMotionParameters3D.new()
-		params.from = raised.translated(fwd)
-		params.motion = Vector3.DOWN * (h + 0.05)
-		var res := PhysicsTestMotionResult3D.new()
-		if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
-			global_position += fwd + Vector3.UP * (h + res.get_travel().y)
-			velocity.y = 0.0
-			return true
-		return false
-	return false
-
-# Getting nowhere: the navmesh even where the way looks clear, then a step
-# aside, and after ten seconds of it, somewhere else that does reach you.
-func _unstick(want: Vector3, delta: float) -> void:
-	_force_nav = maxf(0.0, _force_nav - delta)
-	if _nav_check > 0.0:
-		_nav_check -= delta
-		if _nav_check <= 0.0:
-			var map := get_world_3d().navigation_map
-			if NavigationServer3D.map_get_iteration_id(map) == 0:
-				_nav_check = 1.0
-				return
-			var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-			var here := NavigationServer3D.map_get_closest_point(map, global_position)
-			if goal == Vector3.ZERO or here == Vector3.ZERO:
-				_nav_check = 2.0
-			else:
-				var path := NavigationServer3D.map_get_path(map, here, goal, true)
-				if path.size() < 2 or path[path.size() - 1].distance_to(goal) > 3.0:
-					if not _relocate():
-						_nav_check = 3.0
-	_prog_t -= delta
-	if _prog_t > 0.0:
-		return
-	_prog_t = 2.0
-	var moved := Vector2(global_position.x - _prog_pos.x, global_position.z - _prog_pos.z).length()
-	_prog_pos = global_position
-	var to := _player.global_position - global_position
-	to.y = 0.0
-	if to.length() < LASH_REACH or moved > SPEED * 0.6 or want.length() < 0.1:
-		_stuck_t = maxf(0.0, _stuck_t - 2.0)
-		return
-	_stuck_t += 2.0
-	if _stuck_t >= 2.0 and _force_nav <= 0.0:
-		_force_nav = 5.0
-		_path = PackedVector3Array()
-	if _stuck_t >= 4.0 and _side_t <= 0.0:
-		_side_dir = Vector3.UP.cross(to.normalized()) * (1.0 if _rng.randf() < 0.5 else -1.0)
-		_side_t = 1.5
-	if _stuck_t >= 10.0:
-		_stuck_t = 0.0
-		_relocate()
-
-func _relocate() -> bool:
-	var map := get_world_3d().navigation_map
-	if NavigationServer3D.map_get_iteration_id(map) == 0:
-		return false
-	var goal := NavigationServer3D.map_get_closest_point(map, _player.global_position)
-	for i in 40:
-		var p := NavigationServer3D.map_get_random_point(map, 1, false)
-		if p == Vector3.ZERO:
-			continue
-		var d := p.distance_to(_player.global_position)
-		if d < 25.0 or d > 70.0:
-			continue
-		var path := NavigationServer3D.map_get_path(map, p, goal, true)
-		if path.size() > 1 and path[path.size() - 1].distance_to(goal) < 2.0:
-			global_position = p + Vector3(0.0, 0.3, 0.0)
-			velocity = Vector3.ZERO
-			_path = PackedVector3Array()
-			_force_nav = 0.0
-			_prog_pos = global_position
-			return true
-	return false
 
 # ------------------------------------------------------------------ damage --
 
@@ -1846,19 +1505,6 @@ func _pose(delta: float) -> void:
 			var wb := Basis(Vector3.BACK, s * spread) * Basis(Vector3.RIGHT, -back)
 			_sk.set_bone_pose_rotation(wi + e, (rb.inverse() * wb).get_rotation_quaternion())
 	_rig.position.y = -_sink * 4.0
-
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point, attacker)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
 
 # An ACID TOWER, planted at a desperation: a spire of its bone out of a knot of
 # its flesh, a green bulb in it that spits acid at you while you are in sight

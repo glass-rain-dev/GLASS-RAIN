@@ -61,6 +61,7 @@ const Tex = preload("res://scripts/tex.gd")
 const FortKit = preload("res://scripts/fortkit.gd")   # chamfered blocks, for his gear
 const Bot = preload("res://scripts/bot.gd")            # the soldiers' textures and their limb solver
 const Build = preload("res://scripts/build.gd")
+const Hitbox = preload("res://scripts/hitbox.gd")
 
 const MAX_HP := 12600.0        # (tripled 2026-11-03 from 4200: he died far too fast)
 const GRAVITY := 26.0
@@ -2328,23 +2329,3 @@ class Fissure extends Node3D:
 				player.call("take_damage", dmg, at, boss if is_instance_valid(boss) else null)
 				if player.has_method("launch"):
 					player.call("launch", Vector3(dir.x * 2.0, 6.0, dir.z * 2.0))
-
-# His hitbox: the whole of him, on a layer rays find and nothing walks into,
-# over the narrower capsule he walks on. What a round or a blade does to it is
-# done to him, by whoever did it (his ward turns on where it came from).
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point, attacker)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
-
-	func melee_struck() -> void:
-		if body != null and is_instance_valid(body) and body.has_method("melee_struck"):
-			body.melee_struck()

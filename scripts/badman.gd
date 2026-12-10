@@ -29,6 +29,7 @@ const Main = preload("res://scripts/main.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
 const Build = preload("res://scripts/build.gd")
 const TagYou = preload("res://scripts/tagyou.gd")
+const Hitbox = preload("res://scripts/hitbox.gd")
 
 const MAX_HP := 6864.0          # (30% up from 2640, then doubled 2026-11-03: he died far too fast)
 const HEADSHOT := 1.5          # a round in the face, as the soldiers take one
@@ -1205,23 +1206,3 @@ func _mask_piece(parent: Node3D, mat: Material, size: Vector3, pos: Vector3) -> 
 		position = pos,
 	})
 	parent.add_child(mi)
-
-# All of him, to shoot: forwards rounds, headshots and the swat to the body.
-# Its own layer, so it stands taller than the capsule he walks with and is never
-# what wedges him in a doorway. In "bot_part": a character hit, to every gun.
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
-
-	func melee_struck() -> void:
-		if body != null and is_instance_valid(body):
-			body.melee_struck()

@@ -118,18 +118,6 @@ func _textures() -> Dictionary:
 
 # ------------------------------------------------------------------ model ----
 
-func _torus_on(parent: Node3D, mat: Material, inner_r: float, outer_r: float, pos: Vector3, rot := Vector3.ZERO, rings := 28) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	Build.props(tm, {
-		inner_radius = inner_r, outer_radius = outer_r, rings = rings, ring_segments = 8, material = mat,
-	})
-	Build.props(m, {
-		mesh = tm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
-	})
-	parent.add_child(m)
-	return m
-
 func _teeth_z(parent: Node3D, mat: Material, y: float, z0: float, count: int, step: float) -> void:
 	for i in count:
 		_part_on(parent, mat, Vector3(0.034, 0.006, 0.011), Vector3(0.0, y, z0 + float(i) * step))
@@ -349,52 +337,13 @@ func _build_viewmodel() -> void:
 # The shared gloved hands, laid out as on the rifle: its trigger group and its
 # foregrip, each moved to where this gun carries them.
 
-const GRIP_C := Vector2(0.0, 0.0)
-const GRIP_H := Vector2(0.0225, 0.025)
-const GRIP_K := 0.007
-const AFG_H := Vector2(0.015, 0.018)
-const AFG_K := 0.01
-const SUP_FORE := Vector3(-0.55, -0.55, 0.63)
 const CUP_O := Vector3(0.0, 0.0123, -0.362)
 const CUP_AXIS := Vector3(0.0, 0.927, 0.375)
 
 func _build_hands() -> void:
 	var h := Hands.new("launcher")
-	var to_grip := _grip_piv.transform.affine_inverse()
-	var mcp: Array = []
-	var ij := [Vector3(0.034, -0.008, 0.008), to_grip * Vector3(0.034, -0.04, 0.055),
-		to_grip * Vector3(0.014, -0.044, 0.014), to_grip * Vector3(-0.008, -0.045, 0.01)]
-	h.digit(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
-	mcp.append(ij[0])
-	for f in [[-0.034, 0.0138, -0.004, [0.062, 0.04, 0.032]],
-			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
-			[-0.087, 0.0117, 0.012, [0.049, 0.032, 0.026]]]:
-		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, GRIP_C, GRIP_H, GRIP_K))
-	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42))
-	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
-		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
-		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
-	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
-		to_grip * Vector3(-0.034, -0.008, 0.112), to_grip * Vector3(-0.04, 0.004, 0.085),
-		to_grip * Vector3(-0.041, 0.01, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
-	_support = Node3D.new()
-	_fore.add_child(_support)
-	var ap := Node3D.new()
-	ap.transform = _afg.transform
-	_support.add_child(ap)
-	var to_afg := _afg.transform.affine_inverse()
-	var smcp: Array = []
-	var sk := Vector3.ZERO
-	for f in [[-0.015, 0.0128, -0.004, [0.058, 0.038, 0.03]],
-			[-0.04, 0.0134, -0.004, [0.062, 0.04, 0.032]],
-			[-0.065, 0.0128, 0.0, [0.058, 0.038, 0.03]],
-			[-0.088, 0.0112, 0.006, [0.048, 0.032, 0.026]]]:
-		smcp.append(h.wrap_finger(ap, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, AFG_H, AFG_K))
-		sk += smcp[smcp.size() - 1] / 4.0
-	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _afg.transform.basis.inverse() * SUP_FORE)
-	h.thumb(ap, [sk.lerp(swrist, 0.5) + Vector3(0.008, 0.03, 0.0), to_afg * Vector3(-0.04, 0.05, -0.335),
-		to_afg * Vector3(-0.046, 0.068, -0.355), to_afg * Vector3(-0.048, 0.078, -0.39),
-		to_afg * Vector3(-0.046, 0.083, -0.415)], 0.0136, _afg.transform.basis.inverse() * Vector3(-0.8, 0.6, 0.0))
+	_rifle_grip_hand(h)
+	_afg_hand(h, _fore)
 
 # The support hand closed on something, as a motion of the whole hand in gun
 # space, so it can be chained with the crane's swing.
@@ -879,14 +828,6 @@ func _finish_reload() -> void:
 	_cyl_ang = _angle_for(_top)
 	_sync_chambers()
 	_update_ammo()
-
-func _update_ammo() -> void:
-	if _ammo_label == null:
-		return
-	if _reloading:
-		_ammo_label.text = "RELOAD %d / %d" % [_mag, _reserve]   # (the numbers live under it: a pack picked up mid-reload shows)
-	else:
-		_ammo_label.text = "%d / %d" % [_mag, _reserve]
 
 # ---- recoil hooks: the view kick itself lives in the player (one model for
 # every gun); each gun reports its shot with its own weight, and reads the

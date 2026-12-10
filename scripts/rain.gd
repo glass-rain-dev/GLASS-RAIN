@@ -64,6 +64,7 @@ const Projectile = preload("res://scripts/projectile.gd")
 const Downpour = preload("res://scripts/downpour.gd")
 const Build = preload("res://scripts/build.gd")
 const Hands = preload("res://scripts/hands.gd")   # (its loft: his body is sculpted with it)
+const Hitbox = preload("res://scripts/hitbox.gd")
 
 const PHASE_HP := 7000.0
 const HEADSHOT := 1.5
@@ -2307,21 +2308,3 @@ func _exit_tree() -> void:
 	_clear_marks()
 	if _ice != null and is_instance_valid(_ice):
 		_ice.queue_free()
-
-# The torso, the head and the legs as something to shoot, on a layer nothing
-# walks into, live only while he is solid. It hands the blow on to him.
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
-
-	func ignite(_t: float) -> void:
-		pass

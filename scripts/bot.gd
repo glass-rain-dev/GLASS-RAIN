@@ -29,6 +29,7 @@ const Drone = preload("res://scripts/drone.gd")       # the hunter-killer drone'
 const Ragdoll = preload("res://scripts/ragdoll.gd")   # the body going limp as he dies
 const Fx = preload("res://scripts/fx.gd")             # blood, gibs, blasts
 const Build = preload("res://scripts/build.gd")
+const Hitbox = preload("res://scripts/hitbox.gd")
 
 const DROP_CHANCE := 0.27          # chance to drop an ammo pickup on death
 const WILDFIRE_REACH := 6.0        # WILDFIRE: a burning man's death sets alight everyone this near
@@ -3334,7 +3335,7 @@ func _pose(delta: float) -> void:
 	var gn := gc * Transform3D(Basis.from_euler(_neck_rot), Soldier.OFFSET[Soldier.NECK])
 	var gh := gn * Transform3D(Basis.from_euler(_head_rot), Soldier.OFFSET[Soldier.HEAD])
 	if is_signaller:
-		_handset_hold(gc, gh)
+		_handset_hold(gh)
 	else:
 		_weapon_pose(gc, aim)
 	var gg := gc * _gun_xf
@@ -3448,7 +3449,7 @@ func _brute_hold(gc: Transform3D, aim: Vector3, grips: Array) -> void:
 
 # The signaller carries no weapon, only the handset at his ear: it rides his
 # head (`gh`) as he looks about, his right hand rides it, the left hangs free.
-func _handset_hold(gc: Transform3D, gh: Transform3D) -> void:
+func _handset_hold(gh: Transform3D) -> void:
 	_mag_xf = Transform3D(Basis.IDENTITY, _mag_rest())
 	_gun_xf = Transform3D.IDENTITY
 	_hands[0] = _grip_xf(gh, _grips()[0], 1.0)
@@ -6346,36 +6347,3 @@ func _fire_fx() -> void:
 		_flash_light.visible = true
 		_flash_light.light_energy = 3.6 if is_brute else 2.4
 	_fx_t = 0.06
-
-# A brute's hitbox: the whole of him, on a layer rays find and nothing walks
-# into, standing over the smaller capsule he walks on. Anything a round, a
-# pellet or a blade does to it is done to him; in "bot_part", so every gun
-# counts it a character.
-class Hitbox extends StaticBody3D:
-	var body: Node
-	var _dead: bool:
-		get:
-			return body == null or not is_instance_valid(body) or bool(body.get("_dead"))
-
-	func take_damage(amount: float, point: Vector3) -> void:
-		if body != null and is_instance_valid(body):
-			body.take_damage(amount, point)
-
-	func is_head_point(point: Vector3) -> bool:
-		return body != null and is_instance_valid(body) and bool(body.is_head_point(point))
-
-	func ignite(t: float) -> void:
-		if body != null and is_instance_valid(body):
-			body.ignite(t)
-
-	func flinch() -> void:
-		if body != null and is_instance_valid(body):
-			body.flinch()
-
-	func melee_struck() -> void:
-		if body != null and is_instance_valid(body) and body.has_method("melee_struck"):
-			body.melee_struck()
-
-	func melee_knock(dir: Vector3) -> void:
-		if body != null and is_instance_valid(body) and body.has_method("melee_knock"):
-			body.melee_knock(dir)

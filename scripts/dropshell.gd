@@ -629,26 +629,11 @@ class MB:
 
 # --------------------------------------------------------------- effects ----
 
-static var _dot: Texture2D
-
-static func _soft_dot() -> Texture2D:
-	if _dot == null:
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 1))
-		g.set_color(1, Color(1, 1, 1, 0))
-		var gt := GradientTexture2D.new()
-		Build.props(gt, {
-			gradient = g, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5),
-			fill_to = Vector2(0.5, 0.0), width = 64, height = 64,
-		})
-		_dot = gt
-	return _dot
-
 # A soft round puff, coloured by its particle (the process material's ramp).
 static func _puffs(lit: bool) -> QuadMesh:
 	var mat := Build.mat({
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
-		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = _soft_dot(),
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = Fx.soft_dot(),
 	})
 	if not lit:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

@@ -18,7 +18,6 @@ const SwapMenu = preload("res://scripts/swapmenu.gd")    # the story's trade, wh
 const Cutscene = preload("res://scripts/cutscene.gd")
 const PauseMenu = preload("res://scripts/pausemenu.gd")  # ESC: everything stops; RESUME or MAIN MENU
 const Build = preload("res://scripts/build.gd")
-const GATE_HP := 200.0             # gate/door chunk HP (~5 rifle shots vs ~10 for stone)
 const HIT_TIME := 0.18             # hitmarker flash duration
 
 # Scene ids: statics survive scene reloads, so we get a clean tree per transition.
@@ -1634,7 +1633,7 @@ func _add_barrier(size: Vector3, pos: Vector3) -> void:
 # The wrappers below (_add_box, _add_box3, _solid_box, _deco, _add_cyl,
 # _static_cyl, _add_cone, _deco_cyl) are the shapes the builders call.
 func _box_at(size: Vector3, xf: Transform3D, mat: Material, collide := true, shadow := true) -> void:
-	if _hole_box(size, xf, mat, collide, -1.0, shadow):
+	if _hole_box(size, xf, mat, collide, shadow):
 		return
 	if _fk != null:
 		_fk.box(size, xf, mat, collide, -1.0, shadow)
@@ -1880,55 +1879,20 @@ func _fort_platform(r: Rect2, h: float) -> void:
 # The ground: one sheet 600 m across on _fort_h (the castle's part of it level at
 # 0), its collision over the playable part and a margin.
 func _fort_ground() -> void:
-	const STEP := 2.0
-	const HALF := 300.0
-	var n := int(2.0 * HALF / STEP) + 1
-	var v := PackedVector3Array()
-	v.resize(n * n)
-	for j in n:
-		for i in n:
-			var x := -HALF + float(i) * STEP
-			var z := -HALF + float(j) * STEP
-			v[j * n + i] = Vector3(x, _fort_h(x, z), z)
-	var nm := PackedVector3Array()
-	nm.resize(v.size())
-	for j in n:
-		for i in n:
-			var hl := v[j * n + maxi(i - 1, 0)].y
-			var hr := v[j * n + mini(i + 1, n - 1)].y
-			var hd := v[maxi(j - 1, 0) * n + i].y
-			var hu := v[mini(j + 1, n - 1) * n + i].y
-			nm[j * n + i] = Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
+	var g := _height_grid(Rect2(-300.0, -300.0, 600.0, 600.0), 2.0, _fort_h)
+	var v: PackedVector3Array = g["v"]
+	var nx: int = g["nx"]
 	var idx := PackedInt32Array()
 	var faces := PackedVector3Array()
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
-			var b := a + 1
-			var c := a + n
-			var d := c + 1
-			idx.append_array([a, b, c, b, d, c])
+	for j in int(g["nz"]) - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			var d := a + nx + 1
+			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
 			var mid := (v[a] + v[d]) * 0.5
 			if FORT_SOLID.has_point(Vector2(mid.x, mid.z)):
-				faces.append_array([v[a], v[b], v[c], v[b], v[d], v[c]])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_NORMAL] = nm
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	am.surface_set_material(0, _mat_dirt)
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	add_child(mi)
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
-	cs.shape = shape
-	body.add_child(cs)
-	_navregion.add_child(body)
+				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
+	_height_sheet(g, [[idx, _mat_dirt]], faces)
 	# The ground is drawn out to 300 but stood on only inside FORT_SOLID: the
 	# map's walls stand at its edge (2026-12-06: the shared ones at 296 left
 	# 120 m of drawn ground with nothing under it, and you fell through it),
@@ -1941,6 +1905,57 @@ func _fort_ground() -> void:
 	_add_barrier(Vector3(2.0, hi - lo, r.size.y + 4.0), Vector3(r.position.x - 1.0, (hi + lo) * 0.5, r.get_center().y))
 	_add_barrier(Vector3(2.0, hi - lo, r.size.y + 4.0), Vector3(r.end.x + 1.0, (hi + lo) * 0.5, r.get_center().y))
 	_play_rect = r
+
+# A height field over `rect` (x, z), a point every `step` metres on `h` (x, z ->
+# y), with smooth normals: {v, nm, nx, nz}. Quad (i, j) has the corners a = j *
+# nx + i, a + 1, a + nx and a + nx + 1, and is drawn [a, a + 1, a + nx, a + 1,
+# a + nx + 1, a + nx]. (The Stronghold's, the Homestead's and Fallback's
+# ground; each picks its own quads.)
+func _height_grid(rect: Rect2, step: float, h: Callable) -> Dictionary:
+	var nx := int(round(rect.size.x / step)) + 1
+	var nz := int(round(rect.size.y / step)) + 1
+	var v := PackedVector3Array()
+	v.resize(nx * nz)
+	for j in nz:
+		for i in nx:
+			var x := rect.position.x + float(i) * step
+			var z := rect.position.y + float(j) * step
+			v[j * nx + i] = Vector3(x, h.call(x, z), z)
+	var nm := PackedVector3Array()
+	nm.resize(v.size())
+	for j in nz:
+		for i in nx:
+			var hl := v[j * nx + maxi(i - 1, 0)].y
+			var hr := v[j * nx + mini(i + 1, nx - 1)].y
+			var hd := v[maxi(j - 1, 0) * nx + i].y
+			var hu := v[mini(j + 1, nz - 1) * nx + i].y
+			nm[j * nx + i] = Vector3(hl - hr, 2.0 * step, hd - hu).normalized()
+	return {v = v, nm = nm, nx = nx, nz = nz}
+
+# A height field's surfaces ([indices, material] each) drawn as one mesh, and
+# `faces` as one concave body in the navmesh's region, to stand on.
+func _height_sheet(g: Dictionary, parts: Array, faces: PackedVector3Array, shadow := true) -> void:
+	var am := ArrayMesh.new()
+	for part in parts:
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = g["v"]
+		arr[Mesh.ARRAY_NORMAL] = g["nm"]
+		arr[Mesh.ARRAY_INDEX] = part[0]
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(am.get_surface_count() - 1, part[1])
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	if not shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	var cs := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	cs.shape = shape
+	var body := StaticBody3D.new()
+	body.add_child(cs)
+	_navregion.add_child(body)
 
 # ---- the ruin (2026-11-03) ----
 # The Stronghold is very old now, and nobody holds it. Same walls, same ways
@@ -3415,7 +3430,6 @@ func _ravelin(cx: float, cz: float) -> void:
 	_diamond_dress(cx, cz, 20.0, 8.0, 4.2)
 	_bartizan(Vector3(cx, 8.2, cz + 20.0 / sqrt(2.0) - 0.9), Vector3.BACK)
 
-
 # Merlons round the rim of a diamond outwork (a square of side `w` turned 45
 # degrees, its rim at `top`), and a slit in each face at `slit_y`.
 func _diamond_dress(cx: float, cz: float, w: float, top: float, slit_y: float) -> void:
@@ -3564,7 +3578,6 @@ func _buttresses(
 			_fk.box(Vector3(1.5, h * 0.3, 1.1), Transform3D(b, base + out * 0.45 + Vector3(0.0, h * 0.77, 0.0)), mat, false)
 			_fk.box(Vector3(2.0, 0.5, 2.2), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(35.0)), base + out * 0.85 + Vector3(0.0, h * 0.63, 0.0)), _fm["trim"], false, 0.06)
 			_fk.box(Vector3(1.5, 0.45, 1.4), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(35.0)), base + out * 0.5 + Vector3(0.0, h * 0.93, 0.0)), _fm["trim"], false, 0.06)
-
 
 # ------------------------------------------------------- wall dressing ------
 # What turns a ring of boxes into a curtain wall: a corbelled machicolation
@@ -3951,7 +3964,7 @@ func _add_blockhouse(
 # through. With map destruction retired the passage simply stands open: the
 # portcullis is winched up into the head of the arch and its teeth hang above
 # head height, so the route reads as a gate you walk through rather than a wall
-# you have to break. (Restore GATE_HP infill here if destruction ever returns.)
+# you have to break.
 func _gate(cx: float, cz: float, width: float, height: float, thick: float, along_x: bool) -> void:
 	var clear := 4.2                        # walk-through headroom
 	if height <= clear + 1.0:
@@ -4857,7 +4870,7 @@ func _box_node(size: Vector3, xf: Transform3D, mat: Material, collide: bool, par
 # Build a box through the holes' cuts: what lies inside each hole into it, the
 # rest where it would have gone. Returns false if it touches no hole (the
 # caller builds it whole, as before).
-func _hole_box(size: Vector3, xf: Transform3D, mat: Material, collide: bool, bevel: float, shadow: bool) -> bool:
+func _hole_box(size: Vector3, xf: Transform3D, mat: Material, collide: bool, shadow: bool) -> bool:
 	if _holes.is_empty() or not _holes[_holes.size() - 1]["open"]:
 		return false
 	var pieces := [[size, xf]]
@@ -8709,7 +8722,6 @@ func _est_stairs() -> void:
 	_est_ramp(Vector3(-10.5, 0.3, -6.0), Vector3(-24.0, 4.5, -6.0), 5.6)
 	_est_ramp(Vector3(-26.0, 4.5, 6.0), Vector3(-36.0, 8.7, 6.0), 5.4)
 
-
 # What is left in the rooms, ten and twenty years on: iron bed frames, a tub,
 # the kitchen's counters, the dining table, a burnt piano, sofas down to their
 # frames, shelves fallen with their books, a desk, trunks in the store; the
@@ -9221,58 +9233,23 @@ func _snow_h(x: float, z: float) -> float:
 # The ground: one sheet to 165 m out (the snowfield's own texture), with the
 # walkable part inside the walls as its collision.
 func _snow_ground() -> void:
-	const STEP := 2.5
 	const HALF := 165.0
-	var n := int(2.0 * HALF / STEP) + 1
-	var v := PackedVector3Array()
-	v.resize(n * n)
-	for j in n:
-		for i in n:
-			var x := -HALF + float(i) * STEP
-			var z := -HALF + float(j) * STEP
-			v[j * n + i] = Vector3(x, _snow_h(x, z), z)
-	var nm := PackedVector3Array()
-	nm.resize(v.size())
-	for j in n:
-		for i in n:
-			var hl := v[j * n + maxi(i - 1, 0)].y
-			var hr := v[j * n + mini(i + 1, n - 1)].y
-			var hd := v[maxi(j - 1, 0) * n + i].y
-			var hu := v[mini(j + 1, n - 1) * n + i].y
-			nm[j * n + i] = Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
+	var g := _height_grid(Rect2(-HALF, -HALF, HALF * 2.0, HALF * 2.0), 2.5, _snow_h)
+	var v: PackedVector3Array = g["v"]
+	var nx: int = g["nx"]
 	var idx := PackedInt32Array()
 	var faces := PackedVector3Array()
-	for j in n - 1:
-		for i in n - 1:
-			var a := j * n + i
-			var b := a + 1
-			var c := a + n
-			var d := c + 1
+	for j in int(g["nz"]) - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			var d := a + nx + 1
 			var mid := (v[a] + v[d]) * 0.5
 			if Vector2(mid.x, mid.z).length() > HALF:
 				continue
-			idx.append_array([a, b, c, b, d, c])
+			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
 			if maxf(absf(mid.x), absf(mid.z)) < SNOW_EDGE + 6.0:
-				faces.append_array([v[a], v[b], v[c], v[b], v[d], v[c]])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_NORMAL] = nm
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	am.surface_set_material(0, _mat_snow)
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-	var body := StaticBody3D.new()
-	var cs := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
-	cs.shape = shape
-	body.add_child(cs)
-	_navregion.add_child(body)
+				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
+	_height_sheet(g, [[idx, _mat_snow]], faces, false)
 
 # The country beyond: rings out from the ground's edge to the far mountains,
 # snow over all of it, the hills' lower slopes dark with forest and rock
@@ -9418,7 +9395,6 @@ func _build_snow_forest() -> void:
 		near.append(FortKit.pine(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark, needles, 0.36))
 	_snow_wood(rng, near, trees_body)
 	_lay_chunks(kinds, per, 80.0)
-
 
 # The wood (thickened 2026-11-26, with the estate: "thicker, and more intensely
 # forested", thickest east of the house where its fallen half opens onto it).
@@ -9660,7 +9636,6 @@ func _snowfall() -> void:
 	})
 	p.add_to_group("weather")   # (THE RAIN's downpour pauses the map's own weather)
 	add_child(p)
-
 
 # Where the garrison stands on the estate. Inside the house, by floor (EST_IN:
 # the rooms, the corridors, the windows the sentries hold, the top floor's ends
@@ -10235,7 +10210,7 @@ func _cata_deep() -> void:
 	_cata_collapse()
 	# (the maze and the founders' sepulchre, the far end, were cut 2026-12-09,
 	# asked for: "juuust a bit smaller, right now its awkwardly large"; their
-	# builders are kept, unused: _cata_maze, _cata_sepulchre)
+	# builders went 2026-12-10, in git's history)
 	var s := _cm_stone
 	var b := _cm_brick
 	# the two long flank passages, out of the ossuary and the hypostyle
@@ -10456,50 +10431,6 @@ func _cata_lodge() -> void:
 		_deco(Vector3(0.3, 0.4, 0.04), sp + Vector3(0.12, -0.9, 0.0), _mat_metal, Vector3(0.0, 0.0, 8.0))
 	_torch(Vector3(0.0, 5.4, -259.0), 12.0)
 
-# The maze: the oldest dig, a block of narrow brick ways under one low vault.
-# A fixed warren (its own seed, so it is the same maze every visit): a spanning
-# tree carved through a grid of cells, then a quarter of the walls left over
-# knocked through, so it loops back on itself instead of dead-ending you.
-func _cata_maze() -> void:
-	var x0 := -90.0
-	var z0 := -296.5
-	var cs := 5.5
-	var nx := 8
-	var nz := 11
-	_room_box(x0, x0 + cs * nx, z0, z0 + cs * nz, 0.0, 6.0, {"N": [[x0 + cs * 1.5, 5.0]], "E": [[z0 + cs * 6.5, 5.0], [z0 + cs * 1.5, 5.0]]}, _cm_brick, _cm_stone)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1717
-	var open := {}
-	var seen := {Vector2i(1, nz - 1): true}
-	var stack: Array[Vector2i] = [Vector2i(1, nz - 1)]
-	while not stack.is_empty():
-		var cur: Vector2i = stack[stack.size() - 1]
-		var nbrs: Array[Vector2i] = []
-		for dv: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-			var nb := cur + dv
-			if nb.x >= 0 and nb.x < nx and nb.y >= 0 and nb.y < nz and not seen.has(nb):
-				nbrs.append(nb)
-		if nbrs.is_empty():
-			stack.pop_back()
-			continue
-		var nxt: Vector2i = nbrs[rng.randi() % nbrs.size()]
-		seen[nxt] = true
-		open[[mini(cur.x, nxt.x), mini(cur.y, nxt.y), cur.y == nxt.y]] = true
-		stack.append(nxt)
-	for j in nz:
-		for i in nx:
-			if i < nx - 1 and not open.has([i, j, true]) and rng.randf() > 0.25:
-				_seg_solid(false, x0 + cs * float(i + 1), z0 + cs * float(j), z0 + cs * float(j + 1), 0.0, 6.0, 1.0, _cm_brick)
-			if j < nz - 1 and not open.has([i, j, false]) and rng.randf() > 0.25:
-				_seg_solid(true, z0 + cs * float(j + 1), x0 + cs * float(i), x0 + cs * float(i + 1), 0.0, 6.0, 1.0, _cm_brick)
-	for j in range(1, nz):
-		for i in range(1, nx):
-			_solid_box(Vector3(1.0, 6.0, 1.0), Vector3(x0 + cs * float(i), 3.0, z0 + cs * float(j)), Vector3.ZERO, _cm_brick)
-	for cell: Vector2i in [Vector2i(1, 9), Vector2i(4, 9), Vector2i(6, 7), Vector2i(2, 6), Vector2i(5, 5), Vector2i(0, 3), Vector2i(3, 3), Vector2i(6, 1), Vector2i(1, 0), Vector2i(4, 1)]:
-		_torch(Vector3(x0 + cs * (float(cell.x) + 0.5), 4.8, z0 + cs * (float(cell.y) + 0.5)), 9.0)
-	for cell: Vector2i in [Vector2i(0, 8), Vector2i(7, 9), Vector2i(3, 5), Vector2i(7, 3), Vector2i(2, 1)]:
-		_bone_pile(Vector3(x0 + cs * (float(cell.x) + 0.5), 0.0, z0 + cs * (float(cell.y) + 0.5)), 1.0)
-
 # The collapsed gallery: a long pillared hall whose vault came down in the
 # middle. Its columns there lie where they fell across mounds of rubble, with
 # broken slabs still hanging from what held overhead; the way through is down
@@ -10531,39 +10462,6 @@ func _cata_collapse() -> void:
 		_torch(Vector3(84.9, 3.6, z), 15.0)
 	_torch(Vector3(63.1, 3.6, -225.0), 15.0)
 	_torch(Vector3(63.1, 3.6, -267.0), 15.0)
-
-# The founders' sepulchre at the very end of the warren: a tall hall of two
-# colonnades, the founders laid in rows of stone coffins down either side and
-# the first of them raised on a stepped dais at the far end.
-func _cata_sepulchre() -> void:
-	_room_box(-26.0, 26.0, -326.0, -282.0, 0.0, 12.0, {"N": [[0.0, 5.0]], "W": [[-296.0, 5.0]], "E": [[-296.0, 5.0]]}, _cm_stone, _cm_stone)
-	for z in [-290.0, -300.0, -310.0]:
-		for sx in [-9.0, 9.0]:
-			_cata_column(Vector3(sx, 0.0, z), 12.0, 1.0)
-	for z in [-291.5, -301.0, -307.5, -314.0, -320.5]:
-		for sx in [-17.5, 17.5]:
-			_sarcophagus(Vector3(sx, 0.0, z), 0.0, 1.0)
-	_static_cyl(6.5, 0.5, Vector3(0.0, 0.25, -318.0), _cm_stone)
-	_static_cyl(4.8, 0.5, Vector3(0.0, 0.75, -318.0), _cm_stone)
-	_sarcophagus(Vector3(0.0, 1.0, -318.0), 0.0, 1.8)
-	for sx in [-3.6, 3.6]:
-		for sz in [-3.6, 3.6]:
-			_deco_cyl(0.22, 6.0, Vector3(sx, 4.0, -318.0 + sz), _cm_stone)
-	_deco(Vector3(8.4, 0.5, 8.4), Vector3(0.0, 7.2, -318.0), _cm_stone)
-	_deco(Vector3(7.6, 0.4, 7.6), Vector3(0.0, 7.6, -318.0), _cm_bone)
-	_brazier(Vector3(-6.0, 0.0, -310.0), 1.2)
-	_brazier(Vector3(6.0, 0.0, -310.0), 1.2)
-	for z in [-288.0, -298.0, -308.0, -318.0]:
-		_rib_arch(0.0, z, 52.0, 8.0, 4.0, true, _cm_stone)
-	_loculi(true, -326.0, -25.0, 25.0, 0.5, 4, 1.0)
-	_loculi(false, -26.0, -325.0, -298.8, 0.5, 4, 1.0)
-	_loculi(false, -26.0, -293.2, -283.0, 0.5, 4, 1.0)
-	_loculi(false, 26.0, -325.0, -298.8, 0.5, 4, -1.0)
-	_loculi(false, 26.0, -293.2, -283.0, 0.5, 4, -1.0)
-	_loculi(true, -282.0, -25.0, -2.8, 0.5, 4, -1.0)
-	_loculi(true, -282.0, 2.8, 25.0, 0.5, 4, -1.0)
-	for p: Vector3 in [Vector3(-13.0, 4.0, -324.9), Vector3(13.0, 4.0, -324.9), Vector3(-24.9, 4.0, -310.0), Vector3(24.9, 4.0, -310.0), Vector3(-12.0, 4.0, -283.1), Vector3(12.0, 4.0, -283.1)]:
-		_torch(p, 18.0)
 
 # The drowned yard: a sunken churchyard at the bottom of a shaft of masonry
 # twenty-two metres deep, the one place in the warren open to the sky. Rain
@@ -10921,7 +10819,6 @@ const CT_PITS := [
 	[Rect2(2.0, 61.0, 10.0, 10.0), 14.0],      # the rotunda (rect in x, z; the underside of the chamber's vault)
 	[Rect2(45.0, 36.0, 11.0, 10.0), 11.0],     # the hypostyle (two of its pillars went down with it)
 	[Rect2(-18.0, -99.0, 12.0, 12.0), 16.0],   # the great crypt
-	#[Rect2(-6.5, -305.0, 13.0, 14.0), 11.6],   # the sepulchre (cut with it, 2026-12-09) (its vault is at 12; from 11.5 the hole takes the whole crown of the rib across it, z -298, which at 11.9 was left a 0.25 m sliver over the shaft: broken ends now)
 ]
 const CT_DARK := 0.5         # the share of the torches and braziers put out
 const CT_SURFACE := 22.5     # the ground over the warren (the roof cap's top)
@@ -11128,18 +11025,7 @@ func _ct_fall(r: Rect2, side: int, rng: RandomNumberGenerator) -> void:
 	var w := rng.randf_range(2.4, 3.4)
 	_ty_sheet(foot, top, low, w, inward)
 	# the spray where it comes down on the heap
-	var mist := StandardMaterial3D.new()
-	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.7, 0.74, 0.8, 0.07), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
-	var soft := Gradient.new()
-	soft.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
-	soft.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var puff_tex := GradientTexture2D.new()
-	Build.props(puff_tex, {gradient = soft, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5), fill_to = Vector2(1.0, 0.5), width = 64, height = 64})
-	mist.albedo_texture = puff_tex
-	var puff := QuadMesh.new()
-	puff.size = Vector2(1.4, 1.4)
-	puff.material = mist
+	var puff := _puff(Color(0.7, 0.74, 0.8, 0.07), Vector2(1.4, 1.4))
 	var spray := CPUParticles3D.new()
 	Build.props(spray, {
 		mesh = puff, amount = 26, lifetime = 1.8, position = foot + Vector3(0.0, 0.7, 0.0), local_coords = false,
@@ -12014,7 +11900,7 @@ func _pent_glow(col: Color, e: float) -> StandardMaterial3D:
 
 # Small builders for the merged geometry: a (chamfered) block, a cylinder.
 func _pb(size: Vector3, pos: Vector3, mat: Material, collide := false, bevel := -1.0, rot := Vector3.ZERO) -> void:
-	if _hole_box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, bevel, true):
+	if _hole_box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, true):
 		return
 	_fk.box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, bevel)
 
@@ -12469,7 +12355,6 @@ func _pent_header(centre: float, width: float, fixed: float, along_x: bool) -> v
 		_pb(_wall_size(width + 0.62, 0.07, 0.12, along_x), _wall_at(centre, fixed, along_x, s * (t * 0.5 + 0.06), door_h + 0.3), m["cream"], false, 0.02)
 	for j in [-1.0, 1.0]:                # the reveal: the opening's own sides, lined in walnut
 		_pb(_wall_size(0.04, door_h, t + 0.02, along_x), _wall_at(centre + j * (width * 0.5 - 0.02), fixed, along_x, 0.0, door_h * 0.5), m["walnut"], false, 0.0)
-
 
 # ── Room finishes ───────────────────────────────────────────────────────────
 # Each room has its own walls above the chair rail: the library in green
@@ -13548,7 +13433,6 @@ func _pent_shower() -> void:
 	_pb(Vector3(0.6, 0.02, 0.6), Vector3(28.3, 0.045, -5.5), _pm["steel"], false, 0.0)
 	_pc(0.012, 0.012, 1.3, Vector3(28.3, 4.35, -5.5), _pm["steel"], false, 6)
 	_pc(0.2, 0.2, 0.03, Vector3(28.3, 3.69, -5.5), _pm["steel"], false, 20)
-
 
 # A banker's lamp in a frame's local space: a brass foot and stem, the green
 # glass shade, and its own small pool of light.
@@ -14978,18 +14862,7 @@ func _shoreline_typhoon() -> void:
 		Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 		add_child(mi)
 	# white water bursting off the reef, blown in on the gale
-	var mist := StandardMaterial3D.new()
-	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.7, 0.72, 0.74, 0.045), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
-	var soft := Gradient.new()
-	soft.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
-	soft.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var puff_tex := GradientTexture2D.new()
-	Build.props(puff_tex, {gradient = soft, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5), fill_to = Vector2(1.0, 0.5), width = 64, height = 64})
-	mist.albedo_texture = puff_tex
-	var puff := QuadMesh.new()
-	puff.size = Vector2(5.0, 3.0)
-	puff.material = mist
+	var puff := _puff(Color(0.7, 0.72, 0.74, 0.045), Vector2(5.0, 3.0))
 	var g := _gale_dir()
 	for rx: float in [-48.0, -24.0, 0.0, 24.0, 48.0]:
 		var spray := CPUParticles3D.new()
@@ -17338,7 +17211,6 @@ func _cathedral_wax() -> StandardMaterial3D:
 	if not _cath_mats.has("wax"):          # (one material: the batch merges every candle into one mesh)
 		_cath_mats["wax"] = Build.mat({albedo_color = Color(0.86, 0.80, 0.62), roughness = 0.6})
 	return _cath_mats["wax"]
-
 
 # The transept: the cross-arms that make the plan cruciform instead of a corridor.
 # Gameplay-wise this is the point — the nave was one ~100 m firing lane with no
@@ -20676,8 +20548,6 @@ func _city_roof(r: Rect2, h: float, faces: int, rng: RandomNumberGenerator) -> v
 # A building come down: its heap over where it stood and out into the street
 # on its fronts, a corner of it still up two storeys or so, broken off.
 func _city_down(r: Rect2, floors: int, faces: int, mat: Material, rng: RandomNumberGenerator) -> void:
-	var c := r.get_center()
-	var spill := Vector2.ZERO
 	var grow := Rect2(r)
 	for bit in [1, 2, 4, 8]:
 		if faces & bit:
@@ -23076,21 +22946,21 @@ func _breach_typhoon() -> void:
 	_ty_drift(plank, Color(0.2, 0.19, 0.17), planks)
 	_ty_drift(sheet, Color(0.55, 0.54, 0.5), papers)
 
+# A puff of spray or mist, `col` (its alpha how thick), `size` across: the quad
+# a spray's particles are drawn with.
+func _puff(col: Color, size: Vector2) -> QuadMesh:
+	var mist := StandardMaterial3D.new()
+	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = col, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = Fx.soft_dot()})
+	var puff := QuadMesh.new()
+	puff.size = size
+	puff.material = mist
+	return puff
+
 # The spray and roar where a fall comes down on the flood at the shaft's foot
 # (or on water standing at `y`, its roar `db` loud: Fallback's falls).
 func _br_ty_spray(foot: Vector3, w: float, facing: Vector3, y := FLOOD_Y, db := 6.0) -> CPUParticles3D:
-	var mist := StandardMaterial3D.new()
-	Build.props(mist, {shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.7, 0.72, 0.76, 0.08), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
-	var soft := Gradient.new()
-	soft.set_color(0, Color(1.0, 1.0, 1.0, 1.0))
-	soft.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
-	var puff_tex := GradientTexture2D.new()
-	Build.props(puff_tex, {gradient = soft, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5), fill_to = Vector2(1.0, 0.5), width = 64, height = 64})
-	mist.albedo_texture = puff_tex
-	var puff := QuadMesh.new()
-	puff.size = Vector2(1.6, 1.6)
-	puff.material = mist
+	var puff := _puff(Color(0.7, 0.72, 0.76, 0.08), Vector2(1.6, 1.6))
 	var spray := CPUParticles3D.new()
 	Build.props(spray, {
 		mesh = puff, amount = 30, lifetime = 1.8, position = Vector3(foot.x, y + 0.6, foot.z), local_coords = false,
@@ -23684,59 +23554,24 @@ func _fb_h(x: float, z: float) -> float:
 # how steep each face is), and the unseen walls that keep you in it: up each side
 # 8 m up the scree, across its head, and over the hill behind the cliff.
 func _fb_canyon() -> void:
-	const STEP := 2.0
-	var nx := 81      # x -64..96
-	var nz := 101     # z -200..0
-	var v := PackedVector3Array()
-	v.resize(nx * nz)
-	for j in nz:
-		for i in nx:
-			var x := -64.0 + float(i) * STEP
-			var z := -200.0 + float(j) * STEP
-			v[j * nx + i] = Vector3(x, _fb_h(x, z), z)
-	var nm := PackedVector3Array()
-	nm.resize(v.size())
-	for j in nz:
-		for i in nx:
-			var hl := v[j * nx + maxi(i - 1, 0)].y
-			var hr := v[j * nx + mini(i + 1, nx - 1)].y
-			var hd := v[maxi(j - 1, 0) * nx + i].y
-			var hu := v[mini(j + 1, nz - 1) * nx + i].y
-			nm[j * nx + i] = Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
+	var g := _height_grid(Rect2(-64.0, -200.0, 160.0, 200.0), 2.0, _fb_h)
+	var v: PackedVector3Array = g["v"]
+	var nm: PackedVector3Array = g["nm"]
+	var nx: int = g["nx"]
 	var flat := PackedInt32Array()
 	var steep := PackedInt32Array()
 	var faces := PackedVector3Array()
-	for j in nz - 1:
+	for j in int(g["nz"]) - 1:
 		for i in nx - 1:
 			var a := j * nx + i
-			var b := a + 1
-			var c := a + nx
-			var d := c + 1
-			var up := (nm[a] + nm[b] + nm[c] + nm[d]).normalized().y
+			var d := a + nx + 1
+			var up := (nm[a] + nm[a + 1] + nm[a + nx] + nm[d]).normalized().y
 			if up > 0.8:        # (one at a time: a packed array picked out of an expression is a copy)
-				flat.append_array([a, b, c, b, d, c])
+				flat.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
 			else:
-				steep.append_array([a, b, c, b, d, c])
-			faces.append_array([v[a], v[b], v[c], v[b], v[d], v[c]])
-	var am := ArrayMesh.new()
-	for part in [[flat, _fb["ground"]], [steep, _fb["cliff"]]]:
-		var arr := []
-		arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = v
-		arr[Mesh.ARRAY_NORMAL] = nm
-		arr[Mesh.ARRAY_INDEX] = part[0]
-		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		am.surface_set_material(am.get_surface_count() - 1, part[1])
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	add_child(mi)
-	var cs := CollisionShape3D.new()
-	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
-	cs.shape = shape
-	var body := StaticBody3D.new()
-	body.add_child(cs)
-	_navregion.add_child(body)
+				steep.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
+			faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
+	_height_sheet(g, [[flat, _fb["ground"]], [steep, _fb["cliff"]]], faces)
 	var walls := StaticBody3D.new()       # (off the navmesh)
 	add_child(walls)
 	var wall := func(size: Vector3, xf: Transform3D) -> void:
@@ -25763,7 +25598,6 @@ func _spawn_plant_bots() -> void:
 	_pool("field", field)
 	_muster()
 
-
 func _start_music() -> void:
 	var m := Node.new()
 	m.set_script(load("res://scripts/music.gd"))
@@ -26011,7 +25845,6 @@ func _update_run_labels() -> void:
 		if _dbg_boss == "auto" and (next + 1) % boss_every() == 0:
 			notes.append("A BOSS WAITS BELOW")
 		_shop_notes.text = "   ·   ".join(notes)
-
 
 # A crosshair stroke, on a dark keyline a pixel wider so it holds on any ground.
 func _tick(parent: Control, col: Color, x: float, y: float, w: float, h: float) -> void:

@@ -769,6 +769,18 @@ static func _crack_seg(core: PackedFloat32Array, glow: PackedFloat32Array, size:
 			core[i] = maxf(core[i], clampf(1.0 - (d - w * 0.5), 0.0, 1.0))
 			glow[i] = maxf(glow[i], exp(-d / (1.6 + w)) * clampf(1.0 - d / reach, 0.0, 1.0))
 
+# A soft white dot, fading straight to nothing at its edge: the puff that smoke,
+# spray and dust are drawn with (the drop pods', the falls' spray).
+static func soft_dot() -> Texture2D:
+	if not _t.has("soft_dot"):
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1))
+		g.set_color(1, Color(1, 1, 1, 0))
+		var gt := GradientTexture2D.new()
+		Build.props(gt, {gradient = g, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5), fill_to = Vector2(0.5, 0.0), width = 64, height = 64})
+		_t["soft_dot"] = gt
+	return _t["soft_dot"]
+
 static func _glow_tex() -> Texture2D:
 	if not _t.has("glow"):
 		var size := 64

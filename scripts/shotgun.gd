@@ -115,6 +115,7 @@ var _hull_idx := 0
 
 const DRAW_SFX := Vector3(-6.0, 0.82, 0.9)    # the draw's sound: dB, pitch from, to
 const CYL_SEGS := 20
+const TORUS := Vector2i(36, 12)   # its rings: round, and across
 
 func _init() -> void:
 	super()
@@ -169,17 +170,6 @@ func _sphere_on(parent: Node3D, mat: StandardMaterial3D, r: float, pos: Vector3)
 	Build.props(sm, {radius = r, height = r * 2.0, radial_segments = 20, rings = 10, material = mat})
 	m.mesh = sm
 	m.position = pos
-	parent.add_child(m)
-	return m
-
-func _torus_on(parent: Node3D, mat: StandardMaterial3D, inner: float, outer: float, pos: Vector3, rot := Vector3.ZERO, scl := Vector3.ONE) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	Build.props(tm, {inner_radius = inner, outer_radius = outer, rings = 36, ring_segments = 12, material = mat})
-	Build.props(m, {
-		mesh = tm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
-		scale = scl,
-	})
 	parent.add_child(m)
 	return m
 
@@ -300,7 +290,7 @@ func _build_viewmodel() -> void:
 	_part_on(_lever, bright, Vector3(0.018, 0.009, 0.026), Vector3(0.05, 0.008, 0.008), Vector3(0, -28, 0))   # its spur, swept back
 	_cyl_on(_lever, bright, 0.008, 0.004, Vector3(0.0, 0.012, 0.0))                       # pivot cap
 	_gpart(case, Vector3(0.032, 0.012, 0.11), Vector3(0.0, 0.004, 0.02))          # trigger plate
-	_torus_on(_gun, bright, 0.0275, 0.034, Vector3(0.0, 0.002, 0.03), Vector3(0, 0, 90), Vector3(1.0, 1.0, 1.5))   # guard bow
+	_torus_on(_gun, bright, 0.0275, 0.034, Vector3(0.0, 0.002, 0.03), Vector3(0, 0, 90)).scale = Vector3(1.0, 1.0, 1.5)   # guard bow
 	# the triggers, each on its own pivot under the plate so it breaks rearward:
 	# the rear one fires the left barrel, the gold front one the right
 	for tz in [0.038, 0.014]:
@@ -1010,14 +1000,6 @@ func _finish_reload() -> void:
 	_reloading = false
 	_want_close = false
 	_update_ammo()
-
-func _update_ammo() -> void:
-	if _ammo_label == null:
-		return
-	if _reloading:
-		_ammo_label.text = "RELOAD %d / %d" % [_mag, _reserve]   # (the numbers live under it: a pack picked up mid-reload shows)
-	else:
-		_ammo_label.text = "%d / %d" % [_mag, _reserve]
 
 # ---- recoil hooks: the view kick itself lives in the player (one model for
 # every gun); each gun reports its shot with its own weight, and reads the

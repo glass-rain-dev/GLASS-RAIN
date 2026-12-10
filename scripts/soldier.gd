@@ -787,7 +787,6 @@ func _arms(look: Dictionary) -> void:
 		var x: float = 0.195 * s
 		var U := {ua: 1.0}
 		var F := {fa: 1.0}
-		var H := {hd: 1.0}
 		body(ua)
 		# the sleeve, shoulder to cuff, bending inside at the elbow
 		tube("cloth", [Vector3(x, 1.505, 0.0), Vector3(x * 1.01, 1.44, 0.0), Vector3(x * 1.01, 1.33, 0.004),

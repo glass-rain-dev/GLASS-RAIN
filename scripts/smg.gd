@@ -113,6 +113,7 @@ var _lyv := 0.0
 
 const DRAW_SFX := Vector3(-7.0, 0.95, 1.05)   # the draw's sound: dB, pitch from, to
 const IMPACT_SIZE := 0.85
+const TORUS := Vector2i(28, 10)   # its rings: round, and across
 const BRASS := {"db": -9.0, "pitch": Vector2(0.88, 1.18), "chance": 0.6}   # a burst lays a carpet of them
 
 func _init() -> void:
@@ -156,16 +157,6 @@ func _textures() -> Dictionary:
 	return _tex
 
 # ------------------------------------------------------------------ model ----
-
-func _torus_on(parent: Node3D, mat: Material, inner: float, outer: float, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	Build.props(tm, {inner_radius = inner, outer_radius = outer, rings = 28, ring_segments = 10, material = mat})
-	Build.props(m, {
-		mesh = tm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
-	})
-	parent.add_child(m)
-	return m
 
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()

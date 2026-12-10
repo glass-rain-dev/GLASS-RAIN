@@ -1730,8 +1730,6 @@ func _reverb(src: PackedFloat32Array, rt60: float, damp: float) -> PackedFloat32
 	var combs := [1687, 1601, 2053, 2251]
 	var cb := []
 	var cg := []
-	var cl := [0.0, 0.0, 0.0, 0.0]
-	var ci := [0, 0, 0, 0]
 	for c in combs:
 		var b := PackedFloat32Array()
 		b.resize(c)

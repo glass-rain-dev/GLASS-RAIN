@@ -107,7 +107,6 @@ const S := [
 #  veil       how much of the world a gust takes, at its worst
 #  seethe     the driven snow's hiss (dB)
 #  bolt       seconds between thundersnow, about (0: none)
-const SNOW_NAMES := ["OVERCAST", "FLURRIES", "SNOWFALL", "SNOWSTORM", "WHITEOUT"]
 const AURORA := [0.75, 0.45, 0.12, 0.0, 0.0]     # how much of the Homestead's aurora still shows through, by state
 const W := [
 	{"flakes": 1000, "size": 0.07, "fall": 1.5, "life": 4.0, "streaks": 0, "streak": 0.0, "drift": 0, "sheets": 0, "sheet_a": 0.0,
@@ -665,7 +664,6 @@ func _apply_snow_sky() -> void:
 	var w: Dictionary = W[state]
 	var light := float(w["light"])
 	var white := float(w["white"])
-	var k := float(state) / 4.0
 	if _env != null:
 		var air := _env.fog_light_color.lerp(Color(0.8, 0.84, 0.9), white) * lerpf(1.0, light, 0.5)
 		_sat_in = _env.adjustment_saturation if _env.adjustment_enabled else 1.0

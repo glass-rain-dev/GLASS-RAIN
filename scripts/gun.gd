@@ -16,14 +16,15 @@ extends Node3D
 #     the viewmodel and effects), _holster / _drawn (what it drops or takes up
 #     as it is put away or drawn), _melee_scrap, _melee_spark;
 #   and the builders every gun has: _build_viewmodel, _build_fx, _build_hud,
-#     _textures, _set_flash, _update_ammo, _scrap_refill.
+#     _textures, _set_flash, _scrap_refill; and _update_ammo where its ammo line
+#     shows more than the magazine and what is carried.
 #
 # The base reads these of the gun's constants by name as it is made (it cannot
 # name a subclass's constants when it is compiled): DRAW_TIME, ADS_HIP_POS,
 # ADS_AIM_POS, ADS_FOV, ADS_SPEED, RK_STIFF, RK_DAMP, FEEL, DRAW_SFX,
 # MELEE_RANGE, MELEE_DAMAGE; and where the gun has them, MELEE_SCRAP,
-# TRACER_LIFE, IMPACT_SIZE, BRASS (only what differs from the rifle's) and
-# CYL_SEGS.
+# TRACER_LIFE, IMPACT_SIZE, BRASS (only what differs from the rifle's),
+# CYL_SEGS and TORUS.
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")       # shared meaty impact burst
@@ -220,8 +221,15 @@ func _set_flash(on: bool) -> void:
 	if not on:
 		_flash_light.light_energy = 0.0
 
+# The ammo line in the HUD's corner: the magazine and what is carried (a gun
+# that shows more, a chambered round, a belt, writes its own).
 func _update_ammo() -> void:
-	pass
+	if _ammo_label == null:
+		return
+	if _reloading:
+		_ammo_label.text = "RELOAD %d / %d" % [_mag, _reserve]   # (the numbers live under it: a pack picked up mid-reload shows)
+	else:
+		_ammo_label.text = "%d / %d" % [_mag, _reserve]
 
 func _scrap_refill() -> void:
 	pass
@@ -295,6 +303,17 @@ func _cyl_on(parent: Node3D, mat: Material, r: float, h: float, pos: Vector3, ro
 	Build.props(m, {
 		mesh = cm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
 	})
+	parent.add_child(m)
+	return m
+
+# A ring (a torus) part: `rings` round it, 0 for the gun's TORUS (rings and
+# sides, Vector2i; 28 by 8 unless it says).
+func _torus_on(parent: Node3D, mat: Material, inner: float, outer: float, pos: Vector3, rot := Vector3.ZERO, rings := 0) -> MeshInstance3D:
+	var detail: Vector2i = _tune(&"TORUS", Vector2i(28, 8))
+	var tm := TorusMesh.new()
+	Build.props(tm, {inner_radius = inner, outer_radius = outer, rings = rings if rings > 0 else detail.x, ring_segments = detail.y, material = mat})
+	var m := MeshInstance3D.new()
+	Build.props(m, {mesh = tm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z))})
 	parent.add_child(m)
 	return m
 
@@ -445,6 +464,57 @@ func _grip_at(at: Vector3, axis: Vector3, fore: Vector3) -> Transform3D:
 	var fb := (fore - ax * fore.dot(ax)).normalized()
 	var b := Basis(ax, fa.signed_angle_to(fb, ax)) * r1
 	return Transform3D(b, at - b * _cup_o)
+
+# ---- the hands the long guns share (the rifle, the LMG, the launcher and the
+# AT rifle: one pistol grip, and but for the LMG one angled foregrip) ----
+const RIFLE_GRIP_C := Vector2(0.0, 0.0)    # the grip's section: centre, half sizes, corner
+const RIFLE_GRIP_H := Vector2(0.0225, 0.025)
+const RIFLE_GRIP_K := 0.007
+const AFG_H := Vector2(0.015, 0.018)       # the angled foregrip's section, likewise
+const AFG_K := 0.01
+
+# The firing hand closed on the pistol grip (`_grip_piv`): index finger on the
+# trigger, three fingers wrapped, the thumb over the top.
+func _rifle_grip_hand(h: Hands) -> void:
+	var to_grip := _grip_piv.transform.affine_inverse()
+	var mcp: Array = []
+	var ij := [Vector3(0.034, -0.008, 0.008), to_grip * Vector3(0.034, -0.04, 0.055),
+		to_grip * Vector3(0.014, -0.044, 0.014), to_grip * Vector3(-0.008, -0.045, 0.01)]
+	h.digit(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
+	mcp.append(ij[0])
+	for f in [[-0.034, 0.0138, -0.004, [0.062, 0.04, 0.032]],
+			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
+			[-0.087, 0.0117, 0.012, [0.049, 0.032, 0.026]]]:
+		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, RIFLE_GRIP_C, RIFLE_GRIP_H, RIFLE_GRIP_K))
+	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42))
+	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
+		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
+		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
+	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
+		to_grip * Vector3(-0.034, -0.008, 0.112), to_grip * Vector3(-0.04, 0.004, 0.085),
+		to_grip * Vector3(-0.041, 0.01, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
+
+# The support hand, rigid, closed on the angled foregrip (`_afg`), as
+# `_support` under `parent` (the part of the gun it rides with).
+func _afg_hand(h: Hands, parent: Node3D) -> void:
+	_support = Node3D.new()
+	parent.add_child(_support)
+	var ap := Node3D.new()
+	ap.transform = _afg.transform
+	_support.add_child(ap)
+	var to_afg := _afg.transform.affine_inverse()
+	var smcp: Array = []
+	var sk := Vector3.ZERO
+	for f in [[-0.015, 0.0128, -0.004, [0.058, 0.038, 0.03]],
+			[-0.04, 0.0134, -0.004, [0.062, 0.04, 0.032]],
+			[-0.065, 0.0128, 0.0, [0.058, 0.038, 0.03]],
+			[-0.088, 0.0112, 0.006, [0.048, 0.032, 0.026]]]:
+		smcp.append(h.wrap_finger(ap, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, AFG_H, AFG_K))
+		sk += smcp[smcp.size() - 1] / 4.0
+	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _afg.transform.basis.inverse() * _sup_fore)
+	h.thumb(ap, [sk.lerp(swrist, 0.5) + Vector3(0.008, 0.03, 0.0), to_afg * Vector3(-0.04, 0.05, -0.335),
+		to_afg * Vector3(-0.046, 0.068, -0.355), to_afg * Vector3(-0.048, 0.078, -0.39),
+		to_afg * Vector3(-0.046, 0.083, -0.415)], 0.0136, _afg.transform.basis.inverse() * Vector3(-0.8, 0.6, 0.0))
 
 # ------------------------------------------------------------------- tick ----
 
