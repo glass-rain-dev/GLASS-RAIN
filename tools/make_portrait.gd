@@ -12,8 +12,8 @@ extends SceneTree
 # no map, turned TURN (radians, default 0.35) toward the right of the picture,
 # where whoever he talks to stands in a scene), or BOSS=magdelaine (scripts/magdelaine.gd,
 # sat at her desk, no map, turned TURN (default -0.2) toward the left of the picture:
-# she speaks from the right; lit only by her own lamp, her shadow her own
-# shader's; TOP default 1.7, LOW 0.36: the desk under the scene's box, her hands over it). Env PREVIEW=1 writes out/portrait_<name>.png and
+# she speaks from the right; her lamp with a soft fill, her shadow her own
+# shader's; TOP default 1.57, LOW 0.37: the desk under the scene's box, her hands over it). Env PREVIEW=1 writes out/portrait_<name>.png and
 # leaves the .res alone. He is put on his own render layer and shot by a camera
 # in a SubViewport that sees only that layer, under its own clear environment. Its lights
 # must be on that layer too: a camera's cull mask hides lights as well (RAIN's,
@@ -74,8 +74,8 @@ func _process(_d: float) -> bool:
 			fwd = Vector3(0.0, 0.0, -1.0)
 		elif _env("BOSS", "rain") == "magdelaine":
 			head = Vector3(0.0, 1.5, 0.0)
-			top = float(_env("TOP", "1.7"))
-			low = float(_env("LOW", "0.36"))
+			top = float(_env("TOP", "1.57"))
+			low = float(_env("LOW", "0.37"))
 			fwd = Vector3(0.0, 0.0, -1.0)
 		else:
 			if Time.get_ticks_msec() - _t0 < 7000:
@@ -129,7 +129,9 @@ func _process(_d: float) -> bool:
 		# the picture: its own viewport, sharing the map's world (and so its
 		# light), but seeing only him, over nothing
 		_vp = SubViewport.new()
-		Build_props(_vp, {size = Vector2i(W, H), transparent_bg = true, render_target_update_mode = SubViewport.UPDATE_ALWAYS})
+		# Resolve the slivers of light on her fingers and the piping of her coat.
+		var scale := 3 if _env("BOSS", "rain") == "magdelaine" else 1
+		Build_props(_vp, {size = Vector2i(W, H) * scale, transparent_bg = true, render_target_update_mode = SubViewport.UPDATE_ALWAYS})
 		get_root().add_child(_vp)
 		var env := Environment.new()
 		Build_props(env, {
@@ -146,11 +148,13 @@ func _process(_d: float) -> bool:
 		var span := top - low
 		var dist := span * 0.5 / tan(deg_to_rad(15.0)) * float(_env("ZOOM", "1.3" if _env("BOSS", "rain") == "wynard" else "1.0"))
 		cam.global_position = mid + fwd * dist
+		if _env("BOSS", "rain") == "magdelaine":
+			cam.global_position.y += 0.205   # see over her folded hands to the cuffs
 		cam.look_at(mid, Vector3.UP)
 		cam.current = true
 		# a key light from before him, high and to his right (KEY: on for Wynard,
 		# whose black plate is nothing under the room's light alone)
-		var key_e := float(_env("KEY", {"wynard": "1.6", "daybreak": "0.9", "magdelaine": "0.0"}.get(_env("BOSS", "rain"), "0.0")))
+		var key_e := float(_env("KEY", {"wynard": "1.6", "daybreak": "0.9", "magdelaine": "0.63"}.get(_env("BOSS", "rain"), "0.0")))
 		if key_e > 0.0:
 			var key := DirectionalLight3D.new()
 			Build_props(key, {light_color = Color(1.0, 0.9, 0.78), light_energy = key_e, light_cull_mask = LAYER, layers = LAYER})
@@ -170,6 +174,7 @@ func _process(_d: float) -> bool:
 	img.convert(Image.FORMAT_RGBA8)
 	var name := _env("BOSS", "rain")
 	if name == "magdelaine":
+		img.resize(W, H, Image.INTERPOLATE_TRILINEAR)
 		# her desk runs out beside the scene's box: its foot faded out, not cut off
 		var h := img.get_height()
 		for y in range(int(h * 0.7), h):

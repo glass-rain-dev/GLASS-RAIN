@@ -10,6 +10,10 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["11 DEC 2026", "CATHEDRAL", [
+		"Magdelaine has a new model and portrait, with smoother movement and articulated fingers on the title screen.",
+		"The Cathedral has new stained glass, vaulted arches, chapels, stonework, furnishings and lighting.",
+	]],
 	["10 DEC 2026", "MAGDELAINE", [
 		"Magdelaine has a portrait in her scenes (was a placeholder).",
 		"Title screen: a fourth backdrop, Magdelaine at her desk in her office waiting for Daybreak's report.",

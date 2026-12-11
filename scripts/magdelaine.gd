@@ -27,11 +27,11 @@ extends Node3D
 # update from daybreak, landline next to her, papers on her desk, occasionally
 # shifting and even more occasionally playing with one of those newtons cradle
 # knick knacks on her desk"): her body goes on a small rig (`_rig`: hips,
-# chest, head, and each arm's three bones, her mesh weighted to them as it is
+# chest, head, arms and the joints of her right hand, her mesh weighted as it is
 # built, `_weigh`), the desk gets the phone (`_phone`) and the cradle
 # (`_cradle`), and she lives (`_process`): she breathes, shifts now and then
 # (`SHIFTS`: sits back, leans in, her weight onto a side, a look at the phone),
-# and more rarely reaches out (`_play_keys`), lifts the cradle's end ball and
+# and more rarely reaches out (`_key_at`), lifts the cradle's end ball and
 # lets it go, and watches it knock (`_cradle_tick`). Her arms are solved to
 # their wrists (`_reach`), so her hands stay on the desk whatever her body
 # does. The shadow is measured in this node's space after the rig has moved
@@ -39,9 +39,9 @@ extends Node3D
 const Build = preload("res://scripts/build.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 
-const SKIN := Color(0.58, 0.4, 0.27)
-const BLAZER := Color(0.21, 0.08, 0.42)
-const LAPEL := Color(0.14, 0.05, 0.29)
+const SKIN := Color(0.58, 0.385, 0.285)
+const BLAZER := Color(0.255, 0.095, 0.405)
+const LAPEL := Color(0.155, 0.055, 0.24)
 const BLOUSE := Color(0.045, 0.04, 0.05)
 const HAIR := Color(0.03, 0.026, 0.028)
 const STREAK := Color(0.62, 0.62, 0.64)    # the grey in it
@@ -49,13 +49,13 @@ const WOOD := Color(0.16, 0.085, 0.045)
 const PAD := Color(0.08, 0.15, 0.1)        # the blotter's green leather
 const LEATHER := Color(0.045, 0.03, 0.028)
 const PAPER := Color(0.78, 0.75, 0.68)
-const GOLD := Color(0.78, 0.58, 0.28)
+const GOLD := Color(0.64, 0.46, 0.23)
 const GLASS := Color(0.04, 0.32, 0.15)     # the lamp's shade
 const LAMP := Color(1.0, 0.85, 0.64)
-const SHADE_LO := 0.8                      # where the dark begins (her middle, sat)...
-const SHADE_HI := 1.06                     # ...and where it has all but taken her
-const SHADE_LEFT := 0.035                  # what light is left in it
-const HEAD_AT := Vector3(0.0, 1.47, -0.03)
+const SHADE_LO := 0.85                     # where the dark begins (her middle, sat)...
+const SHADE_HI := 1.135                    # ...and where it has all but taken her
+const SHADE_LEFT := 0.015                  # what the desk light can still reach
+const HEAD_AT := Vector3(0.0, 1.365, -0.078)
 const HEAD_TURN := Vector3(-0.08, 0.0, 0.0)   # down a touch, square to her body
 const RX := 0.077                          # her head's half width, height and depth
 const RY := 0.115
@@ -67,15 +67,15 @@ const LAMP_AT := Vector3(-0.72, 0.76, -0.34)
 enum { B_ROOT, B_SPINE, B_CHEST, B_HEAD, B_RUP, B_RFORE, B_RHAND, B_LUP, B_LFORE, B_LHAND }
 const PARENT := [-1, 0, 1, 2, 2, 4, 5, 2, 7, 8]
 const SPINE_AT := Vector3(0.0, 0.56, 0.03)    # where she bends, sat
-const CHEST_AT := Vector3(0.0, 0.98, 0.0)
-const NECK_AT := Vector3(0.0, 1.37, -0.01)
+const CHEST_AT := Vector3(0.0, 0.92, -0.028)
+const NECK_AT := Vector3(0.0, 1.266, -0.056)
 # live, the dark begins where the office's hung lamps stop reaching her, at her
 # chest (sat behind the desk, the portrait's line left nothing of her above it)
-const LIVE_LO := 0.95
-const LIVE_HI := 1.22
+const LIVE_LO := 0.932
+const LIVE_HI := 1.165
 const PHONE_AT := Vector3(-0.65, 0.76, -0.745)
 const PHONE_YAW := 0.5                      # turned toward her
-const CRADLE_AT := Vector3(0.4, 0.76, -0.5)
+const CRADLE_AT := Vector3(0.397, 0.76, -0.559)
 const CR_H := 0.2                           # its rails over the desk
 const CR_L := 0.14                          # how far each ball hangs under them
 const CR_R := 0.021                         # a ball
@@ -87,8 +87,8 @@ const LIFT := 0.5                           # how far she draws the end ball out
 const RELEASE := 2.95                       # ...and when she lets it go, into her reach
 # the pinch: where the fingers meet the ball, in the hand's own frame
 # (across, up, toward the fingertips), and which way the fingers point
-const GRIP := Vector3(-0.01, -0.024, 0.112)
-const PINCH_FWD := Vector3(-0.3, -0.55, -0.78)
+const GRIP := Vector3(-0.040, -0.042, 0.101)
+const PINCH_FWD := Vector3(0.38, -0.22, -0.90)
 # what she does now and then: [hips, head (each pitch, yaw, roll), in, hold, out, mirrored]
 const SHIFTS := [
 	[Vector3(0.075, 0.0, 0.0), Vector3(0.06, 0.0, 0.0), 1.6, Vector2(2.5, 4.5), 1.8, false],      # sits back
@@ -101,10 +101,15 @@ const SHIFT_GAP := Vector2(5.0, 11.0)
 
 # her body sat: [height, half width, depth before, depth behind, how far forward, squareness]
 const TORSO := [
-	[0.48, 0.17, 0.11, 0.12, 0.02, 2.6], [0.6, 0.172, 0.112, 0.118, 0.0, 2.6], [0.72, 0.146, 0.1, 0.1, -0.005, 2.5],
-	[0.84, 0.15, 0.108, 0.1, -0.01, 2.5], [0.96, 0.16, 0.124, 0.1, -0.012, 2.5], [1.06, 0.166, 0.118, 0.1, -0.01, 2.5],
-	[1.15, 0.172, 0.1, 0.095, -0.005, 2.6], [1.21, 0.178, 0.085, 0.085, 0.0, 2.6], [1.255, 0.165, 0.07, 0.07, 0.0, 2.4],
-	[1.285, 0.105, 0.058, 0.058, 0.0, 2.2], [1.305, 0.056, 0.048, 0.048, 0.0, 2.0], [1.335, 0.052, 0.046, 0.046, 0.0, 2.0],
+	[0.48, 0.18, 0.11, 0.12, 0.02, 2.6], [0.6, 0.187, 0.128, 0.125, 0.0, 2.6],
+	[0.72, 0.163, 0.12, 0.11, -0.008, 2.5], [0.77, 0.15, 0.114, 0.103, -0.012, 2.4],
+	[0.81, 0.143, 0.108, 0.102, -0.018, 2.3], [0.85, 0.144, 0.109, 0.104, -0.021, 2.3],
+	[0.89, 0.15, 0.116, 0.109, -0.025, 2.35], [0.95, 0.166, 0.133, 0.114, -0.03, 2.38],
+	[0.99, 0.172, 0.142, 0.116, -0.033, 2.4], [1.025, 0.174, 0.14, 0.116, -0.034, 2.35],
+	[1.065, 0.17, 0.122, 0.112, -0.035, 2.3], [1.105, 0.174, 0.101, 0.102, -0.036, 2.45],
+	[1.14, 0.19, 0.09, 0.091, -0.036, 2.65], [1.168, 0.181, 0.08, 0.081, -0.036, 2.5],
+	[1.184, 0.157, 0.074, 0.076, -0.037, 2.3], [1.197, 0.115, 0.068, 0.068, -0.039, 2.2],
+	[1.218, 0.067, 0.058, 0.061, -0.043, 2.0], [1.228, 0.055, 0.05, 0.055, -0.046, 2.0],
 ]
 
 const SHADOW_SHADER := """
@@ -117,6 +122,7 @@ uniform float shade_lo = 0.9;
 uniform float shade_hi = 1.22;
 uniform float shade_left = 0.035;
 uniform float streaks = 0.0;
+uniform float cloth = 0.0;
 uniform vec3 streak_col : source_color = vec3(0.6);
 uniform vec3 glow : source_color = vec3(0.0);
 uniform float glow_e = 0.0;
@@ -156,11 +162,23 @@ void fragment() {
 		s = clamp(s, 0.0, 1.0) * streaks;
 		col = mix(col, streak_col, s);
 	}
+	// The grain is laid out on the cutting table (UV2), so it moves with her.
+	// Fade the fine twill away at the distance of the office camera.
+	if (cloth > 0.0) {
+		vec2 threads = UV2 * 185.0;
+		float fine = 1.0 - smoothstep(0.22, 0.8, length(fwidth(threads)));
+		float nap = n3(vec3(UV2 * 57.0, 4.5)) - 0.5;
+		float weave = sin(6.283 * (threads.x + threads.y * 0.57 + nap * 0.84)) * fine;
+		col *= 1.0 + cloth * (nap * 0.27 + weave * 0.09);
+	}
 	ALBEDO = col * lit;
 	ROUGHNESS = mix(1.0, rough, k);
 	METALLIC = metal * k;
-	SPECULAR = 0.5 * mix(0.1, 1.0, k);
-	EMISSION = glow * glow_e;
+	SPECULAR = 0.5 * mix(0.012, 1.0, k);
+	// The briefing plays over pure black. Leave the faintest body of
+	// shadow over it, continuous from her collar to her hair. No rim.
+	float dark = 0.009 + 0.003 * wisp + 0.003 * NORMAL.z;
+	EMISSION = glow * glow_e + vec3(0.94, 0.85, 1.0) * dark * (1.0 - k);
 }
 """
 
@@ -179,7 +197,6 @@ var _rng := RandomNumberGenerator.new()
 var _act := {}            # what she is doing ({} sat still)
 var _next := INF          # when she next shifts, and plays (from `wake`)
 var _play_at := INF
-var _keys: Array = []
 var _pinch_q := Quaternion.IDENTITY
 var _balls: Array[Node3D] = []
 var _cr := {}             # the cradle's swing ({} at rest)
@@ -187,9 +204,11 @@ var _click: AudioStreamPlayer
 
 # slot: [albedo, roughness, metal, shadowed, extra]
 const LOOKS := {
-	"skin": [SKIN, 0.55, 0.0, 1.0], "blazer": [BLAZER, 0.78, 0.0, 1.0], "lapel": [LAPEL, 0.4, 0.0, 1.0],
+	"skin": [SKIN, 0.69, 0.0, 1.0], "nail": [Color(0.54, 0.29, 0.255), 0.34, 0.0, 1.0],
+	"blazer": [BLAZER, 0.76, 0.0, 1.0, {"cloth": 1.0}], "lapel": [LAPEL, 0.53, 0.0, 1.0, {"cloth": 0.6}],
+	"welt": [Color(0.315, 0.155, 0.415), 0.56, 0.0, 1.0], "cuff": [Color(0.46, 0.388, 0.425), 0.62, 0.0, 1.0],
 	"blouse": [BLOUSE, 0.4, 0.0, 1.0], "hair": [HAIR, 0.45, 0.0, 1.0, {"streaks": 0.55, "streak_col": STREAK}],
-	"gold": [GOLD, 0.3, 1.0, 1.0], "chair": [LEATHER, 0.5, 0.0, 1.0],
+	"gold": [GOLD, 0.44, 0.88, 1.0], "chair": [LEATHER, 0.5, 0.0, 1.0],
 	"wood": [WOOD, 0.35, 0.0, 0.0], "pad": [PAD, 0.7, 0.0, 0.0], "paper": [PAPER, 0.9, 0.0, 0.0],
 	"folder": [LEATHER, 0.6, 0.0, 0.0], "lacquer": [Color(0.02, 0.02, 0.022), 0.15, 0.0, 0.0],
 	"brass": [Color(0.45, 0.33, 0.16), 0.45, 1.0, 0.0], "glass": [GLASS, 0.12, 0.0, 0.0, {"glow": GLASS, "glow_e": 0.12}],
@@ -228,6 +247,13 @@ func _ready() -> void:
 	still.mesh = _commit(_still)
 	add_child(still)
 	if live:
+		# A little of the lamplight bounced off the blotter onto the books.
+		# Behind her, facing the shelves, so her head is still in silhouette.
+		var bounce := SpotLight3D.new()
+		Build.props(bounce, {position = Vector3(-0.075, 1.09, 0.105), rotation = Vector3(0.37, PI, 0.0),
+			light_color = Color(1.0, 0.78, 0.56), light_energy = 0.82, spot_range = 1.55,
+			spot_angle = 62.0, spot_angle_attenuation = 1.2, light_specular = 0.0})
+		add_child(bounce)
 		# her lamp shines down from under its shade onto the desk and her hands, never up
 		# into her face: the office's light is all from below her shoulders
 		lamp = SpotLight3D.new()
@@ -236,7 +262,7 @@ func _ready() -> void:
 			position = LAMP_AT + Vector3(0.0, 0.25, 0.0), rotation = Vector3(-PI * 0.5, 0.0, 0.0)})
 	else:
 		lamp = OmniLight3D.new()
-		Build.props(lamp, {light_color = LAMP, light_energy = 1.3, omni_range = 1.9, omni_attenuation = 1.1,
+		Build.props(lamp, {light_color = LAMP, light_energy = 1.03, omni_range = 1.9, omni_attenuation = 1.1,
 			shadow_enabled = false, position = LAMP_AT + Vector3(0.0, 0.24, 0.0)})
 	add_child(lamp)
 	set_process(live)
@@ -244,7 +270,6 @@ func _ready() -> void:
 		add_to_group("menu_live")
 		_rng.randomize()
 		_pinch_q = _pinch()
-		_keys = _play_keys()
 		_click = AudioStreamPlayer.new()
 		_click.stream = Sfx._stream("cradle")
 		add_child(_click)
@@ -255,6 +280,7 @@ func _commit(sts: Dictionary) -> ArrayMesh:
 	for slot: String in sts:
 		var st: SurfaceTool = sts[slot]
 		st.generate_normals()
+		st.index()
 		st.commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, _mat(slot))
 	return mesh
@@ -271,7 +297,8 @@ func _mat(slot: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = _mats["_shader"]
 	for kv in [["albedo", Color(l[0])], ["rough", l[1]], ["metal", l[2]], ["shadowed", l[3]],
-			["shade_lo", (LIVE_LO if live else SHADE_LO) + lit_up], ["shade_hi", (LIVE_HI if live else SHADE_HI) + lit_up], ["shade_left", SHADE_LEFT]]:
+			["shade_lo", (LIVE_LO if live else SHADE_LO) + lit_up], ["shade_hi", (LIVE_HI if live else SHADE_HI) + lit_up],
+			["shade_left", SHADE_LEFT]]:
 		m.set_shader_parameter(kv[0], kv[1])
 	if l.size() > 4:
 		for k: String in l[4]:
@@ -285,84 +312,276 @@ func _body() -> void:
 	_shape("blazer")
 	var rows := []
 	var mids := []
-	for s: Array in TORSO:
-		rows.append(_sring(s[0], s[1], s[2], s[3], s[4], s[5], 32))
-		mids.append(Vector3(0.0, s[0], s[4]))
+	for i in TORSO.size() - 1:
+		var a: Array = TORSO[i]
+		var b: Array = TORSO[i + 1]
+		var steps := 4 if a[0] >= 0.72 and a[0] < 0.99 else 1
+		for k in range(0 if i == 0 else 1, steps + 1):
+			var section := []
+			for j in a.size():
+				section.append(lerpf(a[j], b[j], float(k) / steps))
+			var row := _sring(section[0], section[1], section[2], section[3], section[4], section[5], 56)
+			for j in row.size():
+				var p: Vector3 = row[j]
+				if p.z < section[4]:
+					p.z += _drape(p.x, p.y)
+				row[j] = p
+			rows.append(row)
+			mids.append(Vector3(0.0, section[0], section[4]))
 	_skin("blazer", rows, mids)
-	# the blouse in the V of the lapels, the lapels either side, a button under it
-	var hw := func(y: float) -> float: return 0.054 * clampf((y - 0.86) / 0.42, 0.0, 1.0)
-	_patch("blouse", func(y: float) -> float: return -hw.call(y), func(y: float) -> float: return hw.call(y), 0.86, 1.285, 0.002)
-	for s in [1.0, -1.0]:
-		var lw := func(y: float) -> float:
-			if y < 1.1:
-				return lerpf(0.012, 0.046, (y - 0.86) / 0.24)
-			return lerpf(0.046, 0.02, (y - 1.1) / 0.185)
-		var x0 := func(y: float) -> float: return s * hw.call(y)
-		var x1 := func(y: float) -> float: return s * (hw.call(y) + lw.call(y))
-		_patch("lapel", x0 if s > 0.0 else x1, x1 if s > 0.0 else x0, 0.86, 1.285, 0.006)
-	_blob("gold", Transform3D(Basis(), Vector3(0.0, 0.838, _front_z(0.0, 0.838) - 0.004)), Vector3(0.011, 0.011, 0.004), 6, 10)
-	_tube("skin", [Vector3(0.0, 1.27, 0.005), Vector3(0.0, 1.36, 0.0), Vector3(0.0, 1.44, -0.012)], [0.05, 0.047, 0.045], 16, false, false)
+	_tube("skin", [Vector3(0.0, 1.18, -0.037), Vector3(0.0, 1.226, -0.045), Vector3(0.0, 1.263, -0.055),
+		Vector3(0.0, 1.293, -0.061), Vector3(0.0, 1.326, -0.068)], [0.071, 0.054, 0.046, 0.047, 0.054], 24, false, false)
+	# The lapels roll out from a single fastening. A sliver of lighter silk
+	# along each turned edge, and the step where the collar meets it.
+	_patch("blouse", func(y: float) -> float: return -_opening(y), _opening, 0.844, 1.21, 0.003)
+	for side: float in [-1.0, 1.0]:
+		_lapel(side, [[0.843, 0.005], [0.90, 0.03], [1.015, 0.053], [1.10, 0.065], [1.123, 0.069], [1.13, 0.037]])
+		_lapel(side, [[1.127, 0.033], [1.151, 0.057], [1.178, 0.039], [1.199, 0.016], [1.213, 0.003]])
+		var dart := []
+		for i in 18:
+			var y := 0.71 + i * 0.014
+			dart.append(_front(side * (0.089 + 0.10 * (y - 0.83)), y, 0.002))
+		_tube("blazer", dart, _radii(dart, 0.00185), 8)
+	# The overlapping fronts pull across to the button and fall apart below it.
+	_tube("lapel", [_front(-0.034, 0.72), _front(-0.026, 0.768), _front(-0.014, 0.82), _front(-0.005, 0.85)],
+		[0.003, 0.003, 0.0025, 0.0015], 8)
+	var stud := _front(0.0, 0.836, 0.006)
+	_blob("gold", Transform3D(Basis(), stud), Vector3(0.012, 0.012, 0.005), 8, 16)
+	_blob("lapel", Transform3D(Basis(), stud + Vector3.FORWARD * 0.003), Vector3(0.008, 0.008, 0.003), 6, 14)
 
-# One arm (s: +1 her right, +X), the forearm laid on the desk, the hands folded.
+func _radii(path: Array, r: float) -> Array:
+	var radii := []
+	radii.resize(path.size())
+	radii.fill(r)
+	return radii
+
+func _opening(y: float) -> float:
+	return clampf((y - 0.845) * 0.192, 0.0, 0.065)
+
+# Bias folds from the fastening to either side of her waist.
+func _drape(x: float, y: float) -> float:
+	var edge := smoothstep(0.0, 0.085, absf(x)) * (1.0 - smoothstep(0.11, 0.14, absf(x)))
+	var d := y - 0.836 - 0.07 * x
+	return 0.009 * edge * exp(-absf(d) * 16.0) * sin(90.0 * d - 47.0 * absf(x))
+
+func _front(x: float, y: float, lift := 0.002) -> Vector3:
+	return Vector3(x, y, _front_z(x, y) + _drape(x, y) - lift)
+
+func _lapel(side: float, cut: Array) -> void:
+	_shape("lapel")
+	var last := []
+	var edge := []
+	for i in cut.size() - 1:
+		var steps := ceili((cut[i + 1][0] - cut[i][0]) / 0.012)
+		for j in range(0 if i == 0 else 1, steps + 1):
+			var t := float(j) / steps
+			var y := lerpf(cut[i][0], cut[i + 1][0], t)
+			var width := lerpf(cut[i][1], cut[i + 1][1], t)
+			var row := []
+			for u: float in [0.0, 0.14, 0.38, 0.72, 0.97, 1.0, 1.0]:
+				var lift := 0.006 + (0.008 * sin(PI * u) + 0.006 * u) * smoothstep(0.0, 0.03, width)
+				var p := _front(side * (_opening(y) + width * u), y, lift if row.size() < 6 else -0.001)
+				var k := row.size()
+				if k == 5:
+					edge.append(p)
+				if k > 0 and not last.is_empty():
+					var n := Vector3.FORWARD if k < 6 else Vector3.RIGHT * side
+					_tri("lapel", last[k - 1], last[k], p, n)
+					_tri("lapel", last[k - 1], p, row[k - 1], n)
+				row.append(p)
+			last = row
+	_tube("welt", edge, _radii(edge, 0.00155), 6)
+
+# From the crown of the shoulder down to the cuff. Longer on the outside
+# of the bent elbow, gathered at the crook and again above the wrist.
 func _arm(s: float) -> void:
-	var sx := func(v: Vector3) -> Vector3: return Vector3(v.x * s, v.y, v.z)
+	var sh := _shoulder(s)
+	var el := _elbow(s)
+	var wr := _wrist(s)
+	var upper := (el - sh).normalized()
+	var fore := (wr - el).normalized()
+	var outer := (upper - fore).normalized()
+	var axis := upper.cross(fore).normalized()
 	if live:
 		_weigh = _w_arm.bind(s)
-	var wrist := _wrist(s)
-	var pts := [_shoulder(s), sx.call(Vector3(0.2, 1.05, -0.07)), _elbow(s), sx.call(Vector3(0.17, 0.856, -0.3))]
-	var cuff: Vector3 = wrist + (pts[3] - wrist).normalized() * 0.03
-	var a: Vector3 = (cuff - pts[3]).normalized()
-	pts.append(cuff)
-	pts.append(cuff + a * 0.001)
-	_tube("blazer", pts, [0.058, 0.055, 0.05, 0.046, 0.043, 0.034], 16, true, false)
-	_tube("blouse", [cuff - a * 0.006, cuff + a * 0.011, cuff + a * 0.012], [0.036, 0.035, 0.026], 14, false, false)
-	var fwd := _hand_fwd(s)
-	_tube("skin", [cuff, wrist, wrist + fwd * 0.02], [0.025, 0.023, 0.022], 12, false, false)
-	# her left lies flat, her right over it, its fingers over the left's edge
+	_shape("blazer")
+	var rows := []
+	var mids := []
+	var seam := []
+	# Centres just before and after the elbow follow a rounded corner. A
+	# little extra cloth on the outside keeps the elbow round as it opens.
+	for cut: Array in [[-0.076, 0.002], [-0.071, 0.032], [-0.058, 0.053], [-0.037, 0.067],
+			[-0.01, 0.071], [0.019, 0.069], [0.062, 0.063], [0.122, 0.058], [0.17, 0.055],
+			[0.20, 0.052], [0.216, 0.056], [0.227, 0.054], [0.237, 0.058], [0.25, 0.055],
+			[0.263, 0.052], [0.28, 0.058], [0.30, 0.054], [0.32, 0.056], [0.34, 0.056],
+			[0.36, 0.059], [0.38, 0.056], [0.396, 0.06], [0.411, 0.055], [0.425, 0.058],
+			[0.441, 0.055], [0.46, 0.052], [0.479, 0.05], [0.49, 0.052], [0.501, 0.05],
+			[0.514, 0.047], [0.53, 0.046], [0.548, 0.045], [0.558, 0.044], [0.561, 0.042], [0.562, 0.034]]:
+		var d: float = cut[0]
+		var bend := clampf((d - 0.23) / 0.18, 0.0, 1.0)
+		var dir := upper.lerp(fore, bend).normalized()
+		var mid := el + upper * (minf(d, 0.41) - 0.32 - 0.09 * bend * bend) + fore * (0.09 * bend * bend + maxf(d - 0.41, 0.0))
+		var across := dir.cross(axis)
+		var row := []
+		for j in 28:
+			var a := TAU * float(j) / 28.0
+			var out := across * cos(a) + axis * sin(a)
+			var inside := (1.0 - out.dot(outer)) * 0.5
+			var fold := smoothstep(0.12, 0.235, d) * (1.0 - smoothstep(0.445, 0.522, d))
+			var r := float(cut[1]) + fold * (0.0045 * sin(138.0 * d + 2.4 * sin(a) * s) * inside + 0.0015 * sin(5.0 * a + d * 39.0))
+			row.append(mid + out * r)
+		if d > 0.43 and d < 0.56:
+			seam.append(row[5 if s > 0.0 else 23])
+		rows.append(row)
+		mids.append(mid)
+	_skin("blazer", rows, mids)
+	_tube("lapel", seam, _radii(seam, 0.0014), 6)
+	var cuff: Vector3 = mids[-1]
+	var top := (Vector3.UP - fore * fore.y).normalized()
+	var outside := fore.cross(top) * s
+	var band := (outside + top * 0.45).normalized()
+	for i in 3:
+		var p := cuff - fore * (0.012 + 0.017 * i) + band * (0.044 + 0.002 * i)
+		_tube("gold", [p, p + band * 0.0025], [0.006, 0.0055], 10, false, true)
+	_tube("cuff", [cuff - fore * 0.012, cuff + fore * 0.012, cuff + fore * 0.015, cuff + fore * 0.016, cuff + fore * 0.0165],
+		[0.036, 0.035, 0.033, 0.026, 0.022], 24, false, false)
+	_tube("skin", [cuff, wr - fore * 0.016, wr - fore * 0.006, wr, wr + _hand_fwd(s) * 0.018],
+		[0.026, 0.024, 0.0225, 0.021, 0.017], 20, false, false)
+	if s < 0.0:
+		var w := wr - fore * 0.016
+		_tube("gold", [w - fore * 0.006, w + fore * 0.006], [0.026, 0.026], 24, false, false)
+		_tube("gold", [w + top * 0.022, w + top * 0.029], [0.014, 0.014], 20, false, false)
+		_blob("blouse", Transform3D(Basis(outside, top, fore), w + top * 0.029), Vector3(0.011, 0.002, 0.011), 8, 18)
 	if live:
 		_weigh = _w_one.bind(B_RHAND if s > 0.0 else B_LHAND)
-	_hand(wrist, fwd, Vector3.UP, -1.0 if s > 0.0 else 1.0, 0.55 if s > 0.0 else 0.12)
-	if live:
-		_weigh = _w_arm.bind(s)
-	if s < 0.0:
-		# a thin gold watch on the left wrist
-		var w: Vector3 = wrist - a * 0.012
-		_tube("gold", [w - a * 0.006, w + a * 0.006], [0.0275, 0.0275], 16, false, false)
-		_tube("gold", [w + Vector3(0.0, 0.024, 0.0), w + Vector3(0.0, 0.03, 0.0)], [0.012, 0.012], 14, false, true)
+	_hand(s)
 
-# A hand from its wrist: `fwd` to the fingertips, `up` its back, `thumb` the
-# side the thumb is on (across = fwd x up), `curl` how far the fingers bend.
-func _hand(wrist: Vector3, fwd: Vector3, up: Vector3, thumb: float, curl: float) -> void:
-	fwd = fwd.normalized()
-	up = (up - fwd * up.dot(fwd)).normalized()
-	var across := fwd.cross(up)
-	var palm := wrist + fwd * 0.046
-	_blob("skin", Transform3D(Basis(across, up, fwd), palm), Vector3(0.037, 0.014, 0.05), 10, 14)
-	var lens := [0.072, 0.08, 0.075, 0.06]
-	var offs := [0.024, 0.008, -0.008, -0.024]
-	for k in 4:
-		var o: float = offs[k] * thumb
-		var base: Vector3 = palm + fwd * 0.044 + across * o - up * 0.002
-		var dir := (fwd + across * o * 1.2).normalized()
-		var l: float = lens[k]
-		var p1: Vector3 = base + dir * l * 0.45 - up * l * 0.08 * curl
-		var d2 := (dir * (1.0 - curl * 0.45) - up * curl * 0.9).normalized()
-		_tube("skin", [base, p1, p1 + d2 * l * 0.55], [0.0092, 0.0084, 0.0066], 8, false, true)
-	var tb := wrist + fwd * 0.018 + across * thumb * 0.03 - up * 0.004
-	var td := (fwd * 0.75 + across * thumb * 0.45 - up * 0.2).normalized()
-	_tube("skin", [tb, tb + td * 0.035, tb + td * 0.06 + fwd * 0.01], [0.012, 0.0105, 0.0085], 8, true, true)
+# The heel and the knuckles are the ends of the same palm. The fingers
+# start inside it. Her left hand bears the weight, the right hand drapes
+# over it, the little finger dropping furthest over the edge.
+func _hand(s: float) -> void:
+	var frame := Transform3D(_hand_frame(s), _wrist(s))
+	_shape("skin")
+	var rows := []
+	var mids := []
+	for section: Array in [[-0.018, 0.021, 0.018], [0.0, 0.024, 0.019], [0.016, 0.028, 0.019],
+			[0.032, 0.035, 0.018], [0.05, 0.037, 0.0165], [0.068, 0.0365, 0.014], [0.078, 0.034, 0.012], [0.084, 0.029, 0.0085], [0.086, 0.021, 0.003]]:
+		var row := []
+		var z: float = section[0]
+		for j in 24:
+			var a := TAU * j / 24.0
+			var x := sin(a)
+			var y := cos(a)
+			var tip := smoothstep(0.05, 0.085, z)
+			var arch := 0.002 - 0.004 * x * x
+			row.append(frame * Vector3(x * float(section[1]), arch + y * float(section[2]),
+				z - tip * (0.006 * x * x + 0.004 * x * s)))
+		rows.append(row)
+		mids.append(frame * Vector3(0.0, 0.0, z))
+	_skin("skin", rows, mids)
+	_blob("skin", frame * Transform3D(Basis(), Vector3(-0.022 * s, -0.006, 0.033)), Vector3(0.016, 0.014, 0.028), 10, 14)
+	for k in 5:
+		_digit(s, frame, k)
+
+# Each row is a finger's three bends in degrees, measured down from the
+# back of the hand. The index and thumb take the ball between their pads,
+# the others fold loosely into the palm, out of the way of the frame.
+const DRAPED := [[3, 18, 34], [6, 26, 43], [9, 33, 52], [12, 42, 59]]
+const CLOSED := [[9, 50, 97], [28, 99, 149], [35, 108, 155], [42, 113, 162]]
+const DIGIT_LENGTHS := [[0.035, 0.021, 0.017], [0.038, 0.024, 0.017], [0.035, 0.022, 0.016], [0.029, 0.017, 0.014]]
+var _knuckles: Array[Vector3] = []
+var _closing: Array[Quaternion] = []
+var _opening_hand: Array[Quaternion] = []
+
+func _finger_dir(k: int, angle: float) -> Vector3:
+	var a := deg_to_rad(angle)
+	return Vector3((k - 1.3) * 0.035, -sin(a), cos(a)).normalized()
+
+func _digit(s: float, frame: Transform3D, k: int) -> void:
+	var thumb := k == 4
+	var base := Vector3(-0.024 * s, -0.005, 0.026) if thumb else Vector3((k - 1.5) * 0.0166 * s, 0.001, [0.079, 0.081, 0.078, 0.07][k])
+	var pts := [frame * base]
+	var radii := []
+	var r: float = [0.0088, 0.009, 0.0084, 0.0073, 0.0115][k]
+	var rigged := live and s > 0.0
+	var bone := PARENT.size() + _knuckles.size()
+	var tip: Vector3 = pts[0]
+	var dir := Vector3.ZERO
+	var joints := []
+	for j in 3:
+		var rest: Vector3
+		var closed: Vector3
+		var loose: Vector3
+		var length: float
+		if thumb:
+			rest = [Vector3(-0.019 * s, -0.003, 0.028), Vector3(-0.001 * s, 0.001, 0.025), Vector3(0.007 * s, 0.003, 0.02)][j]
+			closed = [Vector3(-0.02, -0.026, 0.014), Vector3(-0.007, -0.018, 0.015), Vector3(0.004, -0.006, 0.02)][j]
+			loose = [Vector3(-0.029, -0.019, 0.004), Vector3(-0.014, -0.02, 0.007), Vector3(0.003, -0.015, 0.016)][j]
+			length = rest.length()
+		else:
+			rest = _finger_dir(k, DRAPED[k][j] if s > 0.0 else [-3, 1, 3][j])
+			rest.x *= s
+			closed = _finger_dir(k, CLOSED[k][j])
+			loose = _finger_dir(k, [3, 24, 40][j] + 6 * k)
+			length = DIGIT_LENGTHS[k][j]
+		dir = (frame.basis * rest).normalized()
+		if rigged:
+			_knuckles.append(tip)
+			_closing.append(Quaternion(dir, (frame.basis * closed).normalized()))
+			_opening_hand.append(Quaternion(dir, (frame.basis * loose).normalized()))
+			joints.append(tip)
+		if j == 0:
+			pts[0] = tip - dir * 0.009
+			radii.append(r * 1.08)
+		pts.append(tip)
+		radii.append(r * [1.06, 0.99, 0.87][j])
+		pts.append(tip + dir * length * 0.53)
+		radii.append(r * [0.96, 0.87, 0.82][j])
+		tip += dir * length
+	pts.append(tip)
+	radii.append(r * 0.76)
+	if rigged:
+		joints.append(tip)
+		_weigh = _w_digit.bind(bone, joints)
+	_tube("skin", pts, radii, 12, true, true)
+	if rigged:
+		_weigh = _w_one.bind(bone + 2)
+	var x := dir.cross(-s * frame.basis.x if thumb else frame.basis.y).normalized()
+	var y := x.cross(dir)
+	_blob("nail", Transform3D(Basis(x, y, dir), tip - dir * 0.002 + y * r * 0.73), Vector3(r * 0.54, 0.0014, r * 0.79), 6, 10)
+
+func _w_digit(p: Vector3, bone: int, joints: Array) -> Array:
+	var before := B_RHAND
+	for j in 3:
+		var axis: Vector3 = joints[j + 1] - joints[j]
+		var u := (p - Vector3(joints[j])).dot(axis.normalized())
+		if u < 0.008:
+			var w := smoothstep(-0.008, 0.008, u)
+			return _ww([before, 1.0 - w, bone + j, w])
+		before = bone + j
+	return _w_one(p, before)
+
+func _fingers(open: float, grip: float) -> void:
+	var previous := Quaternion.IDENTITY
+	for i in _knuckles.size():
+		if i % 3 == 0:
+			previous = Quaternion.IDENTITY
+		var q := Quaternion.IDENTITY.slerp(_opening_hand[i], open).slerp(_closing[i], grip)
+		_sk.set_bone_pose_rotation(PARENT.size() + i, previous.inverse() * q)
+		previous = q
 
 func _head() -> void:
 	if live:
 		_weigh = _w_one.bind(B_HEAD)
 	var xf := Transform3D(Basis.from_euler(HEAD_TURN), HEAD_AT)
-	# an egg, the jaw and the back of the skull drawn in under it
+	# High cheeks taper into a narrow jaw, the chin just proud of the throat.
 	var egg := func(d: Vector3, p: Vector3) -> Vector3:
-		p.x *= lerpf(0.74, 1.0, smoothstep(-0.95, 0.15, d.y))
+		p.x *= lerpf(0.7, 1.0, smoothstep(-0.95, -0.09, d.y))
+		p.z -= 0.035 * (1.0 - smoothstep(-1.0, -0.53, d.y))
 		if d.z > 0.0:
 			p.z *= lerpf(0.78, 1.0, smoothstep(-0.9, 0.1, d.y))
 		return p
-	_blob("skin", xf, Vector3(RX, RY, RZ), 22, 30, egg)
+	_blob("skin", xf, Vector3(RX, RY, RZ), 32, 42, egg)
 	_nose(xf)
 	_ear(xf, 1.0)
 	_ear(xf, -1.0)
@@ -374,16 +593,18 @@ func _head() -> void:
 	var keep := func(d: Vector3) -> float:
 		var h := Vector2(d.x, d.z)
 		var t := 0.5 if h.length() < 0.001 else (h.normalized().y + 1.0) * 0.5   # 0 the front, 1 the back
-		var cut := lerpf(0.6, 0.28, t / 0.5) if t < 0.5 else (lerpf(0.28, 0.02, (t - 0.5) / 0.18) if t < 0.68 else lerpf(0.02, -0.62, (t - 0.68) / 0.32))
+		var cut := 0.49 + 0.055 * sin(6.0 * d.x + 0.7) - 0.53 * smoothstep(0.09, 0.51, t) - 0.6 * smoothstep(0.49, 0.96, t)
 		return d.y - cut
 	var drawn := func(d: Vector3) -> Vector2:
 		var q := d - bn * d.dot(bn)
 		return Vector2(atan2(q.dot(e2), q.dot(e1)) / TAU + 0.5, acos(clampf(d.dot(bn), -1.0, 1.0)) / PI)
 	_blob("hair", xf * Transform3D(Basis(), Vector3(0.0, 0.004, 0.0)), hr, 40, 56, egg, keep, drawn)
 	# the bun, coiled, and two pins through it
-	var bc := bn / Vector3(0.0, bn.y / hr.y, bn.z / hr.z).length() + Vector3(0.0, 0.004, 0.0) + bn * 0.022   # (on the hair, along bn)
+	var bc := Vector3(0.0, 0.109, 0.072)
 	var coil := func(d: Vector3) -> Vector2: return Vector2(fposmod(atan2(d.y, d.x) / TAU + d.z * 0.8, 1.0), 0.0)
-	_blob("hair", xf * Transform3D(Basis(Vector3.RIGHT, Vector3(0.0, 0.8, -0.6), bn), bc), Vector3(0.044, 0.044, 0.03), 12, 18, Callable(), Callable(), coil)
+	var knot := func(d: Vector3, p: Vector3) -> Vector3:
+		return p * (1.0 + 0.05 * cos(d.z * 11.0 - 3.0 * atan2(d.y, d.x)) * (1.0 - d.z * d.z))
+	_blob("hair", xf * Transform3D(Basis(Vector3.RIGHT, e1, bn), bc), Vector3(0.053, 0.047, 0.042), 24, 36, knot, Callable(), coil)
 	for p: Array in [[Vector3(-0.068, 0.03, -0.004), Vector3(0.056, -0.022, 0.012)], [Vector3(0.066, 0.036, -0.006), Vector3(-0.05, -0.016, 0.014)]]:
 		var a: Vector3 = xf * (bc + p[0])
 		var b: Vector3 = xf * (bc + p[1])
@@ -415,7 +636,7 @@ func _nose(xf: Transform3D) -> void:
 # Small and close to the head, a crisp edge and a point at the top-back.
 func _ear(xf: Transform3D, s: float) -> void:
 	_shape("skin", true)
-	var root := Vector3(s * RX * 0.96, -0.008, 0.012)
+	var root := Vector3(s * RX * 0.937, -0.008, 0.009)
 	var back := Vector3(s * 0.34, 0.0, 0.94).normalized()
 	var up := Vector3(0.0, cos(0.25), sin(0.25))
 	var n := back.cross(up).normalized()
@@ -446,8 +667,8 @@ func _ear(xf: Transform3D, s: float) -> void:
 # A leather chair behind her, its back to her shoulders (only it shows): higher,
 # her head was lost black on its black.
 func _chair() -> void:
-	_rbox("chair", Transform3D(Basis(Vector3.RIGHT, 0.08), Vector3(0.0, 0.94, 0.2)), Vector3(0.27, 0.38, 0.05), 5.0)
-	_rbox("chair", Transform3D(Basis(Vector3.RIGHT, 0.08), Vector3(0.0, 0.94, 0.165)), Vector3(0.22, 0.31, 0.02), 4.0)
+	_rbox("chair", Transform3D(Basis(Vector3.RIGHT, 0.08), Vector3(0.0, 0.86, 0.2)), Vector3(0.27, 0.33, 0.05), 5.0)
+	_rbox("chair", Transform3D(Basis(Vector3.RIGHT, 0.08), Vector3(0.0, 0.86, 0.165)), Vector3(0.22, 0.29, 0.02), 4.0)
 
 # ---- her desk
 
@@ -594,7 +815,7 @@ func _coil(slot: String, path: Array, r: float, wire: float, pitch: float) -> vo
 # about the rails' line by `_cradle_tick`).
 func _cradle() -> void:
 	var o := CRADLE_AT
-	var hx := CR_GAP * 2.0 + 0.06
+	var hx := CR_GAP * 2.0 + 0.154   # room inside the post for her curled fingers
 	_rbox("lacquer", Transform3D(Basis(), o + Vector3(0.0, 0.008, 0.0)), Vector3(hx + 0.022, 0.008, 0.07), 8.0)
 	for ex in [-1.0, 1.0]:
 		for ez in [-1.0, 1.0]:
@@ -623,17 +844,17 @@ func _cradle() -> void:
 # ---- her rig (live)
 
 func _shoulder(s: float) -> Vector3:
-	return Vector3(0.16 * s, 1.19, 0.0)
+	return Vector3(0.174 * s, 1.117, -0.041)
 
 func _elbow(s: float) -> Vector3:
-	return Vector3(0.225 * s, 0.9, -0.16)
+	return Vector3(0.259 * s, 0.836 if s > 0.0 else 0.84, -0.205 if s > 0.0 else -0.187)
 
 func _wrist(s: float) -> Vector3:
-	return Vector3(0.1 * s, 0.802 if s < 0.0 else 0.824, -0.44)
+	return Vector3(-0.101, 0.797, -0.42) if s < 0.0 else Vector3(0.101, 0.829, -0.449)
 
 # The way a hand points from its wrist, laid on the desk.
 func _hand_fwd(s: float) -> Vector3:
-	return Vector3(-0.85 * s, -0.08 if s > 0.0 else -0.03, -0.42).normalized()
+	return (Vector3(-0.83, -0.106, -0.55) if s > 0.0 else Vector3(0.81, -0.121, -0.58)).normalized()
 
 # A hand's frame as it lies: across, up (its back), toward the fingertips (as _hand builds it).
 func _hand_frame(s: float) -> Basis:
@@ -665,13 +886,19 @@ func _rig() -> Skeleton3D:
 	for b in PARENT.size():
 		sk.set_bone_parent(b, PARENT[b])
 		sk.set_bone_rest(b, Transform3D(Basis(), _rest(b)))
+	for i in _knuckles.size():
+		var b := sk.add_bone("finger_%d_%d" % [i / 3, i % 3])
+		var root := i % 3 == 0
+		sk.set_bone_parent(b, B_RHAND if root else b - 1)
+		var parent := _wrist(1.0) if root else _knuckles[i - 1]
+		sk.set_bone_rest(b, Transform3D(Basis(), _knuckles[i] - parent))
 	sk.reset_bone_poses()
 	add_child(sk)
 	return sk
 
 # The weights, given each vertex as it is laid: her body by height (the hips
 # held, the middle bending, the chest, the neck going with her head), her arms
-# by how far down the arm, her hands and head whole.
+# by how far down the arm, her right fingers by the bend at each joint.
 var _one := {}
 func _w_one(_p: Vector3, b: int) -> Array:
 	if not _one.has(b):
@@ -680,8 +907,8 @@ func _w_one(_p: Vector3, b: int) -> Array:
 
 func _w_torso(p: Vector3) -> Array:
 	var r := 1.0 - smoothstep(0.5, 0.66, p.y)
-	var h := smoothstep(1.33, 1.42, p.y)
-	var c := smoothstep(0.86, 1.06, p.y) - h
+	var h := smoothstep(1.215, 1.318, p.y)
+	var c := smoothstep(0.82, 1.0, p.y) - h
 	return _ww([B_ROOT, r, B_SPINE, 1.0 - r - c - h, B_CHEST, c, B_HEAD, h])
 
 func _w_arm(p: Vector3, s: float) -> Array:
@@ -689,12 +916,13 @@ func _w_arm(p: Vector3, s: float) -> Array:
 	var sh := _shoulder(s)
 	var el := _elbow(s)
 	var wr := _wrist(s)
-	var u := _along([sh, el, wr, wr + _hand_fwd(s) * 0.3], p)
-	var ue := sh.distance_to(el)
-	var uw := ue + el.distance_to(wr)
-	var a := smoothstep(0.0, 0.06, u)
-	var b := smoothstep(ue - 0.045, ue + 0.045, u)
-	var c := smoothstep(uw - 0.008, uw + 0.012, u)
+	# The bisector through the elbow gives a smooth bend even at the inner
+	# crease. Weigh the cuff entirely to the forearm, never to the knuckles.
+	var upper := (el - sh).normalized()
+	var fore := (wr - el).normalized()
+	var a := smoothstep(-0.054, 0.078, (p - sh).dot(upper))
+	var b := smoothstep(-0.079, 0.079, (p - el).dot((upper + fore).normalized()))
+	var c := smoothstep(-0.014, 0.014, (p - wr).dot(fore))
 	return _ww([B_CHEST, 1.0 - a, up, a - b, up + 1, b - c, up + 2, c])
 
 # Up to four bones and their weights out of [bone, weight, ...], summing to one.
@@ -717,22 +945,6 @@ func _ww(bw: Array) -> Array:
 			ws[i] /= tot
 	return [bs, ws]
 
-# How far along a chain of points the nearest point on it to p is.
-func _along(chain: Array, p: Vector3) -> float:
-	var best := INF
-	var at := 0.0
-	var run := 0.0
-	for i in chain.size() - 1:
-		var a: Vector3 = chain[i]
-		var ab: Vector3 = chain[i + 1] - a
-		var l := ab.length()
-		var t := clampf((p - a).dot(ab) / (l * l), 0.0, 1.0)
-		var d := p.distance_squared_to(a + ab * t)
-		if d < best:
-			best = d
-			at = run + t * l
-		run += l
-	return at
 
 # How her right hand turns from lying on the desk to pinch the cradle's end ball.
 func _pinch() -> Quaternion:
@@ -746,43 +958,36 @@ func _ball_at(th: float) -> Vector3:
 	return CRADLE_AT + Vector3(CR_GAP * 2.0 + sin(th) * CR_L, CR_H - cos(th) * CR_L, 0.0)
 
 func _grip_wrist(th: float) -> Vector3:
-	var p := _ball_at(th) + Vector3(CR_R * 0.55, CR_R * 0.6, 0.0).rotated(Vector3.BACK, th)
-	return p - Basis(_pinch_q) * (_hand_frame(1.0) * GRIP)
+	return _ball_at(th) - Basis(_pinch_q) * (_hand_frame(1.0) * GRIP)
 
-# Her reach for the cradle, key by key: [time, her right wrist, how far her
-# hand is turned to pinch, the end ball's angle (-1: let go), her hips, her
-# head]. She leans to it, takes the end ball, draws it out, lets it go at
-# RELEASE, sits back with her hand home and watches it knock.
-func _play_keys() -> Array:
-	var rest := _wrist(1.0)
-	var lean := Vector3(-0.1, -0.09, -0.06)
-	var look := Vector3(-0.2, -0.16, 0.0)
-	var more := Vector3(-0.01, -0.01, -0.03)
-	var w0 := _grip_wrist(0.0)
-	var w1 := _grip_wrist(LIFT)
-	return [
-		[0.0, rest, 0.0, 0.0, Vector3.ZERO, Vector3.ZERO],
-		[0.55, rest + Vector3(0.03, 0.06, 0.0), 0.3, 0.0, lean * 0.4, look * 0.6],
-		[1.3, w0 + Vector3(0.0, 0.06, 0.03), 1.0, 0.0, lean, look],
-		[1.7, w0, 1.0, 0.0, lean, look],
-		[2.6, w1, 1.0, LIFT, lean + more, look],
-		[RELEASE, w1, 1.0, LIFT, lean + more, look],
-		[3.3, w1 + Vector3(-0.01, 0.06, 0.05), 0.9, -1.0, lean, look],
-		[4.1, w0 + Vector3(-0.09, 0.1, 0.13), 0.55, -1.0, lean * 0.7, look],
-		[5.5, rest, 0.0, -1.0, lean * 0.25, look * 0.9],
-		[10.5, rest, 0.0, -1.0, Vector3.ZERO, look * 0.8],
-		[12.0, rest, 0.0, -1.0, Vector3.ZERO, Vector3.ZERO],
-	]
-
+# A glance first, then a shift in the chair. The hand describes a single
+# arc on the way out, with room under the near rail for her knuckles. On
+# the way home she draws back towards herself before crossing the desk.
 func _key_at(t: float) -> Array:
-	var i := 0
-	while i < _keys.size() - 2 and t > float(_keys[i + 1][0]):
-		i += 1
-	var a: Array = _keys[i]
-	var b: Array = _keys[i + 1]
-	var k := smoothstep(0.0, 1.0, clampf((t - float(a[0])) / (float(b[0]) - float(a[0])), 0.0, 1.0))
-	var ball := -1.0 if float(a[3]) < 0.0 or float(b[3]) < 0.0 else lerpf(a[3], b[3], k)
-	return [(a[1] as Vector3).lerp(b[1], k), lerpf(a[2], b[2], k), ball, (a[4] as Vector3).lerp(b[4], k), (a[5] as Vector3).lerp(b[5], k)]
+	var rest := _wrist(1.0)
+	var out := smoothstep(0.42, 1.60, t)
+	var back := smoothstep(2.93, 4.87, t)
+	var turn := smoothstep(0.51, 1.45, t) * (1.0 - smoothstep(3.29, 4.65, t))
+	var lift := smoothstep(1.81, 2.66, t)
+	var held := lift * LIFT if t <= RELEASE else -1.0
+	var w := _grip_wrist(lift * LIFT)
+	if t < 1.60:
+		w = rest.bezier_interpolate(rest + Vector3(0.054, 0.125, 0.148),
+			w + Vector3(-0.016, 0.062, 0.173), w, out)
+	elif t > RELEASE:
+		w = w.bezier_interpolate(w + Vector3(-0.005, 0.029, 0.26),
+			rest + Vector3(0.092, 0.143, 0.12), rest, back)
+	var look := smoothstep(0.0, 0.63, t) * (1.0 - smoothstep(10.3, 11.65, t))
+	var lean := smoothstep(0.23, 1.59, t) * (1.0 - smoothstep(3.20, 5.26, t))
+	var draw := lift * (1.0 - smoothstep(2.98, 3.92, t))
+	var sit := smoothstep(4.55, 5.77, t) * (1.0 - smoothstep(9.18, 11.42, t))
+	var hips := Vector3(-0.116, -0.115, -0.076) * lean + Vector3(-0.006, -0.026, -0.027) * draw
+	hips += Vector3(0.04, -0.032, -0.009) * sit
+	var head := Vector3(-0.265, -0.32, 0.021) * look - hips * 0.66
+	head += Vector3(0.018, -0.063, -0.029) * draw
+	# A small lift of the chin as she watches it settle.
+	head.x += 0.052 * smoothstep(4.61, 6.0, t) * (1.0 - smoothstep(9.42, 10.56, t))
+	return [w, turn, held, hips, head]
 
 # The title is up (main.gd `_build_menu`): from now she shifts, and in a while plays.
 func wake() -> void:
@@ -797,6 +1002,8 @@ func _process(delta: float) -> void:
 	var rw := _wrist(1.0)
 	var pinch := 0.0
 	var held := -1.0
+	var open := 0.0
+	var grip := 0.0
 	if _act.is_empty():
 		if _t >= _play_at and _cr.is_empty():
 			_act = {"play": true, "t0": _t}
@@ -814,10 +1021,12 @@ func _process(delta: float) -> void:
 			held = k[2]
 			hips = k[3]
 			head = k[4]
+			open = smoothstep(0.48, 1.10, at) * (1.0 - smoothstep(4.05, 4.92, at))
+			grip = smoothstep(1.33, 1.79, at) * (1.0 - smoothstep(RELEASE - 0.14, RELEASE + 0.115, at))
 			if at >= RELEASE and not _act.has("let"):
 				_act["let"] = true
 				_cr = {"side": 1.0, "amp": LIFT, "t": 0.0, "first": true, "all": -1.0}
-			if at >= float(_keys[_keys.size() - 1][0]):
+			if at >= 12.0:
 				_act = {}
 				_next = _t + _rng.randf_range(SHIFT_GAP.x, SHIFT_GAP.y)
 				_play_at = _t + _rng.randf_range(PLAY_EVERY.x, PLAY_EVERY.y)
@@ -826,41 +1035,61 @@ func _process(delta: float) -> void:
 			var t_in: float = sh[2]
 			var t_out: float = sh[4]
 			var hold: float = _act["hold"]
-			var e := smoothstep(0.0, t_in, at) * (1.0 - smoothstep(t_in + hold, t_in + hold + t_out, at))
-			var m := Vector3(1.0, _act["m"], _act["m"]) * float(_act["k"]) * e
-			hips = (sh[0] as Vector3) * m
-			head = (sh[1] as Vector3) * m
+			var end := t_in + hold
+			var e := smoothstep(0.21, t_in, at) * (1.0 - smoothstep(end, end + t_out, at))
+			var glance := smoothstep(0.0, t_in * 0.69, at) * (1.0 - smoothstep(end - 0.12, end + t_out * 0.74, at))
+			var m := Vector3(1.0, _act["m"], _act["m"]) * float(_act["k"])
+			hips = (sh[0] as Vector3) * m * e
+			head = (sh[1] as Vector3) * m * glance
+			# She rocks a little onto the heel of her hand as she shifts her weight.
+			open = 0.22 * smoothstep(0.08, t_in, at) * (1.0 - smoothstep(t_in, end + 0.12, at))
+			rw += Vector3(0.008, 0.003, -0.004) * open
 			if at >= t_in + hold + t_out:
 				_act = {}
 				_next = _t + _rng.randf_range(SHIFT_GAP.x, SHIFT_GAP.y)
-	_pose(hips, sin(_t * TAU / 4.8), head, rw, pinch)
+	# A short intake of breath and a slower release. The shoulders follow
+	# her ribs, the head compensates, just a little later.
+	var phase := _t * TAU / 4.72 + 0.24 * sin(_t * 0.86) + 0.21 * sin(_t * 0.39)
+	var breath := sin(phase) + 0.14 * sin(phase * 2.0)
+	head += Vector3(-0.009 * sin(phase - 0.44), 0.012 * sin(_t * 0.79), 0.008 * sin(_t * 1.01))
+	_pose(hips, breath, head, rw, pinch)
+	_fingers(open, grip)
 	_cradle_tick(delta, held)
 
 # Her bones from her hips' and head's turn and a breath (-1..1), her right
 # wrist where it is to be and her hand turned `pinch` of the way to the ball.
 func _pose(hips: Vector3, breath: float, head: Vector3, rw: Vector3, pinch: float) -> void:
-	var qs := Quaternion.from_euler(hips)
-	var qc := Quaternion.from_euler(Vector3(breath * 0.008, 0.0, 0.0))
-	var cp := _rest(B_CHEST) + Vector3(0.0, breath * 0.0018, 0.0)
+	var twist := Vector3(0.32, 0.52, 0.29) * hips
+	var qs := Quaternion.from_euler(hips - twist)
+	var qc := Quaternion.from_euler(twist + Vector3(breath * 0.011, 0.002 * breath, 0.0025 * breath))
+	var cp := _rest(B_CHEST) + Vector3(0.0, breath * 0.003, -breath * 0.003)
 	_sk.set_bone_pose_rotation(B_SPINE, qs)
 	_sk.set_bone_pose_rotation(B_CHEST, qc)
 	_sk.set_bone_pose_position(B_CHEST, cp)
 	_sk.set_bone_pose_rotation(B_HEAD, Quaternion.from_euler(head))
 	var gc := Transform3D(Basis(qs), SPINE_AT) * Transform3D(Basis(qc), cp)
-	_reach(1.0, rw, Quaternion.IDENTITY.slerp(_pinch_q, pinch), gc)
-	_reach(-1.0, _wrist(-1.0), Quaternion.IDENTITY, gc)
+	# Her arm goes forward from the shoulder blade. The shoulder rises
+	# on the way out, then settles as the fingers close.
+	var lead := smoothstep(0.105, 0.44, rw.x)
+	var lift := maxf(0.0, rw.y - _wrist(1.0).y - 0.062 * lead)
+	var shift := Vector3(0.014 * lead, 0.32 * lift + breath * 0.002, -0.041 * lead)
+	var hand := Quaternion(Vector3.FORWARD, -1.9 * lift * (1.0 - pinch)) * Quaternion.IDENTITY.slerp(_pinch_q, pinch)
+	_reach(1.0, rw, hand, gc, shift)
+	_reach(-1.0, _wrist(-1.0), Quaternion.IDENTITY, gc, Vector3(0.0, breath * 0.002, 0.011 * lead))
 
 # One arm solved to put its wrist at `w` (her space), its hand turned `hand`
 # from how it lies at rest, with her chest where `gc` has it. The elbow bends
 # the way it does at rest, turned with her chest.
-func _reach(s: float, w: Vector3, hand: Quaternion, gc: Transform3D) -> void:
+func _reach(s: float, w: Vector3, hand: Quaternion, gc: Transform3D, shift: Vector3) -> void:
 	var up := B_RUP if s > 0.0 else B_LUP
 	var s0 := _shoulder(s)
 	var e0 := _elbow(s)
 	var w0 := _wrist(s)
 	var l1 := s0.distance_to(e0)
 	var l2 := e0.distance_to(w0)
-	var sp: Vector3 = gc * (s0 - CHEST_AT)
+	var offset := s0 - CHEST_AT + shift
+	_sk.set_bone_pose_position(up, offset)
+	var sp: Vector3 = gc * offset
 	var d := w - sp
 	var n := d.normalized()
 	var dist := clampf(d.length(), absf(l1 - l2) + 0.01, (l1 + l2) * 0.999)
@@ -944,6 +1173,7 @@ func _tri(slot: String, a: Vector3, b: Vector3, c: Vector3, out: Vector3, ua := 
 
 func _vtx(st: SurfaceTool, p: Vector3, uv: Vector2) -> void:
 	st.set_uv(uv)
+	st.set_uv2(Vector2(p.x + 0.47 * p.z, p.y + 0.78 * p.z))
 	if _weigh.is_valid():
 		var w: Array = _weigh.call(p)
 		st.set_bones(w[0])
@@ -997,7 +1227,7 @@ func _patch(slot: String, x0: Callable, x1: Callable, y0: float, y1: float, lift
 		var row := []
 		for j in 5:
 			var x := lerpf(x0.call(y), x1.call(y), float(j) / 4.0)
-			row.append(Vector3(x, y, _front_z(x, y) - lift))
+			row.append(_front(x, y, lift))
 		rows.append(row)
 	for i in 12:
 		for j in 4:

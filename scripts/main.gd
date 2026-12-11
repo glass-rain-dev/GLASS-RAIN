@@ -16338,11 +16338,13 @@ func _build_cathedral_level() -> void:
 	# (fortkit.gd, as the Stronghold is): square boxes were most of why it read as
 	# a box map
 	_fk = FortKit.new(_navregion)
+	_cath_art = CathedralArt.new(_fk, _cathedral_materials())
 	_cathedral_structure()
 	_cathedral_dressing()
 	if _typhoon:
 		_cathedral_typhoon()
 	_fk.commit(self)
+	_cath_art = null
 	_fk = null
 	_hole_end()
 	_bake_nav()
@@ -16787,7 +16789,7 @@ func _cathedral_env() -> void:
 	# spots to scatter off, there are coloured pools on the floor but no beams
 	# between the glass and the floor.
 	Build.props(env, {
-		volumetric_fog_enabled = true, volumetric_fog_density = 0.013,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.004,
 		volumetric_fog_albedo = Color(0.86, 0.87, 0.94),
 		volumetric_fog_length = 46.0,   # near-field only: past this the nave has to stay a clear firing lane
 		volumetric_fog_ambient_inject = 0.0, fog_enabled = true, fog_density = 0.0015,
@@ -16819,14 +16821,20 @@ func _cathedral_env() -> void:
 # The cathedral runs its own material set, same reasoning as the rooftops: 24 m
 # walls and a 100 m floor are the worst case for a flat colour, and this is the
 # one map where the fight keeps making you look up at them.
+const CathedralArt := preload("res://scripts/cathedral_art.gd")
+const CathedralGlass := preload("res://scripts/cathedral_glass.gd")
+var _cath_art: CathedralArt
+
 func _cathedral_materials() -> Dictionary:
-	return {
-		"stone": _tex_surf(Tex.blocks(305, Color(0.38, 0.37, 0.40), Color(0.25, 0.25, 0.27),
-			5, 3, 0.11, 0.07, 0.26), 0.24),
-		"stone2": _tex_surf(Tex.blocks(412, Color(0.28, 0.28, 0.32), Color(0.18, 0.18, 0.21),
-			4, 3, 0.12, 0.08, 0.32), 0.20),
-		"floor": _tex_surf(Tex.blocks(77, Color(0.33, 0.32, 0.35), Color(0.20, 0.20, 0.22),
-			3, 3, 0.15, 0.05, 0.30, 0.0), 0.30, 0.04),
+	if _cath_mats.has("architecture"):
+		return _cath_mats.architecture
+	_cath_mats.architecture = {
+		"stone": _tex_surf(Tex.blocks(305, Color(0.49, 0.455, 0.426), Color(0.335, 0.31, 0.30),
+			8, 4, 0.055, 0.06, 0.18), 0.225),
+		"stone2": _tex_surf(Tex.blocks(412, Color(0.275, 0.266, 0.305), Color(0.19, 0.182, 0.216),
+			6, 3, 0.055, 0.07, 0.22), 0.245),
+		"floor": _tex_surf(Tex.blocks(77, Color(0.435, 0.412, 0.398), Color(0.225, 0.205, 0.208),
+			4, 4, 0.066, 0.06, 0.22, 0.0), 0.25, 0.075),
 		"marble": _tex_surf(Tex.marble(514, Color(0.54, 0.52, 0.56), Color(0.84, 0.82, 0.86),
 			Color(0.31, 0.30, 0.35)), 0.22, 0.10, 0.7),
 		# porphyry for the altar itself, so the one thing everyone is fighting
@@ -16834,9 +16842,11 @@ func _cathedral_materials() -> Dictionary:
 		"porphyry": _tex_surf(Tex.marble(661, Color(0.34, 0.11, 0.15), Color(0.62, 0.30, 0.32),
 			Color(0.16, 0.05, 0.08), 6.0), 0.42, 0.12, 0.8),
 		"gold": _tex_surf(Tex.marble(880, Color(0.80, 0.60, 0.20), Color(1.00, 0.88, 0.48),
-			Color(0.44, 0.30, 0.08), 3.5), 0.55, 0.85, 0.5),
+			Color(0.44, 0.30, 0.08), 3.5), 0.55, 0.46, 0.5),
 		"shadow": _surf(Color(0.045, 0.042, 0.048), 1.0, 0.0, 0.4),
 	}
+	_cath_mats.architecture.floor.albedo_texture = CathedralGlass.pavement()
+	return _cath_mats.architecture
 
 # Glass panes are quads, not boxes. Godot's BoxMesh packs its six faces into a
 # 3x2 UV atlas, so a texture on a box face shows only the top-left sixth of
@@ -16845,7 +16855,7 @@ func _cathedral_materials() -> Dictionary:
 #
 # A pane of glass: lit from within so it glows against the dark stone, and never
 # shaded, because a window is supposed to be brighter than the wall around it.
-func _pane_quad(size: Vector2, pos: Vector3, mat: StandardMaterial3D, rot_y := 0.0) -> void:
+func _pane_quad(size: Vector2, pos: Vector3, mat: Material, rot_y := 0.0) -> void:
 	var qm := QuadMesh.new()
 	qm.size = size
 	qm.material = mat
@@ -16856,14 +16866,18 @@ func _pane_quad(size: Vector2, pos: Vector3, mat: StandardMaterial3D, rot_y := 0
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 
-func _glass_mat(tex: Texture2D) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	Build.props(m, {
-		albedo_texture = tex, shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color.WHITE, emission_texture = tex, emission_energy_multiplier = 0.86,
-		cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
+func _glass_mat(tex: Texture2D) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/cathedral_glass.gdshader")
+	m.set_shader_parameter("pane", tex)
+	m.set_shader_parameter("ripple", Tex.macro())
 	return m
+
+func _cath_light(size: Vector2, pos: Vector3, yaw: float, count: int, pot: int, pixels: int) -> Texture2D:
+	var pane := CathedralGlass.pane(count, size.y / size.x, pot, pixels)
+	_pane_quad(size, pos, _glass_mat(pane), yaw)
+	_cath_art.frame(Transform3D(Basis(Vector3.UP, yaw), pos), size, count)
+	return pane
 
 # A shaft of window light. The spot sits just inside the glass and carries the
 # window's own texture as its projector, so what lands on the floor is the
@@ -16877,7 +16891,7 @@ func _glass_shaft(from: Vector3, toward: Vector3, tint: Color, tex: Texture2D,
 	s.global_position = from
 	s.look_at(toward, Vector3.UP)
 	Build.props(s, {
-		light_color = tint, light_energy = energy, light_volumetric_fog_energy = 9.0, spot_range = reach,
+		light_color = tint, light_energy = energy, light_volumetric_fog_energy = 3.6, spot_range = reach,
 		spot_angle = angle, spot_attenuation = 1.0, light_projector = tex, shadow_enabled = shadows,
 		shadow_bias = 0.05, shadow_normal_bias = 1.5,
 	})
@@ -16898,7 +16912,7 @@ func _glass_shaft(from: Vector3, toward: Vector3, tint: Color, tex: Texture2D,
 	fv.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
 	fv.size = Vector3(span * 0.32, span * 0.32, span * 1.05)
 	var fm := FogMaterial.new()
-	Build.props(fm, {density = haze, albedo = Color(1.0, 1.0, 1.0), edge_fade = 0.55})
+	Build.props(fm, {density = haze * 0.28, albedo = Color(1.0, 1.0, 1.0), edge_fade = 0.65})
 	fv.material = fm
 	fv.global_position = from + beam * 0.5
 	fv.look_at(toward, Vector3.UP)
@@ -16945,9 +16959,7 @@ func _cathedral_structure() -> void:
 		for sx in [1.0, -1.0]:
 			var cp := _cf(Vector3(sx * 10.0, 0.0, float(cz)))
 			_static_cyl(1.1 * CATH_W, 22.0 * CATH_H, cp + Vector3(0.0, 11.0 * CATH_H, 0.0), stone)
-			for k in 8:
-				var a := TAU * float(k) / 8.0
-				_deco_cyl(0.17 * CATH_W, 19.6 * CATH_H, cp + Vector3(cos(a) * 1.08 * CATH_W, 11.4 * CATH_H, sin(a) * 1.08 * CATH_W), stone)   # flutes
+			_cath_art.pier(cp, 1.1 * CATH_W, false)
 			_add_box(Vector3(2.8 * CATH_W, 1.0, 2.8 * CATH_W), cp + Vector3(0.0, 0.5, 0.0), marble)                # plinth
 			_deco_cyl(1.45 * CATH_W, 0.5, cp + Vector3(0.0, 1.25, 0.0), marble)                                     # torus base
 			_deco_cyl(1.5 * CATH_W, 1.0 * CATH_H, cp + Vector3(0.0, 21.6 * CATH_H, 0.0), stone2)                    # bell of the capital
@@ -17028,7 +17040,7 @@ func _cathedral_structure() -> void:
 	_deco(Vector3(2.0 * 16.9 + 0.4, 0.18, 0.7), Vector3(0.0, CATH_TRI + 1.08, tri_lip + 0.25), marble)
 	_deco(Vector3(2.0 * wall_in, 0.8, 0.4), Vector3(0.0, CATH_TRI - 1.2, tri_lip + 0.1), marble)
 	_cathedral_transept(stone, stone2, floor_mat, marble)
-	_cathedral_windows(stone)
+	_cathedral_windows()
 	_cathedral_arcades(stone, stone2, marble)
 	_cathedral_offices(stone, stone2, marble)
 
@@ -17061,7 +17073,7 @@ func _cathedral_vault(stone: StandardMaterial3D, stone2: StandardMaterial3D, mar
 			var t := 0.46
 			var z: float = lz * CATH_W
 			var p := Vector3(sx * (half - half * t), eave + rise * t, z) + n * 0.56
-			_roof_light(p, n, ci % 4, stone, CATH_W)
+			_roof_light(p, n, ci % 4, CATH_W)
 			_glass_shaft(p + n * 0.5, Vector3(sx * 2.5 * CATH_W, 0.0, z + 1.5 * CATH_W), GLASS_TINTS[ci % 4],
 				_roof_tex[ci % 4], 13.0, 64.0, 7.0, false, 0.026)
 			ci += 1
@@ -17081,33 +17093,19 @@ func _cathedral_vault(stone: StandardMaterial3D, stone2: StandardMaterial3D, mar
 # The stained-glass lights in the vault. Each is a quad lying in the plane of
 # the slope, in a stone frame, oriented by the slope normal `n`.
 var _roof_tex: Array = []
-func _roof_light(pos: Vector3, n: Vector3, idx: int, stone: StandardMaterial3D, sc := 1.0) -> void:
+func _roof_light(pos: Vector3, n: Vector3, idx: int, sc := 1.0) -> void:
 	if _roof_tex.size() < 4:
 		for k in 4:
-			_roof_tex.append(Tex.stained(4400 + k * 19, GLASS_PALETTES[k], 224, 0.46, 1, 3))
-	var tex: ImageTexture = _roof_tex[idx]
-	var holder := Node3D.new()
-	add_child(holder)
-	holder.global_position = pos
-	holder.look_at(pos + n, Vector3.UP)      # local -Z along the normal: the quad lies in the slope
+			_roof_tex.append(CathedralGlass.pane(2, 6.5 / 3.0, k, 320))
 	var pane := MeshInstance3D.new()
 	var qm := QuadMesh.new()
 	qm.size = Vector2(3.0, 6.5) * sc
-	qm.material = _glass_mat(tex)
+	qm.material = _glass_mat(_roof_tex[idx])
 	pane.mesh = qm
 	pane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	holder.add_child(pane)
-	for f in [[Vector3(3.8, 0.4, 0.5), Vector3(0.0, 3.45, 0.1)], [Vector3(3.8, 0.4, 0.5), Vector3(0.0, -3.45, 0.1)],
-			[Vector3(0.4, 7.3, 0.5), Vector3(1.7, 0.0, 0.1)], [Vector3(0.4, 7.3, 0.5), Vector3(-1.7, 0.0, 0.1)],
-			[Vector3(0.22, 7.3, 0.4), Vector3(0.0, 0.0, 0.1)]]:
-		var fm := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = f[0] * sc
-		bm.material = stone
-		Build.props(fm, {
-			mesh = bm, position = f[1] * sc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		})
-		holder.add_child(fm)
+	add_child(pane)
+	pane.global_transform = Transform3D(Basis.looking_at(-n, Vector3.UP), pos)
+	_cath_art.frame(pane.global_transform, qm.size, 2)
 
 # Every flight and ramp the builders lay, [foot, top, width, builder], for
 # stairtop.gd (a run onto each from its top and from its foot).
@@ -17256,10 +17254,8 @@ func _cathedral_transept(stone: StandardMaterial3D, stone2: StandardMaterial3D, 
 		# the arm's great window: its light source, its landmark, and the thing you
 		# navigate toward when you break out of the nave
 		var col: Color = arm_col[i]
-		var pal: Array = GLASS_PALETTES[0] if i == 0 else GLASS_PALETTES[1]
-		var gtex := Tex.stained(2200 + i * 91, pal, 320, 1.18, 3, 3)
-		_pane_quad(Vector2(13.0 * CATH_W, 11.0 * CATH_H), _cw(Vector3(sx * 45.85, 13.5, 6.0)), _glass_mat(gtex), -sx * PI * 0.5)
-		_cath_window_head(Vector3(sx * (45.85 * CATH_W - 0.3), 25.3, -0.5 * CATH_W), Vector3(sx * (45.85 * CATH_W - 0.3), 25.3, 12.5 * CATH_W), 7.2, 0.7, stone, 0.5)
+		var gtex := _cath_light(Vector2(13.0 * CATH_W, 22.0), Vector3(sx * 45.85 * CATH_W, 23.2, mid),
+			-sx * PI * 0.5, 3, i, 896)
 		# the arm's great window fires straight back down the arm toward the
 		# crossing, so the beam is the thing you see from the nave and walk into
 		_glass_shaft(_cw(Vector3(sx * 45.0, 16.0, 6.0)), _cf(Vector3(sx * 31.0, 0.0, 6.0)),
@@ -17268,16 +17264,22 @@ func _cathedral_transept(stone: StandardMaterial3D, stone2: StandardMaterial3D, 
 		# never want to enter — the point is that it's an inviting second street
 		for lx in [24.0, 32.0, 40.0]:
 			_omni(Vector3(sx * lx * CATH_W, 14.0, mid), col.lerp(Color(1.0, 0.9, 0.75), 0.55), 34.0, 3.1 * _ty_dim())
+		_cath_art.chapel(Transform3D(Basis(Vector3.UP, -sx * PI * 0.5), Vector3(sx * 46.0 * CATH_W, 0, mid)))
+		_omni(Vector3(sx * 53.3, 4.5, mid), Color(1.0, 0.68, 0.37), 11.0, 2.3 * _ty_dim())
 		# chapel at the arm end: a small altar on a step, flanked by braziers
 		_add_box(Vector3(10.0 * CATH_W, 0.5, 9.0 * CATH_W), _cf(Vector3(sx * 40.5, 0.25, 6.0)), marble, 0.0)
 		_add_box(Vector3(3.6, 2.2, 2.2), _cf(Vector3(sx * 43.0, 1.6, 6.0)), stone)
 		for bz in [0.0, 12.0]:
 			_brazier(_cf(Vector3(sx * 37.5, 0.6, bz)), 1.0)
 		# tomb chests + a pierced screen: hard cover so the arm is a fight, not a pocket
-		_add_box(Vector3(2.4, 1.5, 5.0), _cf(Vector3(sx * 28.0, 0.75, -1.0)), stone2)
-		_add_box(Vector3(2.4, 1.5, 5.0), _cf(Vector3(sx * 30.0, 0.75, 13.0)), stone2)
-		_add_box(Vector3(5.0, 1.5, 2.4), _cf(Vector3(sx * 32.5, 0.75, 9.0)), stone2)
-		_add_box(Vector3(0.6, 4.0, 7.0), _cf(Vector3(sx * 24.5, 2.0, 14.0)), marble, 0.0)
+		for site in [Vector3(sx * 28.0, 0, -1.0), Vector3(sx * 30.0, 0, 13.0), Vector3(sx * 32.5, 0, 9.0)]:
+			var yaw := PI * 0.5 if site.z == 9.0 else 0.0
+			var foot := _cf(site)
+			_add_box(Vector3(2.4, 1.5, 5.0), foot + Vector3.UP * 0.75, stone2, yaw)
+			_cath_art.chest(Transform3D(Basis(Vector3.UP, yaw), foot))
+		var screen := _cf(Vector3(sx * 24.5, 0.0, 14.0))
+		_add_box(Vector3(0.6, 4.0, 7.0), screen + Vector3.UP * 2.0, marble, 0.0)
+		_cath_art.screen(Transform3D(Basis(Vector3.UP, PI * 0.5), screen))
 		# the nave gallery carries straight on into the arm, so the high ground
 		# flows sideways too instead of dead-ending at the wall
 		_add_box(Vector3(26.0 * CATH_W, 1.0, 4.0 * CATH_W), Vector3(sx * 32.5 * CATH_W, CATH_GAL - 0.5, 15.5 * CATH_W), stone2, 0.0)
@@ -17287,6 +17289,7 @@ func _cathedral_transept(stone: StandardMaterial3D, stone2: StandardMaterial3D, 
 		for pz in [-6.0, 18.0]:
 			var at := _cf(Vector3(sx * 10.0, 0.0, pz))
 			_static_cyl(2.2 * CATH_W, 22.0 * CATH_H, at + Vector3(0.0, 11.0 * CATH_H, 0.0), stone)
+			_cath_art.pier(at, 2.2 * CATH_W, true)
 			_add_box(Vector3(5.4 * CATH_W, 1.2, 5.4 * CATH_W), at + Vector3(0.0, 0.6, 0.0), marble)
 			_add_box(Vector3(5.4 * CATH_W, 1.2 * CATH_H, 5.4 * CATH_W), at + Vector3(0.0, 21.4 * CATH_H, 0.0), stone2)
 
@@ -17349,9 +17352,8 @@ func _cathedral_altar(mats: Dictionary) -> void:
 		var nx := (float(i) - 2.0) * 2.35
 		_deco(Vector3(1.42, 2.45, 0.30), Vector3(nx, 4.05, rz - 0.20), shadow)   # the recess
 		_deco(Vector3(1.06, 0.40, 0.26), Vector3(nx, 5.32, rz - 0.22), shadow)   # its pointed head
-		_statue(Vector3(nx, 2.82, rz - 0.26), marble, gold)
-		for sx in [1.0, -1.0]:
-			_deco_cyl(0.085, 2.60, Vector3(nx + sx * 0.86, 4.10, rz - 0.32), marble)
+		_cath_art.niche(Transform3D(Basis(Vector3.UP, PI), Vector3(nx, 2.82, rz - 0.56)), i % 3)
+	_cath_art.sanctuary(Transform3D(Basis(Vector3.UP, PI), Vector3(0, 1.5, rz - 0.53)))
 	# cornice over the arcade, with crockets along the top
 	_deco(Vector3(13.4, 0.34, 0.90), Vector3(0.0, 5.86, rz - 0.10), marble)
 	_deco(Vector3(12.8, 0.16, 0.74), Vector3(0.0, 5.64, rz - 0.08), gold)
@@ -17389,44 +17391,13 @@ func _flame(pos: Vector3, r: float) -> void:
 	Build.props(mi, {mesh = sm, position = pos, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	add_child(mi)
 
-# A carved saint for a reredos niche: plinth, robe falling to a wide hem,
-# shoulders, head and a gilt halo. Small and always in shadow, so it is built
-# from silhouette rather than detail.
-func _statue(base: Vector3, stone_mat: StandardMaterial3D, gold: StandardMaterial3D, yaw_deg := 0.0) -> void:
-	var yaw := Vector3(0.0, yaw_deg, 0.0)
-	var back := Vector3(-0.13 * sin(deg_to_rad(yaw_deg)), 0.0, -0.13 * cos(deg_to_rad(yaw_deg)))   # the halo sits behind the head
-	_deco(Vector3(0.62, 0.16, 0.34), base, stone_mat, yaw)
-	_deco_cyl(0.30, 0.78, base + Vector3(0.0, 0.47, 0.0), stone_mat)     # hem
-	_deco_cyl(0.23, 0.52, base + Vector3(0.0, 1.10, 0.0), stone_mat)     # waist
-	_deco(Vector3(0.46, 0.30, 0.28), base + Vector3(0.0, 1.48, 0.0), stone_mat, yaw)   # shoulders
-	_deco_cyl(0.105, 0.24, base + Vector3(0.0, 1.74, 0.0), stone_mat)    # head
-	_deco_cyl(0.185, 0.04, base + Vector3(0.0, 1.80, 0.0) + back, gold, Vector3(90.0, yaw_deg, 0.0))
-
-# Tall stained-glass windows set into the side walls above the galleries, plus a
-# rose window over the doors — each an emissive translucent pane spilling coloured
-# light into the nave.
-# Jewel tones rather than primaries. Pot-metal glass is deep and slightly
-# impure; saturated pure hues are what made the old panes read as plastic.
-const GLASS_PALETTES := [
-	[Color(0.88, 0.13, 0.17), Color(0.98, 0.40, 0.12), Color(0.95, 0.70, 0.18),
-		Color(0.62, 0.10, 0.24), Color(1.00, 0.86, 0.48)],
-	[Color(0.14, 0.30, 0.92), Color(0.16, 0.55, 0.95), Color(0.24, 0.74, 0.88),
-		Color(0.42, 0.22, 0.82), Color(0.80, 0.90, 1.00)],
-	[Color(0.98, 0.72, 0.14), Color(0.92, 0.48, 0.10), Color(0.74, 0.80, 0.18),
-		Color(1.00, 0.90, 0.52), Color(0.72, 0.34, 0.09)],
-	[Color(0.12, 0.62, 0.36), Color(0.20, 0.78, 0.46), Color(0.54, 0.18, 0.72),
-		Color(0.74, 0.92, 0.30), Color(0.16, 0.48, 0.62)],
-]
-# The full range, for the two windows that carry the whole east end.
-const GLASS_FULL := [
-	Color(0.88, 0.13, 0.17), Color(0.14, 0.30, 0.92), Color(0.98, 0.72, 0.14),
-	Color(0.12, 0.62, 0.36), Color(0.54, 0.18, 0.72), Color(0.18, 0.70, 0.90),
-	Color(0.98, 0.40, 0.12), Color(1.00, 0.88, 0.52),
-]
-
 func _cathedral_cloth() -> StandardMaterial3D:
-	return _tex_surf(Tex.blocks(909, Color(0.50, 0.09, 0.11), Color(0.36, 0.06, 0.08),
-		3, 2, 0.10, 0.04, 0.20, 0.0), 1.6, 0.0, 0.5)
+	if not _cath_mats.has("cloth"):
+		var cloth := _tex_surf(Tex.cloth(909), 1.2, 0.0, 0.58)
+		cloth.albedo_color = Color("86132a")
+		_cath_mats.cloth = cloth
+	return _cath_mats.cloth
+
 # The colour each window throws, distinct from the glass itself: a shaft carries
 # the average of its panels, warmer and less saturated than any single pane.
 const GLASS_TINTS := [
@@ -17434,69 +17405,34 @@ const GLASS_TINTS := [
 	Color(1.00, 0.84, 0.44), Color(0.52, 1.00, 0.62),
 ]
 
-func _cathedral_windows(stone: StandardMaterial3D) -> void:
-	# Four designs, each used on both sides of the nave. Baking eight unique
-	# windows costs twice as long at load for a difference nobody can see from
-	# the floor, since you never have two opposite lights in the same glance.
-	var lancets := []
-	for ci in 4:
-		lancets.append(Tex.stained(977 + ci * 131, GLASS_PALETTES[ci], 256, 0.44, 2, 3))
-	for sx in [1.0, -1.0]:
+func _cathedral_windows() -> void:
+	var side := Vector2(4.4 * CATH_W, 9.0 * CATH_H)
+	for sx: float in [-1.0, 1.0]:
 		var ci := 0
-		for wz in [-36, -24, 24, 36]:        # (the middle of a bay each: they stood behind the pilasters)
-			var tex: ImageTexture = lancets[ci]
-			var hx: float = sx * (19.85 + CATH_WALL - 0.3)
-			var hz: float = float(wz) * CATH_W
-			_cath_window_head(Vector3(hx, 35.0, hz - 2.2 * CATH_W), Vector3(hx, 35.0, hz + 2.2 * CATH_W), 3.4, 0.5, stone)
-			for js: float in [-1.0, 1.0]:
-				_deco(Vector3(0.5, 12.1, 0.45), Vector3(hx, 28.95, hz + js * (2.2 * CATH_W + 0.2)), stone)   # jambs
-			_deco(Vector3(0.75, 0.4, 4.4 * CATH_W + 1.0), Vector3(hx, 22.75, hz), stone)                 # sill
+		for wz: int in [-36, -24, 24, 36]:
+			var pos := Vector3(sx * (19.85 + CATH_WALL), 18.0 * CATH_H, wz * CATH_W)
+			var yaw := -sx * PI * 0.5
 			if _typhoon and sx < 0.0 and wz in TY_WINDOWS:
-				ci += 1
-				continue                                 # (blown in: no glass, no light through it: _cathedral_typhoon)
-			_pane_quad(Vector2(4.4 * CATH_W, 9.0 * CATH_H), Vector3(sx * (19.85 + CATH_WALL), 18.0 * CATH_H, float(wz) * CATH_W), _glass_mat(tex), sx * PI * 0.5)   # (over the triforium's parapet)
-			# The aim has to clear the gallery. These windows sit above a 9 m deep
-			# balcony, so anything too steep lands on the balcony deck and the nave
-			# never sees the shaft at all. Aimed in at the pew line, the beam passes
-			# the gallery's edge 4 m above its parapet.
-			_glass_shaft(Vector3(sx * (19.0 + CATH_WALL), 19.5 * CATH_H, float(wz) * CATH_W),
-				_cf(Vector3(sx * 5.5, 0.0, float(wz) + 5.0)),
-				GLASS_TINTS[ci % 4], tex, 11.5, 46.0, 12.0)
+				_cath_art.frame(Transform3D(Basis(Vector3.UP, yaw), pos), side, 2)
+			else:
+				var tex := _cath_light(side, pos, yaw, 2, ci, 512)
+				# Clear the gallery and put the pool of colour on the pew line.
+				_glass_shaft(Vector3(sx * (19.0 + CATH_WALL), 19.5 * CATH_H, pos.z),
+					_cf(Vector3(sx * 5.5, 0.0, wz + 5.0)), GLASS_TINTS[ci], tex, 11.5, 46.0, 12.0)
 			ci += 1
-	# ---- the great east window, over the altar ---------------------------
-	# The hall already points at the altar; this is what the altar points at.
-	# It is the biggest thing on the map and the first thing you see from the
-	# west doors, so it gets the widest palette and the most pixels.
-	var gtex := Tex.stained(4401, GLASS_FULL, 512, 1.375, 7, 4)
-	var ez := 53.0 * CATH_W                    # the apse wall's face
-	_pane_quad(Vector2(22.0 * CATH_W, 16.0 * CATH_H), Vector3(0.0, 14.0 * CATH_H, ez - 0.15), _glass_mat(gtex), PI)
-	# Only a reveal around the opening. The texture already draws the mullions
-	# and transoms, and repeating them as geometry in front of the glass just
-	# doubles every bar and hides most of the window behind its own frame.
-	_deco(Vector3(23.4 * CATH_W, 0.8 * CATH_H, 0.55), Vector3(0.0, 22.4 * CATH_H, ez - 0.26), stone)
-	_deco(Vector3(23.4 * CATH_W, 0.8 * CATH_H, 0.55), Vector3(0.0, 5.6 * CATH_H, ez - 0.26), stone)
-	for sx in [1.0, -1.0]:
-		_deco(Vector3(0.8 * CATH_W, 17.6 * CATH_H, 0.55), Vector3(sx * 11.4 * CATH_W, 14.0 * CATH_H, ez - 0.26), stone)
-	_cath_window_head(Vector3(-11.0 * CATH_W, 27.5, ez - 0.6), Vector3(11.0 * CATH_W, 27.5, ez - 0.6), 10.2, 0.7, stone, 0.6)   # its pointed head
-	# Poured onto the sanctuary rather than straight down the nave: aimed at the
-	# player you are looking into the lamp, and the window behind it washes out.
+	var ez := 53.0 * CATH_W
+	var wide := 22.0 * CATH_W
+	var east := _cath_light(Vector2(wide, wide * 1.2), Vector3(0, 10.2 + wide * 0.6, ez - 0.15), PI, 5, 1, 1536)
 	_glass_shaft(Vector3(0.0, 18.0 * CATH_H, ez - 0.8), _cf(Vector3(0.0, 0.0, 40.0)),
-		Color(1.00, 0.86, 0.60), gtex, 22.0, 46.0, 9.5, true, 0.016)
-
-	# ---- rose window over the west doors ---------------------------------
-	var rtex := Tex.rose(3301, GLASS_FULL, 352, 12, 8)
-	var wz := -53.0 * CATH_W                   # the west wall's face
-	var ry := 18.5 * CATH_H                   # (its foot clear over the triforium's parapet)
-	var rr := 5.5 * CATH_W                     # (round: it grows with the plan)
+		Color(1.00, 0.86, 0.60), east, 22.0, 46.0, 9.5, true, 0.016)
+	# The loft windows flank the west rose above the parapet.
+	for sx: float in [-1.0, 1.0]:
+		_cath_light(side, Vector3(15.5 * sx, 30.6, -ez + 0.15), 0, 2, 2, 512)
 	if _typhoon:
-		return                                       # (the typhoon: the rose is blown in, _cathedral_typhoon)
-	_pane_quad(Vector2(rr * 2.0, rr * 2.0), Vector3(0.0, ry, wz + 0.15), _glass_mat(rtex))   # in front of the wall face, not inside it
-	for sx in [1.0, -1.0]:
-		_deco(Vector3(0.7 * CATH_W, 12.0 * CATH_W, 0.6), Vector3(sx * (rr + 0.3 * CATH_W), ry, wz + 0.3), stone)
-	_deco(Vector3(12.4 * CATH_W, 0.7 * CATH_W, 0.6), Vector3(0.0, ry + rr + 0.3 * CATH_W, wz + 0.3), stone)
-	# aimed well down the nave so it passes over the choir loft lip
-	_glass_shaft(Vector3(0.0, 18.1 * CATH_H, wz + 0.4), _cf(Vector3(0.0, 0.0, -28.0)),
-		Color(0.92, 0.62, 0.92), rtex, 12.0, 46.0, 5.5, false, 0.022)
+		return     # rose blown out
+	var rose := _cath_light(Vector2.ONE * 14.3, Vector3(0, 18.5 * CATH_H, -ez + 0.15), 0, 0, 1, 1024)
+	_glass_shaft(Vector3(0.0, 18.1 * CATH_H, -ez + 0.4), _cf(Vector3(0.0, 0.0, -28.0)),
+		Color(0.92, 0.62, 0.92), rose, 12.0, 46.0, 5.5, false, 0.022)
 
 func _cathedral_dressing() -> void:
 	var mats := _cathedral_materials()
@@ -17509,6 +17445,10 @@ func _cathedral_dressing() -> void:
 	var rubble := _tex_surf(Tex.blocks(311, Color(0.31, 0.30, 0.33), Color(0.20, 0.20, 0.22),
 		6, 4, 0.16, 0.10, 0.34), 0.42)
 	var cloth := _cathedral_cloth()
+	_cath_art.west(Transform3D(Basis.IDENTITY, Vector3(0, 0, -53.0 * CATH_W + 0.05)), wood)
+	for s: float in [-1.0, 1.0]:
+		_omni(Vector3(s * 5.3, 13.6, -65.4), Color(1.0, 0.70, 0.44), 10.4, 2.2 * _ty_dim())
+		_omni(Vector3(s * 4.5, 4.1, -66.75), Color(1.0, 0.56, 0.29), 8.4, 1.9 * _ty_dim())
 	var iron := _surf(Color(0.07, 0.07, 0.08), 0.55, 0.65, 0.5)
 	var recess: StandardMaterial3D = stone2.duplicate()
 	recess.albedo_color = Color(0.40, 0.40, 0.45)
@@ -17537,9 +17477,8 @@ func _cathedral_dressing() -> void:
 				_deco(Vector3(0.12, 1.2, 1.0), p + b * Vector3(ex * 3.0, 0.6, 0.0), wood, ry)            # carved end
 				_deco(Vector3(0.14, 0.14, 0.14), p + b * Vector3(ex * 3.0, 1.27, -0.3), wood, ry)         # finial
 			_deco(Vector3(5.6, 0.10, 0.34), p + b * Vector3(0.0, 0.16, 0.86), wood, ry)                  # kneeler
-	_deco(Vector3(2.6 * CATH_W, 0.03, 88.0 * CATH_W), _cf(Vector3(0.0, 0.02, -6.0)), cloth)                          # aisle runner
-	for sx in [1.0, -1.0]:
-		_deco(Vector3(0.08, 0.035, 88.0 * CATH_W), _cf(Vector3(sx * 1.32, 0.03, -6.0)), gold)                  # its braid
+			_cath_art.pew(Transform3D(b, p), wood)
+	_cath_art.vestments(self, cloth, 2.6 * CATH_W, 88.0 * CATH_W, _cf(Vector3(0.0, 0.043, -6.0)))
 	# ---- wall articulation: pilasters at every bay, a string course at the
 	# gallery, a moulded cornice under the vault, blind arcading in the aisles.
 	# All of it hangs on the wall face, so it moves out with the wall (CATH_WALL)
@@ -17567,7 +17506,8 @@ func _cathedral_dressing() -> void:
 				var nz: float = cz + (float(k) - 1.0) * 2.0
 				_deco(Vector3(0.22, 3.6, 1.7), Vector3(sx * 19.86 + wx, 3.0, nz), recess)              # niche back
 				_deco(Vector3(0.5, 0.22, 0.9), Vector3(sx * 19.62 + wx, 1.2, nz), stone2)              # corbel
-				_statue(Vector3(sx * 19.6 + wx, 1.31, nz), stone2, gold, 90.0 * sx)
+				_cath_art.niche(Transform3D(Basis(Vector3.UP, -sx * PI * 0.5),
+					Vector3(sx * 19.45 + wx, 1.31, nz)), k)
 			for k in 4:
 				_deco_cyl(0.20, 3.6, Vector3(sx * 19.7 + wx, 3.0, cz + (float(k) - 1.5) * 2.0), marble)   # colonnettes
 			_deco(Vector3(0.3, 0.45, 6.6), Vector3(sx * 19.72 + wx, 4.95, cz), stone2)               # hood
@@ -17599,16 +17539,6 @@ func _cathedral_dressing() -> void:
 	# fallen masonry (cover) where the vault has cracked
 	for r in [Vector3(-7, 0, -22), Vector3(8, 0, 8), Vector3(-6, 0, 28), Vector3(7, 0, -6)]:
 		_rock_cluster(_cf(r), 1.6, rubble)
-	# hanging banners down the inner column line, on gilt rods with tassels
-	for obz in [-30.0, -6.0, 18.0]:
-		var bz: float = obz * CATH_W
-		for sx in [1.0, -1.0]:
-			var bx: float = sx * 8.6 * CATH_W
-			_deco(Vector3(0.1, 6.0 * CATH_H, 1.6 * CATH_W), Vector3(bx, 12.0 * CATH_H, bz), cloth)
-			_deco_cyl(0.05, 2.0 * CATH_W, Vector3(bx, 15.05 * CATH_H, bz), gold, Vector3(90, 0, 0))
-			_deco(Vector3(0.12, 0.5 * CATH_H, 1.7 * CATH_W), Vector3(bx, 9.0 * CATH_H - 0.2, bz), gold)
-			for tz in [-0.6, 0.0, 0.6]:
-				_deco_cyl(0.04, 0.5, Vector3(bx, 9.0 * CATH_H - 0.85, bz + tz * CATH_W), gold)
 
 # ---- the cathedral's curves, and what stands on them ----
 # What took the map from boxes to a building (2026-11-16, asked for: it read as
@@ -17833,6 +17763,7 @@ func _cathedral_arcades(stone: StandardMaterial3D, stone2: StandardMaterial3D, m
 			_cath_pier(Vector3(x, 0.0, z), sp, 0.4, stone, marble)
 			var z0: float = (float(pz[i - 1]) + 0.4) if i > 0 else west
 			_cath_arch(Vector3(x, sp, z0), Vector3(x, sp, z - 0.4), rise, 0.8, stone, top, top, 0.3, marble)
+			_cath_art.aisle(sx, x, z0, z - 0.4, sp, rise)
 			if z < -7.0 or z > 23.0:
 				_cath_arch(Vector3(sx * (ax + 0.4), sp, z), Vector3(sx * wall, sp, z), rise, 0.55, stone2, -1.0, -1.0, 0.45)
 		_deco(Vector3(0.3, 0.3, 49.4 - west), Vector3(sx * (edge - 0.05), under - 0.15, (west + 49.4) * 0.5), marble)   # the course the deck sits on
@@ -17884,6 +17815,7 @@ func _cathedral_arcades(stone: StandardMaterial3D, stone2: StandardMaterial3D, m
 	var cap := 22.6 * CATH_H
 	var cx0 := 10.0 * CATH_W
 	var stops := [-53.0, -42.0, -30.0, -18.0, -6.0, 18.0, 30.0, 42.0, 53.0]   # (the old plan's numbers: walls, columns, the crossing's piers)
+	_cath_art.nave(stops, CATH_W, TY_VAULT if _typhoon else Rect2())
 	var girth := func(o: float) -> float:
 		return 0.0 if absf(o) > 50.0 else ((2.2 if o == -6.0 or o == 18.0 else 1.1) * CATH_W + 0.2)
 	for i in range(1, stops.size() - 1):
@@ -17899,12 +17831,6 @@ func _cathedral_arcades(stone: StandardMaterial3D, stone2: StandardMaterial3D, m
 			var o1: float = stops[i]
 			_cath_arch(Vector3(sx * cx0, cap, o0 * CATH_W + float(girth.call(o0))), Vector3(sx * cx0, cap, o1 * CATH_W - float(girth.call(o1))),
 				12.0 if o1 - o0 > 20.0 else 8.0, 1.2, stone2, -1.0, -1.0, 0.8)
-
-# A window's pointed head: a wall with the arch cut in it, stood in front of
-# the glass's square top, with its moulded hood. `a` and `b` are the springing
-# at the window's two jambs.
-func _cath_window_head(a: Vector3, b: Vector3, rise: float, over: float, stone: StandardMaterial3D, ring := 0.35) -> void:
-	_cath_arch(a, b, rise, 0.5, stone, rise + over, rise + over, ring, stone)
 
 # ---- THE CHURCH OFFICES ----
 # A low wing off the south aisle (2026-11-16, asked for: "a church offices area,
