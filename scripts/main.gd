@@ -18366,6 +18366,8 @@ func _mire_put(s: float, across: float, turn := 0.0, key := 0, y := 0.0) -> Vect
 func _mire_keep_here(c: Vector3, hx: float, hz: float) -> void:
 	_mire_keep.append([_fk.frame, c, hx, hz])
 
+const MireArt = preload("res://scripts/mire_art.gd")
+var _mire_art: MireArt
 var _mm := {}                   # the mire's materials
 var _mire_wisps: Array = []     # [node, light, home, phase]
 var _mire_t := 0.0
@@ -18384,10 +18386,13 @@ func _build_mire_level() -> void:
 	_mire_keep.clear()
 	_mire_gaps.clear()
 	_fk = FortKit.new(_navregion)
+	_mire_art = MireArt.new(_fk, 97813)
+	_mire_art.waterline = MIRE_TY_WATER if _typhoon else MIRE_WATER
 	_mire_terrain()
 	_mire_structures()
 	_mire_trees()
 	_fk.commit(self)
+	_mire_art = null
 	_fk = null
 	_mire_mountains()
 	_mire_vegetation()
@@ -18408,21 +18413,13 @@ func _build_mire_level() -> void:
 
 func _mire_materials() -> void:
 	var mud := _tex_surf(Tex.mud(701), 0.22, 0.0, 0.9)
-	var bx := Tex.boards(702, Color(0.47, 0.43, 0.37), true)
-	var bz := Tex.boards(703, Color(0.47, 0.43, 0.37), false)
-	var board_x := _tex_surf(bx, 0.75, 0.0, 0.9)
-	var board_z := _tex_surf(bz, 0.75, 0.0, 0.9)
-	var board_x2 := _tex_surf(bx, 0.75, 0.0, 0.9)
-	board_x2.albedo_color = Color(0.78, 0.74, 0.68)
-	var board_z2 := _tex_surf(bz, 0.75, 0.0, 0.9)
-	board_z2.albedo_color = Color(0.78, 0.74, 0.68)
-	var beam := _tex_surf(bz, 0.75, 0.0, 0.9)
-	beam.albedo_color = Color(0.5, 0.47, 0.42)
-	var pile := _tex_surf(Tex.bark(704, Color(0.2, 0.17, 0.13), 7), 0.7, 0.0, 1.1)
-	var stone := _tex_surf(Tex.mossy(705, Color(0.46, 0.46, 0.42), Color(0.21, 0.27, 0.1)), 0.32, 0.0, 1.0)
-	var masonry := _tex_surf(Tex.blocks(706, Color(0.33, 0.33, 0.3), Color(0.11, 0.12, 0.09), 6, 3, 0.18, 0.07, 0.6), 0.3, 0.0, 1.2)
-	masonry.albedo_color = Color(0.86, 0.88, 0.82)
-	var bark := _tex_surf(Tex.bark(707, Color(0.27, 0.23, 0.19), 9), 0.55, 0.0, 1.3)
+	var wy := MIRE_TY_WATER if _typhoon else MIRE_WATER
+	var deck := MireArt.finish(0, wy, _typhoon)
+	var deck_dark := MireArt.finish(0, wy, _typhoon, 0.67)
+	var timber := MireArt.finish(5, wy, _typhoon)
+	var beam := MireArt.finish(5, wy, _typhoon, 0.42)
+	var stone := MireArt.finish(1, wy, _typhoon)
+	var bark := MireArt.finish(3, wy, _typhoon)
 	var moss := StandardMaterial3D.new()
 	Build.props(moss, {
 		albedo_texture = Tex.moss_strands(708), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR,
@@ -18458,14 +18455,13 @@ func _mire_materials() -> void:
 	var candle := _surf(Color(0.82, 0.78, 0.66), 0.6, 0.0, 0.2)
 	var cattail := _surf(Color(0.24, 0.14, 0.07), 0.9, 0.0, 0.5)
 	var canvas := _tex_surf(Tex.cloth(712), 1.2, 0.0, 0.7)
-	canvas.albedo_color = Color(0.36, 0.34, 0.26)
+	canvas.albedo_color = Color(0.56, 0.25, 0.15)
 	canvas.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var barrel := _tex_surf(bz, 0.9, 0.0, 0.9)
-	barrel.albedo_color = Color(0.55, 0.42, 0.3)
-	_mm = {"mud": mud, "board_x": board_x, "board_z": board_z, "board_x2": board_x2, "board_z2": board_z2,
-		"beam": beam, "pile": pile, "stone": stone, "masonry": masonry, "bark": bark, "moss": moss, "leaf": leaf, "tin": tin,
+	_mm = {"mud": mud, "board_x": timber, "board_z": timber, "board_x2": beam, "deck": deck, "deck_dark": deck_dark,
+		"wall": MireArt.finish(4, wy, _typhoon), "beam": beam, "pile": bark, "stone": stone, "masonry": stone,
+		"flags": MireArt.finish(2, wy, _typhoon), "bark": bark, "moss": moss, "leaf": leaf, "tin": tin,
 		"reed": reed, "lily": lily, "iron": iron, "rope": rope, "lamp": lamp, "window": window, "flame": flame,
-		"candle": candle, "cattail": cattail, "canvas": canvas, "barrel": barrel}
+		"candle": candle, "cattail": cattail, "canvas": canvas, "barrel": beam}
 
 # The air: a dead overcast sky, a pale sun somewhere behind it throwing shafts
 # through the trees, and mist everywhere: a volumetric haze through the whole
@@ -18489,14 +18485,14 @@ func _mire_env() -> void:
 	var env := Environment.new()
 	Build.props(env, {
 		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
-		ambient_light_color = Color(0.44, 0.5, 0.42), ambient_light_energy = 1.35, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		ambient_light_color = Color(0.429, 0.51, 0.475), ambient_light_energy = 1.35, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
 		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.4, ssao_enabled = true,
 		ssao_radius = 1.4, ssao_intensity = 1.6, ssr_enabled = true, ssr_max_steps = 40, ssr_fade_in = 0.1,
 		ssr_fade_out = 2.0, glow_enabled = true, glow_intensity = 0.7, glow_bloom = 0.08,
-		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.47, 0.52, 0.43),
+		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.412, 0.538, 0.526),
 		fog_density = 0.011, fog_sky_affect = 0.8, fog_height = 2.5, fog_height_density = 0.05,
 		volumetric_fog_enabled = true, volumetric_fog_density = 0.022,
-		volumetric_fog_albedo = Color(0.66, 0.7, 0.6), volumetric_fog_length = 70.0,
+		volumetric_fog_albedo = Color(0.598, 0.716, 0.677), volumetric_fog_length = 70.0,
 		volumetric_fog_detail_spread = 1.6, volumetric_fog_anisotropy = 0.45,
 		volumetric_fog_ambient_inject = 0.65, volumetric_fog_sky_affect = 0.6, adjustment_enabled = true,
 		adjustment_saturation = 0.88, adjustment_contrast = 1.06,
@@ -18840,10 +18836,10 @@ func _mire_walk(c: Vector3, size: Vector3) -> void:
 		if rng.randf() < 0.045:
 			continue                                   # a board gone
 		var w := width + rng.randf_range(0.0, 0.3)
-		var mat: Material = (m["board_z"] if rng.randf() < 0.6 else m["board_z2"]) if along_x else (m["board_x"] if rng.randf() < 0.6 else m["board_x2"])
+		var mat: Material = m["deck"] if rng.randf() < 0.6 else m["deck_dark"]
 		var p := _walk_at(c, along_x, a, rng.randf_range(-0.1, 0.1), top - 0.035 - rng.randf_range(0.0, 0.025))
 		var sz := Vector3(0.24, 0.07, w) if along_x else Vector3(w, 0.07, 0.24)
-		_fk.box(sz, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.02, 0.02), rng.randf_range(-0.035, 0.035), rng.randf_range(-0.02, 0.02))), p), mat, false, 0.012)
+		_mire_art.plank(sz, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.02, 0.02), rng.randf_range(-0.035, 0.035), rng.randf_range(-0.02, 0.02))), p), mat)
 	for s in [-1.0, 1.0]:
 		var sp := _walk_at(c, along_x, 0.0, s * (width * 0.5 - 0.35), top - 0.19)
 		_fk.box(Vector3(length, 0.24, 0.14) if along_x else Vector3(0.14, 0.24, length), Transform3D(Basis.IDENTITY, sp), m["beam"], false, 0.02, false)
@@ -18863,6 +18859,7 @@ func _mire_walk(c: Vector3, size: Vector3) -> void:
 			_fk.collide_cyl(0.15, top + 0.45, Transform3D(Basis.IDENTITY, Vector3(pp.x, (top - 0.75) * 0.5, pp.z)))
 			if above > 0.0:
 				posts.append(Vector3(pp.x, top - 0.12 + above - 0.1, pp.z))
+				_mire_art.lash(Vector3(pp.x, -0.6 + h * 0.5, pp.z) + lean.y * (h * 0.5 - 0.13), 0.11, lean.y)
 		# braced across at every bent, and along every other bay, so the road
 		# stands on trestles
 		var lo := MIRE_WATER + 0.3
@@ -18903,6 +18900,7 @@ func _mire_lantern(at: Vector3, out: Vector3) -> void:
 	_fk.cyl(0.06, 0.05, 2.3, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 1.15, 0.0)), m["pile"], false, 6)
 	_fk.box(Vector3(0.05, 0.05, 0.7) if absf(out.z) > 0.5 else Vector3(0.7, 0.05, 0.05), Transform3D(Basis.IDENTITY, at + Vector3(0.0, 2.25, 0.0) + out * 0.3), m["iron"], false, 0.0, false)
 	var hang := at + out * 0.6 + Vector3(0.0, 1.85, 0.0)
+	_mire_art.lantern(at, out, hang)
 	_fk.cyl(0.008, 0.008, 0.35, Transform3D(Basis.IDENTITY, hang + Vector3(0.0, 0.22, 0.0)), m["iron"], false, 4, false)
 	_fk.box(Vector3(0.2, 0.03, 0.2), Transform3D(Basis.IDENTITY, hang + Vector3(0.0, 0.03, 0.0)), m["iron"], false, 0.0, false)
 	_fk.box(Vector3(0.22, 0.04, 0.22), Transform3D(Basis.IDENTITY, hang - Vector3(0.0, 0.24, 0.0)), m["iron"], false, 0.0, false)
@@ -18966,9 +18964,9 @@ func _mire_platform(c: Vector3, hw: float, hd: float) -> void:
 		var piece := rng.randf_range(1.2, 4.0)
 		while x < c.x + hw - 0.05:
 			var len := minf(piece, c.x + hw - x)
-			var mat: Material = m["board_x"] if rng.randf() < 0.6 else m["board_x2"]
-			_fk.box(Vector3(len - 0.015, 0.07, 0.25), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.015, 0.015), rng.randf_range(-0.01, 0.01), 0.0)),
-				Vector3(x + len * 0.5, top - 0.035 - rng.randf_range(0.0, 0.02), z)), mat, false, 0.012)
+			var mat: Material = m["deck"] if rng.randf() < 0.6 else m["deck_dark"]
+			_mire_art.plank(Vector3(len - 0.015, 0.07, 0.25), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.015, 0.015), rng.randf_range(-0.01, 0.01), 0.0)),
+				Vector3(x + len * 0.5, top - 0.035 - rng.randf_range(0.0, 0.02), z)), mat)
 			x += len
 			piece = rng.randf_range(3.0, 4.5)
 	for s in [-1.0, 1.0]:
@@ -18997,6 +18995,7 @@ func _mire_platform(c: Vector3, hw: float, hd: float) -> void:
 		var proud: float = float(pl[1]) * rng.randf_range(0.7, 1.1)
 		var h := top - 0.1 + 0.6 + proud
 		_fk.cyl(0.2, 0.17, h, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.03, 0.03), 0.0, rng.randf_range(-0.03, 0.03))), Vector3(pp.x, -0.6 + h * 0.5, pp.z)), m["pile"], false, 9)
+		if proud > 0.0: _mire_art.lilies(pp)
 		_fk.collide_cyl(0.22, top + 0.45, Transform3D(Basis.IDENTITY, Vector3(pp.x, (top - 0.75) * 0.5, pp.z)))
 	# braced round the rim, so it stands as a trestle
 	var lo := MIRE_WATER + 0.3
@@ -19028,7 +19027,7 @@ func _mire_shack(c: Vector3, out: Vector3) -> void:
 	var W := 3.0
 	var D := 3.2
 	var H := 2.4
-	var wall: Material = m["board_z"]
+	var wall: Material = m["wall"]
 	_no_spawn.append([_fk.frame * Vector3(c.x, top, c.z), 2.4])     # (2.4 m inside: no man of the garrison stands in it; c is in the frame _mire_put set)
 	var put := func(size: Vector3, p: Vector3, mat: Material, collide: bool) -> void:
 		_fk.box(size, xf * Transform3D(Basis.IDENTITY, p), mat, collide, 0.015)
@@ -19068,8 +19067,8 @@ func _mire_shack(c: Vector3, out: Vector3) -> void:
 		for sz in [-1.0, 1.0]:
 			put.call(Vector3(0.14, H, 0.14), Vector3(sx * (W * 0.5 + 0.02), H * 0.5, sz * (D * 0.5 + 0.02)), m["beam"], false)
 	for sx in [-1.0, 1.0]:
-		_fk.box(Vector3(W * 0.5 + 0.55, 0.04, D + 0.7), xf * Transform3D(Basis(Vector3.BACK, sx * 0.36), Vector3(sx * (W * 0.25 + 0.2), H + 0.38, 0.0)), m["tin"], false, 0.0)
-	put.call(Vector3(0.16, 0.12, D + 0.8), Vector3(0.0, H + 0.62, 0.0), m["tin"], false)
+		_fk.box(Vector3(W * 0.5 + 0.55, 0.04, D + 0.7), xf * Transform3D(Basis(Vector3.BACK, -sx * 0.36), Vector3(sx * (W * 0.25 + 0.2), H + 0.38, 0.0)), m["tin"], false, 0.0)
+	put.call(Vector3(0.16, 0.12, D + 0.8), Vector3(0.0, H + 0.74, 0.0), m["tin"], false)
 	for k in 3:                                                                                  # the gables, in stepped boards
 		var gw := W - float(k) * 0.85
 		for sz in [-1.0, 1.0]:
@@ -19079,6 +19078,7 @@ func _mire_shack(c: Vector3, out: Vector3) -> void:
 	# the lamp by the door, on a bracket
 	var lp := xf * Vector3(-0.35, 2.05, -D * 0.5 - 0.3)
 	put.call(Vector3(0.04, 0.04, 0.32), Vector3(-0.35, 2.2, -D * 0.5 - 0.16), m["iron"], false)
+	_mire_art.house(xf, lp, m["beam"])
 	_fk.box(Vector3(0.13, 0.2, 0.13), Transform3D(Basis.IDENTITY, lp), m["lamp"], false, 0.0, false)
 	_fk.box(Vector3(0.18, 0.03, 0.18), Transform3D(Basis.IDENTITY, lp + Vector3(0.0, 0.12, 0.0)), m["iron"], false, 0.0, false)
 	var l := _omni(_fk.frame * lp, Color(1.0, 0.66, 0.34), 7.0, 1.1)
@@ -19104,6 +19104,7 @@ func _mire_lookout(c: Vector3) -> void:
 		var y := top + 2.6 - 0.35 * sin(u * PI)
 		_fk.box(Vector3(7.2, 0.025, 1.8), Transform3D(Basis(Vector3.RIGHT, (0.5 - u) * 0.35), c + Vector3(0.0, y, -3.5 + u * 7.0)), m["canvas"], false, 0.0, false)
 	var hang := c + Vector3(0.0, top + 2.0, 0.0)
+	_mire_art.lookout(c + Vector3.UP * top)
 	_fk.box(Vector3(0.15, 0.22, 0.15), Transform3D(Basis.IDENTITY, hang), m["lamp"], false, 0.0, false)
 	_fk.box(Vector3(0.2, 0.03, 0.2), Transform3D(Basis.IDENTITY, hang + Vector3(0.0, 0.12, 0.0)), m["iron"], false, 0.0, false)
 	var l := _omni(_fk.frame * hang, Color(1.0, 0.66, 0.34), 9.0, 1.3)
@@ -19120,7 +19121,8 @@ func _mire_shrine() -> void:
 	var top := MIRE_DECK
 	# ---- the shrine: flagged floor, two broken walls, four broken pillars,
 	# the idol on its plinth among candles, lamps at the deck's corners ----
-	_fk.box(Vector3(9.0, 0.03, 9.6), Transform3D(Basis.IDENTITY, Vector3(0.0, top + 0.012, 0.0)), m["masonry"], false, 0.01, false)
+	_fk.box(Vector3(9.0, 0.03, 9.6), Transform3D(Basis.IDENTITY, Vector3(0.0, top + 0.012, 0.0)), m["flags"], false, 0.01, false)
+	_mire_art.shrine(Vector3.UP * top, m["stone"])
 	var heights := [1.9, 2.6, 2.9, 2.4, 1.5]
 	for wz in [4.2, -4.2]:
 		for k in 5:
@@ -19140,6 +19142,7 @@ func _mire_shrine() -> void:
 		var ph: float = pe[1]
 		_fk.box(Vector3(1.0, 0.3, 1.0), Transform3D(Basis.IDENTITY, Vector3(pp.x, top + 0.15, pp.z)), m["masonry"], false, 0.04)
 		_fk.cyl(0.42, 0.4, ph, Transform3D(Basis.IDENTITY, Vector3(pp.x, top + 0.3 + ph * 0.5, pp.z)), m["stone"], true, 14)
+		_mire_art.capital(pp + Vector3.UP * (top + 0.3), ph, 0.41, m["stone"])
 		if ph > 2.5:
 			_fk.box(Vector3(1.0, 0.26, 1.0), Transform3D(Basis.IDENTITY, Vector3(pp.x, top + 0.3 + ph + 0.13, pp.z)), m["masonry"], false, 0.05)
 		else:
@@ -19210,6 +19213,7 @@ func _mire_structures() -> void:
 		var top_y := 1.0 + ch * 0.5
 		_fk.box(Vector3(1.7, 0.55, 1.7), Transform3D(Basis.IDENTITY, cp + Vector3(0.0, 0.27, 0.0)), m["masonry"], false, 0.06)
 		_fk.cyl(0.66, 0.6, top_y - 0.55, Transform3D(Basis.IDENTITY, cp + Vector3(0.0, 0.55 + (top_y - 0.55) * 0.5, 0.0)), m["stone"], false, 16)
+		_mire_art.capital(cp + Vector3.UP * 0.55, top_y - 0.55, 0.635, m["stone"])
 		for f in 8:                                                    # the fluting
 			var a := TAU * float(f) / 8.0
 			_fk.box(Vector3(0.1, top_y - 0.75, 0.1), Transform3D(Basis(Vector3.UP, a), cp + Vector3(cos(a) * 0.62, 0.55 + (top_y - 0.75) * 0.5, sin(a) * 0.62)), m["stone"], false, 0.03, false)
@@ -19327,8 +19331,10 @@ func _mire_trees() -> void:
 		if not crowd:
 			spots.append([p, false])
 	var per_tree: Array = []
+	var fallen: Array = []
 	for k in 6:
 		per_tree.append([])
+		fallen.append([])
 	var felled: Array = []            # (the typhoon: big trunks in the way the gale has down, laid once every one is placed)
 	for s in spots:
 		var p: Vector3 = s[0]
@@ -19352,7 +19358,7 @@ func _mire_trees() -> void:
 			var kh := rng.randf_range(0.5, 1.0)
 			_fk.cyl(rng.randf_range(0.1, 0.17), 0.025, kh, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15))), kp + Vector3(0.0, 0.1 + kh * 0.5, 0.0)), m["bark"], false, 7)
 	for f: Array in felled:
-		if not _mire_fell(f, per_tree):
+		if not _mire_fell(f, fallen):
 			# (nowhere it could lie: it stands)
 			var p: Vector3 = f[0]
 			(per_tree[int(f[1])] as Array).append(Transform3D(Basis(Vector3.UP, float(f[3])).scaled(Vector3.ONE * float(f[2])), p))
@@ -19360,6 +19366,13 @@ func _mire_trees() -> void:
 			_mire_trunks.append([p, float(f[5]) * 2.2])
 	for k in 6:
 		_mire_instances(cyps[k], per_tree[k], true)
+		# The storm strips the crown. Rotating the hanging moss with the
+		# trunk used to put horizontal sheets of foliage at wading height.
+		if not fallen[k].is_empty():
+			var bare := ArrayMesh.new()
+			bare.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cyps[k].surface_get_arrays(0))
+			bare.surface_set_material(0, m["bark"])
+			_mire_instances(bare, fallen[k], true)
 	var snag_at: Array = [[], [], []]
 	var snag_spots: Array = []
 	for e in MIRE_MOUNDS.slice(0, 2):
@@ -19468,7 +19481,7 @@ func _mire_vegetation() -> void:
 			if not _mire_clear(p, 0.2):
 				continue
 			var s := rng.randf_range(0.35, 0.8)
-			pads.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, 1.0, s)), Vector3(p.x, MIRE_WATER + 0.008, p.z)),
+			pads.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, 1.0, s)), Vector3(p.x, (MIRE_TY_WATER if _typhoon else MIRE_WATER) + 0.008, p.z)),
 				Color(rng.randf_range(0.8, 1.15), rng.randf_range(0.85, 1.1), rng.randf_range(0.7, 1.0))])
 	var lm := MultiMesh.new()
 	Build.props(lm, {
@@ -19699,6 +19712,7 @@ func _mire_fell(f: Array, per_tree: Array) -> bool:
 		var pr := rv * 3.4
 		var plate := Transform3D(turn * Basis(Vector3.RIGHT, PI * 0.5), p - d3 * 0.35 + Vector3(0.0, pr * 0.55, 0.0))
 		_fk.cyl(pr, pr * 0.85, 0.55, plate, _mm["mud"], false, 12)
+		_mire_art.roots(plate, pr, _mm["bark"])
 		_fk.collide_box(Vector3(pr * 1.6, pr * 1.55, 0.5), Transform3D(turn, p - d3 * 0.35 + Vector3(0.0, pr * 0.78, 0.0)))
 		for q in range(0, int(h * 0.9), 2):
 			_mire_trunks.append([p + d3 * float(q), rv * 2.6])   # (the reeds keep off it)

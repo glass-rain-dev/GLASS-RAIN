@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- The Mire (2026-12-12). MireArt builds in _mire_put frames. Each surviving board supplies its grain direction and offset to mire.gdshader in UV and UV2. Wet timber, limestone and lilies follow the waterline. In Typhoon, only the bark surface goes on the fallen trees, so curtains of Spanish moss stay off the path.
+
 - Shoreline (2026-12-12). shoreline_art.gd dresses the real lighthouse windows, treads, hull and surviving pier boards in the ShoreKit build. shoreline.gdshader and shoreline_sky.gdshader share Tex.masonry_grain with the beach. Weather still drives the sky and the storm surge still uses the original sea height and displacement.
 
 - Penthouse (2026-12-12). The playable suite alone uses penthouse_art.gd and the five penthouse shaders. The runner border wraps the whole rug, with damp areas tied to the Typhoon skylight and PENT_TY_BROKEN. Floor puddles use world-space ripples. Added gallery fretwork, engraved lifts, an armillary with a floor compass and a series of framed prints. _city_below(true) groups lit rooms by floor. The shared title and story sets retain their old materials and skyline.
