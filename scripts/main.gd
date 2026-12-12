@@ -1285,6 +1285,7 @@ func _fire_tick(delta: float) -> void:
 
 # A flat emissive neon panel with a matching glow light — rooftop signage.
 func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
+	_roof_art.lightbox(pos, size)
 	var dark := _typhoon and _level == 2 and _ty_hash(pos) < RT_DARK   # (the Rooftops' typhoon: the power gone)
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
@@ -6758,6 +6759,9 @@ func _mark_taken(ped: Dictionary) -> void:
 # A predawn city block: seven flat-roofed towers in three height tiers, joined
 # by plank bridges and scaffold stairs. Cores are solid; parapets, furniture and
 # A distant skyline rings the playfield.
+const RooftopArt = preload("res://scripts/rooftop_art.gd")
+var _roof_art: RooftopArt
+
 func _build_roof_level() -> void:
 	_rt_live = not _typhoon       # (what Rain's lightning will break is built as its own pieces: _roof_tear)
 	_setup_input()
@@ -6798,6 +6802,8 @@ func _build_roof_level() -> void:
 	# every block of the roofs is merged by material into a few meshes, its
 	# edges chamfered (2026-11-17: they were all separate boxes, square-edged)
 	_fk = FortKit.new(_navregion)
+	_roof_art = RooftopArt.new(_fk, 7231)
+	var finishes := _roof_art.finishes(_roof_deck, brick, _typhoon)
 	# towers: (cx, cz, w, d, h) — tiers 14 / 18 / 11
 	_building(-45.0, -45.0, 30.0, 30.0, 14.0, brick)     # A
 	_building(0.0, -45.0, 26.0, 26.0, 14.0, brick)       # B
@@ -6866,10 +6872,11 @@ func _build_roof_level() -> void:
 	_roof_arena(brick)
 	if _typhoon:
 		_rooftops_typhoon(brick)
-	_fk.commit(self)
+	_roof_art.skyline()
+	_fk.commit(self, finishes)
+	_roof_art.kit = null
 	_fk = null
 	_rt_live = false
-	_city_backdrop()
 	_bake_nav()
 	_spawn_player(Vector3(-30.0, 12.4, 57.5), 0.0)   # on G, facing into the map
 	_spawn_roof_bots()
@@ -7074,9 +7081,7 @@ func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, fat
 	var wa := Vector3(cos(rot_y), 0.0, -sin(rot_y))   # panel width axis
 	_add_box(Vector3(0.35, 3.0, 0.35), base + wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
 	_add_box(Vector3(0.35, 3.0, 0.35), base - wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
-	# The face carries printed signage rather than one flat colour: the glyph
-	# blocks are what glow, the hoarding around them stays dark.
-	var face := Tex.signage(int(absf(base.x) * 31.0 + absf(base.z) * 7.0 + w), col, 4)
+	var face := RooftopArt.poster(col)
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_texture = face, emission_enabled = true,
@@ -7154,6 +7159,7 @@ func _antenna(base: Vector3, h: float) -> void:
 # A rooftop plant unit (2026-11-17: they were bare boxes): the solid casing on a
 # plinth, louvres down two faces, a fan's grille on top, a conduit into the roof.
 func _roof_unit(size: Vector3, pos: Vector3) -> void:
+	_roof_art.plant(pos, size)
 	var dark: StandardMaterial3D = _roof_trim["dark"]
 	_add_box(size, pos, _mat_metal)
 	var top := pos.y + size.y * 0.5
@@ -7341,6 +7347,7 @@ func _on_void_entered(body: Node) -> void:
 # One tower: solid core, brick band, roofline trim, knee-wall parapet (0.45 so
 # bots can step it), and rooftop furniture.
 func _building(cx: float, cz: float, w: float, d: float, h: float, brick: StandardMaterial3D, parapet := true) -> void:
+	_roof_art.tower(Vector3(cx, h, cz), w, d, parapet)
 	_add_box(Vector3(w, h, d), Vector3(cx, h * 0.5, cz), _mat_keep, 0.0)
 	# and on down, out of sight, to a street far below in the dark (only to be
 	# seen: nothing down there to stand on, and the fall still catches you)
@@ -7474,20 +7481,25 @@ func _rt_gap(center: Vector3, length: float) -> float:
 	return lerpf(-length * 0.5 + 4.5, length * 0.5 - 4.5, _ty_hash(center))
 
 func _plank_bridge(center: Vector3, length: float, along_x: bool, torn: bool) -> void:
+	var ax := Vector3.RIGHT if along_x else Vector3.BACK
+	var surface_mid := center + Vector3.UP * 0.02
+	_roof_art.span(surface_mid - ax * length * 0.5, surface_mid + ax * length * 0.5)
 	var deck := Vector3(length, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, length)
 	_add_box(deck, center + Vector3(0.0, -0.13, 0.0), _mat_wood)
 	var rail := Vector3(length, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, length)   # (waist high: nothing steps up onto it and off the side)
 	var off := Vector3(0.0, 0.52, 1.22) if along_x else Vector3(1.22, 0.52, 0.0)
 	if torn:
 		# the rail on its +side in two, a gap of GAP somewhere along it
-		var ax := Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)
 		var gap := 4.0
 		var g := _rt_gap(center, length)
 		for part: Vector2 in [Vector2(-length * 0.5, g - gap * 0.5), Vector2(g + gap * 0.5, length * 0.5)]:
 			var ln := part.y - part.x
+			_roof_art.rail(center + off + ax * (part.x + part.y) * 0.5, ax, ln)
 			_add_box(Vector3(ln, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, ln), center + off + ax * (part.x + part.y) * 0.5, _mat_wood)
 	else:
+		_roof_art.rail(center + off, ax, length)
 		_add_box(rail, center + off, _mat_wood)
+	_roof_art.rail(center - off + Vector3.UP * 1.04, ax, length)
 	_add_box(rail, center - off + Vector3(0.0, 1.04, 0.0), _mat_wood)
 
 # ---- THE ROOFTOPS' TYPHOON (2026-12-01, asked for: "our typhoon variant of
@@ -7527,6 +7539,8 @@ func _rt_washed(center: Vector3, length: float, along_x: bool) -> void:
 		var rs := side * 1.22 * s
 		_add_box(Vector3(stub, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, stub), mid + rs + Vector3(0.0, 0.52, 0.0), _mat_wood)
 		var tip := end - ax * s * stub                 # the broken edge
+		_roof_art.span(end + Vector3.UP * 0.02, tip + Vector3.UP * 0.02)
+		_roof_art.rail(mid + rs + Vector3.UP * 0.52, ax, stub)
 		var inward := -ax * s                          # out over the gap
 		if tip.y > 15.0 and Rect2(-5.0, -10.0, 30.0, 30.0).has_point(Vector2(tip.x, tip.z)):
 			# (the bridge from D: its cabin end is over E's base, a walkway 4 m
@@ -7668,6 +7682,7 @@ var _tear_bits: Array = []   # what is moving now, each a Dictionary with its "k
 func _rt_open():
 	var keep = _fk
 	_fk = FortKit.new(_navregion)
+	_roof_art.kit = _fk
 	return keep
 
 # ...and closed: drawn under a pivot at `at` (what it turns about), its
@@ -7675,6 +7690,7 @@ func _rt_open():
 func _rt_close(keep, at := Vector3.ZERO) -> Dictionary:
 	var kit = _fk
 	_fk = keep
+	_roof_art.kit = keep
 	var pivot := Node3D.new()
 	pivot.position = at
 	add_child(pivot)
@@ -8109,6 +8125,7 @@ func _roof_ramp(a: Vector3, b: Vector3, width := 2.6) -> void:
 	_add_box3(Vector3(width, 0.3, 1.0), (top + hi) * 0.5 - back * 0.15 - Vector3(0.0, 0.15, 0.0), Vector3(0.0, rad_to_deg(land_yaw), 0.0), _mat_wood)
 	a = top if flip else a
 	b = b if flip else top
+	_roof_art.span(a, b, true)
 	var d := b - a
 	var run := Vector2(d.x, d.z).length()
 	var slope := atan2(d.y, run)
@@ -8138,30 +8155,12 @@ func _roof_steps(base: Vector3, dir_z: float, count: int, top: float) -> void:
 		# men into, where they stood wedged for good (2026-11-14)
 		var bh := rise * float(i + 1) + 0.1
 		var p := base + Vector3(0.0, rise * float(i + 1) - bh * 0.5, dir_z * run * float(i))
+		_roof_art.stair(p + Vector3.UP * bh * 0.5, dir_z)
 		_add_box(Vector3(3.0, bh, run * 1.35), p, _mat_wood)
 		# and a rail either side, a metre over the tread: on at the foot only (a man
 		# shown a way up the side would stand there trying the 0.45 m riser)
 		for sx in [-1.0, 1.0]:
 			_add_box(Vector3(0.12, bh + 1.0, run * 1.35), p + Vector3(sx * 1.56, 0.5, 0.0), _mat_wood)
-
-# Distant skyline: a ring of dark silhouette towers well outside the playfield.
-func _city_backdrop() -> void:
-	var sil := Build.mat({albedo_color = Color(0.07, 0.08, 0.12), roughness = 1.0})
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7231
-	for i in 34:
-		var a := TAU * float(i) / 34.0 + rng.randf_range(-0.06, 0.06)
-		var r := rng.randf_range(175.0, 265.0)
-		var bw := rng.randf_range(14.0, 30.0)
-		var bh := rng.randf_range(22.0, 64.0)
-		var m := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(bw, bh + 60.0, bw)   # extend below the roofline into the void
-		bm.material = sil
-		m.mesh = bm
-		m.position = Vector3(cos(a) * r, (bh - 60.0) * 0.5, sin(a) * r)
-		m.rotation.y = rng.randf_range(0.0, TAU)
-		add_child(m)
 
 func _spawn_roof_bots() -> void:
 	if _boss_stage_setup(Vector3(0.0, 32.0, 0.0)):

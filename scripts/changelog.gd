@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["12 DEC 2026", "MAPS", [
+		"The Rooftops has a deeper skyline, illustrated neon signs, patched roofs and marked bridge edges.",
 		"On Fallback Typhoon, storm lanterns mark the cave through drifting fog and reflect in the floodwater.",
 		"The Stronghold has vaulted passages, lanterns, weathered stone, trailing ivy and wet cobbled roads.",
 	]],
