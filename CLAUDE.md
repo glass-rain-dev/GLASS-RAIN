@@ -351,6 +351,10 @@ There is no test suite: changes are checked with headless/windowed probe scripts
   | 24 | Fallback |
   | 25 | THE HOST's second form (frantic) |
 
+## Map art
+
+- Stronghold (2026-12-12). Both versions build stronghold_art.gd into the original FortKit batch. map_art.gd provides collision-free beams, rods, wedges and arch rings. FortKit.commit takes optional material replacements for existing geometry. stronghold_stone.gdshader shades the curtain walls, round towers, gate surrounds, turf and cobbles. Weathering and pools are part of the surface. Ivy skips the broken wall. The vaulted corners and hanging lights are overhead. The level keeps its original collision and prop layout.
+
 ## Conventions
 
 - Setting up a fresh node or resource: `Build.props(x, {...})`, not one line per property.

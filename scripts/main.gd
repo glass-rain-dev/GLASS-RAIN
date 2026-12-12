@@ -1726,6 +1726,8 @@ func _settle_spawns() -> void:
 # it (_fort_ruin, _fort_modern), hills (_fort_hills). The level is built by
 # _build_fort_level; the castle itself by _build_fort (below, "the castle").
 
+const StrongholdArt = preload("res://scripts/stronghold_art.gd")
+
 func _build_fort_level() -> void:
 	_setup_input()
 	_build_materials()
@@ -1745,11 +1747,14 @@ func _build_fort_level() -> void:
 	_fort_grounds()
 	_fort_relief()
 	_fort_camp()
-	_fort_ruin()
+	var art := StrongholdArt.new(_fk, 30622)
+	art.build(self)
+	_fort_ruin(art)
 	if _typhoon:
 		_fk.clip = []
 		_stronghold_typhoon()
-	_fk.commit(self)
+		art.breach(FT_BREACH)
+	_fk.commit(self, art.finishes)
 	_fk = null
 	_fort_forest()
 	_fort_rocks()
@@ -1893,7 +1898,7 @@ func _fort_ground() -> void:
 			var mid := (v[a] + v[d]) * 0.5
 			if FORT_SOLID.has_point(Vector2(mid.x, mid.z)):
 				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
-	_height_sheet(g, [[idx, _mat_dirt]], faces)
+	_height_sheet(g, [[idx, StrongholdArt.stone(4, _typhoon)]], faces)
 	# The ground is drawn out to 300 but stood on only inside FORT_SOLID: the
 	# map's walls stand at its edge (2026-12-06: the shared ones at 296 left
 	# 120 m of drawn ground with nothing under it, and you fell through it),
@@ -1981,23 +1986,11 @@ const FORT_WALL_FACES := [
 	[false, -66.4, 43.0, 64.0, 15.0, 1.0, [], 0.3],                                            # middle west wall, inside
 ]
 
-# A strip laid flat on a face (unbevelled, unshadowed), unless any corner of it
-# is in one of the batch's clips: one hanging over the edge of a breach's
-# stepped top is left out whole (the clip goes by a block's middle).
-func _fk_box_whole(size: Vector3, at: Vector3, mat: Material) -> void:
-	for c: AABB in _fk.clip:
-		for k in 8:
-			var corner := at + size * 0.5 * Vector3(1.0 if (k & 1) != 0 else -1.0, 1.0 if (k & 2) != 0 else -1.0, 1.0 if (k & 4) != 0 else -1.0)
-			if c.has_point(corner):
-				return
-	_fk.box(size, Transform3D(Basis.IDENTITY, at), mat, false, 0.0, false)
-
-func _fort_ruin() -> void:
+func _fort_ruin(art: StrongholdArt) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 51177
-	var moss: Material = _fm["moss"]
-	var stain: Material = _fm["stain"]
-	# moss and the wet down the faces: from the wall top, long and narrow
+	# Keep the draws for each patch so that the scattered props and the
+	# solid wrecks that follow don't move. The shader handles water stains.
 	for f in FORT_WALL_FACES:
 		var along_x: bool = f[0]
 		var fixed: float = f[1]
@@ -2016,13 +2009,14 @@ func _fort_ruin() -> void:
 				continue
 			var w := rng.randf_range(0.7, 2.4)
 			var h := rng.randf_range(2.5, top * 0.65)
-			var mat: Material = moss if rng.randf() < 0.55 else stain
-			var c := Vector3(a, top - h * 0.5 - rng.randf_range(0.0, 0.6), fixed + out * 0.02) if along_x else Vector3(fixed + out * 0.02, top - h * 0.5 - rng.randf_range(0.0, 0.6), a)
-			var sz := Vector3(w, h, 0.03) if along_x else Vector3(0.03, h, w)
-			_fk_box_whole(sz, c, mat)
-			if rng.randf() < 0.35:                       # a second, shorter run beside it
-				var c2 := c + (Vector3(w * 0.6, h * 0.25, 0.0) if along_x else Vector3(0.0, h * 0.25, w * 0.6))
-				_fk_box_whole(Vector3(w * 0.6, h * 0.5, 0.032) if along_x else Vector3(0.032, h * 0.5, w * 0.6), c2, mat)
+			var leaves := rng.randf() < 0.55
+			var y := top - rng.randf_range(0.0, 0.6)
+			var face := fixed - out * 0.067
+			var c := Vector3(a, y, face) if along_x else Vector3(face, y, a)
+			var normal := Vector3.BACK * out if along_x else Vector3.RIGHT * out
+			var twin := rng.randf() < 0.35
+			if leaves: art.ivy(c, normal, w, h)
+			if twin: art.ivy(c + normal.cross(Vector3.UP) * w * 0.55, normal, w * 0.51, h * 0.52)
 	# fallen stone along the feet of the walls, where nobody walks
 	var shards := [FortKit.rock(61, Vector3(1.0, 0.6, 0.8)), FortKit.rock(73, Vector3(0.9, 0.5, 1.1))]
 	var xfs := [[], []]
@@ -2062,14 +2056,13 @@ func _fort_ruin() -> void:
 		rng.randf_range(0.55, 1.1)
 		rng.randf()
 		rng.randf_range(-0.25, 0.25)
-	# water standing in the yards and on the road
-	var pud: Material = _fm["puddle"]
+	# Rain pools now follow depressions in the cobbles instead of floating
+	# over the sloping road. Preserve the old scatter's random sequence.
 	for i in 46:
-		var p := Vector3(rng.randf_range(-86.0, 86.0), 0.035, rng.randf_range(44.0, 88.0)) if i < 30 else Vector3(rng.randf_range(-5.0, 5.0), 0.06, rng.randf_range(96.0, 134.0))
-		if i < 30 and absf(p.z - 68.0) < 3.5:
-			continue
-		var r := rng.randf_range(0.7, 2.4)
-		_fk.cyl(r, r, 0.012, Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 1.0, rng.randf_range(0.5, 0.9))).rotated(Vector3.UP, rng.randf() * TAU), p), pud, false, 18, false)
+		rng.randf()
+		var z := rng.randf_range(44.0, 88.0)
+		if i < 30 and absf(z - 68.0) < 3.5: continue
+		for draw in 3: rng.randf()
 	_fort_modern(rng)
 
 # What the modern world left: signs, a car, dead floodlights, scaffolding on
@@ -2546,20 +2539,7 @@ func _stronghold_typhoon() -> void:
 		_ty_sheet(Vector3(x, 0.0, 69.72), 14.3, 6.4, rng.randf_range(1.1, 1.6), Vector3.BACK)
 	for x: float in [-48.0, -12.0, 36.0]:
 		_ty_sheet(Vector3(x, 0.0, 41.72), 22.8, 0.0, rng.randf_range(1.4, 2.2), Vector3.BACK)
-	# the yards awash: wide sheets of standing water, chopped by the wind as the ditch is
-	var n := 0
-	while n < 40:
-		var p := Vector3(rng.randf_range(-86.0, 86.0), 0.042, rng.randf_range(44.0, 88.0))
-		if absf(p.z - 68.0) < 4.0 or FT_BREACH_OFF.grow(2.0).has_point(Vector2(p.x, p.z)):
-			continue
-		var r := rng.randf_range(1.2, 3.2)
-		var pm := MeshInstance3D.new()
-		var disc := CylinderMesh.new()
-		Build.props(disc, {top_radius = r, bottom_radius = r, height = 0.012, radial_segments = 20, rings = 1, material = water})
-		Build.props(pm, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-			transform = Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 1.0, rng.randf_range(0.45, 0.85))).rotated(Vector3.UP, rng.randf() * TAU), p)})
-		add_child(pm)
-		n += 1
+	# The shallow pools in the courtyards are part of the ground shader.
 	# what the ditch carries: planks off the camp, branches off the wood
 	var planks: Array = []
 	var twigs: Array = []
@@ -2817,7 +2797,6 @@ func _fort_materials() -> void:
 	canvas.albedo_color = Color(0.29, 0.32, 0.22)               # (the camp's tents: olive nylon)
 	var rock := _tex_surf(Tex.gravel(315, Color(0.38, 0.38, 0.35), Color(0.52, 0.52, 0.48), 1), 0.35, 0.0, 1.4)
 	var moss := _surf(Color(0.15, 0.25, 0.09), 1.0, 0.0, 1.0)
-	var stain := _surf(Color(0.1, 0.11, 0.1), 0.3, 0.0, 1.0)   # where the wet runs down
 	# The leftovers of the last war (2026-12-09, asked for: they were one flat
 	# orange): steel gone to rust through what paint it had (Tex.rusted), the posts'
 	# and the floodlights' and the scaffold's galvanized grey with rust coming
@@ -2835,22 +2814,20 @@ func _fort_materials() -> void:
 	var sign_m := _surf(Color(0.82, 0.8, 0.72), 0.7, 0.0, 1.0)
 	var tarp := _surf(Color(0.12, 0.24, 0.44), 0.6, 0.0, 1.0)
 	tarp.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var puddle := Build.mat({albedo_color = Color(0.05, 0.055, 0.06), roughness = 0.04, metallic = 0.2})
 	var olive := _tex_surf(Tex.planks(317, Color(0.2, 0.23, 0.15), Color(0.08, 0.09, 0.06), 5, 1), 0.6)
 	var blue := _surf(Color(0.12, 0.24, 0.4), 0.6, 0.0, 1.0)    # (plastic drums, the sun's faded them)
 	_fm = {
 		"trim": _tex_surf(Tex.blocks(307, Color(0.5, 0.51, 0.46), Color(0.31, 0.32, 0.29), 2, 1, 0.08, 0.05, 0.3, 0.5), 0.45),
 		"slate": _tex_surf(Tex.shingles(308, Color(0.14, 0.16, 0.15), 12, 9), 0.45),
-		"cobble": _tex_surf(Tex.fieldstone(309, Color(0.37, 0.37, 0.35), Color(0.17, 0.18, 0.15), 6), 0.42),
-		"court": _tex_surf(Tex.turf(310, Color(0.21, 0.28, 0.13), Color(0.27, 0.24, 0.19), 0.5), 0.16, 0.0, 1.0),
+		"cobble": StrongholdArt.stone(3, _typhoon),
+		"court": StrongholdArt.stone(4, _typhoon),
 		"bark": _tex_surf(Tex.bark(313, Color(0.22, 0.17, 0.13), 7), 1.1),
 		"needles": _tex_surf(Tex.needles(314, Color(0.1, 0.17, 0.11), 0.0), 0.55),
 		"dark": dark, "glow": glow, "gold": gold, "canvas": canvas, "rock": rock,
-		"lamp": lamp, "moss": moss, "stain": stain, "rust": rust, "concrete": conc, "sign": sign_m,
-		"tarp": tarp, "puddle": puddle, "olive": olive, "blue": blue,
+		"lamp": lamp, "moss": moss, "rust": rust, "concrete": conc, "sign": sign_m,
+		"tarp": tarp, "olive": olive, "blue": blue,
 		"galv": galv, "car_a": car_a, "car_b": car_b, "cont_a": cont_a, "cont_b": cont_b, "sheet": sheet, "rubber": rubber,
 	}
-	(_fm["cobble"] as StandardMaterial3D).roughness = 0.45      # (the road, wet)
 
 # Dawn over the siege: a low sun out of the east-south-east raking the south
 # faces of the walls, a cooler sky in the shadows, high broken cloud lit gold on

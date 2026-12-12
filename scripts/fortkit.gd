@@ -115,12 +115,12 @@ func _collide_raw(s: Shape3D, size: Vector3, xf: Transform3D) -> void:
 	cs.transform = xf
 	body.add_child(cs)
 
-func commit(parent: Node) -> void:
+func commit(parent: Node, finishes: Dictionary = {}) -> void:
 	for key in _st:
 		var am: ArrayMesh = (_st[key] as SurfaceTool).commit()
 		if am.get_surface_count() == 0:
 			continue
-		am.surface_set_material(0, _mat[key])
+		am.surface_set_material(0, finishes.get(_mat[key], _mat[key]))
 		var mi := MeshInstance3D.new()
 		mi.mesh = am
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _shadow[key] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
