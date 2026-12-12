@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- Orbital shop (2026-12-12). orbit_art.gd dresses the orbit instance only, using the pod face transforms and orbit_deck.gdshader. Fit each rack label after its text changes, including in _mark_taken. Rack positions, landing pods and the hatch control are unchanged.
+
 - The Plant (2026-12-12). plant_art.gd switches FortKit batches with _build_plant_level so the shell, heaters and equipment stay on their authored light layers. plant_skin.gdshader covers the different floor finishes, cladding, enamel, wrap and textiles. Blankets follow the seeded nest mattresses. No signage or additional story elements.
 
 - The City (2026-12-12). city_art.gd fits the tram, vehicles, evacuation props, parking decks and shop signs in the original builders' transforms. city_skin.gdshader handles asphalt, brick bonds, window light and separate vehicle glass. The facade builder skips missing glazing when adding mullions and draws fittings with a separate seed.

@@ -6240,8 +6240,10 @@ func _debug_deploy() -> void:
 
 # ================================ THE SHOP =====================================
 # The drop pod, in orbit between maps: the same steel room that came down to
-# fetch you (droppod.gd), its four racks holding the offers. Walk to a rack and
+# fetch you (droppod.gd), its racks holding the offers. Walk to a rack and
 # press E to take it; work the hatch control to drop into the next map.
+const OrbitArt = preload("res://scripts/orbit_art.gd")
+
 func _build_shop_level() -> void:
 	_setup_input()
 	_build_materials()
@@ -6313,6 +6315,7 @@ func _build_shop_level() -> void:
 	var kits := randi_range(1, 3)
 	_pod_rack(SHOP_OFFERS, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
 	_spawn_player(Vector3(0.0, DropPod.DECK + 0.05, 1.4))   # where you stood in the pod as it sealed
+	OrbitArt.dress(_pod_node)
 	_pod_node.orbit()
 	_build_shop_hud()
 	_start_music()
@@ -6406,16 +6409,17 @@ func _pod_rack(i: int, kind: String, key: String, disp_name: String) -> void:
 	_pod_node.add_child(l)
 	var tag := Label3D.new()
 	Build.props(tag, {
-		text = disp_name, billboard = BaseMaterial3D.BILLBOARD_ENABLED, font_size = 36, pixel_size = 0.0055,
-		modulate = Color(0.95, 0.9, 0.7), outline_size = 10, font = Hud.display(3),
+		text = disp_name, font_size = 48,
+		modulate = Color(0.95, 0.9, 0.7), outline_size = 3, font = Hud.display(3),
 		outline_modulate = Color(0.0, 0.0, 0.0, 0.75),
-		transform = rx * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.15, -0.55)),
+		transform = rx * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 2.15, -0.165)),
 	})
 	_pod_node.add_child(tag)
 	if kind == "weapon" and _owned.get(key, false):
 		tag.text = "%s\nOWNED" % disp_name
 	elif (kind == "upgrade" or kind == "wupgrade") and _upgrades.get(key, false):
 		tag.text = "%s\nOWNED" % disp_name
+	OrbitArt.fit(tag)
 	_pedestals.append({"pos": _pod_node.to_global(DropPod.rack_stand(i)), "kind": kind, "key": key, "name": disp_name, "tag": tag})
 
 # The medkit rack's shelf: the kits on offer, one to three side by side, each
@@ -6752,6 +6756,7 @@ func _mark_taken(ped: Dictionary) -> void:
 		else:
 			t.text = "%s\nFORFEIT" % p["name"]
 			t.modulate = Color(0.42, 0.40, 0.38)
+		OrbitArt.fit(t)
 	Sfx.play_2d(self, "pickup", 0.0, 1.05)
 	_update_run_labels()
 

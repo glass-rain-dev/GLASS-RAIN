@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["12 DEC 2026", "MAPS", [
+		"The orbital shop has a marked deck, jump seats and lit display panels that keep each offer and its status on the same shelf.",
 		"The Plant has lit dock doors, worn turbines, refitted heaters and quilted bedding with blankets draped over the nest.",
 		"The City has a refitted tram, lit shops and signals, marked parking levels and new details on the cars, tents and luggage left in the evacuation.",
 		"Breachsite has a new loading bay, fractured basalt, lit catwalk edges, live consoles and a refitted containment hall behind the broken doors.",
