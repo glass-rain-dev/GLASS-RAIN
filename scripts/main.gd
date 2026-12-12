@@ -11638,6 +11638,9 @@ func _spawn_arena_bots() -> void:
 # below. Inside: oak and marble floors, panelled walls, coffered ceilings,
 # leather, brass and books — and a garrison. Its score is the game's title
 # track: GLASS RAIN.
+const PenthouseArt = preload("res://scripts/penthouse_art.gd")
+var _suite: PenthouseArt
+
 func _build_penthouse_level() -> void:
 	_setup_input()
 	_build_materials()
@@ -11646,6 +11649,8 @@ func _build_penthouse_level() -> void:
 	_new_navregion(AABB(Vector3(-55.0, -6.0, -45.0), Vector3(110.0, 11.0, 90.0)))
 	# everything built here is merged by material (fortkit.gd)
 	_fk = FortKit.new(_navregion)
+	_suite = PenthouseArt.new(_fk, 6106)
+	var finishes := _suite.prepare(_pm, _typhoon, PENT_TY_BROKEN)
 	_hole_begin(Rect2(-20.1, 8.6, 11.2, 11.2), 4.4)   # the roofs the drop pod comes in through (POD_SITES): the lounge,
 	_hole_begin(Rect2(30.4, 12.9, 11.2, 11.2), 4.4)   # ...and the media room
 	_penthouse_shell()
@@ -11654,9 +11659,12 @@ func _build_penthouse_level() -> void:
 	_pent_panels_build()
 	_pent_ceilings()
 	_hole_end()
-	_fk.commit(self)
+	_suite.sphere()
+	_suite.lifts()
+	_fk.commit(self, finishes)
+	_suite = null
 	_fk = null
-	_city_below()
+	_city_below(true)
 	_pent_weather()
 	_pent_probes()
 	if _typhoon:
@@ -12216,9 +12224,7 @@ func _pent_typhoon() -> void:
 	for bb: Array in PENT_TY_BROKEN:
 		var b := _pent_ty_bay(int(bb[0]), int(bb[1]))
 		holes.append([b[0], b[1], b[2], 2.4, 4.5])
-	var wet := StandardMaterial3D.new()
-	Build.props(wet, {albedo_color = Color(0.05, 0.06, 0.07, 0.6), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		roughness = 0.03, metallic = 0.25})
+	var wet := PenthouseArt.surface(preload("res://scripts/penthouse_water.gdshader"), {grain = Tex.masonry_grain()})
 	var shards: Array = []
 	var papers: Array = []
 	for hl: Array in holes:
@@ -12297,10 +12303,10 @@ func _pent_ty_gust(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vecto
 	p.emitting = true                             # (only once it is in the tree)
 	return p
 
-# A puddle of the rain on the floor: a wet sheen, roughly round.
+# The rain spreads irregularly, with ripples in floor coordinates.
 func _pent_ty_puddle(at: Vector3, r: float, rng: RandomNumberGenerator, mat: Material) -> void:
-	var disc := CylinderMesh.new()
-	Build.props(disc, {top_radius = r, bottom_radius = r, height = 0.004, radial_segments = 18, material = mat})
+	var disc := PlaneMesh.new()
+	Build.props(disc, {size = Vector2.ONE * r * 2.0, material = mat})
 	var mi := MeshInstance3D.new()
 	Build.props(mi, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 		transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.0, 1.7), 1.0, 1.0)), Vector3(at.x, 0.045, at.z))})
@@ -12398,7 +12404,9 @@ func _pent_header(centre: float, width: float, fixed: float, along_x: bool) -> v
 	var t := 0.3
 	_add_box(_wall_size(width, lintel_h, t, along_x), _wall_at(centre, fixed, along_x, 0.0, door_h + lintel_h * 0.5), m["plaster"], 0.0)
 	if width > 4.0:
-		return                         # the wide openings at the crossing are left plain
+		if _suite:
+			_suite.transom(_wall_at(centre, fixed, along_x, 0.0, 0.0), along_x, width)
+		return
 	for s in [-1.0, 1.0]:
 		var o: float = s * (t * 0.5 + 0.03)
 		for j in [-1.0, 1.0]:
@@ -12501,6 +12509,9 @@ func _pent_panels_build() -> void:
 			continue
 		var mat: Material = _pm["gilt"] if room == "study" else _pm["cream"]
 		var o := s * 0.186
+		if _suite and pw > 0.78:
+			var centre := _wall_at(cx, fixed, along_x, o, (y0 + y1) * 0.5)
+			_suite.panel(_pent_xf(centre, along_x, s), pw)
 		for y in [y0, y1]:
 			_pb(_wall_size(pw, 0.045, 0.025, along_x), _wall_at(cx, fixed, along_x, o, y), mat, false, 0.008)
 		for e in [-1.0, 1.0]:
@@ -12834,8 +12845,8 @@ func _pent_omni(p: Vector3, col: Color, rng: float, e: float) -> OmniLight3D:
 		l.visible = false                      # (the typhoon: a lamp out; never a fire's glow)
 	return l
 
-# A hand-knotted rug: the baked rug texture on a plane over a thin pile edge,
-# repeated along a runner so the pattern isn't stretched.
+# The playable suite fits the weave to each rug. The title and story sets
+# keep their original printed texture and floor materials.
 func _pent_rug(c: Vector3, w: float, d: float, idx: int) -> void:
 	var rugs: Array = _pm["rugs"]
 	var mat := StandardMaterial3D.new()
@@ -12846,7 +12857,7 @@ func _pent_rug(c: Vector3, w: float, d: float, idx: int) -> void:
 	})
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(w, d)
-	pm.material = mat
+	pm.material = _suite.rug(w, d, idx) if _suite else mat
 	var mi := MeshInstance3D.new()
 	Build.props(mi, {
 		mesh = pm, position = Vector3(c.x, 0.05, c.z),
@@ -12869,7 +12880,7 @@ func _pent_art(c: Vector3, on_x_wall: bool, w: float, h: float, idx: int, face: 
 	var arts: Array = _pm["art"]
 	var qm := QuadMesh.new()
 	qm.size = Vector2(w, h)
-	qm.material = arts[idx % arts.size()]
+	qm.material = _suite.prints[idx % arts.size()] if _suite else arts[idx % arts.size()]
 	var mi := MeshInstance3D.new()
 	mi.mesh = qm
 	mi.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.025))
@@ -13693,6 +13704,10 @@ func _pent_centrepiece() -> void:
 	_lring(xf, 0.5, 0.015, Vector3(0.0, y, 0.0), _pm["brass"], Vector3(PI * 0.5, PI * 0.25, 0.41))
 	_lsph(xf, Vector3(0.16, 0.16, 0.16), Vector3(0.0, y, 0.0), _pm["nero"])
 	_lrod(xf, Vector3(0.0, y - 0.7, 0.0), Vector3(0.0, y + 0.72, 0.0), 0.012, _pm["brass"])
+	if _suite:
+		_lsph(xf, Vector3.ONE * 0.17, Vector3(0, y, 0), _suite.lapis)
+		_lsph(xf, Vector3.ONE * 0.066, Vector3(0.439, y + 0.439, 0), _pm["cream"])
+		_pent_omni(Vector3(0.39, 2.73, 0.62), Color(1.0, 0.79, 0.51), 5.5, 1.26)
 
 # The elevator core in the foyer: nero marble cladding, two lifts in brass
 # frames with brushed brass doors and lit floor indicators, a call panel.
@@ -13715,11 +13730,14 @@ func _pent_elevators() -> void:
 # The city, far below and all around: a grid of towers in their own haze,
 # windows lit and dark, a few on the horizon standing taller than this one, and
 # the streets burning sodium-orange at the bottom of it all. Meshes only.
-func _city_below() -> void:
+func _city_below(suite_view := false) -> void:
 	var ck = FortKit.new(self)
 	ck.cell = 4000.0
 	var facades: Array = []
 	for k in 3:
+		if suite_view:
+			facades.append(PenthouseArt.surface(preload("res://scripts/penthouse_city.gdshader"), {style = float(k)}))
+			continue
 		var t: Dictionary = Tex.facade(620 + k, 8, 8, [0.22, 0.3, 0.38][k], 256)
 		var fm := StandardMaterial3D.new()
 		Build.props(fm, {
@@ -16077,7 +16095,7 @@ func _spawn_minelayers() -> int:
 # rising from INFECTED_FROM to INFECTED_TO, at least INFECTED_MIN; none after:
 # THE HOST is met on wave 20) is taken off its riflemen, runners and brutes
 # (_infected_take) and comes as THE HOST's raised (infested: black, green-eyed,
-# 12.25 times the health, bare-handed or clubbing), set down in bands of about
+# INFESTED_HP times the health, bare-handed or clubbing), set down in bands of about
 # INFECTED_BAND, each at least INFECTED_FAR from where you come in and 25 m from
 # the next (_spawn_infected). Env INFECTED=x forces the share on any wave.
 const INFECTED_FROM := 16

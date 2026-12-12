@@ -460,7 +460,7 @@ var ambient := false              # set before add_child: the title screen's gar
 var amb_watch := Vector3.INF      # set before add_child, with ambient: a point he stands looking at (the title's Wynard), never walking off
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch; its corpse its second form can raise again)
-const INFESTED_HP := 12.25         # (7 times the 1.75 it was until 2026-11-29, asked for: "so they are HARD to kill")
+const INFESTED_HP := 5.0           # (12.25 until 2026-12-12, asked for: "12 is unsurvivable"; 1.75 until 2026-11-29)
 const INFESTED_SPEED := 1.35        # (a brute half that much more)
 const INFESTED_EYE := Color(0.0, 1.0, 0.06)    # the raised dead's eyes: THE HOST's green (a hard yellow until 2026-11-29: they could not be told from the garrison)
 const INFESTED_EYE_GLOW := 3.2     # (at 6 with a paler green, the tone mapping washed them toward white: 2026-12-06, asked for "more vividly green")
@@ -5135,7 +5135,7 @@ const FOE_SHELL := 30.0
 # brute's club) are Main._src "infected", and a man they kill gets up one of
 # them INF_RISE later (_rise_infected), the body gone. The garrison's rounds and
 # knives take INF_TAKEN times what they would off them (made to be hard for you,
-# they have 12.25 times a man's health, and the garrison barely marked them).
+# they have INFESTED_HP times a man's health, and the garrison barely marked them).
 const INF_NEAR := 16.0
 const INF_CUT := 24.0
 const INF_MAUL := 60.0
