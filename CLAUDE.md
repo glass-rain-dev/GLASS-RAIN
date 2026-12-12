@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- Auditorium (2026-12-12). auditorium_art.gd builds the proscenium, layered valance and tattered drops, upholstered seats, box and balcony trim, coffers outside AUD_HOLES, and chandelier debris around the old collision. auditorium.gdshader supplies the stained plaster, anchor marks, worn aisle carpet, boards, gold and velvet. The six added proscenium and balcony lights are static spill. Keep the sightline to the stage, boss spot, fallen balcony path and both roof openings.
+
 - Homestead (2026-12-12). homestead_art.gd adds glazing fragments, screens, icicles, exposed reinforcement, period furniture, saloon trim and new LOD meshes for the near trees. The balcony break, fallen chimney and canopy loss in the whiteout remain. homestead.gdshader uses the west-to-east burn gradient for peeling plaster, terrazzo, char and the exposed slabs. Snow crust and bark follow the existing ground grid and tree instances. The wood and the estate keep their layout.
 
 - Rooftops (2026-12-12). rooftop_art.gd draws a low-power skyline, deck fittings, generator ads and gantry steelwork. The wet felt and skyline use rooftop_deck.gdshader and rooftop_skyline.gdshader. The rails and new reflectors are part of the same _rt_open / _rt_close batches as the destructible bridges. The signs retain their normal short-out, hinge and blackout logic. No added collision.

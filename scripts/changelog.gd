@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["12 DEC 2026", "MAPS", [
+		"The Auditorium has pleated curtains, gilded boxes, individual seats and a shattered crystal chandelier.",
 		"The Homestead has fire-damaged plaster, furnished rooms, a rebuilt vintage car and snow-laden pines.",
 		"The Rooftops has a deeper skyline, illustrated neon signs, patched roofs and marked bridge edges.",
 		"On Fallback Typhoon, storm lanterns mark the cave through drifting fog and reflect in the floodwater.",

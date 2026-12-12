@@ -11181,6 +11181,9 @@ const AUD_FALL := Vector2(6.0, 14.0)    # the balcony bay that came down (x)
 # the bombs' holes in the roof (x, z): the house's (the pod's way in) and the stage's
 const AUD_HOLES := [Rect2(-6.5, -0.5, 13.0, 13.0), Rect2(-5.0, -23.5, 10.0, 9.0)]
 
+const AuditoriumArt = preload("res://scripts/auditorium_art.gd")
+var _aud_art: AuditoriumArt
+
 func _build_arena_level() -> void:
 	_setup_input()
 	_build_materials()
@@ -11188,12 +11191,19 @@ func _build_arena_level() -> void:
 	_aud_env()
 	_new_navregion(AABB(Vector3(-AUD_W - 1.0, -1.0, AUD_N - 1.0), Vector3(AUD_W * 2.0 + 2.0, 7.4, AUD_S - AUD_N + 2.0)))
 	_fk = FortKit.new(_navregion)
+	_aud_art = AuditoriumArt.new(_fk, 4332)
+	var finishes := _aud_art.prepare(m)
 	_aud_shell(m)
 	_aud_roof(m)
 	_aud_stage(m)
 	_aud_house(m)
 	_aud_balcony(m)
-	_fk.commit(self)
+	_aud_art.proscenium()
+	_aud_art.boxes()
+	_aud_art.fallen()
+	_aud_art.ceiling(AUD_HOLES)
+	_fk.commit(self, finishes)
+	_aud_art = null
 	_fk = null
 	_aud_lights(m)
 	_bake_nav()
@@ -11387,8 +11397,10 @@ func _aud_stage(m: Dictionary) -> void:
 	# stage left: the curtain, hanging in torn strips
 	for i in 6:
 		var drop := _rng.randf_range(4.0, 8.2)
-		_deco(Vector3(1.0, drop, 0.14), Vector3(-sw + 0.6 + float(i) * 0.95, 8.4 - drop * 0.5, AUD_FRONT - 0.9 - float(i % 2) * 0.12),
-			m["velvet"], Vector3(0.0, _rng.randf_range(-8.0, 8.0), _rng.randf_range(-3.0, 3.0)))
+		var angle := Vector3(0.0, _rng.randf_range(-8.0, 8.0), _rng.randf_range(-3.0, 3.0))
+		_fk.frame = _euler_xf(angle, Vector3(-sw + 0.6 + float(i) * 0.95, 9.4, AUD_FRONT - 0.9 - float(i % 2) * 0.12))
+		_aud_art.drape(Vector3.ZERO, 1.03, minf(7.73, drop + 1.0), 2, true)
+		_fk.frame = Transform3D.IDENTITY
 	# stage right: the rest of it down in a heap, burning
 	_add_box3(Vector3(4.2, 0.55, 2.4), Vector3(8.4, AUD_STAGE + 0.25, AUD_FRONT - 2.2), Vector3(0.0, 12.0, 0.0), m["velvet"])
 	for k in 5:
@@ -11424,8 +11436,7 @@ func _aud_stage(m: Dictionary) -> void:
 func _aud_seats(at: Vector3, reach: float, m: Dictionary, yaw := 0.0) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	_box_at(Vector3(reach, 0.62, 0.7), Transform3D(b, at + Vector3(0.0, 0.31, 0.0)), m["iron"])
-	_box_at(Vector3(reach, 0.12, 0.5), Transform3D(b, at + b * Vector3(0.0, 0.66, -0.05)), m["velvet"], false, false)
-	_box_at(Vector3(reach, 0.55, 0.12), Transform3D(b * Basis(Vector3.RIGHT, deg_to_rad(-8.0)), at + b * Vector3(0.0, 0.95, 0.3)), m["velvet"], false, false)
+	_aud_art.seats(at, reach, b)
 
 # The house: the seats blasted out of the middle of it, what is left of the
 # rows along the walls, the chandelier down in the middle, the roof that came
@@ -11525,6 +11536,12 @@ func _aud_balcony(m: Dictionary) -> void:
 # the stage where he kneels; the footlights' glow; the fires (the curtain on the
 # stage, a row of seats, the balcony); the exit signs' red.
 func _aud_lights(m: Dictionary) -> void:
+	# Spill from surviving bulbs grazing the two forward towers.
+	for s: float in [-1.0, 1.0]:
+		_omni(Vector3(s * 13.4, 7.9, -7.82), Color(1.0, 0.61, 0.32), 8.6, 1.48)
+		_omni(Vector3(s * 7.8, 9.26, -10.69), Color(1.0, 0.64, 0.38), 9.2, 1.2)
+	_omni(Vector3(0, 10.38, -10.46), Color(1.0, 0.74, 0.46), 7.9, 1.9)
+	_omni(Vector3(-4.0, 5.04, 10.78), Color(1.0, 0.59, 0.3), 8.2, 1.03)
 	var spot := SpotLight3D.new()
 	Build.props(spot, {
 		light_color = Color(1.0, 0.86, 0.66), light_energy = 9.0, spot_range = 32.0, spot_angle = 13.0,
