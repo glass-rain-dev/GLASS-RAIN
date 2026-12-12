@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- Homestead (2026-12-12). homestead_art.gd adds glazing fragments, screens, icicles, exposed reinforcement, period furniture, saloon trim and new LOD meshes for the near trees. The balcony break, fallen chimney and canopy loss in the whiteout remain. homestead.gdshader uses the west-to-east burn gradient for peeling plaster, terrazzo, char and the exposed slabs. Snow crust and bark follow the existing ground grid and tree instances. The wood and the estate keep their layout.
+
 - Rooftops (2026-12-12). rooftop_art.gd draws a low-power skyline, deck fittings, generator ads and gantry steelwork. The wet felt and skyline use rooftop_deck.gdshader and rooftop_skyline.gdshader. The rails and new reflectors are part of the same _rt_open / _rt_close batches as the destructible bridges. The signs retain their normal short-out, hinge and blackout logic. No added collision.
 
 - Stronghold (2026-12-12). Both versions build stronghold_art.gd into the original FortKit batch. map_art.gd provides collision-free beams, rods, wedges and arch rings. FortKit.commit takes optional material replacements for existing geometry. stronghold_stone.gdshader shades the curtain walls, round towers, gate surrounds, turf and cobbles. Weathering and pools are part of the surface. Ivy skips the broken wall. The vaulted corners and hanging lights are overhead. The level keeps its original collision and prop layout.

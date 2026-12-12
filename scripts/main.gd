@@ -8238,13 +8238,20 @@ func _spawn_roof_bots() -> void:
 # a log cabin in a clearing, with two wooden outposts, a frozen pond and log
 # barricades.
 
+const HomesteadArt = preload("res://scripts/homestead_art.gd")
+var _estate_art: HomesteadArt
+
 func _build_snow_level() -> void:
 	_setup_input()
 	_build_materials()
 	_snow_materials()   # before the env: the ground slab is built in there
 	_build_snow_env()
 	_fk = FortKit.new(_navregion)
+	_estate_art = HomesteadArt.new(_fk, 27931)
+	_estate_art.setup(_typhoon, _mat_snow)
 	_estate()
+	_estate_art.front()
+	_estate_art.interior()
 	_build_snow_forest()
 	_snow_floor()
 	_snowfall()
@@ -8252,7 +8259,17 @@ func _build_snow_level() -> void:
 	_snow_hills()
 	if _typhoon:
 		_homestead_typhoon()
-	_fk.commit(self)
+	var plaster := HomesteadArt.coat(0, _typhoon)
+	var tile := HomesteadArt.coat(1, _typhoon)
+	_fk.commit(self, {
+		_cab["wall0"]: plaster, _cab["wall1"]: plaster, _cab["wall2"]: plaster,
+		_cab["floor0"]: tile, _cab["floor1"]: tile, _cab["floor2"]: tile,
+		_cab["open_floor"]: HomesteadArt.coat(2, _typhoon),
+		_mat_snow: HomesteadArt.coat(3, _typhoon),
+		_cab["open_rust"]: HomesteadArt.coat(5, _typhoon),
+		_cab["char"]: HomesteadArt.coat(6, _typhoon)
+	})
+	_estate_art = null
 	_fk = null
 	_bake_nav()
 	_spawn_player(Vector3(-24.0, 1.4, 34.0), 0.0)   # the forecourt, facing the house
@@ -8514,6 +8531,7 @@ func _est_piece(along_z: bool, at: float, a: float, b: float, y: float, lo: floa
 		else:
 			_est_box(Vector3(s1 - s0, top - lo, thick), Vector3(c, cy, at), m)
 		if top < hi - 0.05 and s1 - s0 > 0.5:
+			_estate_art.splinters(Vector3(xk, y + top, c if along_z else at), along_z, s1 - s0)
 			# the break: a slanted shard on the stump, so its top is torn, not square
 			var tilt := _est_rng.randf_range(22.0, 48.0) * (1.0 if _est_rng.randf() < 0.5 else -1.0)
 			var sw := (s1 - s0) * _est_rng.randf_range(0.5, 0.9)
@@ -8526,6 +8544,8 @@ func _est_piece(along_z: bool, at: float, a: float, b: float, y: float, lo: floa
 func _est_mullions(along_z: bool, at: float, a: float, b: float, y0: float, y1: float, n: int) -> void:
 	if _est_burn(at if along_z else (a + b) * 0.5) > 0.6:
 		return
+	if not along_z:
+		_estate_art.window(at, a, b, y0, y1, n)
 	var steel: Material = _cab["steel"]
 	for k in range(1, n + 1):
 		var s := lerpf(a, b, float(k) / float(n + 1))
@@ -8812,6 +8832,8 @@ func _est_sputnik(p: Vector3) -> void:
 
 func _est_shelves(p: Vector3, yaw: float, fallen: bool) -> void:
 	var b := Basis(Vector3.UP, yaw)
+	if not fallen:
+		_estate_art.bookcase(p, b)
 	if fallen:
 		b = b * Basis(Vector3.RIGHT, -1.25)
 		_box_at(Vector3(2.4, 2.2, 0.42), Transform3D(b, p + Vector3(0.0, 0.55, 0.0)), _cab["char"], true)
@@ -8823,6 +8845,7 @@ func _est_shelves(p: Vector3, yaw: float, fallen: bool) -> void:
 
 func _est_sofa(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
+	_estate_art.cushions(p, b)
 	_box_at(Vector3(2.3, 0.42, 0.9), Transform3D(b, p + Vector3(0.0, 0.3, 0.0)), _cab["char"], true)
 	_box_at(Vector3(2.3, 0.5, 0.16), Transform3D(b, p + b * Vector3(0.0, 0.6, 0.38)), _cab["char"], false)
 	for s: float in [-1.0, 1.0]:
@@ -8834,6 +8857,7 @@ func _est_sofa(p: Vector3, yaw: float) -> void:
 # frame showing black inside; you can crouch behind it.
 func _est_piano(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
+	_estate_art.piano(p, b)
 	_box_at(Vector3(1.5, 0.34, 1.9), Transform3D(b, p + Vector3(0.0, 0.85, 0.0)), _cab["char"], false)
 	_box_at(Vector3(1.0, 0.34, 0.6), Transform3D(b * Basis(Vector3.UP, 0.5), p + b * Vector3(0.25, 0.85, -1.05)), _cab["char"], false)
 	_box_at(Vector3(1.3, 0.05, 1.7), Transform3D(b, p + Vector3(0.0, 1.0, 0.0)), _cab["dark"], false)
@@ -8963,6 +8987,7 @@ func _est_grounds() -> void:
 # sixties saloon, rust through the paint, the glass gone, down on its rims.
 func _est_car(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
+	_estate_art.saloon(p, b)
 	_box_at(Vector3(1.95, 0.6, 5.3), Transform3D(b, p + Vector3(0.0, 0.56, 0.0)), _cab["open_rust"], true)
 	_box_at(Vector3(1.75, 0.08, 2.4), Transform3D(b, p + b * Vector3(0.0, 1.3, 0.25)), _cab["open_rust"], false)            # the roof
 	for s: float in [-1.0, 1.0]:
@@ -9226,7 +9251,7 @@ func _snow_ground() -> void:
 			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
 			if maxf(absf(mid.x), absf(mid.z)) < SNOW_EDGE + 6.0:
 				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
-	_height_sheet(g, [[idx, _mat_snow]], faces, false)
+	_height_sheet(g, [[idx, HomesteadArt.coat(3, _typhoon)]], faces, false)
 
 # The country beyond: rings out from the ground's edge to the far mountains,
 # snow over all of it, the hills' lower slopes dark with forest and rock
@@ -9368,8 +9393,9 @@ func _build_snow_forest() -> void:
 	# the wood inside the walls is walked through: its pines bare to 0.36 of their height (with the
 	# boughs from 0.2 up, the smaller ones' were at eye height all through the close stand)
 	var near: Array = []
+	var bark_close := HomesteadArt.coat(4, _typhoon)
 	for k in 4:
-		near.append(FortKit.pine(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark, needles, 0.36))
+		near.append(HomesteadArt.spruce(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark_close, needles))
 	_snow_wood(rng, near, trees_body)
 	_lay_chunks(kinds, per, 80.0)
 
