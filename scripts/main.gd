@@ -12263,7 +12263,7 @@ func _pent_typhoon() -> void:
 
 # Rain driven in through a hole: streaks from a box at `at` (`ext` its half
 # size) along `dir`, falling as they go.
-func _pent_ty_gust(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vector2, life: float) -> void:
+func _pent_ty_gust(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vector2, life: float) -> CPUParticles3D:
 	var streak := BoxMesh.new()
 	streak.size = Vector3(0.016, 0.6, 0.016)
 	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.3),
@@ -12276,6 +12276,7 @@ func _pent_ty_gust(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vecto
 	})
 	add_child(p)
 	p.emitting = true                             # (only once it is in the tree)
+	return p
 
 # A puddle of the rain on the floor: a wet sheen, roughly round.
 func _pent_ty_puddle(at: Vector3, r: float, rng: RandomNumberGenerator, mat: Material) -> void:
@@ -16706,19 +16707,18 @@ func _ty_floating(rng: RandomNumberGenerator) -> void:
 
 # One kind of thing afloat, bobbing on the flood (FLOAT_SHADER): a MultiMesh of
 # `mesh` in `col`, one at each of `xfs`.
-func _ty_drift(mesh: PrimitiveMesh, col: Color, xfs: Array) -> MultiMeshInstance3D:
+func _ty_drift(mesh: Mesh, col: Color, xfs: Array) -> MultiMeshInstance3D:
 	var sh := Shader.new()
 	sh.code = FLOAT_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("col", col)
-	mesh.material = m
 	var mm := MultiMesh.new()
 	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = mesh, instance_count = xfs.size()})
 	for i in xfs.size():
 		mm.set_instance_transform(i, xfs[i])
 	var mi := MultiMeshInstance3D.new()
-	Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	Build.props(mi, {multimesh = mm, material_override = m, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	add_child(mi)
 	return mi
 
@@ -16733,6 +16733,8 @@ func _ty_tick(_delta: float) -> void:
 	var k := clampf(e / maxf(_ty_sun_low, 0.01), 1.0, 5.0)
 	if _cath_water != null:
 		_cath_water.set_shader_parameter("lightning", 1.0 + (k - 1.0) * 0.56)
+	if _fb_apron != null:
+		_fb_apron.set_shader_parameter("lightning", 1.0 + (k - 1.0) * 0.65)
 	for s: Array in _ty_shafts:
 		if is_instance_valid(s[0]):
 			(s[0] as Light3D).light_energy = float(s[1]) * (1.0 + (k - 1.0) * 1.4)
@@ -23079,14 +23081,15 @@ func _build_fallback_level() -> void:
 	_fb_cave()
 	_fb_cliff()
 	_fb_canyon_cover()
-	FallbackArt.new().build(self, _fk, _typhoon)
+	var valley := FallbackArt.new()
+	valley.build(self, _fk, _typhoon)
 	_fb_cave_cover()
 	_fk.commit(self)
 	_fk = null
 	_fb_lights()
 	_fb_gloom()
 	if _typhoon:
-		_fallback_typhoon()
+		_fallback_typhoon(valley)
 	# (the cave's tube meets the canyon's heightfield and the cliff: enough small pieces at the seams that two baked edges can land in one merge slot)
 	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_play_rect = Rect2(-64.0, -182.0, 160.0, 444.0)
@@ -23147,6 +23150,14 @@ func _fb_env() -> void:
 		volumetric_fog_length = 92.0, volumetric_fog_ambient_inject = 0.0,     # (lit by the sun and the lamps only: black in the dark)
 		adjustment_enabled = true, adjustment_saturation = 0.92, adjustment_contrast = 1.05,
 	})
+	if _typhoon:
+		# Weather multiplies the global haze by 2.5. Leave room for the
+		# moving valley banks and the blue light on the lip of the falls.
+		env.volumetric_fog_density = 0.0056
+		env.ambient_light_energy = 1.47
+		env.ambient_light_color = Color(0.64, 0.77, 0.85)
+		env.fog_light_energy = 0.84
+		env.glow_intensity = 0.74
 	_add_env(env)
 
 # ---- the line ----
@@ -23771,6 +23782,8 @@ const FB_TY_FALLS := [[-15.0, 2.6], [16.5, 3.4]]       # the falls off the cliff
 const RUN_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
+uniform sampler2D eddies : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform bool outside = false;
 uniform vec3 deep : source_color = vec3(0.07, 0.065, 0.055);
 uniform vec3 silt : source_color = vec3(0.21, 0.18, 0.14);
 uniform vec3 sky : source_color = vec3(0.22, 0.24, 0.28);
@@ -23808,11 +23821,22 @@ void fragment() {
 	float a = abs(UV.x) / max(half_w, 0.1);
 	float fn = vnoise(vec2(UV.x * 1.4, UV.y * 0.7 - t * (0.55 - 0.25 * a))) * 0.65 + vnoise(UV * vec2(3.1, 2.2) + vec2(7.0, -t * 1.2)) * 0.35;
 	float foam = smoothstep(0.64, 0.86, fn);
-	float edge = smoothstep(1.0, 0.6, a) * smoothstep(0.0, 5.0, UV.y);
+	float edge = (1.0 - smoothstep(0.6, 1.0, a)) * smoothstep(0.0, 5.0, UV.y);
+	if (outside) {
+		// Break the long ribbons of froth into flecks along the current.
+		vec2 swirl = texture(eddies, vec2(UV.x * 0.15, (UV.y - t * 0.66) * 0.068)).rg;
+		foam *= smoothstep(0.31, 0.76, swirl.g * 0.68 + swirl.r * 0.32);
+		edge *= smoothstep(0.09, 0.52, swirl.r + 1.65 * (0.64 - a));
+		n = normalize(n + (side * (swirl.r - 0.5) + flow * (swirl.g - 0.5)) * 0.23);
+		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	ALBEDO = mix(mix(deep, silt, 0.35 + 0.3 * h0), vec3(0.55, 0.54, 0.5), foam * 0.4);
 	ALPHA = edge * 0.95;
 	EMISSION = sky * (fres * 0.25 + 0.02);
+	if (outside) {
+		EMISSION += vec3(0.044, 0.074, 0.105) * (0.21 + fres * 0.46 + foam * 0.4);
+	}
 	ROUGHNESS = mix(0.1, 0.5, foam);
 	SPECULAR = 0.6;
 }
@@ -23821,7 +23845,9 @@ var _fb_pit := Rect2()                # the pit's pool and the dead end's, where
 var _fb_sump := Rect2()
 var _fb_runs: Array = []          # the runs' middles, [point, half width] a metre apart (wet steps)
 
-func _fallback_typhoon() -> void:
+var _fb_apron: ShaderMaterial
+
+func _fallback_typhoon(valley: FallbackArt) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1450
 	var g := _gale_dir()
@@ -23830,10 +23856,6 @@ func _fallback_typhoon() -> void:
 	for sl: Array in FB_TY_SLIDES:
 		_fb_ty_slide(kit, float(sl[0]), float(sl[1]), rng)
 	kit.commit(self)
-	# the water on the apron and in the mouth, the runoff's brown
-	var apron := _ty_water(Color(0.22, 0.24, 0.28), 0.8, Color(0.07, 0.065, 0.055), Color(0.2, 0.17, 0.13), 0.06)
-	apron.set_shader_parameter("wind", Vector2(g.x, g.z))
-	_fb_ty_plane(Rect2(-44.0, -50.0, 88.0, 64.0), FB_TY_APRON, apron, false)
 	# the pools inside: still, dark, rippled only by what drips into them
 	var still := _ty_water(Color(0.03, 0.05, 0.06), 0.15, Color(0.05, 0.055, 0.055), Color(0.11, 0.1, 0.085), 0.12)
 	_fb_pit = _fb_ty_reach(float(_fb_ctl[12]) - 10.0, float(_fb_ctl[12]) + 15.0)
@@ -23858,16 +23880,27 @@ func _fallback_typhoon() -> void:
 		_fb_runs.append([row[2], hw])
 		z += 1.0
 	var brown := _fb_ty_run_mat(Color(0.14, 0.115, 0.085), Color(0.3, 0.25, 0.18), Color(0.22, 0.24, 0.28), 2.6)
+	brown.set_shader_parameter("outside", true)
+	brown.set_shader_parameter("eddies", Tex.masonry_grain())
 	_fb_ty_run(rows, brown, false)
 	# the falls off the cliff either side of the mouth, into the apron's water
+	var falls := PackedVector2Array()
 	for f: Array in FB_TY_FALLS:
 		var fx: float = f[0]
 		var w: float = f[1]
 		var fz := _fb_face_z(fx, w * 0.5 + 6.0) - 0.7
+		falls.append(Vector2(fx, fz))
 		_ty_sheet(Vector3(fx, 0.0, fz), 47.0, FB_TY_APRON + 0.02, w, Vector3(0.0, 0.0, -1.0))
 		_br_ty_spray(Vector3(fx, 0.0, fz - 0.6), w, Vector3(0.0, 0.0, -1.0), FB_TY_APRON, 8.0)
+	_fb_apron = valley.flood(g, falls)
+	_fb_ty_plane(Rect2(-44.0, -50.0, 88.0, 64.0), FB_TY_APRON, _fb_apron, false)
 	# the rain driven in at the mouth
-	_pent_ty_gust(Vector3(0.0, 5.5, -1.5), Vector3(8.0, 4.5, 0.6), Vector3(g.x * 0.35, -0.3, 1.0), 300, Vector2(11.0, 17.0), 1.0)
+	var gust := _pent_ty_gust(Vector3(0.0, 5.5, -1.5), Vector3(8.0, 4.5, 0.6), Vector3(g.x * 0.67, -0.85, 1.0), 300, Vector2(11.0, 17.0), 0.68)
+	var streak := gust.mesh as BoxMesh
+	streak.size = Vector3(0.011, 0.43, 0.011)
+	Build.props(streak.material, {albedo_color = Color(0.61, 0.68, 0.78, 0.16),
+		distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA,
+		distance_fade_min_distance = 1.2, distance_fade_max_distance = 3.2})
 	# the storm down through the knot's crack, and its run down into the pit
 	var kn: float = float(_fb_ctl[8]) + 0.5
 	var ka := _fb_at(kn)
@@ -23905,13 +23938,12 @@ func _fallback_typhoon() -> void:
 	_fb_ty_dark_commit()
 	# what the water brought down: branches and brush afloat on the apron's water
 	# and in the pools
-	var twig := BoxMesh.new()
-	twig.size = Vector3(0.07, 0.05, 1.0)
+	var twig := FallbackArt.driftwood()
 	var out: Array = []
 	for i in 46:
 		var p := Vector3(rng.randf_range(-20.0, 20.0), FB_TY_APRON + 0.01, rng.randf_range(-34.0, 3.0))
-		out.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.0, 1.0, rng.randf_range(0.5, 2.4))), p))
-	_ty_drift(twig, Color(0.14, 0.1, 0.07), out)
+		out.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU) * Basis.from_scale(Vector3(1.0, 1.0, rng.randf_range(0.5, 2.4))), p))
+	_ty_drift(twig, Color(0.28, 0.2, 0.125), out)
 	var inside: Array = []
 	for pool: Array in [[s12 - 2.0, s12 + 14.0, FB_TY_PIT, 10], [c17 + 1.0, float(_fb_ctl[_fb_ctl.size() - 1]) - 1.0, FB_TY_SUMP, 14]]:
 		var n := 0
@@ -23925,9 +23957,7 @@ func _fallback_typhoon() -> void:
 				continue
 			inside.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(1.0, 1.0, rng.randf_range(0.5, 2.0))), Vector3(p.x, float(pool[2]) + 0.01, p.z)))
 			n += 1
-	var twig2 := BoxMesh.new()
-	twig2.size = twig.size
-	_ty_drift(twig2, Color(0.12, 0.09, 0.06), inside).layers = FB_DARK
+	_ty_drift(twig, Color(0.16, 0.12, 0.08), inside).layers = FB_DARK
 	# the day's light a storm's, flaring with the lightning
 	for l: Light3D in _fb_day:
 		l.light_energy *= FB_TY_DAY

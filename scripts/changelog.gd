@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["12 DEC 2026", "FALLBACK", [
+		"On Fallback Typhoon, storm lanterns mark the cave through drifting fog and reflect in the floodwater.",
+	]],
 	["11 DEC 2026", "VISUALS", [
 		"Magdelaine has a new model and portrait, with smoother movement and articulated fingers on the title screen.",
 		"The Cathedral has new stained glass, vaulted arches, chapels, stonework, furnishings and lighting.",

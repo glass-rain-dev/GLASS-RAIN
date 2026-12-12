@@ -7,6 +7,7 @@ const MireKit = preload("res://scripts/mirekit.gd")
 const Build = preload("res://scripts/build.gd")
 const ROCK = preload("res://scripts/fallback_terrain.gdshader")
 const MIST = preload("res://scripts/fallback_mist.gdshader")
+const FLOOD = preload("res://scripts/fallback_flood.gdshader")
 
 var world
 var kit: FortKit
@@ -20,6 +21,7 @@ var firs: Array = []
 var batches := {}
 var ferns: Array = []
 var grass: Array = []
+var beacons := PackedVector4Array() # bulb centres and their relative brightness in the water
 
 static func surface(soil: bool, flooded: bool, gravel: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -38,8 +40,11 @@ func build(level, fk: FortKit, flooded: bool) -> void:
 	var fm := ShaderMaterial.new()
 	fm.shader = MIST
 	fm.set_shader_parameter("grain", Tex.masonry_grain())
-	fm.set_shader_parameter("thickness", 0.043 if flooded else 0.054)
-	fm.set_shader_parameter("glow", Vector3(0.026, 0.036, 0.047) if flooded else Vector3(0.056, 0.075, 0.084))
+	fm.set_shader_parameter("thickness", 0.046 if flooded else 0.054)
+	fm.set_shader_parameter("glow", Vector3(0.051, 0.068, 0.094) if flooded else Vector3(0.056, 0.075, 0.084))
+	if flooded:
+		var gale: Vector3 = world._gale_dir()
+		fm.set_shader_parameter("storm_wind", Vector2(gale.x, gale.z))
 	fog.size = Vector3(172, 88, 206)
 	fog.position = Vector3(14, 31, -103)
 	fog.material = fm
@@ -346,6 +351,70 @@ func _understory() -> void:
 			var s := rng.randf_range(0.038, reach)
 			world._fb_rock(kit, p - Vector3.UP * s * 0.07, Vector3(s * 1.45, s * 0.61, s), rng.randf() * TAU, i + j, false)
 
+# Thin, tapered rain in front of the moving banks. Keep the gale's drop
+# count and motion, but fade the streaks before they fill the camera.
+static func rain_streak(length: float, mat: StandardMaterial3D) -> ArrayMesh:
+	mat.distance_fade_min_distance = 1.3
+	mat.distance_fade_max_distance = 3.8
+	mat.vertex_color_use_as_albedo = true
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tip := Vector3.DOWN * length * 0.24
+	var mid := Vector3.UP * length * 0.11
+	var tail := Vector3.UP * length * 0.5
+	for wing: Vector3 in [Vector3.RIGHT * 0.011, Vector3.BACK * 0.011]:
+		for v: Vector3 in [tip, mid - wing, mid + wing, mid + wing, mid - wing, tail]:
+			var alpha := 0.24 if v == tip else (0.0 if v == tail else 1.0)
+			st.set_color(Color(1, 1, 1, alpha))
+			st.add_vertex(v)
+	st.set_material(mat)
+	return st.commit()
+
+# A folded leaf has a silhouette even as it turns edge-on to the eye.
+static func leaf() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tip := Vector3(0.09, 0.01, 0.01)
+	var stem := Vector3(-0.07, -0.02, 0)
+	for s: float in [-1.0, 1.0]:
+		var a := Vector3(-0.04, 0.038 * s, 0.02)
+		var b := Vector3(0.034, 0.031 * s, 0.012)
+		for v: Vector3 in [stem, a, Vector3.ZERO, a, b, Vector3.ZERO, Vector3.ZERO, b, tip]:
+			st.add_vertex(v)
+	st.generate_normals()
+	st.set_material(Build.mat({albedo_color = Color(0.415, 0.255, 0.082), roughness = 0.86,
+		cull_mode = BaseMaterial3D.CULL_DISABLED, backlight_enabled = true, backlight = Color(0.21, 0.13, 0.04)}))
+	return st.commit()
+
+# A broken fork of pine for the pools. Its long axis is local Z, so
+# FLOAT_SHADER can roll it and the instances can stretch it lengthwise.
+static func driftwood() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var fork := Vector3(0.012, 0.015, -0.075)
+	var elbow := Vector3(-0.045, -0.008, 0.24)
+	for part: Array in [
+		[Vector3(-0.06, -0.02, -0.5), fork, 0.042, 0.035],
+		[fork, elbow, 0.035, 0.023],
+		[elbow, Vector3(0.02, 0.015, 0.49), 0.023, 0.009],
+		[fork, Vector3(0.23, 0.087, 0.18), 0.021, 0.007],
+		[elbow, Vector3(-0.21, 0.06, 0.35), 0.012, 0.004],
+	]:
+		var a: Vector3 = part[0]
+		var b: Vector3 = part[1]
+		var xf := Transform3D(Basis(Quaternion(Vector3.UP, (b - a).normalized())), (a + b) * 0.5)
+		FortKit._frustum(st, part[2], part[3], a.distance_to(b), 6, xf, true, true)
+	return st.commit()
+
+func flood(wind: Vector3, falls: PackedVector2Array) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = FLOOD
+	m.set_shader_parameter("grain", Tex.masonry_grain())
+	m.set_shader_parameter("wind", Vector2(wind.x, wind.z))
+	m.set_shader_parameter("lamps", beacons)
+	m.set_shader_parameter("falls", falls)
+	return m
+
 func _mouth(flooded: bool) -> void:
 	# Crags follow the actual ring, clearing its floor. Dark trailing roots
 	# and young ferns break up the regular arch of the tunnel.
@@ -371,20 +440,65 @@ func _mouth(flooded: bool) -> void:
 	var iron := Build.mat({albedo_color = Color(0.125, 0.107, 0.083), metallic = 0.66, roughness = 0.64})
 	var amber := Build.mat({albedo_color = Color(0.9, 0.37, 0.046), emission_enabled = true,
 		emission = Color(1.0, 0.44, 0.096), emission_energy_multiplier = 5.0})
+	if flooded:
+		amber.emission_energy_multiplier = 16.0
+	var size := 1.55 if flooded else 1.0
 	for s: float in [-1.0, 1.0]:
 		var foot := Vector3(s * 8.7, 0.0, -1.55)
-		kit.cyl(0.14, 0.108, 3.87, Transform3D(Basis.IDENTITY, foot + Vector3.UP * 1.86), timber, false, 9)
-		_log(foot + Vector3.UP * 3.45, foot + Vector3(-s * 1.06, 3.45, 0), 0.079, 0.079, timber)
-		_log(foot + Vector3.UP * 2.74, foot + Vector3(-s * 0.67, 3.45, 0), 0.061, 0.061, timber)
-		for y: float in [0.66, 2.69, 3.46, 3.58]:
+		var top := 4.48 if flooded else 3.45
+		kit.cyl(0.14, 0.108, top + 0.42, Transform3D(Basis.IDENTITY, foot + Vector3.UP * (top * 0.5 + 0.135)), timber, false, 9)
+		_log(foot + Vector3.UP * top, foot + Vector3(-s * 1.06, top, 0), 0.079, 0.079, timber)
+		_log(foot + Vector3.UP * (top - 0.71), foot + Vector3(-s * 0.67, top, 0), 0.061, 0.061, timber)
+		for y: float in [0.66, top - 0.76, top + 0.01, top + 0.13]:
 			kit.cyl(0.145, 0.145, 0.081, Transform3D(Basis.IDENTITY, foot + Vector3.UP * y), iron, false, 9)
-		var bulb := foot + Vector3(-s * 0.94, 2.81, 0)
-		_log(bulb, bulb + Vector3.UP * 0.62, 0.017, 0.017, iron)
-		kit.cyl(0.168, 0.18, 0.42, Transform3D(Basis.IDENTITY, bulb), amber, false, 8)
-		kit.cyl(0.267, 0.106, 0.17, Transform3D(Basis.IDENTITY, bulb + Vector3.UP * 0.288), iron, false, 8)
-		kit.cyl(0.186, 0.206, 0.102, Transform3D(Basis.IDENTITY, bulb - Vector3.UP * 0.241), iron, false, 8)
-		for k in 6:
-			var p := bulb + Vector3(cos(k * TAU / 6), 0, sin(k * TAU / 6)) * 0.181
-			_log(p - Vector3.UP * 0.219, p + Vector3.UP * 0.219, 0.011, 0.011, iron)
-		var lamp: OmniLight3D = world._omni(bulb + Vector3.FORWARD * 0.39, Color(1, 0.518, 0.21), 8.0, 3.4 if flooded else 4.6)
-		lamp.light_volumetric_fog_energy = 1.3
+		var bulb := foot + Vector3(-s * 0.94, top - 0.64 * size, 0)
+		_lantern(bulb, size, iron, amber, flooded)
+		if flooded:
+			_stay(foot + Vector3.UP * (top + 0.2), iron, amber)
+	if flooded:
+		# The third light hangs from a beam pinned into the crown of the arch.
+		# Its outline survives the rain when the rock has gone into silhouette.
+		var eye := Vector3(0, 9.34, -2.42)
+		_log(eye, Vector3(0, 11.9, 0.46), 0.12, 0.16, timber)
+		_log(eye, eye + Vector3.UP * 3.8, 0.074, 0.11, iron)
+		_log(eye - Vector3.UP * 0.33, eye + Vector3.UP * 0.1, 0.047, 0.047, iron)
+		_lantern(eye + Vector3.DOWN * 1.46, 1.92, iron, amber, true)
+
+func _lantern(bulb: Vector3, size: float, iron: Material, amber: Material, storm: bool) -> void:
+	var up := Vector3.UP * size
+	_log(bulb, bulb + up * 0.62, 0.017 * size, 0.017 * size, iron)
+	kit.cyl(0.168 * size, 0.18 * size, 0.42 * size, Transform3D(Basis.IDENTITY, bulb), amber, false, 8)
+	kit.cyl(0.267 * size, 0.106 * size, 0.17 * size, Transform3D(Basis.IDENTITY, bulb + up * 0.288), iron, false, 8)
+	kit.cyl(0.186 * size, 0.206 * size, 0.102 * size, Transform3D(Basis.IDENTITY, bulb - up * 0.241), iron, false, 8)
+	for k in 6:
+		var p := bulb + Vector3(cos(k * TAU / 6), 0, sin(k * TAU / 6)) * size * 0.181
+		_log(p - up * 0.219, p + up * 0.219, 0.011 * size, 0.011 * size, iron)
+	if storm:
+		for y: float in [-0.116, 0.119, 0.207]:
+			kit.cyl(0.188 * size, 0.188 * size, 0.014 * size, Transform3D(Basis.IDENTITY, bulb + up * y), iron, false, 12)
+		kit.cyl(0.122 * size, 0.122 * size, 0.089 * size, Transform3D(Basis.IDENTITY, bulb + up * 0.402), iron, false, 12)
+	var lamp: OmniLight3D = world._omni(bulb + Vector3.FORWARD * 0.39, Color(1, 0.518, 0.21), 8.0, 4.6)
+	lamp.light_volumetric_fog_energy = 1.3
+	if storm:
+		beacons.append(Vector4(bulb.x, bulb.y, bulb.z, size * 0.66))
+		lamp.omni_range = 11.5
+		lamp.omni_attenuation = 0.84
+		lamp.light_energy = 10.0
+		lamp.light_volumetric_fog_energy = 2.55
+
+# A heavy cable each side of the crown. The two smaller pilot lights
+# outline the curve and the poles stay clear of the path.
+func _stay(start: Vector3, iron: Material, amber: Material) -> void:
+	var last := start
+	for i in range(1, 13):
+		var t := i / 12.0
+		var p := start.lerp(Vector3(0, 9.34, -2.42), t)
+		p.y -= 3.6 * t * (1.0 - t)
+		_log(last, p, 0.033, 0.033, iron)
+		if i == 6:
+			beacons.append(Vector4(p.x, p.y - 0.46, p.z, 0.4))
+			_log(p, p - Vector3.UP * 0.37, 0.021, 0.021, iron)
+			kit.cyl(0.14, 0.14, 0.37, Transform3D(Basis.IDENTITY, p - Vector3.UP * 0.46), amber, false, 10)
+			for y: float in [0.25, 0.66]:
+				kit.cyl(0.17, 0.145, 0.074, Transform3D(Basis.IDENTITY, p - Vector3.UP * y), iron, false, 10)
+		last = p

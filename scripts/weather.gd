@@ -399,7 +399,7 @@ func _build() -> void:
 		_debris = GPUParticles3D.new()
 		Build.props(_debris, {
 			amount = int(s["debris"]), lifetime = 2.6, preprocess = 2.6, local_coords = false,
-			process_material = _debris_pm, draw_pass_1 = dq,
+			process_material = _debris_pm, draw_pass_1 = Main.FallbackArt.leaf() if Main._level == 14 and Main._typhoon else dq,
 			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 			visibility_aabb = AABB(Vector3(-120.0, -20.0, -120.0), Vector3(240.0, 40.0, 240.0)),
 			layers = 1 | RAIN_LAYER, collision_base_size = 0.05,
@@ -732,6 +732,8 @@ func _streak_mesh(length: float) -> ArrayMesh:
 		distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA,   # one past the eye is a white bar, not rain
 		distance_fade_min_distance = 0.6, distance_fade_max_distance = 2.4,
 	})
+	if Main._level == 14 and Main._typhoon:
+		return Main.FallbackArt.rain_streak(length, mat)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := 0.014
