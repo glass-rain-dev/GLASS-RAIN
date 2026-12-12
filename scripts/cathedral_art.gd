@@ -85,12 +85,16 @@ func _hood(t: Transform3D, tip: Vector3, half: float, rise: float, height: float
 	for s: float in SIGNS:
 		_turn(t, tip + Vector3(s * half, -(height + rise) * 0.5, 0), r, r, height - rise, mat, 8)
 
-func frame(t: Transform3D, size: Vector2, count: int) -> void:
+func frame(t: Transform3D, size: Vector2, count: int, broken := false) -> void:
 	var unit := size.x / 1000.0
 	var radius := size.x * 0.5
 	if count == 0:
 		for band: Array in [[1.023, 0.06, slate], [1.10, 0.07, marble], [1.18, 0.028, brass], [1.24, 0.055, ashlar], [0.854, 0.018, slate], [0.176, 0.02, brass]]:
+			if broken and band[0] < 1.0:
+				continue
 			_ring(t, Vector3.BACK * 0.15, radius * band[0], radius * band[1], band[2], 64)
+		if broken:
+			return
 		for k in 16:
 			var a := (k + 0.5) * TAU / 16.0
 			var dir := Vector3(cos(a), sin(a), 0)
@@ -513,3 +517,322 @@ func screen(t: Transform3D) -> void:
 			_block(f, Vector3(x, 1.88, 0.303), Vector3(1.32, 2.16, 0.045), slate)
 			_hood(f, Vector3(x, 3.91, 0.32), 0.824, 1.09, 3.25, 0.092, ashlar)
 			_ring(f, Vector3(x, 2.98, 0.357), 0.415, 0.052, brass, 16)
+
+# Storm damage uses the intact opening's coordinates. Cut real holes in
+# the textured mesh so the surviving pieces still line up with the leading.
+func _glass_vertex(st: SurfaceTool, p: Vector2, size: Vector2) -> void:
+	st.set_uv(Vector2(0.5 + p.x / size.x, 0.5 - p.y / size.y))
+	st.add_vertex(Vector3(p.x, p.y, 0))
+
+func _pane_strip(st: SurfaceTool, rim: PackedVector2Array, cut: PackedVector2Array, size: Vector2) -> void:
+	for i in rim.size() - 1:
+		for p: Vector2 in [rim[i], cut[i], rim[i + 1], rim[i + 1], cut[i], cut[i + 1]]:
+			_glass_vertex(st, p, size)
+
+# Stone spandrels and the inside of the opening behind the glass. The
+# structural walls are cut square, so the reveal also has to fill the corners.
+func _reveal(t: Transform3D, inner: PackedVector2Array, outer: PackedVector2Array, depth: float) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	for i in inner.size() - 1:
+		var a := Vector3(inner[i].x, inner[i].y, -0.16)
+		var b := Vector3(inner[i + 1].x, inner[i + 1].y, -0.16)
+		var c := Vector3(outer[i].x, outer[i].y, -0.16)
+		var d := Vector3(outer[i + 1].x, outer[i + 1].y, -0.16)
+		var back := Vector3.FORWARD * depth
+		var side := Vector3.BACK.cross(b - a).normalized()
+		for p: Vector3 in [a, b, c, c, b, d]:
+			v.append(p)
+			n.append(Vector3.BACK)
+		for p: Vector3 in [a, a + back, b, b, a + back, b + back]:
+			v.append(p)
+			n.append(side)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = n
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	kit.arrays(arrays, t, ashlar, false)
+
+func _broken_rose(t: Transform3D, size: Vector2, st: SurfaceTool, rng: RandomNumberGenerator) -> void:
+	var radius := size.x * 0.5
+	var inner := PackedVector2Array()
+	var outer := PackedVector2Array()
+	var rim := PackedVector2Array()
+	var cut := PackedVector2Array()
+	# Fractions of the radius lost, moving round the sixteen petals.
+	var gaps := [0.92, 0.96, 0.85, 0.53, 0.29, 0.18, 0.28, 0.38, 0.77, 0.91, 0.72, 0.46, 0.25, 0.22, 0.60, 0.89]
+	for i in 129:
+		var j := i % 128
+		var a := TAU * j / 128.0
+		var d := Vector2(cos(a), sin(a))
+		inner.append(d * radius * 0.989)
+		outer.append(d * (radius + 0.55) / maxf(absf(d.x), absf(d.y)))
+		var petal := floori((j + 4) / 8.0) % 16
+		var lost: float = gaps[petal] + rng.randf_range(-0.13, 0.10)
+		if j % 8 == 4:
+			lost -= rng.randf_range(0.07, 0.24)
+			var p := Vector3(d.x, d.y, 0)
+			_roll(t, [p * radius * clampf(lost - 0.04, 0.115, 0.79) + Vector3.BACK * 0.09,
+				p * radius + Vector3.BACK * 0.09], 0.095, slate)
+		rim.append(d * radius)
+		cut.append(d * radius * clampf(lost, 0.12, 0.995))
+	cut[-1] = cut[0]
+	_reveal(t, inner, outer, 2.6)
+	_pane_strip(st, rim, cut, size)
+	for sector: Vector2i in [Vector2i(12, 68), Vector2i(77, 116)]:
+		var arc := PackedVector3Array()
+		for i in range(sector.x, sector.y + 1):
+			arc.append(Vector3(rim[i].x * 0.854, rim[i].y * 0.854, 0.09))
+		_roll(t, arc, 0.126, slate)
+	_glass_edge(t, cut, 0.038)
+
+func _glass_edge(t: Transform3D, cut: PackedVector2Array, r: float) -> void:
+	var path := PackedVector3Array()
+	for p in cut:
+		path.append(Vector3(p.x, p.y, 0.01))
+	_roll(t, path, r, marble, 5)
+
+func _broken_lights(t: Transform3D, size: Vector2, st: SurfaceTool, rng: RandomNumberGenerator) -> void:
+	var half := size * 0.5
+	var rise: float = Glass.layout(2, size.y * 1000 / size.x).rise * size.x / 1000.0
+	for s: float in SIGNS:
+		var inside := PackedVector2Array()
+		var outside := PackedVector2Array()
+		for j in 17:
+			var u := (j if s > 0 else 16 - j) / 16.0
+			var x := s * half.x * (1.0 - u * u)
+			inside.append(Vector2(x, half.y - rise * (1.0 - u) * (1.0 - 0.24 * u)))
+			outside.append(Vector2(x, half.y + 0.08))
+		_reveal(t, inside, outside, 2.6)
+		# The two lancets break at different heights. Some sections of
+		# the figure are caught against the outer jamb, some at the sill.
+		var rim := PackedVector2Array()
+		var cut := PackedVector2Array()
+		var cap := half.y - size.x * 0.69
+		var bottom := -half.y
+		var high := (s > 0) == (t.origin.z > 0)
+		var centre := Vector2(half.x * 0.5 * s, -1.7 if high else -0.05)
+		var corners := [Vector2(0, bottom), Vector2(s * half.x, bottom), Vector2(s * half.x, cap), Vector2(0, cap)]
+		for edge in 4:
+			var count := 23 if edge % 2 else 9
+			for j in count:
+				var u := float(j) / count
+				var p := (corners[edge] as Vector2).lerp(corners[(edge + 1) % 4], u)
+				var missing := rng.randf_range(0.72, 1.0)
+				if edge == 2:
+					missing -= 0.40 if high else 0.07
+				elif edge == 1:
+					missing -= 0.15 + 0.28 * sin(8.0 * u + s)
+				elif edge == 0:
+					missing -= rng.randf_range(0, 0.34)
+				rim.append(p)
+				cut.append(centre.lerp(p, clampf(missing, 0.18, 0.997)))
+		rim.append(rim[0])
+		cut.append(cut[0])
+		_pane_strip(st, rim, cut, size)
+		_glass_edge(t, cut, 0.022)
+	_pane_strip(st, [Vector2(-half.x, half.y), half], [Vector2(-half.x, half.y - size.x * 0.69), Vector2(half.x, half.y - size.x * 0.69)], size)
+
+func broken_window(parent: Node3D, t: Transform3D, size: Vector2, count: int, mat: Material, deck: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4167 + roundi(t.origin.z * 4.0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(mat)
+	if count == 0:
+		_broken_rose(t, size, st, rng)
+	else:
+		_broken_lights(t, size, st, rng)
+	# Splinters across the stone passage, each with a scrap of the design.
+	for k in (104 if count == 0 else 59):
+		var x := rng.randf_range(-size.x * 0.65, size.x * 0.65)
+		var dist := rng.randf_range(0.6, 3.65)
+		var p := Vector3(x, deck - t.origin.y + 0.016 + 0.002 * (k % 5), dist)
+		var u := Vector2(rng.randf_range(0.19, 0.81), rng.randf_range(0.35, 0.85))
+		var length := rng.randf_range(0.086, 0.41)
+		var rot := Basis(Vector3.UP, rng.randf_range(0, TAU))
+		for pt: Vector2 in [Vector2(-0.6, -0.16), Vector2(0.36, -0.27), Vector2(0.08, 0.37)]:
+			st.set_uv(u + pt * length * 0.22)
+			st.add_vertex(p + rot * Vector3(pt.x, 0.0, pt.y) * length)
+	_hang(parent, t, st.commit())
+
+# A chipped wedge of masonry. The shoulders of the fracture meet the
+# dressed courses, the tapered end is the newly exposed face.
+func _chip(t: Transform3D, p: Vector3, size: Vector3, mat: Material, rng: RandomNumberGenerator) -> void:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var points := PackedVector3Array()
+	var yaw := rng.randf_range(-0.52, 0.52)
+	for k in 6:
+		var a := yaw + k * TAU / 6
+		var w := rng.randf_range(0.39, 0.62)
+		points.append(size * Vector3(cos(a) * w, rng.randf_range(-0.26, 0.28), sin(a) * w))
+	for s: float in SIGNS:
+		var tip := Vector3(rng.randf_range(-0.24, 0.24), s * 0.57, rng.randf_range(-0.3, 0.3)) * size
+		for k in 6:
+			var a := points[k]
+			var b := points[(k + 1) % 6]
+			var norm := (b - tip).cross(a - tip).normalized() * s
+			v.append_array(PackedVector3Array([tip, a, b] if s > 0 else [tip, b, a]))
+			n.append_array(PackedVector3Array([norm, norm, norm]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_NORMAL] = n
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array()
+	kit.arrays(arrays, t.translated_local(p), mat, false)
+
+func _strut(t: Transform3D, a: Vector3, b: Vector3, lower: float, upper: float, mat: Material, sides := 8) -> void:
+	var d := b - a
+	var align := Basis(Quaternion(Vector3.UP, d.normalized()))
+	kit.cyl(lower, upper, d.length(), t * Transform3D(align, (a + b) * 0.5), mat, false, sides, false)
+
+# Broken ribs grow out of the surviving capitals, terminating in exposed
+# stones on either side of the roof breach. Keep the centre open.
+func broken_vault(rect: Rect2, ridge: float, pitch: float, wood: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11209
+	var centre := rect.get_center()
+	var origin := Transform3D.IDENTITY
+	for s: float in SIGNS:
+		var edge := rect.position.x if s < 0 else rect.end.x
+		var y := ridge - absf(edge) * tan(pitch)
+		var slope := Basis(Vector3.BACK, -s * pitch)
+		# _hole_split projects a world-aligned cut onto the pitched slab.
+		# Run the torn courses back up to that cut, including the underside.
+		var run := (26.0 - absf(edge)) * sin(pitch) * tan(pitch) + 0.62
+		for k in 17:
+			var at := Transform3D(slope, Vector3(edge, y, rect.position.y + k * rect.size.y / 16))
+			_block(at, Vector3(s * run * 0.5, 0, 0), Vector3(run + 0.08, 0.99, 1.02), slate)
+			if k % 4 == 1:
+				_block(at, Vector3(s * run * 0.5, -0.7, 0), Vector3(run + 0.7, 0.44, 0.36), wood)
+			_block(at, Vector3(s * 0.16, -0.44, 0), Vector3(rng.randf_range(1.3, 3.1), rng.randf_range(0.58, 1.36), 0.92), slate)
+			_chip(at, Vector3(-s * 0.68, -0.45, 0), Vector3(2.6, 2.5, 1.4), ashlar, rng)
+			if k % 5 == 2:
+				var tilt := at.rotated_local(Vector3.BACK, s * rng.randf_range(0.93, 1.4))
+				_block(tilt, Vector3(-s * 1.72, 0, 0), Vector3(4.3, 0.42, 0.34), wood)
+		for k in 20:
+			var x := rect.position.x + rect.size.x * k / 19
+			var z := rect.position.y if s < 0 else rect.end.y
+			var at := Transform3D(Basis(Vector3.BACK, pitch if x < 0 else -pitch), Vector3(x, ridge - absf(x) * tan(pitch), z))
+			_chip(at, Vector3(0, -0.43, 0), Vector3(1.45, 2.1, rng.randf_range(1.2, 4.9)), slate if k % 3 else ashlar, rng)
+		for z: float in [-39.0, -23.4]:
+			var start := Vector3(12.02 * s, 38.22, z)
+			var end := Vector3(edge - s * (0.35 if z < centre.y else 1.5), 46.0 + s, z + (3.4 if z < centre.y else -1.9))
+			_rib(start, end, 0.68, slate)
+			_rib(start - Vector3(s * 0.58, 0, 0), end - Vector3.UP * 0.54, 0.26, marble)
+			_rib(start + Vector3.BACK * 0.61, end + Vector3.BACK * 0.61, 0.115, brass)
+			_chip(origin, end, Vector3(1.26, 1.62, 1.55), ashlar, rng)
+			for j in 3:
+				var tip := end + Vector3(-s * rng.randf_range(0.4, 1.42), rng.randf_range(-0.55, 0.28), 0.27 * (j - 1))
+				_strut(origin, end, tip, 0.085, 0.055, dark)
+	# The remains of a suspension chain caught on a rafter.
+	var chain := Transform3D(Basis.IDENTITY, Vector3(centre.x, ridge - 0.6, rect.position.y - 0.45))
+	for k in 28:
+		var link := chain.translated_local(Vector3(0.33 * sin(k * 0.09), -k * 0.37, 0.085 * k))
+		_ring(link.rotated_local(Vector3.UP, 0.44 + k * PI * 0.5), Vector3.ZERO, 0.231, 0.053, dark, 10)
+
+# Fit the dressing to the original solid blocks. Every slab has one end
+# on the ground or the stonework, even when seen from the upper passages.
+func fall(t: Transform3D, size: Vector3, index: int, wood: Material) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3751 + index
+	var height := size.y
+	var s := 1.0 if index % 2 == 0 else -1.0
+	var tilt := t.translated_local(Vector3(0, height, 0)).rotated_local(Vector3.BACK, 0.13 * s)
+	if index % 3 == 0:
+		_block(tilt, Vector3(0, 0.062, 0), Vector3(size.x + 0.24, 0.24, size.z + 0.13), ashlar)
+	else:
+		_chip(tilt, Vector3.ZERO, Vector3(size.x * 1.25, 1.1, size.z * 1.1), slate, rng)
+	var pos := Vector3(-0.36 * size.x * s, height + 0.285, 0.32 * size.z)
+	var foot := Vector3(-0.72 * size.x * s, 0.14, 0.89 * size.z)
+	var slope := Transform3D(Basis.looking_at(pos - foot, Vector3.UP), pos.lerp(foot, 0.5))
+	_block(t * slope, Vector3.ZERO, Vector3(0.84, 0.34, pos.distance_to(foot)), slate)
+	for side: float in SIGNS:
+		var off := slope.basis.x * side * 0.33 + slope.basis.y * 0.18
+		_strut(t, foot + off, pos + off, 0.14, 0.14, marble)
+	_strut(t, foot + slope.basis.y * 0.19, pos + slope.basis.y * 0.19, 0.053, 0.053, brass)
+	for k in 26:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.51, 0.95)
+		var r := rng.randf_range(0.52, 1.28) * (1.65 - d)
+		var p := Vector3(cos(a) * size.x, 0, sin(a) * size.z) * d
+		p.y = maxf(0.22, (0.84 - d) * height * 0.95)
+		_chip(t, p, Vector3(r * 1.41, r * 0.99, r), ashlar if k % 3 else slate, rng)
+	for k in 4:
+		_chip(tilt, Vector3(rng.randf_range(-0.4, 0.4) * size.x, 0.11, rng.randf_range(-0.4, 0.4) * size.z),
+			Vector3(0.9, 0.61, 0.76), marble if k == 0 else ashlar, rng)
+	if index % 2:
+		var plank := t.translated_local(Vector3(size.x * 0.54, height * 0.51, 0.2))
+		plank = plank.rotated_local(Vector3.RIGHT, 0.63)
+		_block(plank, Vector3.ZERO, Vector3(0.42, 0.11, height * 1.78), wood)
+		_block(plank, Vector3(0.16, 0.06, 0), Vector3(0.037, 0.04, height * 1.78), brass)
+
+func wrecked_wheel(p: Vector3, iron: Material, wax: Material) -> void:
+	var tilt := Basis(Vector3(1, 0, 0.3).normalized(), 0.46)
+	var t := Transform3D(tilt, p + Vector3.UP * 0.78)
+	var hoop := t.rotated_local(Vector3.RIGHT, PI * 0.5)
+	_ring(hoop, Vector3.ZERO, 1.56, 0.16, iron, 48)
+	_ring(hoop, Vector3.FORWARD * 0.13, 1.57, 0.036, brass, 48)
+	_turn(t, Vector3.ZERO, 0.24, 0.16, 0.35, brass)
+	for k in 12:
+		var spoke := t.rotated_local(Vector3.UP, k * TAU / 12.0)
+		if k % 2 == 0:
+			_block(spoke, Vector3(0, 0, 0.78), Vector3(0.093, 0.088, 1.57), iron)
+		_turn(spoke, Vector3(0, 0.17, 1.56), 0.07, 0.14, 0.09, brass)
+		if k % 3 != 1:
+			var stub := spoke.translated_local(Vector3(0, 0.2, 1.56)).rotated_local(Vector3.BACK, 0.51 * sin(k * 3.9))
+			_turn(stub, Vector3.UP * 0.125, 0.052, 0.048, 0.25, wax)
+	for k in 24:
+		var a := k * 0.29
+		var q := p + Vector3(0.76 * sin(a), maxf(0.31, 0.8 - k * 0.075), -k * 0.224)
+		_ring(Transform3D(Basis(Vector3.BACK, k * PI * 0.5), q).rotated_local(Vector3.UP, PI * 0.5),
+			Vector3.ZERO, 0.167, 0.038, iron, 10)
+
+# Seen only through the breach. Lean the memorials into the wind in
+# front of the flooded cloister. All of it is outside the playable boundary.
+func churchyard(wall_x: float, breach: Rect2) -> void:
+	var t := Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(wall_x, 0, breach.get_center().x))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5694
+	# The torn wall still carries the end of the aisle rib.
+	var w := breach.size.x * 0.5
+	_arch(t, Vector3(0, breach.size.y + 0.15, 1.3), w, 2.9, 0.5, ashlar)
+	_arch(t, Vector3(0, breach.size.y - 0.37, 1.32), w - 0.42, 2.56, 0.14, marble)
+	for s: float in SIGNS:
+		for j in 9:
+			var p := Vector3(s * w, 0.5 + j * 0.75, 0.9)
+			_chip(t, p, Vector3(rng.randf_range(1.0, 2.56), 1.3, 2.15), ashlar if j % 3 else slate, rng)
+	for i in 38:
+		var x := rng.randf_range(-20, 20)
+		var d := rng.randf_range(6, 29)
+		var h := rng.randf_range(1.18, 2.65)
+		var grave := t.translated_local(Vector3(x, 0, -d)).rotated_local(Vector3.BACK, rng.randf_range(-0.32, 0.16))
+		grave = grave.rotated_local(Vector3.UP, rng.randf_range(-0.48, 0.48))
+		_block(grave, Vector3.UP * 0.39, Vector3(1.16, 0.78, 0.84), slate)
+		if i % 3:
+			_block(grave, Vector3.UP * h * 0.5, Vector3(0.21, h, 0.24), ashlar)
+			_block(grave, Vector3.UP * (h - 0.36), Vector3(1.05, 0.18, 0.21), ashlar)
+			if i % 2:
+				_ring(grave, Vector3.UP * (h - 0.36), 0.32, 0.061, slate, 12)
+		else:
+			_block(grave, Vector3.UP * h * 0.5, Vector3(0.96, h, 0.31), slate)
+			_round(grave, Vector3.UP * h, Vector3(0.48, 0.29, 0.148), slate)
+			_ring(grave, Vector3(0, h - 0.21, 0.162), 0.218, 0.036, marble, 12)
+	for i in range(-6, 7):
+		var bay := t.translated_local(Vector3(i * 5.6, 0, -34.0))
+		_hood(bay, Vector3(0, 7.17, 0), 2.8, 3.76, 7.2, 0.46, slate)
+		_block(bay, Vector3(-2.8, 2.2, 0), Vector3(1.26, 4.52, 1.52), slate)
+		_block(bay, Vector3(-2.8, 3.85, 0), Vector3(1.55, 0.34, 1.77), ashlar)
+		_block(bay, Vector3(0, 0.68, 0), Vector3(5.64, 1.36, 1.45), slate)
+		_block(bay, Vector3(0, 7.46, 0), Vector3(5.64, 0.79, 1.45), slate)
+		_spire(bay, Vector3(0, 7.8, 0), 2.52, 0.38)
+	for i in [-3, -1, 2, 4]:
+		var tower := t.translated_local(Vector3(i * 7.7, 0, -55))
+		var h := rng.randf_range(13, 23)
+		_turn(tower, Vector3.UP * h * 0.5, 3.84, 3.45, h, slate, 8)
+		_turn(tower, Vector3.UP * h, 4.0, 4.1, 0.88, ashlar, 8)
+		_turn(tower, Vector3.UP * (h + 6.0), 4.09, 0.12, 12.0, dark, 8)
+		_block(tower, Vector3.UP * (h + 12.4), Vector3(0.23, 2.8, 0.23), slate)
+		_block(tower, Vector3.UP * (h + 12.95), Vector3(1.62, 0.23, 0.23), slate)

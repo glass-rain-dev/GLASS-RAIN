@@ -10,9 +10,13 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["11 DEC 2026", "CATHEDRAL", [
+	["11 DEC 2026", "VISUALS", [
 		"Magdelaine has a new model and portrait, with smoother movement and articulated fingers on the title screen.",
 		"The Cathedral has new stained glass, vaulted arches, chapels, stonework, furnishings and lighting.",
+		"Cathedral Typhoon has shattered stained glass, a collapsed vault, a flooded churchyard and rippling reflections.",
+		"Basic soldiers have new faces, helmets, webbing, boots and camouflage across all three outfits.",
+		"The Catacombs have weathered brickwork, damp stone floors and arched burial niches.",
+		"Fallback has a wooded valley, thick fog across the open ground and lanterns at the cave entrance.",
 	]],
 	["10 DEC 2026", "MAGDELAINE", [
 		"Magdelaine has a portrait in her scenes (was a placeholder).",

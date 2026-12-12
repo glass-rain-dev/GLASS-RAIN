@@ -655,12 +655,13 @@ var _rng := RandomNumberGenerator.new()
 # while it is non-null. _build_materials() clears it so no other map inherits it.
 var _roof_deck: StandardMaterial3D
 var _roof_trim := {}             # the Rooftops' detail materials (_roof_materials): dark metal, lit glass, lamp
-var _cm_stone: StandardMaterial3D    # catacomb: dressed ashlar
-var _cm_brick: StandardMaterial3D    # catacomb: old brick / mortar
-var _cm_floor: StandardMaterial3D    # catacomb: worn flagstone
-var _cm_bone: StandardMaterial3D     # catacomb: bone / skull
+var _cm_stone: ShaderMaterial        # catacomb: dressed ashlar
+var _cm_brick: ShaderMaterial        # catacomb: old brick / mortar
+var _cm_floor: ShaderMaterial        # catacomb: worn flagstone
+var _cm_bone: StandardMaterial3D      # weathered ivory
+var _cm_trim: StandardMaterial3D      # carved limestone around the burial niches
 var _cm_dark: StandardMaterial3D     # catacomb: niche shadow
-var _cm_wet: StandardMaterial3D      # catacomb: the drowned yard's rain-wet stone
+var _cm_wet: ShaderMaterial          # catacomb: the drowned yard's rain-wet stone
 var _grave_moon: SpotLight3D = null  # catacomb: the light down the drowned yard's shaft, flared by lightning
 
 func _ready() -> void:
@@ -1670,7 +1671,7 @@ func _cyl_at(r0: float, r1: float, h: float, xf: Transform3D, mat: Material, col
 static func _euler_xf(rot_deg: Vector3, pos: Vector3) -> Transform3D:
 	return Transform3D(Basis.from_euler(rot_deg * (PI / 180.0)), pos)
 
-func _add_box(box_size: Vector3, pos: Vector3, mat: StandardMaterial3D, rot_y := 0.0) -> void:
+func _add_box(box_size: Vector3, pos: Vector3, mat: Material, rot_y := 0.0) -> void:
 	_box_at(box_size, Transform3D(Basis(Vector3.UP, rot_y), pos), mat, true, true)
 
 func _add_cyl(radius: float, height: float, pos: Vector3, mat: StandardMaterial3D) -> void:
@@ -7218,7 +7219,7 @@ func _skylight(at: Vector3) -> void:
 			_deco(Vector3(pane, 0.06, 0.05), at + Vector3(sx * 0.525, 0.9 + 0.27, -0.9 + 0.9 * float(k)), dark, Vector3(0.0, 0.0, -sx * lean))
 	_deco(Vector3(0.08, 0.08, 2.2), at + Vector3(0.0, 1.41, 0.0), dark)
 
-func _static_cyl(radius: float, height: float, pos: Vector3, mat: StandardMaterial3D) -> void:
+func _static_cyl(radius: float, height: float, pos: Vector3, mat: Material) -> void:
 	_cyl_at(radius, radius, height, Transform3D(Basis.IDENTITY, pos), mat)
 
 # A universal catch volume far beneath every map. Anything that leaves the world
@@ -9695,17 +9696,26 @@ func _spawn_snow_bots() -> void:
 # processional gallery, and a great crypt at the deep end — linked by multiple
 # tunnels (some straight, some winding) that loop back on each other. All masonry,
 # no diggable rock; torch-lit, fogged, and dense with tombs and bones.
+# Uniforms change the bond, colour, relief and wetness. All five materials
+# share the same shader and grain map across FortKit's merged meshes.
+enum Masonry { ASHLAR, BRICK, FLAGS }
+func _masonry(course: Masonry, wet := false) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://scripts/catacomb_masonry.gdshader")
+	m.set_shader_parameter("grain", Tex.masonry_grain())
+	m.set_shader_parameter("course", course)
+	m.set_shader_parameter("rain", wet)
+	return m
+
 func _build_catacombs_level() -> void:
 	_setup_input()
 	_build_materials()
-	# shared catacomb palette
-	# (coursed and jointed since 2026-11-17: they were flat colours, and every
-	# chamber read as plaster)
-	_cm_stone = _tex_surf(Tex.blocks(511, Color(0.5, 0.47, 0.42), Color(0.32, 0.3, 0.27), 3, 2, 0.12, 0.07, 0.4, 0.5), 0.5, 0.0, 1.1)       # dressed ashlar
-	_cm_brick = _tex_surf(Tex.blocks(512, Color(0.45, 0.31, 0.25), Color(0.3, 0.27, 0.24), 12, 6, 0.16, 0.09, 0.45, 0.5), 0.3, 0.0, 1.1)   # old red brick / mortar
-	_cm_floor = _tex_surf(Tex.blocks(513, Color(0.37, 0.35, 0.32), Color(0.24, 0.23, 0.21), 4, 3, 0.2, 0.06, 0.5, 0.35), 0.32, 0.0, 1.0)   # worn flagstone
-	_cm_bone = _surf(Color(0.82, 0.78, 0.66), 0.85, 0.0, 0.4)       # bone / skull
-	_cm_dark = _surf(Color(0.09, 0.08, 0.08), 0.98, 0.0, 0.4)       # niche shadow / void
+	_cm_stone = _masonry(Masonry.ASHLAR)
+	_cm_brick = _masonry(Masonry.BRICK)
+	_cm_floor = _masonry(Masonry.FLAGS)
+	_cm_bone = _tex_surf(Tex.marble(516, Color(0.61, 0.54, 0.425), Color(0.76, 0.69, 0.54), Color(0.28, 0.215, 0.155), 6.0), 1.9, 0.0, 0.55)
+	_cm_trim = _tex_surf(Tex.marble(517, Color(0.37, 0.33, 0.275), Color(0.51, 0.47, 0.39), Color(0.19, 0.165, 0.14), 4.0), 0.58, 0.0, 0.8)
+	_cm_dark = _tex_surf(Tex.gravel(518, Color(0.065, 0.051, 0.046), Color(0.135, 0.125, 0.105), 2), 0.7, 0.0, 0.65)
 	_build_catacomb_env()
 	# every block of the warren is merged by material into a few meshes, as the fort's are
 	_fk = FortKit.new(_navregion)
@@ -9746,11 +9756,11 @@ func _build_catacombs_level() -> void:
 	_start_music()
 
 # ── Masonry primitives ───────────────────────────────
-func _solid_box(size: Vector3, pos: Vector3, rot_deg: Vector3, mat: StandardMaterial3D, shadow := true) -> void:
+func _solid_box(size: Vector3, pos: Vector3, rot_deg: Vector3, mat: Material, shadow := true) -> void:
 	_box_at(size, _euler_xf(rot_deg, pos), mat, true, shadow)
 
 # A straight wall between 2D points a→b, of height h, standing on y0.
-func _wall2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: StandardMaterial3D) -> void:
+func _wall2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: Material) -> void:
 	var d := b - a
 	var length := d.length()
 	if length < 0.05:
@@ -9760,7 +9770,7 @@ func _wall2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: Stan
 	_solid_box(Vector3(length, h, thick), Vector3(mid.x, y0 + h * 0.5, mid.y), Vector3(0.0, ang, 0.0), mat)
 
 # A wall a→b with a centred doorway gap of width gap_w (solid lintel above it).
-func _wall_gap2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: StandardMaterial3D, gap_w: float, door_h := 4.6) -> void:
+func _wall_gap2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: Material, gap_w: float, door_h := 4.6) -> void:
 	if gap_w <= 0.0:
 		_wall2(a, b, y0, h, thick, mat)
 		return
@@ -9776,7 +9786,7 @@ func _wall_gap2(a: Vector2, b: Vector2, y0: float, h: float, thick: float, mat: 
 		_wall2(g0, g1, y0 + door_h, h - door_h, thick, mat)
 
 # An axis-aligned wall run with any number of doorway gaps (each [centre, width]).
-func _arch_run(along_x: bool, fixed: float, a: float, b: float, y0: float, h: float, thick: float, mat: StandardMaterial3D, gaps: Array, door_h := 4.6) -> void:
+func _arch_run(along_x: bool, fixed: float, a: float, b: float, y0: float, h: float, thick: float, mat: Material, gaps: Array, door_h := 4.6) -> void:
 	var lo := minf(a, b)
 	var hi := maxf(a, b)
 	var gs := gaps.duplicate()
@@ -9797,7 +9807,7 @@ func _arch_run(along_x: bool, fixed: float, a: float, b: float, y0: float, h: fl
 	if hi > cur + 0.1:
 		_seg_solid(along_x, fixed, cur, hi, y0, h, thick, mat)
 
-func _seg_solid(along_x: bool, fixed: float, a: float, b: float, y0: float, h: float, thick: float, mat: StandardMaterial3D) -> void:
+func _seg_solid(along_x: bool, fixed: float, a: float, b: float, y0: float, h: float, thick: float, mat: Material) -> void:
 	var ln := b - a
 	if ln <= 0.1:
 		return
@@ -9809,7 +9819,7 @@ func _seg_solid(along_x: bool, fixed: float, a: float, b: float, y0: float, h: f
 
 # An axis-aligned rectangular chamber: four walls (each with optional doorways)
 # plus a flat ceiling slab. `doors` maps "N"/"S"/"E"/"W" → Array of [centre,width].
-func _room_box(x0: float, x1: float, z0: float, z1: float, y0: float, h: float, doors: Dictionary, mat: StandardMaterial3D, ceil_mat: StandardMaterial3D) -> void:
+func _room_box(x0: float, x1: float, z0: float, z1: float, y0: float, h: float, doors: Dictionary, mat: Material, ceil_mat: Material) -> void:
 	var t := 1.5
 	_arch_run(true, z0, x0, x1, y0, h, t, mat, doors.get("S", []))
 	_arch_run(true, z1, x0, x1, y0, h, t, mat, doors.get("N", []))
@@ -9820,7 +9830,7 @@ func _room_box(x0: float, x1: float, z0: float, z1: float, y0: float, h: float, 
 # A regular octagon chamber (flats facing the cardinals). `opens` maps side index
 # (0=NE,1=S,2=SW,3=W,4=NW,5=N,6=SE... see build order) → doorway width. A pilaster
 # column stands at every vertex, sealing the corners. Flat ceiling slab on top.
-func _octagon(center: Vector2, radius: float, y0: float, h: float, mat: StandardMaterial3D, ceil_mat: StandardMaterial3D, opens: Dictionary) -> void:
+func _octagon(center: Vector2, radius: float, y0: float, h: float, mat: Material, ceil_mat: Material, opens: Dictionary) -> void:
 	var verts := []
 	for k in 8:
 		var ang := deg_to_rad(22.5 + 45.0 * k)
@@ -9838,7 +9848,7 @@ func _octagon(center: Vector2, radius: float, y0: float, h: float, mat: Standard
 
 # A corridor segment a→b of the given clear width and height: two side walls plus
 # a ceiling. Ends overrun by the wall thickness so turns and junctions seal.
-func _corridor(a: Vector2, b: Vector2, width: float, h: float, mat: StandardMaterial3D) -> void:
+func _corridor(a: Vector2, b: Vector2, width: float, h: float, mat: Material) -> void:
 	var d := b - a
 	var length := d.length()
 	if length < 0.05:
@@ -9857,7 +9867,7 @@ func _corridor(a: Vector2, b: Vector2, width: float, h: float, mat: StandardMate
 	_solid_box(Vector3(length + ext * 2.0, 1.0, width + t * 2.0), Vector3(mid.x, h + 0.5, mid.y), Vector3(0.0, ang, 0.0), mat, false)
 
 # A winding corridor through a polyline of points (each leg a `_corridor`).
-func _corridor_path(pts: Array, width: float, h: float, mat: StandardMaterial3D) -> void:
+func _corridor_path(pts: Array, width: float, h: float, mat: Material) -> void:
 	for i in range(pts.size() - 1):
 		_corridor(pts[i], pts[i + 1], width, h, mat)
 
@@ -9887,7 +9897,6 @@ func _rot_off(world: Vector3, _pivot: Vector3, _rot_y: float) -> Vector3:
 func _loculi(along_x: bool, fixed: float, a: float, b: float, y0: float, rows: int, face: float) -> void:
 	var cw := 2.0     # cell width along the wall
 	var ch := 1.5     # cell height
-	var depth := 0.12
 	var lo := minf(a, b) + 0.4
 	var hi := maxf(a, b) - 0.4
 	var n := int((hi - lo) / cw)
@@ -9904,13 +9913,8 @@ func _loculi(along_x: bool, fixed: float, a: float, b: float, y0: float, rows: i
 			else:
 				pos = Vector3(front, cy, along)
 				fo = Vector3(face, 0.0, 0.0)
-			# dark recess, a pale bone bundle sitting in the niche, now and then a skull
-			var rsz: Vector3 = Vector3(cw - 0.35, ch - 0.2, depth) if along_x else Vector3(depth, ch - 0.2, cw - 0.35)
-			var bsz: Vector3 = Vector3(cw - 0.7, 0.35, 0.4) if along_x else Vector3(0.4, 0.35, cw - 0.7)
-			var parts := [[rsz, pos, _cm_dark], [bsz, pos + Vector3(0.0, -ch * 0.25, 0.0) + fo * 0.25, _cm_bone]]
-			if (i + r) % 3 == 0:
-				parts.append([Vector3(0.35, 0.35, 0.35), pos + Vector3(0.0, 0.1, 0.0) + fo * 0.24, _cm_bone])   # a skull
-			_orn(pos, -fo, (Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)) * (cw * 0.4), parts)
+			var span := Vector3.RIGHT if along_x else Vector3.BACK
+			_orn(pos, -fo, span * (cw * 0.4), _loculus.bind(fo, i + r * 5))
 
 # Wall ornaments (the loculi, the tunnels' torches) are queued, not built: once
 # the warren's walls are in the physics world each is checked for wall behind
@@ -9918,8 +9922,41 @@ func _loculi(along_x: bool, fixed: float, a: float, b: float, y0: float, rows: i
 # blind along a run, a niche or a torch hung in the air of any doorway it met.
 var _orn_q: Array = []
 
-func _orn(at: Vector3, into: Vector3, span: Vector3, parts: Array, extra := Callable()) -> void:
-	_orn_q.append([at, into.normalized(), span, parts, extra])
+func _orn(at: Vector3, into: Vector3, span: Vector3, place: Callable) -> void:
+	_orn_q.append([at, into.normalized(), span, place])
+
+# The same three stone finishes on the straight runs and the octagon. Seat
+# each surround on the measured wall face so the recess never floats free.
+func _loculus(at: Vector3, front: Vector3, k: int) -> void:
+	var b := Basis(Vector3.UP.cross(front), Vector3.UP, front)
+	_fk.frame = Transform3D(b, at)
+	_fk.box(Vector3(1.41, 0.69, 0.09), Transform3D(Basis.IDENTITY, Vector3(0, -0.293, 0.01)), _cm_dark, false, 0.0, false)
+	_fk.cyl(0.71, 0.71, 0.09, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0.038, 0.008)), _cm_dark, false, 18, false)
+	for s: float in [-1.0, 1.0]:
+		_fk.box(Vector3(0.175, 0.71, 0.25), Transform3D(Basis.IDENTITY, Vector3(s * 0.768, -0.309, 0.075)), _cm_trim, false, 0.014, false)
+	# Nine voussoirs around a dark half-round, with a proud key.
+	for j in 9:
+		var a := (j - 4) * PI / 9.0
+		var size := Vector3(0.259, 0.245, 0.306) if j == 4 else Vector3(0.252, 0.184, 0.25)
+		var c := Vector3(0.765 * sin(a), 0.038 + 0.765 * cos(a), 0.078)
+		_fk.box(size, Transform3D(Basis(Vector3.BACK, -a), c), _cm_trim, false, 0.0, false)
+	_fk.box(Vector3(1.815, 0.16, 0.477), Transform3D(Basis.IDENTITY, Vector3(0, -0.638, 0.17)), _cm_trim, false, 0.024, false)
+	for j in 3 + k % 3:
+		var rot := Basis(Vector3.BACK, 0.07 * sin(7.0 * k + j)) * Basis(Vector3.BACK, PI * 0.5)
+		var p := Vector3(sin(k + j) * 0.086, -0.5 + j * 0.07, 0.205 + cos(3.0 * j) * 0.078)
+		_fk.cyl(0.042, 0.047, 0.94 + 0.13 * cos(j * 4.3 + k), Transform3D(rot, p), _cm_bone, false, 6, false)
+	if k % 3 != 1:
+		_cata_skull(Vector3(sin(k * 1.41) * 0.32, -0.36 + (2 + k % 3) * 0.07, 0.238), Basis(Vector3.UP, 0.3 * sin(k)))
+	_fk.frame = Transform3D.IDENTITY
+
+func _cata_skull(p: Vector3, b: Basis) -> void:
+	var t := Transform3D(b, p)
+	_fk.box(Vector3(0.27, 0.23, 0.252), t, _cm_bone, false, 0.066, false)
+	_fk.box(Vector3(0.167, 0.119, 0.15), t.translated_local(Vector3(0, -0.115, 0.052)), _cm_bone, false, 0.025, false)
+	for s: float in [-1.0, 1.0]:
+		_fk.cyl(0.044, 0.038, 0.026, t * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * 0.058, -0.022, 0.121)), _cm_dark, false, 8, false)
+	_fk.box(Vector3(0.037, 0.041, 0.021), t.translated_local(Vector3(0, -0.082, 0.123)), _cm_dark, false, 0.008, false)
+	_fk.box(Vector3(0.131, 0.011, 0.012), t.translated_local(Vector3(0, -0.134, 0.126)), _cm_dark, false, 0.0, false)
 
 func _place_ornaments() -> void:
 	await get_tree().physics_frame
@@ -9934,19 +9971,20 @@ func _place_ornaments() -> void:
 		var into: Vector3 = o[1]
 		var span: Vector3 = o[2]
 		var backed := true
+		var wall := at
 		for p in ([at] if span == Vector3.ZERO else [at, at + span, at - span]):
 			var q := PhysicsRayQueryParameters3D.create(p - into * 0.3, p + into * 1.4)
-			if space.intersect_ray(q).is_empty():
+			var hit := space.intersect_ray(q)
+			if p == at and not hit.is_empty():
+				wall = hit.position
+			if hit.is_empty():
 				backed = false
 				break
 		if not backed:
 			continue
 		kept += 1
-		for pt: Array in o[3]:
-			_deco(pt[0], pt[1], pt[2], pt[3] if pt.size() > 3 else Vector3.ZERO)
-		var extra: Callable = o[4]
-		if extra.is_valid():
-			extra.call()
+		var place: Callable = o[3]
+		place.call(wall)
 	_fk.commit(self)
 	_fk = null
 	if OS.is_debug_build() and OS.get_environment("ORN_LOG") == "1":
@@ -9959,7 +9997,7 @@ func _bone_pile(pos: Vector3, s := 1.0) -> void:
 		var a := TAU * randf()
 		var rr := randf_range(0.2, 0.9) * s
 		_deco(Vector3(randf_range(0.5, 1.1) * s, 0.18, 0.16), pos + Vector3(cos(a) * rr, 0.1 + randf() * 0.15, sin(a) * rr), _cm_bone, Vector3(0.0, randf_range(0, 180), 0.0))
-	_deco(Vector3(0.4, 0.4, 0.4) * s, pos + Vector3(0.0, 0.22 * s, 0.0), _cm_bone)   # a skull on top
+	_cata_skull(pos + Vector3(0, 0.325 * s, 0), Basis(Vector3.UP, pos.x).scaled(Vector3.ONE * s))
 
 # A raised altar / tomb table: a stepped plinth + a slab top + candles.
 func _altar(pos: Vector3) -> void:
@@ -9973,7 +10011,7 @@ func _altar(pos: Vector3) -> void:
 # A semicircular vault rib arching across a span, built from short chords. Purely
 # decorative (collisionless), hung under the flat ceiling for a vaulted read.
 # `along_x` = the arch spans along x (ribs face ±z); centre at (cx,cz), spring_y.
-func _rib_arch(cx: float, cz: float, span: float, spring_y: float, rise: float, along_x: bool, mat: StandardMaterial3D) -> void:
+func _rib_arch(cx: float, cz: float, span: float, spring_y: float, rise: float, along_x: bool, mat: Material) -> void:
 	var segs := 7
 	var r := span * 0.5
 	for i in range(segs):
@@ -10200,8 +10238,7 @@ const CATA_TW := 4.4      # a deep-warren tunnel's clear width (the doors are 5)
 const CATA_TH := 5.0      # ...and its height (the doors' lintels sit at 4.6)
 
 func _cata_deep() -> void:
-	_cm_wet = _tex_surf(Tex.blocks(514, Color(0.42, 0.42, 0.43), Color(0.27, 0.27, 0.28), 3, 2, 0.12, 0.07, 0.35, 0.5), 0.5, 0.0, 1.0)
-	_cm_wet.roughness = 0.45                # (rain-wet: the map's roughness scaled down)
+	_cm_wet = _masonry(Masonry.ASHLAR, true)
 	_cata_cistern()
 	_cata_chapel()
 	_cata_cross()
@@ -10239,7 +10276,7 @@ func _cata_deep() -> void:
 # an arc of short legs; the walls are offset from the line and mitred, so they
 # meet at each bend (no gap on the outside of a turn, no stub on the inside),
 # and a slab roofs each leg. Then piers and lintels, torches and bones along it.
-func _tunnel(pts: Array, mat: StandardMaterial3D, width := CATA_TW, h := CATA_TH) -> void:
+func _tunnel(pts: Array, mat: Material, width := CATA_TW, h := CATA_TH) -> void:
 	var path := _fillet(pts, 6.0)
 	var t := 1.4
 	var off := width * 0.5 + t * 0.5
@@ -10324,7 +10361,7 @@ func _tunnel_dress(path: Array, width: float, h: float) -> void:
 		while torch < along + len:
 			var q2 := a + u * (torch - along) + nrm * (side * (width * 0.5 - 0.3))
 			var tp := Vector3(q2.x, 3.1, q2.y)
-			_orn(tp, Vector3(nrm.x, 0.0, nrm.y) * side, Vector3.ZERO, [], _torch.bind(tp, 13.0))
+			_orn(tp, Vector3(nrm.x, 0.0, nrm.y) * side, Vector3.ZERO, _torch.bind(tp, 13.0).unbind(1))
 			side = -side
 			torch += 21.0
 		while bones < along + len:
@@ -10348,7 +10385,7 @@ func _cata_cistern() -> void:
 		var r := randf_range(0.3, 2.5)
 		_deco(Vector3(randf_range(0.6, 1.2), 0.15, 0.15), c + Vector3(cos(a) * r, 1.2 + randf() * 0.18, sin(a) * r), _cm_bone, Vector3(randf_range(-15.0, 15.0), randf_range(0.0, 180.0), 0.0))
 	for k in 6:
-		_deco(Vector3(0.36, 0.36, 0.36), c + Vector3(randf_range(-1.8, 1.8), 1.36, randf_range(-1.8, 1.8)), _cm_bone)
+		_cata_skull(c + Vector3(randf_range(-1.8, 1.8), 1.36, randf_range(-1.8, 1.8)), Basis(Vector3.UP, float(k)))
 	for sx in [-1.0, 1.0]:
 		_solid_box(Vector3(0.4, 3.8, 0.4), c + Vector3(sx * 3.9, 1.9, 0.0), Vector3.ZERO, _mat_wood)
 	_deco(Vector3(8.4, 0.35, 0.35), c + Vector3(0.0, 3.8, 0.0), _mat_wood)
@@ -10375,7 +10412,7 @@ func _cata_chapel() -> void:
 	_altar(Vector3(71.5, 0.0, -128.0))
 	for row in 7:
 		for k in 11:
-			_deco(Vector3(0.34, 0.34, 0.34), Vector3(75.08, 2.3 + float(row) * 0.5, -133.0 + float(k) + (0.5 if row % 2 == 1 else 0.0)), _cm_bone)
+			_cata_skull(Vector3(75.16, 2.3 + float(row) * 0.5, -133.0 + float(k) + (0.5 if row % 2 == 1 else 0.0)), Basis(Vector3.UP, -PI * 0.5))
 	_deco(Vector3(0.3, 4.4, 0.5), Vector3(75.0, 4.6, -128.0), _cm_bone)     # a cross of long-bones over it all
 	_deco(Vector3(0.3, 0.5, 2.6), Vector3(75.0, 5.6, -128.0), _cm_bone)
 	for bx in [52.0, 55.2, 58.4, 61.6]:
@@ -10471,10 +10508,9 @@ func _cata_collapse() -> void:
 func _cata_graveyard() -> void:
 	var cz := -211.0
 	var wet := _cm_wet
-	var mud := _surf(Color(0.2, 0.16, 0.125), 0.55, 0.0, 0.25)
-	var grass := _surf(Color(0.15, 0.18, 0.1), 0.8, 0.0, 0.3)
-	var flags := _tex_surf(Tex.blocks(515, Color(0.3, 0.29, 0.28), Color(0.19, 0.18, 0.17), 4, 3, 0.2, 0.07, 0.5, 0.35), 0.4, 0.0, 1.0)
-	flags.roughness = 0.3
+	var mud := _tex_surf(Tex.mud(701), 0.26, 0.0, 0.9)
+	var grass := _tex_surf(Tex.turf(519, Color(0.155, 0.169, 0.105), Color(0.175, 0.136, 0.092), 0.62), 0.32, 0.0, 0.85)
+	var flags := _masonry(Masonry.FLAGS, true)
 	var bark := _surf(Color(0.1, 0.085, 0.075), 0.9, 0.0, 0.5)
 	var iron := _surf(Color(0.07, 0.07, 0.08), 0.45, 0.8, 0.4)
 	var puddle := Build.mat({albedo_color = Color(0.04, 0.045, 0.055), roughness = 0.02, metallic_specular = 0.8})
@@ -10580,7 +10616,7 @@ func _cata_graveyard() -> void:
 # The yard's graves, row on row either side of its two paths: rounded slabs,
 # crosses, the odd obelisk, low kerbed plots, most leaning a little and a few
 # far over. A fixed layout (the yard's own seed): the same yard every visit.
-func _grave_rows(stone: StandardMaterial3D, mud: StandardMaterial3D, keep_out: Array, rng: RandomNumberGenerator) -> void:
+func _grave_rows(stone: Material, mud: StandardMaterial3D, keep_out: Array, rng: RandomNumberGenerator) -> void:
 	var z := -233.0
 	while z <= -189.0:
 		var x := -29.0
@@ -10595,7 +10631,7 @@ func _grave_rows(stone: StandardMaterial3D, mud: StandardMaterial3D, keep_out: A
 				_grave(Vector3(p.x, 0.0, p.y), rng, stone, mud)
 		z += 3.4
 
-func _grave(p: Vector3, rng: RandomNumberGenerator, stone: StandardMaterial3D, mud: StandardMaterial3D) -> void:
+func _grave(p: Vector3, rng: RandomNumberGenerator, stone: Material, mud: StandardMaterial3D) -> void:
 	var lean := Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(-8.0, 8.0), rng.randf_range(-4.0, 4.0))
 	if rng.randf() < 0.12:
 		lean.x += 14.0 * (1.0 if rng.randf() < 0.5 else -1.0)
@@ -10626,7 +10662,7 @@ func _grave(p: Vector3, rng: RandomNumberGenerator, stone: StandardMaterial3D, m
 # A family tomb: a little stone house with a pitched roof, two columns and a
 # black iron door in its front (`face` +1/-1: which way along z it looks), a
 # step up to it and a lamp beside it.
-func _grave_tomb(c: Vector3, face: float, stone: StandardMaterial3D, iron: StandardMaterial3D) -> void:
+func _grave_tomb(c: Vector3, face: float, stone: Material, iron: StandardMaterial3D) -> void:
 	_solid_box(Vector3(5.0, 4.0, 6.0), c + Vector3(0.0, 2.0, 0.0), Vector3.ZERO, stone)
 	for sx in [-1.0, 1.0]:
 		_deco(Vector3(3.1, 0.3, 6.7), c + Vector3(sx * 1.3, 4.72, 0.0), stone, Vector3(0.0, 0.0, -sx * 28.0))
@@ -10743,7 +10779,6 @@ func _loculi_diag(va: Vector2, vb: Vector2, y0: float, rows: int) -> void:
 		return
 	var u := d / length
 	var perp := Vector2(-u.y, u.x)   # points toward one side; flip to face the room
-	var ang := rad_to_deg(atan2(-u.y, u.x))
 	var cw := 2.0
 	var n := int((length - 0.8) / cw)
 	for r in range(rows):
@@ -10751,11 +10786,8 @@ func _loculi_diag(va: Vector2, vb: Vector2, y0: float, rows: int) -> void:
 		for i in range(n):
 			var t := 0.4 + (i + 0.5) * cw
 			var base := va + u * t + perp * 0.6
-			var parts := [[Vector3(cw - 0.35, 1.3, 1.0), Vector3(base.x, cy, base.y), _cm_dark, Vector3(0.0, ang, 0.0)],
-				[Vector3(cw - 0.7, 0.32, 0.42), Vector3(base.x, cy - 0.35, base.y) + Vector3(perp.x, 0.0, perp.y) * 0.25, _cm_bone, Vector3(0.0, ang, 0.0)]]
-			if (i + r) % 3 == 0:
-				parts.append([Vector3(0.32, 0.32, 0.32), Vector3(base.x, cy + 0.05, base.y) + Vector3(perp.x, 0.0, perp.y) * 0.32, _cm_bone])
-			_orn(Vector3(base.x, cy, base.y), -Vector3(perp.x, 0.0, perp.y), Vector3(u.x, 0.0, u.y) * (cw * 0.4), parts)
+			var front := Vector3(perp.x, 0.0, perp.y)
+			_orn(Vector3(base.x, cy, base.y), -front, Vector3(u.x, 0.0, u.y) * (cw * 0.4), _loculus.bind(front, i + r * 5))
 
 func _torch(pos: Vector3, reach := 22.0) -> void:
 	if _typhoon and _level == 1 and _ty_hash(pos) < CT_DARK:
@@ -10918,7 +10950,7 @@ func _ct_shaft(kit: FortKit, r: Rect2, y0: float, earth: StandardMaterial3D, roo
 				var mid := fixed + out * (0.03 + (t - jut) * 0.5)
 				var size := Vector3(ln, hh, t + jut) if along_x else Vector3(t + jut, hh, ln)
 				var pos := Vector3(a + ln * 0.5, y + hh * 0.5, mid) if along_x else Vector3(mid, y + hh * 0.5, a + ln * 0.5)
-				var mat := _cm_stone if first or rng.randf() < 0.15 else earth
+				var mat: Material = _cm_stone if first or rng.randf() < 0.15 else earth
 				kit.box(size, _euler_xf(Vector3(rng.randf_range(-3.0, 3.0), rng.randf_range(-4.0, 4.0), rng.randf_range(-3.0, 3.0)), pos), mat, true, -1.0, true)
 				y += hh
 				first = false
@@ -13818,10 +13850,10 @@ func _spawn_penthouse_bots() -> void:
 # Collisionless dressing that breaks up the raw box geometry — bevelled copings,
 # talus scree, organic rock, greebles, trim. Meshes only, so the nav baker
 # (which parses colliders) and every spawn/sightline are completely untouched.
-func _deco(size: Vector3, pos: Vector3, mat: StandardMaterial3D, rot_deg := Vector3.ZERO) -> void:
+func _deco(size: Vector3, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO) -> void:
 	_box_at(size, _euler_xf(rot_deg, pos), mat, false, false)   # detail trim casts no shadow (base cost cut)
 
-func _deco_cyl(r: float, h: float, pos: Vector3, mat: StandardMaterial3D, rot_deg := Vector3.ZERO) -> void:
+func _deco_cyl(r: float, h: float, pos: Vector3, mat: Material, rot_deg := Vector3.ZERO) -> void:
 	_cyl_at(r, r, h, _euler_xf(rot_deg, pos), mat, false, 12, false)
 
 # An organic boulder from several overlapping, rotated, jittered chunks. Purely
@@ -16447,49 +16479,23 @@ func _cathedral_typhoon() -> void:
 	var marble: StandardMaterial3D = mats["marble"]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9091
-	var glass := Build.mat({albedo_color = Color(0.55, 0.62, 0.7, 0.4), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		roughness = 0.05, metallic = 0.3, cull_mode = BaseMaterial3D.CULL_DISABLED})
 	var wx := -21.0 * CATH_W                       # the north wall's middle (x)
 	# ---- the vault, torn open over the nave: its broken edges, the ribs hanging
 	# out over the hole, and what came down onto the floor under it
 	var pitch := deg_to_rad(42.0)
 	var half := 20.0 * CATH_W
 	var eave := 24.0 * CATH_H
-	for k in 14:
-		var t := float(k) / 14.0
-		var on_x := k % 2 == 0
-		var x := lerpf(TY_VAULT.position.x, TY_VAULT.end.x, rng.randf()) if not on_x else (TY_VAULT.position.x if k % 4 == 0 else TY_VAULT.end.x)
-		var z := lerpf(TY_VAULT.position.y, TY_VAULT.end.y, t) if on_x else (TY_VAULT.position.y if k % 4 == 1 else TY_VAULT.end.y)
-		var sy := eave + (half - absf(x)) * tan(pitch)
-		var s := rng.randf_range(1.0, 2.4)
-		_deco(Vector3(s, 0.9, s * 0.8), Vector3(x, sy - 0.6, z), stone2,
-			Vector3(rng.randf_range(-35.0, 35.0), rng.randf_range(0.0, 180.0), (42.0 if x < 0.0 else -42.0) + rng.randf_range(-25.0, 25.0)))
-	for rz: float in [-23.4, -31.0]:
-		_deco(Vector3(0.6, 5.5, 0.9), Vector3(-6.5, 46.0, rz), marble, Vector3(0.0, 0.0, 40.0))    # a rib's stump, hanging into the hole
-	# the fall: great blocks of the vault (cover), slabs of it leant on them and
-	# the ribs across them, smashed pews and stone over the floor
+	var wood := _tex_surf(Tex.planks(640, Color(0.26, 0.16, 0.09), Color(0.08, 0.05, 0.03), 5, 1), 0.55)
+	_cath_art.broken_vault(TY_VAULT, eave + half * tan(pitch), pitch, wood)
 	var mid := Vector3(TY_VAULT.get_center().x, 0.0, TY_VAULT.get_center().y)
+	var index := 0
 	for b: Array in [[Vector3(-3.5, 0.0, -31.5), Vector3(3.4, 2.2, 2.6), 0.3], [Vector3(2.6, 0.0, -27.0), Vector3(2.6, 1.6, 3.0), -0.5],
 			[Vector3(-5.8, 0.0, -24.5), Vector3(2.2, 1.3, 2.0), 0.9], [Vector3(4.2, 0.0, -33.5), Vector3(2.0, 1.1, 1.8), 0.2],
 			[Vector3(-0.6, 0.0, -21.8), Vector3(1.8, 0.9, 2.4), -0.8]]:
 		var bs: Vector3 = b[1]
 		_add_box(bs, (b[0] as Vector3) + Vector3(0.0, bs.y * 0.5, 0.0), stone2, float(b[2]))
-	for k in 5:
-		var p := mid + Vector3(rng.randf_range(-6.0, 6.0), 0.0, rng.randf_range(-6.5, 6.5))
-		_deco(Vector3(rng.randf_range(2.5, 4.5), 0.5, rng.randf_range(1.6, 2.8)), p + Vector3(0.0, rng.randf_range(0.8, 1.8), 0.0), stone2,
-			Vector3(rng.randf_range(-35.0, 35.0), rng.randf_range(0.0, 180.0), rng.randf_range(-35.0, 35.0)))      # slabs, leant
-	for k in 3:
-		_deco(Vector3(0.6, 0.8, rng.randf_range(6.0, 9.0)), mid + Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(0.6, 1.4), rng.randf_range(-4.0, 4.0)), marble,
-			Vector3(rng.randf_range(-12.0, 12.0), rng.randf_range(0.0, 180.0), rng.randf_range(-8.0, 8.0)))      # ribs, across
-	for k in 40:
-		var p := mid + Vector3(rng.randf_range(-9.0, 9.0), 0.0, rng.randf_range(-10.0, 10.0))
-		var s := rng.randf_range(0.25, 0.8)
-		_deco(Vector3(s, s * 0.7, s * 0.9), p + Vector3(0.0, s * 0.3, 0.0), stone2 if k % 3 else marble,
-			Vector3(rng.randf_range(0.0, 60.0), rng.randf_range(0.0, 180.0), rng.randf_range(0.0, 60.0)))
-	var wood := _surf(Color(0.22, 0.13, 0.08), 0.9, 0.0, 0.8)
-	for k in 9:
-		_deco(Vector3(rng.randf_range(1.2, 3.2), 0.1, 0.4), mid + Vector3(rng.randf_range(-8.0, 8.0), rng.randf_range(0.4, 1.2), rng.randf_range(-8.0, 8.0)), wood,
-			Vector3(rng.randf_range(-40.0, 40.0), rng.randf_range(0.0, 180.0), rng.randf_range(-40.0, 40.0)))   # what is left of the pews under it
+		_cath_art.fall(Transform3D(Basis(Vector3.UP, b[2]), b[0]), bs, index, wood)
+		index += 1
 	# ---- the north aisle's wall blown in at the floor: its torn top, the wall
 	# fallen into the aisle (cover), more of it out into the flood, and the gap
 	# shut unseen (the grounds outside are only to be seen)
@@ -16504,81 +16510,37 @@ func _cathedral_typhoon() -> void:
 			[Vector3(-21.4, 0.0, -33.0), Vector3(1.6, 0.8, 1.6), 0.8], [Vector3(-24.8, 0.0, -27.6), Vector3(1.8, 1.9, 1.6), 0.1]]:
 		var bs: Vector3 = b[1]
 		_add_box(bs, (b[0] as Vector3) + Vector3(0.0, bs.y * 0.5, 0.0), stone, float(b[2]))
-	for k in 30:
-		var inside := k < 18
-		var p := Vector3(wx + (rng.randf_range(1.5, 7.0) if inside else -rng.randf_range(1.5, 9.0)), 0.0, rng.randf_range(bz0 - 1.0, bz1 + 1.0))
-		var s := rng.randf_range(0.35, 1.2)
-		_deco(Vector3(s * 1.3, s * 0.7, s), p + Vector3(0.0, s * 0.3, 0.0), stone, Vector3(rng.randf_range(0.0, 50.0), rng.randf_range(0.0, 180.0), rng.randf_range(0.0, 50.0)))
+		_cath_art.fall(Transform3D(Basis(Vector3.UP, b[2]), b[0]), bs, index, wood)
+		index += 1
 	_fk.collide_box(Vector3(1.0, TY_BREACH.size.y + 3.0, TY_BREACH.size.x), Transform3D(Basis.IDENTITY, Vector3(wx - 0.9, (TY_BREACH.size.y + 3.0) * 0.5, TY_BREACH.get_center().x)))
-	# ---- the rose: a broken ring of its tracery in the gap, the glass all in
-	# on the loft and the passage under it, and the gap shut unseen
+	# The shattered panes and their rubble are built with the other windows.
+	# Keep the original boundaries across the openings.
 	var rz := -54.0 * CATH_W
-	var rc := Vector3(0.0, TY_ROSE.get_center().y, rz)
-	var rr := 5.5 * CATH_W
-	for k in 24:
-		if k % 5 == 2 or k % 7 == 4:
-			continue                                   # (whole bays of it gone)
-		var a := TAU * float(k) / 24.0
-		_deco(Vector3(rr * TAU / 24.0 + 0.2, 0.55, 0.6), rc + Vector3(cos(a) * rr, sin(a) * rr, 0.35), stone, Vector3(0.0, 0.0, rad_to_deg(a) + 90.0))
-	for k in 6:
-		var a := TAU * float(k) / 6.0 + 0.3
-		var ln := rr * rng.randf_range(0.35, 0.8)
-		_deco(Vector3(ln, 0.3, 0.3), rc + Vector3(cos(a) * ln * 0.5, sin(a) * ln * 0.5, 0.35), stone, Vector3(0.0, 0.0, rad_to_deg(a)))   # spokes, snapped
-	_fk.collide_box(Vector3(TY_ROSE.size.x, TY_ROSE.size.y, 1.0), Transform3D(Basis.IDENTITY, Vector3(0.0, rc.y, rz + 0.9)))
-	# ---- the north windows: a few teeth of glass left in each frame, the rest
-	# on the triforium under it, and the opening shut unseen
+	_fk.collide_box(Vector3(TY_ROSE.size.x, TY_ROSE.size.y, 1.0), Transform3D(Basis.IDENTITY, Vector3(0.0, TY_ROSE.get_center().y, rz + 0.9)))
 	for wz: int in TY_WINDOWS:
 		var w := _ty_window(wz)
-		for k in 7:
-			var z := lerpf(w.position.x + 0.4, w.end.x - 0.4, rng.randf())
-			var y := w.position.y + 0.3 if k % 2 == 0 else w.end.y - rng.randf_range(0.5, 3.0)
-			_deco(Vector3(0.03, rng.randf_range(0.4, 1.4), rng.randf_range(0.3, 0.9)), Vector3(wx + 1.2, y, z), glass,
-				Vector3(rng.randf_range(-10.0, 10.0), 0.0, rng.randf_range(-30.0, 30.0)))
 		_fk.collide_box(Vector3(1.0, w.size.y, w.size.x), Transform3D(Basis.IDENTITY, Vector3(wx + 1.0, w.get_center().y, w.get_center().x)))
-	for k in 60:
-		var on_rose := k < 24
-		var p: Vector3
-		if on_rose:
-			p = Vector3(rng.randf_range(-9.0, 9.0), CATH_TRI + 0.04, rz + rng.randf_range(2.0, 5.0)) if k % 2 else Vector3(rng.randf_range(-12.0, 12.0), CATH_GAL + 0.04, rz + rng.randf_range(2.0, 12.0))
-		else:
-			var wz2: int = TY_WINDOWS[k % TY_WINDOWS.size()]
-			p = Vector3(wx + rng.randf_range(2.0, 5.0), CATH_TRI + 0.04, float(wz2) * CATH_W + rng.randf_range(-4.0, 4.0))
-		var s := rng.randf_range(0.08, 0.3)
-		_deco(Vector3(s, 0.02, s * 0.7), p, glass, Vector3(0.0, rng.randf_range(0.0, 180.0), 0.0))
 	# ---- the chandelier down in the nave: its wheel on its side, half in the
 	# water, the chain in a heap, the candles out of it
 	var iron := _surf(Color(0.07, 0.07, 0.08), 0.55, 0.65, 0.5)
 	var cc := Vector3(1.2, 0.0, -12.0 * CATH_W)
-	for k in 16:
-		var a := TAU * float(k) / 16.0
-		var rim := Vector3(cos(a) * 1.72, 0.0, sin(a) * 1.72)
-		var tilt := Basis(Vector3(1.0, 0.0, 0.3).normalized(), 0.45)
-		_deco(Vector3(0.68, 0.1, 0.12), cc + tilt * rim + Vector3(0.0, 0.9, 0.0), iron, Vector3(25.0 * cos(a), 90.0 - rad_to_deg(a), 0.0))
-		if k % 4 == 0:
-			_deco(Vector3(1.72, 0.06, 0.06), cc + tilt * (rim * 0.5) + Vector3(0.0, 0.9, 0.0), iron, Vector3(0.0, -rad_to_deg(a), 25.0))   # spoke
-	for k in 7:
-		_deco_cyl(0.12, 0.22, cc + Vector3(rng.randf_range(-2.4, 1.0), 0.15, rng.randf_range(-2.0, 2.0)), iron)          # the chain, heaped
-	for k in 10:
-		_deco(Vector3(0.07, 0.07, 0.32), cc + Vector3(rng.randf_range(-3.0, 3.0), 0.36, rng.randf_range(-3.0, 3.0)), _cathedral_wax(),
-			Vector3(0.0, rng.randf_range(0.0, 180.0), 90.0))
+	_cath_art.wrecked_wheel(cc, iron, _cathedral_wax())
 	# ---- outside the breach, seen through it: the churchyard drowned, its
 	# stones leaning, two dead trees in the gale
 	var bark := _surf(Color(0.12, 0.11, 0.1), 0.95, 0.0, 0.9)
-	for k in 16:
-		var p := Vector3(wx - rng.randf_range(6.0, 34.0), 0.0, rng.randf_range(-62.0, -4.0))
-		_deco(Vector3(0.7, rng.randf_range(0.8, 1.4), 0.2), p + Vector3(0.0, 0.5, 0.0), stone2,
-			Vector3(rng.randf_range(-18.0, 18.0), rng.randf_range(-20.0, 20.0), rng.randf_range(-15.0, 15.0)))
+	_cath_art.churchyard(wx, TY_BREACH)
 	_dead_tree(Vector3(wx - 14.0, 0.0, -38.0), bark, rng)
 	_dead_tree(Vector3(wx - 24.0, 0.0, -22.0), bark, rng)
-	for k in 6:
-		_deco(Vector3(6.0, rng.randf_range(0.6, 1.2), 0.6), Vector3(wx - 40.0, 0.4, -60.0 + float(k) * 8.0), stone2, Vector3(0.0, rng.randf_range(-4.0, 4.0), 0.0))   # the churchyard's wall, in lengths
+	for x in [10.0, 19.0, 27.0, 34.0]:
+		_dead_tree(Vector3(wx - x, 0.0, -32.0 + 10.0 * sin(x)), bark, rng)
 	# the grey day pouring in at every breach (each flares with the lightning, _ty_tick)
-	_ty_light(Vector3(mid.x, 54.0, mid.z), Vector3(mid.x, 0.0, mid.z), 28.0, 64.0, 3.2)
+	_ty_light(Vector3(mid.x, 54.0, mid.z), Vector3(mid.x, 0.0, mid.z), 21.0, 69.0, 6.1, 3.5)
 	_ty_light(Vector3(wx - 9.0, 7.0, TY_BREACH.get_center().x), Vector3(wx + 12.0, 0.0, TY_BREACH.get_center().x), 34.0, 30.0, 2.4)
 	_ty_light(Vector3(0.0, 34.0, rz - 9.0), Vector3(0.0, 9.0, rz + 30.0), 26.0, 52.0, 2.4)
 	for wz: int in TY_WINDOWS:
 		_ty_light(Vector3(wx - 7.0, 34.0, float(wz) * CATH_W), Vector3(wx + 16.0, 16.0, float(wz) * CATH_W), 24.0, 40.0, 1.8)
-	_ty_flood()
+	_ty_flood(Vector3.ZERO, Vector2(520, 520), Color(0.28, 0.34, 0.43), 0.86,
+		Color(0.054, 0.084, 0.117), Color(0.176, 0.185, 0.193), 0.145, true)
 	_ty_gusts()
 	_ty_floating(rng)
 
@@ -16622,6 +16584,9 @@ float fbm(vec2 p) {
 	for (int k = 0; k < 4; k++) { s += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
 	return s;
 }
+#ifdef CATHEDRAL_FLOOD
+#include "res://scripts/cathedral_flood.gdshaderinc"
+#endif
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 p = wpos.xz;
@@ -16642,14 +16607,32 @@ void fragment() {
 	vec3 col = mix(deep, silt, fbm(p * 0.05) * 0.6);
 	ALBEDO = mix(col, vec3(0.5, 0.52, 0.55), foam * 0.35);
 	EMISSION = sky * (fres * 0.3 + 0.03);
-	ROUGHNESS = mix(gloss, 0.4, foam);
 	SPECULAR = 0.6;
+#ifdef CATHEDRAL_FLOOD
+	vec3 ray = normalize(wpos - CAMERA_POSITION_WORLD);
+	SPECULAR = 0.32;
+	foam *= smoothstep(0.42, 0.69, h0);
+	ALBEDO = inundated_floor(p, n, -ray.y, col) + vec3(0.15, 0.19, 0.24) * foam;
+	EMISSION += flood_light(wpos, n, ray, fres, h0, s0, length(VERTEX));
+#endif
+	ROUGHNESS = mix(gloss, 0.4, foam);
 }
 """
 
+var _cath_water: ShaderMaterial
+
 func _ty_flood(at := Vector3.ZERO, size := Vector2(520.0, 520.0), sky := Color(0.24, 0.27, 0.32), pace := 1.0,
-		deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05) -> void:
-	var m := _ty_water(sky, pace, deep, silt, gloss)
+		deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05, cathedral := false) -> void:
+	var m := _ty_water(sky, pace, deep, silt, gloss, cathedral)
+	if cathedral:
+		_cath_water = m
+		m.set_shader_parameter("east_pane", _cath_mats.east_pane)
+		m.set_shader_parameter("east_plane", _cath_mats.east_plane)
+		m.set_shader_parameter("paving", CathedralGlass.pavement())
+		m.set_shader_parameter("velvet", CathedralGlass.damask())
+		m.set_shader_parameter("aisle", Vector4(-6 * CATH_W, 2.6 * CATH_W, 88 * CATH_W, roundf(88.0 / 2.6)))
+		var c := TY_VAULT.get_center()
+		m.set_shader_parameter("broken_roof", Vector4(c.x, c.y, TY_VAULT.size.x * 0.5, TY_VAULT.size.y * 0.5))
 	var plane := PlaneMesh.new()
 	Build.props(plane, {size = size, subdivide_width = 0, subdivide_depth = 0, material = m})
 	var mi := MeshInstance3D.new()
@@ -16660,9 +16643,9 @@ func _ty_flood(at := Vector3.ZERO, size := Vector2(520.0, 520.0), sky := Color(0
 # The flood's water (FLOOD_SHADER): `sky` the sheen it takes at a glancing look,
 # `pace` how fast the gale drives its chop, `deep` and `silt` its colour,
 # `gloss` how smooth it lies (the Rooftops' pooled roofs take it too).
-func _ty_water(sky := Color(0.24, 0.27, 0.32), pace := 1.0, deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05) -> ShaderMaterial:
+func _ty_water(sky := Color(0.24, 0.27, 0.32), pace := 1.0, deep := Color(0.05, 0.058, 0.065), silt := Color(0.11, 0.105, 0.09), gloss := 0.05, cathedral := false) -> ShaderMaterial:
 	var sh := Shader.new()
-	sh.code = FLOOD_SHADER
+	sh.code = ("#define CATHEDRAL_FLOOD\n" if cathedral else "") + FLOOD_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("sky", sky)
@@ -16675,8 +16658,8 @@ func _ty_water(sky := Color(0.24, 0.27, 0.32), pace := 1.0, deep := Color(0.05, 
 # The rain driven in at every opening: a gust's worth of streaks, in and down.
 func _ty_gusts() -> void:
 	var streak := BoxMesh.new()
-	streak.size = Vector3(0.018, 0.7, 0.018)
-	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.32),
+	streak.size = Vector3(0.012, 0.53, 0.012)
+	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.22),
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})
 	var wx := -21.0 * CATH_W
 	var at: Array = [
@@ -16748,6 +16731,8 @@ func _ty_tick(_delta: float) -> void:
 	var e := _world_env.environment.background_energy_multiplier
 	_ty_sun_low = minf(_ty_sun_low, e)
 	var k := clampf(e / maxf(_ty_sun_low, 0.01), 1.0, 5.0)
+	if _cath_water != null:
+		_cath_water.set_shader_parameter("lightning", 1.0 + (k - 1.0) * 0.56)
 	for s: Array in _ty_shafts:
 		if is_instance_valid(s[0]):
 			(s[0] as Light3D).light_energy = float(s[1]) * (1.0 + (k - 1.0) * 1.4)
@@ -16873,10 +16858,15 @@ func _glass_mat(tex: Texture2D) -> ShaderMaterial:
 	m.set_shader_parameter("ripple", Tex.macro())
 	return m
 
-func _cath_light(size: Vector2, pos: Vector3, yaw: float, count: int, pot: int, pixels: int) -> Texture2D:
+func _cath_light(size: Vector2, pos: Vector3, yaw: float, count: int, pot: int, pixels: int, broken := false) -> Texture2D:
 	var pane := CathedralGlass.pane(count, size.y / size.x, pot, pixels)
-	_pane_quad(size, pos, _glass_mat(pane), yaw)
-	_cath_art.frame(Transform3D(Basis(Vector3.UP, yaw), pos), size, count)
+	var t := Transform3D(Basis(Vector3.UP, yaw), pos)
+	var mat := _glass_mat(pane)
+	_cath_art.frame(t, size, count, broken)
+	if broken:
+		_cath_art.broken_window(self, t, size, count, mat, CATH_TRI)
+	else:
+		_pane_quad(size, pos, mat, yaw)
 	return pane
 
 # A shaft of window light. The spot sits just inside the glass and carries the
@@ -17412,25 +17402,29 @@ func _cathedral_windows() -> void:
 		for wz: int in [-36, -24, 24, 36]:
 			var pos := Vector3(sx * (19.85 + CATH_WALL), 18.0 * CATH_H, wz * CATH_W)
 			var yaw := -sx * PI * 0.5
-			if _typhoon and sx < 0.0 and wz in TY_WINDOWS:
-				_cath_art.frame(Transform3D(Basis(Vector3.UP, yaw), pos), side, 2)
-			else:
-				var tex := _cath_light(side, pos, yaw, 2, ci, 512)
+			var broken := _typhoon and sx < 0.0 and wz in TY_WINDOWS
+			var tex := _cath_light(side, pos, yaw, 2, ci, 512, broken)
+			if not broken:
 				# Clear the gallery and put the pool of colour on the pew line.
 				_glass_shaft(Vector3(sx * (19.0 + CATH_WALL), 19.5 * CATH_H, pos.z),
 					_cf(Vector3(sx * 5.5, 0.0, wz + 5.0)), GLASS_TINTS[ci], tex, 11.5, 46.0, 12.0)
 			ci += 1
 	var ez := 53.0 * CATH_W
 	var wide := 22.0 * CATH_W
-	var east := _cath_light(Vector2(wide, wide * 1.2), Vector3(0, 10.2 + wide * 0.6, ez - 0.15), PI, 5, 1, 1536)
+	var east_size := Vector2(wide, wide * 1.2)
+	var pos_east := Vector3(0, 10.2 + wide * 0.6, ez - 0.15)
+	var east := _cath_light(east_size, pos_east, PI, 5, 1, 1536)
+	if _typhoon:
+		_cath_mats.east_pane = east
+		_cath_mats.east_plane = Vector4(pos_east.z, pos_east.y, east_size.x, east_size.y)
 	_glass_shaft(Vector3(0.0, 18.0 * CATH_H, ez - 0.8), _cf(Vector3(0.0, 0.0, 40.0)),
 		Color(1.00, 0.86, 0.60), east, 22.0, 46.0, 9.5, true, 0.016)
 	# The loft windows flank the west rose above the parapet.
 	for sx: float in [-1.0, 1.0]:
 		_cath_light(side, Vector3(15.5 * sx, 30.6, -ez + 0.15), 0, 2, 2, 512)
+	var rose := _cath_light(Vector2.ONE * 14.3, Vector3(0, 18.5 * CATH_H, -ez + 0.15), 0, 0, 1, 1024, _typhoon)
 	if _typhoon:
-		return     # rose blown out
-	var rose := _cath_light(Vector2.ONE * 14.3, Vector3(0, 18.5 * CATH_H, -ez + 0.15), 0, 0, 1, 1024)
+		return
 	_glass_shaft(Vector3(0.0, 18.1 * CATH_H, -ez + 0.4), _cf(Vector3(0.0, 0.0, -28.0)),
 		Color(0.92, 0.62, 0.92), rose, 12.0, 46.0, 5.5, false, 0.022)
 
@@ -17820,6 +17814,8 @@ func _cathedral_arcades(stone: StandardMaterial3D, stone2: StandardMaterial3D, m
 		return 0.0 if absf(o) > 50.0 else ((2.2 if o == -6.0 or o == 18.0 else 1.1) * CATH_W + 0.2)
 	for i in range(1, stops.size() - 1):
 		var o: float = stops[i]
+		if _typhoon and TY_VAULT.has_point(Vector2(0, o * CATH_W)):
+			continue   # just the two springings survive, built by broken_vault
 		var g: float = girth.call(o)
 		_cath_arch(Vector3(-cx0 + g, cap, o * CATH_W), Vector3(cx0 - g, cap, o * CATH_W), 13.0, 1.3, stone2, -1.0, -1.0, 1.0)
 		if o == -6.0 or o == 18.0:
@@ -23060,6 +23056,7 @@ const FB_CLIFF := Rect2(-62.0, -8.0, 124.0, 58.0)    # the cliff's face round th
 const FB_CLIFF_T := [0.0, 0.03, 0.07, 0.12, 0.18, 0.25, 0.33, 0.42, 0.52, 0.63, 0.75, 0.87, 1.0]   # its rows, from the mouth out to that edge
 const FB_GLOOM := [[0, 1, 1.0], [1, 3, 0.62], [3, 6, 0.38], [6, 10, 0.24], [10, 14, 0.14], [14, 17, 0.065], [17, 20, 0.032]]   # [from, to (FB_PATH points), the ambient light left there]
 const FB_DAYLIGHT := Color(0.78, 0.82, 0.9)
+const FallbackArt = preload("res://scripts/fallback_art.gd")
 var _fb := {}                     # the map's materials
 var _fb_n: FastNoiseLite          # the rock's lumps, the canyon's rolls
 var _fb_s: Array = []             # the cave's line walked at 1 m: [floor point, forward (flat), floor width, roof, wall top, how far along, the pit under it, how far its floor is the spine's]
@@ -23082,6 +23079,7 @@ func _build_fallback_level() -> void:
 	_fb_cave()
 	_fb_cliff()
 	_fb_canyon_cover()
+	FallbackArt.new().build(self, _fk, _typhoon)
 	_fb_cave_cover()
 	_fk.commit(self)
 	_fk = null
@@ -23101,11 +23099,14 @@ func _build_fallback_level() -> void:
 func _fb_materials() -> void:
 	_fb_n = FastNoiseLite.new()
 	Build.props(_fb_n, {seed = 1401, frequency = 0.11, fractal_octaves = 3})
+	var gravel: Texture2D = Tex.gravel(1403, Color(0.33, 0.31, 0.28), Color(0.5, 0.48, 0.44), 5)["albedo"]
+	var shale := FallbackArt.surface(false, _typhoon, gravel)
+	var ground := FallbackArt.surface(true, _typhoon, gravel)
 	_fb = {
-		"rock": _surf(Color(0.34, 0.33, 0.31), 0.86, 0.0, 0.32),
-		"floor": _tex_surf(Tex.gravel(1402, Color(0.22, 0.21, 0.2), Color(0.38, 0.36, 0.33), 4), 0.22, 0.0, 1.1),
-		"ground": _tex_surf(Tex.gravel(1403, Color(0.33, 0.31, 0.28), Color(0.5, 0.48, 0.44), 5), 0.16, 0.0, 1.0),
-		"cliff": _surf(Color(0.3, 0.29, 0.28), 0.92, 0.0, 0.22),
+		"rock": shale,
+		"floor": ground,
+		"ground": ground,
+		"cliff": shale,
 		"glow": Build.mat({albedo_color = Color(0.0, 0.0, 0.0), emission_enabled = true, emission = Color(0.4, 0.95, 1.0), emission_energy_multiplier = 3.0}),
 		"day": Build.mat({albedo_color = Color(0.0, 0.0, 0.0), emission_enabled = true, emission = Color(0.85, 0.9, 1.0), emission_energy_multiplier = 2.2}),
 	}
@@ -23137,13 +23138,13 @@ func _fb_env() -> void:
 	var env := Environment.new()
 	Build.props(env, {
 		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
-		ambient_light_color = Color(0.56, 0.6, 0.66), ambient_light_energy = 0.9,
+		ambient_light_color = Color(0.66, 0.72, 0.74), ambient_light_energy = 1.17,
 		reflected_light_source = Environment.REFLECTION_SOURCE_SKY, tonemap_mode = Environment.TONE_MAPPER_ACES,
 		tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.6, ssao_intensity = 1.6, glow_enabled = true,
 		glow_intensity = 0.5, glow_bloom = 0.05, glow_hdr_threshold = 1.1, fog_enabled = true, fog_density = 0.0024,
 		fog_light_color = Color(0.5, 0.53, 0.58), fog_light_energy = 0.6, fog_sky_affect = 0.3,
 		volumetric_fog_enabled = true, volumetric_fog_density = 0.008, volumetric_fog_albedo = Color(0.75, 0.77, 0.8),
-		volumetric_fog_length = 64.0, volumetric_fog_ambient_inject = 0.0,     # (lit by the sun and the lamps only: black in the dark)
+		volumetric_fog_length = 92.0, volumetric_fog_ambient_inject = 0.0,     # (lit by the sun and the lamps only: black in the dark)
 		adjustment_enabled = true, adjustment_saturation = 0.92, adjustment_contrast = 1.05,
 	})
 	_add_env(env)

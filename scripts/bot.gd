@@ -909,6 +909,7 @@ static func _rig_textures() -> Dictionary:
 		_rig_tex = {
 			"cloth": Tex.cloth(501), "plate": Tex.plate(502), "skin": Tex.skin(503),
 			"leather": Tex.leather(504), "gunmetal": Tex.gunmetal(505), "camo": Tex.camo(506),
+			"canvas": Tex.camo(507, false),
 		}
 		_blob_tex = Tex.blob()
 		_flash_tex = Tex.flash()
@@ -960,12 +961,13 @@ func _build_visuals() -> void:
 		Color(0.35, 0.26, 0.21), Color(0.27, 0.2, 0.16)][(look / 7) % 4]
 	# the plain rifleman's fatigues are camouflage (2026-11-22: Tex.camo, its blotches
 	# tinted by _base_col like the plain twill), every other man's plain twill
-	_body_mat = _rig_mat("camo", _base_col, 1.7, 0.96, 0.0, 0.7) if _kind == "rifle" and not is_elite and not is_subop \
+	var infantry := _kind == "rifle" and not is_elite and not is_subop
+	_body_mat = _rig_mat("camo", _base_col, 1.95, 0.96, 0.0, 0.68) if infantry \
 			else _rig_mat("cloth", _base_col, 4.0 if is_subop else 3.4, 0.96, 0.0, 0.7)
 	var mats := {
 		"cloth": _body_mat,
 		"gear": _rig_mat("plate", Color(0.17, 0.19, 0.15), 2.4, 0.9, 0.03, 0.6),
-		"web": _rig_mat("cloth", Color(0.14, 0.15, 0.12), 5.0, 0.98, 0.0, 0.7),
+		"web": _rig_mat("canvas", Color(0.28, 0.26, 0.2), 3.8, 0.96, 0.0, 0.62) if infantry else _rig_mat("cloth", Color(0.14, 0.15, 0.12), 5.0, 0.98, 0.0, 0.7),
 		"cover": _rig_mat("cloth", Color(0.15, 0.145, 0.1), 4.2, 0.95, 0.0, 0.9),
 		"helm": _rig_mat("plate", Color(0.105, 0.115, 0.095), 2.6, 0.72, 0.05, 0.6),
 		"strap": _rig_mat("leather", Color(0.085, 0.078, 0.07), 5.0, 0.88, 0.0, 0.8),
@@ -974,6 +976,8 @@ func _build_visuals() -> void:
 		"metal": _rig_mat("gunmetal", Color(0.30, 0.30, 0.33), 6.0, 0.38, 0.85, 0.4),
 		"gun": _rig_mat("gunmetal", Color(0.075, 0.075, 0.085), 5.0, 0.5, 0.6, 0.6),
 	}
+	if infantry:
+		mats["tape"] = _rig_mat("canvas", Color(0.69, 0.61, 0.43), 6.0, 0.94, 0.0, 0.48)
 	var rubber := Build.mat({
 		# soles, seals, butt pads
 		albedo_color = Color(0.045, 0.045, 0.05), roughness = 0.97,

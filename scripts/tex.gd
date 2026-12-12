@@ -174,6 +174,33 @@ static func macro() -> ImageTexture:
 		_macro = _tex(buf, 256)
 	return _macro
 
+# One seamless data texture for all of the Catacombs. The shader places the
+# actual courses in metres. Red is the broken face of the stone, green the
+# fine aggregate, blue distance from the nearest fracture in the bedding.
+static var _masonry: ImageTexture
+static func masonry_grain() -> ImageTexture:
+	if _masonry == null:
+		var rock := _layer(511, 0.074, 5)
+		var sand := _layer(512, 0.79, 3)
+		var joints := FastNoiseLite.new()
+		joints.seed = 513
+		joints.noise_type = FastNoiseLite.TYPE_CELLULAR
+		joints.cellular_return_type = FastNoiseLite.RETURN_DISTANCE2_SUB
+		joints.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
+		joints.fractal_type = FastNoiseLite.FRACTAL_NONE
+		joints.frequency = 0.017
+		var img := joints.get_seamless_image(SIZE, SIZE, false, false, 0.18)
+		img.convert(Image.FORMAT_L8)
+		var fault := img.get_data()
+		var data := PackedByteArray()
+		data.resize(SIZE * SIZE * 3)
+		for i in SIZE * SIZE:
+			data[3 * i] = rock[i]
+			data[3 * i + 1] = sand[i]
+			data[3 * i + 2] = fault[i]
+		_masonry = _tex(data, SIZE)
+	return _masonry
+
 # Courses of rectangular units with recessed joints: brick, stone coping, cinder
 # block. `stagger` offsets alternate rows, so 0.5 is a running bond and 0.0 a
 # stacked one. `joint` is the mortar width as a fraction of the unit.
@@ -855,60 +882,52 @@ static func cloth(sd: int) -> Dictionary:
 			p += 1
 	return _keep(ck, _pack(alb, hgt, rgh, 2.2))
 
-# Camouflage twill for the rifleman's fatigues (2026-11-22, asked for: a
-# visual and detail upgrade for the mainline soldier). The cloth's weave and
-# folds under a woodland pattern of three tones: broad blotches of the mid tone
-# over the light ground, smaller dark ones in them, and thin black branches
-# through it all. It is near-neutral, so the garment colour (bot.gd's tint,
-# which also flashes and greys him) makes it olive, grey or blue as he is.
-# Its blotches are big for a twill, so it tiles at half the cloth's rate (bot.gd), its threads four times as fine a tile.
-static func camo(sd: int) -> Dictionary:
-	var ck := _key("camo", [sd])
+# Two weights of the garrison's ripstop. A broken three-colour print with
+# flecks of faded cloth on the sleeves and trousers, undyed duck on the pack.
+# Both take their overall colour from bot.gd, including the body flash.
+static func camo(sd: int, printed := true) -> Dictionary:
+	var ck := _key("camo", [sd, printed])
 	if _hit(ck):
 		return _got(ck)
 	var fold := _layer(sd + 3, 0.028, 3)
 	var stain := _layer(sd + 41, 0.012, 2)
-	var fuzz := _layer(sd + 77, 0.5, 2)
-	var blot := _layer(sd + 101, 0.018, 3)
-	var spot := _layer(sd + 131, 0.034, 3)
-	var twig := _layer(sd + 151, 0.05, 2)
+	var fuzz := _layer(sd + 77, 0.53, 2)
+	var blot := _layer(sd + 101, 0.022, 4)
+	var spot := _layer(sd + 131, 0.047, 4)
+	var wear := _layer(sd + 151, 0.14, 3)
 	var n := SIZE * SIZE * 3
 	var alb := PackedByteArray(); alb.resize(n)
 	var hgt := PackedByteArray(); hgt.resize(n)
 	var rgh := PackedByteArray(); rgh.resize(n)
-	var i := 0
+	var pitch := 16 if printed else 32
 	var p := 0
-	for py in SIZE:
-		var v := float(py) / float(SIZE)
-		for px in SIZE:
-			var u := float(px) / float(SIZE)
+	for y in SIZE:
+		for x in SIZE:
 			var f := float(fold[p]) / 255.0
 			var s := float(stain[p]) / 255.0
-			var z := float(fuzz[p]) / 255.0
-			var wa := sin((u + v) * 160.0 * TAU) * 0.5 + 0.5      # (four times the cloth's threads: it tiles four times slower)
-			var wb := sin((u - v) * 160.0 * TAU) * 0.5 + 0.5
-			var weave := (wa * wb) * 0.5 + maxf(wa, wb) * 0.5
-			# the pattern: a soft edge a pixel or two wide, as printed cloth has
-			var b := smoothstep(0.52, 0.56, float(blot[p]) / 255.0)
-			var d := smoothstep(0.6, 0.64, float(spot[p]) / 255.0) * b
-			var tw := 1.0 - smoothstep(0.012, 0.03, absf(float(twig[p]) / 255.0 - 0.5))
-			var tone := lerpf(1.0, 0.7, b)
-			tone = lerpf(tone, 0.46, d)
-			tone = lerpf(tone, 0.3, tw * 0.85)
-			var warm := (b - d) * 0.03                                  # (the mid tone a shade browner, the dark a shade greener)
-			var lum := tone * (0.9 + weave * 0.1 + (f - 0.5) * 0.18 + (z - 0.5) * 0.05)
-			lum -= clampf((s - 0.6) * 1.8, 0.0, 0.14)
-			var c := Color(lum + warm, lum, lum - warm - d * 0.02)
-			var h := 0.5 + (weave - 0.5) * 0.22 + (f - 0.5) * 0.6
-			var r := 0.95 + (weave - 0.5) * 0.08 - clampf((s - 0.6) * 1.8, 0.0, 0.14) * 0.5
-			_put(alb, i, c)
-			var hb := int(clampf(h, 0.0, 1.0) * 255.0)
-			hgt[i] = hb; hgt[i + 1] = hb; hgt[i + 2] = hb
-			var rb := int(clampf(r, 0.0, 1.0) * 255.0)
-			rgh[i] = rb; rgh[i + 1] = rb; rgh[i + 2] = rb
-			i += 3
+			var z := float(fuzz[p]) / 255.0 - 0.5
+			var chip := float(wear[p]) / 255.0
+			var thread := sin((x + y * 2) * TAU / 6.4) * sin(y * TAU / 4.0)
+			var check := 1.0 if x % pitch == 0 or y % pitch == 0 else 0.0
+			var crease := 1.0 - smoothstep(0.0, 0.115, absf(f - 0.5))
+			var dirt := smoothstep(0.53, 0.88, s + z * 0.18)
+			var dry := smoothstep(0.7, 0.89, chip + z * 0.28)
+			var c := Color(0.89, 0.87, 0.81)
+			if printed:
+				var b := smoothstep(0.45, 0.487, blot[p] / 255.0 + (chip - 0.5) * 0.19)
+				var d := smoothstep(0.575, 0.61, spot[p] / 255.0 + (chip - 0.5) * 0.23)
+				c = Color(0.99, 0.94, 0.79).lerp(Color(0.62, 0.72, 0.62), b)
+				c = c.lerp(Color(0.38, 0.39, 0.34), d)
+				c = c.lerp(Color(0.84, 0.68, 0.5), dry * 0.85)
+			var light := 0.97 + z * 0.19 + thread * 0.045 + check * 0.059 - dirt * 0.24
+			light += (f - 0.5) * 0.18 - 0.115 * crease + dry * 0.13
+			_put(alb, 3 * p, c * light)
+			var h := 0.5 + f * 0.26 - crease * 0.15 + thread * 0.035 + check * 0.054 + z * 0.075
+			var r := 0.91 + check * 0.06 - dirt * 0.2 + z * 0.09
+			_put(hgt, 3 * p, Color(h, h, h))
+			_put(rgh, 3 * p, Color(r, r, r))
 			p += 1
-	return _keep(ck, _pack(alb, hgt, rgh, 2.2))
+	return _keep(ck, _pack(alb, hgt, rgh, 1.25))
 
 # Plaster, old and burnt (2026-11-26, the Homestead's estate house): a mottled
 # lime skin with hairline cracks, patches flaked off to the darker coat under
