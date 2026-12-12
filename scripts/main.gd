@@ -24363,6 +24363,8 @@ const PL_LID_Z := 9.5           # ...to here
 const PL_WARM := Color(1.0, 0.66, 0.42)   # the ambient indoors (the warehouse, the hall)...
 const PL_WARM_E := 1.5          # ...and its strength
 
+const PlantArt = preload("res://scripts/plant_art.gd")
+var _pl_art: PlantArt
 var _pl := {}                   # the plant's materials
 var _pl_ki: FortKit = null      # the warehouse's and turbine hall's kit (on PL_IN)
 var _pl_ko: FortKit = null      # the office's and the yard's
@@ -24390,17 +24392,23 @@ func _build_plant_level() -> void:
 	_pl_ki = FortKit.new(_navregion)
 	_pl_ko = FortKit.new(_navregion)
 	_fk = _pl_ki
+	_pl_art = PlantArt.new(_pl_ki, 15139)
+	_pl_art.prepare(_pl)
 	_pl_shell()
 	_pl_warehouse()
 	_pl_racks()
 	_pl_nest()
 	_pl_turbines()
 	_pl_heaters()
+	_pl_art.hall()
 	_fk = _pl_ko
+	_pl_art.kit = _pl_ko
+	_pl_art.breach()
 	_pl_office()
 	_pl_yard()
 	_pl_field()
 	_fk = null
+	_pl_art = null
 	var inside := Node3D.new()
 	inside.name = "Inside"
 	add_child(inside)
@@ -24432,15 +24440,15 @@ func _pl_materials() -> void:
 		return Build.mat({albedo_color = c, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, roughness = 0.08, metallic = 0.3,
 			cull_mode = BaseMaterial3D.CULL_DISABLED})
 	_pl = {
-		"floor": _tex_surf(Tex.panels(1501, Color(0.47, 0.45, 0.41), 3, 3, 0.45), 0.125, 0.0, 0.8),      # sealed concrete in 8 m bays
-		"floor_th": _tex_surf(Tex.panels(1502, Color(0.30, 0.37, 0.34), 4, 4, 0.55), 0.125, 0.0, 0.8),    # the hall's, painted green, worn
-		"floor_of": _tex_surf(Tex.panels(1503, Color(0.42, 0.43, 0.41), 8, 8, 0.6), 0.25, 0.0, 0.6),      # vinyl tiles
-		"block": _tex_surf(Tex.blocks(1504, Color(0.58, 0.57, 0.53), Color(0.42, 0.41, 0.39), 8, 4, 0.06, 0.06, 0.3), 0.3),
-		"clad": _tex_surf(Tex.ribbed(1505, Color(0.64, 0.64, 0.62), 10, Color(0.42, 0.26, 0.14), 0.12), 0.25, 0.45, 1.0),
-		"clad_out": _tex_surf(Tex.ribbed(1506, Color(0.34, 0.39, 0.42), 10, Color(0.36, 0.19, 0.1), 0.55), 0.25, 0.45, 1.0),
+		"floor": PlantArt.finish(0, Color("787570")),
+		"floor_th": PlantArt.finish(1, Color("49675e")),
+		"floor_of": PlantArt.finish(2, Color("73747d")),
+		"block": PlantArt.finish(3, Color("86847b")),
+		"clad": PlantArt.finish(4, Color("92979b")),
+		"clad_out": PlantArt.finish(5, Color("52636d")),
 		"deck": _tex_surf(Tex.ribbed(1507, Color(0.5, 0.5, 0.49), 14, Color(0.3, 0.2, 0.12), 0.2), 0.3, 0.5, 1.0),
 		"membrane": _surf(Color(0.1, 0.1, 0.11), 0.85, 0.0, 1.0),
-		"plaster": _tex_surf(Tex.plaster(1508, Color(0.70, 0.71, 0.66), 0.22), 0.2),
+		"plaster": PlantArt.finish(3, Color("93a0a4")),
 		"shutter": _tex_surf(Tex.ribbed(1509, Color(0.55, 0.57, 0.58), 22, Color(0.4, 0.24, 0.12), 0.3), 0.35, 0.6, 1.0),
 		"steel": _surf(Color(0.21, 0.23, 0.25), 0.5, 0.75, 0.5),
 		"steel_dark": _surf(Color(0.09, 0.1, 0.1), 0.55, 0.7, 0.5),
@@ -24456,24 +24464,24 @@ func _pl_materials() -> void:
 		"flue": _surf(Color(0.025, 0.025, 0.025), 1.0, 0.0, 1.0),
 		"line": _surf(Color(0.85, 0.66, 0.08), 0.6, 0.0, 1.0),
 		"pallet": _tex_surf(Tex.planks(1511, Color(0.55, 0.42, 0.26), Color(0.2, 0.15, 0.1), 5, 1), 0.6),
-		"card": _surf(Color(0.58, 0.43, 0.27), 0.92, 0.0, 1.2),
-		"card2": _surf(Color(0.49, 0.36, 0.22), 0.92, 0.0, 1.2),
-		"wrap": _surf(Color(0.8, 0.82, 0.84), 0.16, 0.0, 1.0),
-		"sack": _surf(Color(0.66, 0.6, 0.47), 0.95, 0.0, 1.0),
+		"card": PlantArt.finish(10, Color("98704b")),
+		"card2": PlantArt.finish(10, Color("806040")),
+		"wrap": PlantArt.finish(10, Color("c1cbce")),
+		"sack": PlantArt.finish(8, Color("988f7a")),
 		"drum_b": _surf(Color(0.08, 0.2, 0.46), 0.4, 0.6, 1.0),
 		"drum_r": _surf(Color(0.55, 0.1, 0.07), 0.4, 0.6, 1.0),
 		"crate": _tex_surf(Tex.planks(1513, Color(0.5, 0.37, 0.22), Color(0.16, 0.11, 0.07), 4, 2), 0.5),
-		"mattress": _surf(Color(0.74, 0.71, 0.62), 0.95, 0.0, 1.0),
-		"blanket": _surf(Color(0.42, 0.12, 0.1), 0.98, 0.0, 1.0),
-		"blanket2": _surf(Color(0.3, 0.31, 0.33), 0.98, 0.0, 1.0),
-		"blanket3": _surf(Color(0.18, 0.24, 0.4), 0.98, 0.0, 1.0),
-		"insul": _surf(Color(0.88, 0.58, 0.55), 0.95, 0.0, 1.0),
+		"mattress": PlantArt.finish(8, Color("b6b3a7")),
+		"blanket": PlantArt.finish(9, Color("7e2118")),
+		"blanket2": PlantArt.finish(9, Color("404449")),
+		"blanket3": PlantArt.finish(9, Color("193768")),
+		"insul": PlantArt.finish(10, Color("d48c85")),
 		"sheet": clear.call(Color(0.86, 0.88, 0.9, 0.42)),     # the polythene over the docks
 		"strip": clear.call(Color(0.72, 0.8, 0.82, 0.3)),      # the strip curtain at the office's door
-		"turbine": _surf(Color(0.25, 0.35, 0.31), 0.4, 0.45, 0.6),
-		"gen": _surf(Color(0.17, 0.23, 0.31), 0.4, 0.5, 0.6),
+		"turbine": PlantArt.finish(6, Color("3e7974")),
+		"gen": PlantArt.finish(6, Color("30445b")),
 		"plinth": _tex_surf(Tex.panels(1515, Color(0.52, 0.51, 0.48), 2, 2, 0.5), 0.3),
-		"pipe": _surf(Color(0.68, 0.7, 0.72), 0.32, 0.85, 1.0),       # clad steam lines
+		"pipe": PlantArt.finish(7, Color("98a49d")),
 		"rust": _tex_surf(Tex.rusted(1517, Color(0.3, 0.36, 0.34), 0.6), 0.5, 0.4),
 		"rust_red": _tex_surf(Tex.rusted(1518, Color(0.5, 0.12, 0.08), 0.45), 0.6, 0.4),
 		"cont": _tex_surf(Tex.ribbed(1519, Color(0.12, 0.27, 0.42), 16, Color(0.42, 0.22, 0.1), 0.5), 0.35, 0.4, 1.0),
@@ -24812,6 +24820,7 @@ func _pl_load(k: FortKit, at: Vector3, room: float) -> void:
 	var top := at.y + 0.13
 	var hh := _rng.randf_range(0.4, room)
 	var r := _rng.randf()
+	_pl_art.load_straps(at, hh, r, room)
 	if r < 0.36:          # cartons, in courses
 		var courses := 2 if hh < 0.7 else 3
 		var ch := hh / float(courses)
@@ -24852,16 +24861,16 @@ func _pl_nest() -> void:
 		var r := _rng.randf_range(0.3, 4.2)
 		var p := c + Vector3(cos(a) * r, 0.0, sin(a) * r)
 		var lay := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-0.08, 0.08))
-		var y := 0.09 + 0.16 * float(i % 4)
 		if i < 12:
-			_pl_bx(k, Vector3(1.9, 0.18, 0.9), Transform3D(lay, p + Vector3(0.0, y, 0.0)), _pl["mattress"], false, false)
+			_pl_art.mattress(Transform3D(lay, p))
 		else:
-			_pl_bx(k, Vector3(1.6, 0.05, 1.3), Transform3D(lay, p + Vector3(0.0, y + 0.1, 0.0)), [_pl["blanket"], _pl["blanket2"], _pl["blanket3"]][i % 3], false, false)
+			_pl_art.blanket(Transform3D(lay, p), [_pl["blanket"], _pl["blanket2"], _pl["blanket3"]][i % 3], i - 12)
 	for i in 7:
 		var a := _rng.randf() * TAU
 		var p := c + Vector3(cos(a), 0.0, sin(a)) * _rng.randf_range(3.2, 5.0)
 		var lay := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
 		_pl_c(k, 0.32, 0.32, 1.2, Transform3D(lay, p + Vector3(0.0, 0.32, 0.0)), _pl["insul"], false, 14, false)
+		_pl_art.roll_ends(Transform3D(lay, p + Vector3(0.0, 0.32, 0.0)))
 	var box := c + Vector3(0.0, 0.0, -4.0)        # the column at z -26
 	_pl_b(k, Vector3(0.55, 0.45, 0.4), box + Vector3(0.0, 0.25, 0.4), _pl["yellow"], false)
 	_pl_b(k, Vector3(0.06, 6.0, 0.06), box + Vector3(0.12, 3.2, 0.2), _pl["cord"], false, 0.0, false)
@@ -24882,6 +24891,7 @@ func _pl_turbines() -> void:
 	var k := _pl_ki
 	var hor := Basis(Vector3.FORWARD, PI * 0.5)     # a cylinder laid along x
 	for tz: float in PL_TURBINES:
+		_pl_art.machine(tz)
 		_pl_slab(k, 7.0, 31.5, tz - 3.4, tz + 3.4, 0.0, 0.4, _pl["plinth"])
 		for e in 2:
 			_pl_slab(k, 7.0, 31.5, tz - 3.4 + float(e) * 6.7 - 0.0, tz - 3.3 + float(e) * 6.7, 0.4, 0.41, _pl["yellow"], false, false)
@@ -24961,6 +24971,7 @@ func _pl_heater(k: FortKit, kind: int, at: Vector3, yaw: float, lit := true, dow
 	if down:
 		b = b * Basis(Vector3.FORWARD, PI * 0.5)
 	var xf := Transform3D(b, at + (Vector3(0.0, 0.26, 0.0) if down else Vector3.ZERO))
+	_pl_art.heater(xf, kind)
 	var glow: Material = _pl["glow"] if lit else _pl["dead"]
 	if lit and kind < 3:
 		_pl_heats.append([xf * Vector3(0.0, 0.9, 0.7), k == _pl_ki])
@@ -25182,6 +25193,7 @@ func _pl_office() -> void:
 
 func _pl_desk(k: FortKit, at: Vector3, yaw: float) -> void:
 	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
+	_pl_art.office(xf)
 	var put := func(size: Vector3, p: Vector3, mat: Material) -> void:
 		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, false, false)
 	put.call(Vector3(1.6, 0.04, 0.8), Vector3(0.0, 0.74, 0.0), _pl["desk"])
@@ -25382,6 +25394,7 @@ func _pl_container(k: FortKit, at: Vector3, yaw: float, on_side: bool, mat: Mate
 
 func _pl_truck(k: FortKit, at: Vector3, yaw: float) -> void:
 	var xf := Transform3D(Basis(Vector3.UP, yaw), at)
+	_pl_art.truck(xf)
 	var put := func(size: Vector3, p: Vector3, mat: Material, collide := false) -> void:
 		_pl_bx(k, size, xf * Transform3D(Basis.IDENTITY, p), mat, collide)
 	put.call(Vector3(7.4, 0.3, 1.0), Vector3(0.0, 0.85, 0.0), _pl["steel_dark"])          # the chassis
@@ -25461,6 +25474,16 @@ func _pl_field() -> void:
 func _pl_lights() -> void:
 	var inside := 0xFFFFF & ~PL_OUT
 	var outside := 0xFFFFF & ~PL_IN
+	for x: float in [19.766, 26.234]:
+		var guide := _omni(Vector3(x, 4.6, 5.21), Color(1.0, 0.57, 0.24), 6.7, 1.44)
+		guide.light_cull_mask = outside
+	for x: float in PL_DOCKS:
+		var wash := _omni(Vector3(x, 7.4, 5.12), Color(0.59, 0.73, 1.0), 9.3, 1.84)
+		wash.light_cull_mask = outside
+	for z: float in PL_TURBINES:
+		for x: float in [13.0, 24.5]:
+			var fill := _omni(Vector3(x, 4.75, z + signf(-28.0 - z) * 2.98), Color(1.0, 0.81, 0.6), 9.7, 2.3)
+			fill.light_cull_mask = inside
 	# (the warmth indoors is the ambient itself, swapped by where you stand: _pl_tick)
 	# the high bays, every other one lit
 	var i := 0

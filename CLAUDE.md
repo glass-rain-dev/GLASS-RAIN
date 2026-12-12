@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- The Plant (2026-12-12). plant_art.gd switches FortKit batches with _build_plant_level so the shell, heaters and equipment stay on their authored light layers. plant_skin.gdshader covers the different floor finishes, cladding, enamel, wrap and textiles. Blankets follow the seeded nest mattresses. No signage or additional story elements.
+
 - The City (2026-12-12). city_art.gd fits the tram, vehicles, evacuation props, parking decks and shop signs in the original builders' transforms. city_skin.gdshader handles asphalt, brick bonds, window light and separate vehicle glass. The facade builder skips missing glazing when adding mullions and draws fittings with a separate seed.
 
 - Breachsite (2026-12-12). breach_art.gd adds the headhouse fittings, lights, basalt, shaft services, cradles and aligned vault face. foundry.gdshader handles poured walls, chequer plate and hardstand puddles. _rock_cluster takes an optional visual builder, preserving the existing seeded dimensions, and the open doorways no longer have solid decorative grime across them.
