@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- Breachsite (2026-12-12). breach_art.gd adds the headhouse fittings, lights, basalt, shaft services, cradles and aligned vault face. foundry.gdshader handles poured walls, chequer plate and hardstand puddles. _rock_cluster takes an optional visual builder, preserving the existing seeded dimensions, and the open doorways no longer have solid decorative grime across them.
+
 - The Mire (2026-12-12). MireArt builds in _mire_put frames. Each surviving board supplies its grain direction and offset to mire.gdshader in UV and UV2. Wet timber, limestone and lilies follow the waterline. In Typhoon, only the bark surface goes on the fallen trees, so curtains of Spanish moss stay off the path.
 
 - Shoreline (2026-12-12). shoreline_art.gd dresses the real lighthouse windows, treads, hull and surviving pier boards in the ShoreKit build. shoreline.gdshader and shoreline_sky.gdshader share Tex.masonry_grain with the beach. Weather still drives the sky and the storm surge still uses the original sea height and displacement.

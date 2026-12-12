@@ -13896,15 +13896,19 @@ func _deco_cyl(r: float, h: float, pos: Vector3, mat: Material, rot_deg := Vecto
 
 # An organic boulder from several overlapping, rotated, jittered chunks. Purely
 # decorative — sits on/against solid cover or fills backdrop, softening the boxes.
-func _rock_cluster(pos: Vector3, s: float, mat: StandardMaterial3D) -> void:
+func _rock_cluster(pos: Vector3, s: float, mat: StandardMaterial3D, shape := Callable()) -> void:
 	var chunks := 4 + int(absf(pos.x) + absf(pos.z)) % 3
 	for i in chunks:
 		var a := TAU * float(i) / float(chunks) + pos.x * 0.13
 		var cs := s * _rng.randf_range(0.5, 1.0)
 		var off := Vector3(cos(a), 0.0, sin(a)) * s * _rng.randf_range(0.1, 0.5)
-		_deco(Vector3(cs, cs * _rng.randf_range(0.7, 1.15), cs * _rng.randf_range(0.8, 1.1)),
-			pos + off + Vector3(0.0, cs * 0.35, 0.0), mat,
-			Vector3(_rng.randf_range(-14, 14), _rng.randf_range(0, 360), _rng.randf_range(-14, 14)))
+		var size := Vector3(cs, cs * _rng.randf_range(0.7, 1.15), cs * _rng.randf_range(0.8, 1.1))
+		var center := pos + off + Vector3(0.0, cs * 0.35, 0.0)
+		var angle := Vector3(_rng.randf_range(-14, 14), _rng.randf_range(0, 360), _rng.randf_range(-14, 14))
+		if shape.is_valid():
+			shape.call(size, _euler_xf(angle, center), mat)
+		else:
+			_deco(size, center, mat, angle)
 
 # ============================ LEVEL 8: THE SHORELINE ==========================
 # A golden-hour beach assault. You wade in at the surf line and have to push UP:
@@ -22040,6 +22044,8 @@ const BR_HALF_PROPS := {
 	4: [["drum", Vector2(-11.5, -2.0), 0.0], ["climb", Vector2(-11.45, 6.6), 0.0]],
 }
 
+const BreachArt = preload("res://scripts/breach_art.gd")
+var _br_art: BreachArt
 var _br := {}                    # Breachsite's materials (_br_materials)
 var _br_lamps: Array = []        # its lights that fail or pulse: [light, energy, phase, how]
 var _br_beacon: Node3D = null    # the beacon over the containment door, still turning
@@ -22052,6 +22058,7 @@ func _build_breach_level() -> void:
 	_br_env()
 	_new_navregion(AABB(Vector3(-BR_EDGE, -1.5, -BR_EDGE), Vector3(BR_EDGE * 2.0, BR_TOP + 13.5, BR_EDGE * 2.0)))
 	_fk = FortKit.new(_navregion)
+	_br_art = BreachArt.new(_fk, 12103)
 	_br_shaft()
 	_br_tower()
 	for k in range(1, 5):
@@ -22066,7 +22073,8 @@ func _build_breach_level() -> void:
 	_br_headhouse()
 	_br_surface()
 	_br_lights()
-	_fk.commit(self)
+	_fk.commit(self, _br_art.build(_br, _typhoon))
+	_br_art = null
 	_fk = null
 	if _typhoon:
 		_breach_typhoon()
@@ -22095,7 +22103,6 @@ func _br_materials() -> void:
 		"rust": _surf(Color(0.27, 0.14, 0.07), 0.85, 0.35, 0.45),
 		"crate": _tex_surf(Tex.ribbed(1205, Color(0.24, 0.26, 0.2), 6, Color(0.3, 0.17, 0.08), 0.25), 0.8, 0.3, 0.8),
 		"dark": _surf(Color(0.025, 0.025, 0.03), 0.9, 0.0, 0.4),
-		"grime": _surf(Color(0.07, 0.075, 0.07), 0.45, 0.0, 0.3),
 		"hazard": _br_hazard(),
 		"red": lamp.call(Color(1.0, 0.1, 0.05), 3.5),
 		"white": lamp.call(Color(0.85, 0.92, 1.0), 2.6),
@@ -22268,10 +22275,7 @@ func _br_shaft() -> void:
 	for s: Vector2 in _br_slits():
 		west.append(Rect2(s.x - 0.15, s.y, 0.3, 1.0))
 	_br_wall(true, -w, -1.0, t, -w, w, -1.0, y1, west, c)
-	# grime up the foot of the walls, and a striped band at each level
-	for sx in [-1.0, 1.0]:
-		_deco(Vector3(0.04, 1.6, w * 2.0), Vector3(sx * (w - 0.02), 0.8, 0.0), _br["grime"])
-		_deco(Vector3(w * 2.0, 1.6, 0.04), Vector3(0.0, 0.8, sx * (w - 0.02)), _br["grime"])
+	# Staining follows the wall faces in foundry.gdshader so it stops at the doors.
 	for k in range(1, 5):
 		var y := BR_TOP - BR_STEP * float(k)
 		_deco(Vector3(0.04, 0.3, w * 2.0), Vector3(w - 0.02, y + 4.8, 0.0), _br["hazard"])
@@ -22413,6 +22417,7 @@ func _br_prop(kind: String, at: Vector3, yaw: float) -> void:
 			var tilt := b * Basis(Vector3.RIGHT, -0.5)
 			_box_at(Vector3(1.6, 0.6, 0.08), Transform3D(tilt, at + b * Vector3(0.0, 1.2, 0.22)), _br["screen"], false, false)
 			_box_at(Vector3(1.7, 0.66, 0.06), Transform3D(tilt, at + b * Vector3(0.0, 1.2, 0.27)), s, false, false)
+			_br_art.console(Transform3D(tilt, at + b * Vector3(0.0, 1.2, 0.27)), _br["screen"], _br["amber"], s)
 		"barrier":
 			_box_at(Vector3(0.28, 1.15, 2.0), Transform3D(b, at + Vector3(0.0, 0.575, 0.0)), s, true)
 			_box_at(Vector3(0.3, 0.2, 2.02), Transform3D(b, at + Vector3(0.0, 1.0, 0.0)), _br["hazard"], false, false)
@@ -22737,18 +22742,21 @@ func _br_surface() -> void:
 				q = Vector2(edge.end.x - (d - edge.size.x - edge.size.y), edge.end.y)
 			else:
 				q = Vector2(edge.position.x, edge.end.y - (d - 2.0 * edge.size.x - edge.size.y))
-			_rock_cluster(Vector3(q.x, y - 0.4, q.y), _rng.randf_range(float(row[1]), float(row[2])), rk)
+			_rock_cluster(Vector3(q.x, y - 0.4, q.y), _rng.randf_range(float(row[1]), float(row[2])), rk, _br_art.basalt)
 			d += float(row[3]) * _rng.randf_range(0.8, 1.2)
 	for r: Vector2 in [Vector2(-22, 30), Vector2(18, 31), Vector2(-25, 4), Vector2(25, -2), Vector2(-24, -26), Vector2(22, -26),
 			Vector2(-8, -24)]:
 		var sz := _rng.randf_range(1.8, 3.4)
-		_add_box3(Vector3(sz * 1.3, sz, sz * 1.1), Vector3(r.x, y + sz * 0.38, r.y),
-			Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf() * 90.0, _rng.randf_range(-10.0, 10.0)), rk)
-		_rock_cluster(Vector3(r.x, y, r.y), sz, rk)
+		var size := Vector3(sz * 1.3, sz, sz * 1.1)
+		var rot := Vector3(_rng.randf_range(-10.0, 10.0), _rng.randf() * 90.0, _rng.randf_range(-10.0, 10.0))
+		var xf := _euler_xf(rot, Vector3(r.x, y + sz * 0.38, r.y))
+		_fk.collide_box(size, xf)
+		_br_art.basalt(size, xf, rk)
+		_rock_cluster(Vector3(r.x, y, r.y), sz, rk, _br_art.basalt)
 	for k in 30:
 		var a := TAU * float(k) / 30.0 + _rng.randf_range(-0.08, 0.08)
 		var dd := _rng.randf_range(68.0, 160.0)
-		_rock_cluster(Vector3(cos(a) * dd, y - 0.6, sin(a) * dd), _rng.randf_range(4.0, 12.0), rk)
+		_rock_cluster(Vector3(cos(a) * dd, y - 0.6, sin(a) * dd), _rng.randf_range(4.0, 12.0), rk, _br_art.basalt)
 	# the roof's pieces, thrown out over the stone
 	for k in 12:
 		var a := _rng.randf() * TAU
@@ -22835,6 +22843,11 @@ func _br_lamp(at: Vector3, col: Color, reach: float, energy: float, mat: String,
 func _br_lights() -> void:
 	var red := Color(1.0, 0.16, 0.08)
 	var work := Color(1.0, 0.86, 0.66)
+	for side: float in [-1.0, 1.0]:
+		_omni(Vector3(side * 4.45, 65.71, 18.71), Color(1.0, 0.713, 0.38), 9.5, 2.3)
+		_omni(Vector3(side * 4.6, 5.3, 11.1), red, 6.5, 1.38)
+		for z: float in [19.6, 27.6, 31.6]:
+			_omni(Vector3(side * 4.35, 5.96, z), Color(0.56, 0.87, 1.0), 8.8, 1.56)
 	for k in range(1, 5):
 		var y := BR_TOP - BR_STEP * float(k)
 		_br_lamp(Vector3(BR_W - 0.3, y + 3.0, -2.5), red, 15.0, 2.6, "red", 2)
@@ -22910,17 +22923,12 @@ func _breach_typhoon() -> void:
 		_br_ty_spray(foot, float(fl[2]), fl[1])
 	_ty_flood(Vector3(-4.0, 0.0, 12.0), Vector2(36.0, 54.0), Color(0.2, 0.11, 0.1), 0.9, Color(0.03, 0.032, 0.035), Color(0.08, 0.075, 0.07), 0.06)
 	# water standing on the yard
+	# The yard's standing water is now in the tarmac shader. Keep the drift
+	# positions that followed the nine old puddle discs in the seed sequence.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 12150
-	for p: Vector2 in [Vector2(-8.0, 24.0), Vector2(9.0, 29.0), Vector2(-21.0, 30.0), Vector2(22.0, 21.0), Vector2(-24.0, -6.0), Vector2(24.0, 5.0),
-			Vector2(-12.0, -24.0), Vector2(14.0, -25.0), Vector2(1.0, 19.5)]:
-		var disc := CylinderMesh.new()
-		var r := rng.randf_range(1.6, 3.8)
-		Build.props(disc, {top_radius = r, bottom_radius = r, height = 0.02, radial_segments = 20, material = _ty_water(Color(0.12, 0.13, 0.17), 1.4)})
-		var mi := MeshInstance3D.new()
-		Build.props(mi, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-			transform = Transform3D(Basis.IDENTITY.scaled(Vector3(rng.randf_range(1.0, 1.8), 1.0, 1.0)).rotated(Vector3.UP, rng.randf() * TAU), Vector3(p.x, BR_TOP + 0.015, p.y))})
-		add_child(mi)
+	for i in 27:
+		rng.randf()
 	# what it washed down, afloat on the shaft's floor and in the hall
 	var plank := BoxMesh.new()
 	plank.size = Vector3(0.24, 0.06, 1.0)
@@ -22997,6 +23005,8 @@ func _br_label(text: String, at: Vector3, yaw: float, size: int, col: Color) -> 
 # the egress stair's landings and its hatches.
 func _br_signs() -> void:
 	var paint := Color(0.62, 0.6, 0.52)
+	_br_label("CONTAINMENT", Vector3(0.0, 67.51, 17.447), 0.0, 127, Color(0.96, 0.9, 0.733))
+	_br_label("RESTRICTED", Vector3(0.0, 7.42, 35.93), PI, 93, paint)
 	for k in range(1, 5):
 		var y := BR_TOP - BR_STEP * float(k)
 		_br_label("B%d" % k, Vector3(-8.6, y + 4.4, BR_W - 0.05), PI, 230, paint)

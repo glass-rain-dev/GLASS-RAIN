@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["12 DEC 2026", "MAPS", [
+		"Breachsite has a new loading bay, fractured basalt, lit catwalk edges, live consoles and a refitted containment hall behind the broken doors.",
 		"The Mire has weathered fishing shacks, wet boardwalks, a copper-crowned idol and stripped cypresses where the gale brought them down.",
 		"The Shoreline has tide-worn sand, broken surf, a rigged wreck and a refitted lighthouse, right up the spiral stair.",
 		"The Penthouse has woven rugs, marble inlay, new artwork, brass detailing and a deeper night skyline.",
