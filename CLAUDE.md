@@ -353,6 +353,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
+- Shoreline (2026-12-12). shoreline_art.gd dresses the real lighthouse windows, treads, hull and surviving pier boards in the ShoreKit build. shoreline.gdshader and shoreline_sky.gdshader share Tex.masonry_grain with the beach. Weather still drives the sky and the storm surge still uses the original sea height and displacement.
+
 - Penthouse (2026-12-12). The playable suite alone uses penthouse_art.gd and the five penthouse shaders. The runner border wraps the whole rug, with damp areas tied to the Typhoon skylight and PENT_TY_BROKEN. Floor puddles use world-space ripples. Added gallery fretwork, engraved lifts, an armillary with a floor compass and a series of framed prints. _city_below(true) groups lit rooms by floor. The shared title and story sets retain their old materials and skyline.
 
 - Auditorium (2026-12-12). auditorium_art.gd builds the proscenium, layered valance and tattered drops, upholstered seats, box and balcony trim, coffers outside AUD_HOLES, and chandelier debris around the old collision. auditorium.gdshader supplies the stained plaster, anchor marks, worn aisle carpet, boards, gold and velvet. The six added proscenium and balcony lights are static spill. Keep the sightline to the stage, boss spot, fallen balcony path and both roof openings.

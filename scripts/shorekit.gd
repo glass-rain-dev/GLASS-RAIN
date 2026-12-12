@@ -206,15 +206,25 @@ void fragment() {
 	// the wrack: weed and drift left along the last high tide
 	float wrack = smoothstep(0.035, 0.0, abs(above - 0.62 - (big - 0.5) * 0.25)) * smoothstep(0.52, 0.66, vnoise(wp.xz * vec2(3.2, 4.6)));
 	wrack *= 1.0 - rock;
-	vec3 sp = wp * 0.24;
+	// Drift and comb the sand in the wind direction. Keep the larger sand
+	// texture subtle so its original square repeat disappears at low angles.
+	vec2 wind = vec2(wp.x*0.9-wp.z*0.435,wp.z*0.9+wp.x*0.435);
+	float swell = fbm(wind*vec2(0.052,0.27));
+	float phase = wind.y*18.0 + 13.0*swell + 2.14*big;
+	float ridge = (0.69*sin(phase)+0.31*sin(phase*2.0+1.2))*(1.0-smoothstep(1.2,3.0,fwidth(phase)));
+	vec3 sp = wp * 0.147 + vec3(big*0.16, 0., swell*0.14);
 	vec3 sand = tri(sand_alb, sp, w).rgb;
-	sand *= mix(vec3(1.0), vec3(1.05, 1.02, 0.97), smoothstep(1.0, 8.0, wp.y)) * (0.94 + big * 0.12);
-	vec3 rp = wp * vec3(0.26, 0.3, 0.26);
+	sand = mix(sand,vec3(0.713,0.537,0.351),0.58)*(0.714 + big*0.336 + fine*0.127 + ridge*0.071);
+	vec3 rp = wp * vec3(0.105, 0.142, 0.105);
+	rp.y += big*0.23+fine*0.019+0.153*sin(wp.x*0.18+wp.z*0.12);
 	vec3 rc = tri(rock_alb, rp, w).rgb * mix(vec3(1.06, 0.98, 0.9), vec3(0.95, 0.94, 0.93), smoothstep(5.0, 16.0, wp.y + (big - 0.5) * 6.0));
-	rc *= 0.84 + 0.3 * fbm(wp.xz * 0.025 + wp.y * 0.02);
+	float bed = fbm(vec2((rp.x+rp.z)*0.48,rp.y*1.65));
+	rc *= mix(vec3(0.51,0.49,0.48),vec3(1.08,0.927,0.74),bed)*(0.77+big*0.35);
 	vec3 gp = wp * 0.32;
 	vec3 gc = tri(grass_alb, gp, w).rgb;
-	vec3 col = mix(sand, sand * vec3(0.6, 0.58, 0.56), wet);
+	float fringe = smoothstep(0.41,0.73,big+fine*0.213)*smoothstep(4.2,7.6,wp.y);
+	grass = max(grass,fringe*(1.-rock)*0.82);
+	vec3 col = mix(sand, sand * vec3(0.43, 0.427, 0.406), wet);
 	col = mix(col, gc, grass);
 	col = mix(col, vec3(0.13, 0.12, 0.07), wrack * 0.85);
 	col = mix(col, rc, rock);
@@ -223,7 +233,8 @@ void fragment() {
 	SPECULAR = mix(0.3, 0.55, wet);
 	vec3 pn = tri_n(sand_nrm, sp, w) * (1.0 - rock) * (1.0 - grass) * (1.0 - wet * 0.6)
 		+ tri_n(grass_nrm, gp, w) * grass + tri_n(rock_nrm, rp, w) * rock * 1.4;
-	vec3 nn = normalize(n + pn * 0.9);
+	pn += vec3(0.435,0.0,0.9)*ridge*0.26*(1.-rock)*(1.-grass);
+	vec3 nn = normalize(n + pn * 0.66);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nn, 0.0)).xyz);
 }
 """
@@ -294,7 +305,14 @@ void fragment() {
 	float roll = fract(wp.z * 0.1 - TIME * 0.15 + br * 0.5);
 	float band = smoothstep(0.0, 0.06, roll) * smoothstep(0.24, 0.06, roll) * smoothstep(1.7, 0.5, depth) * smoothstep(0.35, 0.6, br + 0.15) * smoothstep(0.35, 0.6, lace);
 	float caps = gale * smoothstep(0.58, 0.72, lace) * smoothstep(0.45, 0.7, br + 0.2) * 0.75;
-	float foam = clamp(swash + band * (0.7 + gale * 0.3) + caps, 0.0, 1.0);
+	// Feather the wash, with lines of microfoam peeling off the breakers.
+	float coast = 1.0-smoothstep(0.18,0.71,depth);
+	float cell = texture(noise,p*0.81+t1.xy*0.066+vec2(-0.03,-0.178)*TIME).r;
+	float lip = 1.-smoothstep(0.003,0.047,abs(depth-0.141-0.21*(lace-0.49)));
+	float bubbles = smoothstep(0.468,0.648,cell+lace*0.31-0.154);
+	float foam = clamp((swash*0.69 + band * (0.55 + gale * 0.3))*(0.39+0.93*bubbles) + caps + lip*0.56 + 0.39*coast*bubbles, 0.0, 1.0);
+	col *= mix(vec3(0.72,1.13,1.06),vec3(0.95,1.0,1.0),dd);
+	col += vec3(0.067,0.122,0.114)*(1.-dd)*br;
 	ALBEDO = mix(col, foam_col, foam);
 	ALPHA = mix(clamp(0.4 + dd * 0.62, 0.0, 1.0), 0.97, foam);
 	ROUGHNESS = mix(0.035, 0.7, foam);

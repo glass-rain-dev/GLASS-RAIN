@@ -13916,6 +13916,8 @@ func _rock_cluster(pos: Vector3, s: float, mat: StandardMaterial3D) -> void:
 # there's nowhere to go but up. The ground is one sculpted height field
 # (shorekit.gd), and everything here is placed on it.
 var _sm := {}                   # the shoreline's materials
+const ShorelineArt = preload("res://scripts/shoreline_art.gd")
+var _shore_art: ShorelineArt
 
 func _build_beach_level() -> void:
 	_setup_input()
@@ -13929,10 +13931,14 @@ func _build_beach_level() -> void:
 	# met in T-junctions one turn up and never joined (2026-12-08)
 	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_MONOTONE
 	_fk = FortKit.new(_navregion)
+	_shore_art = ShorelineArt.new(_fk, 8182)
+	var finishes := _shore_art.prepare(_sm, _typhoon)
 	_beach_terrain()
 	_beach_rocks()
 	_beach_structures()
-	_fk.commit(self)
+	_shore_art.strand()
+	_fk.commit(self, finishes)
+	_shore_art = null
 	_fk = null
 	_beach_dressing()
 	if _typhoon:
@@ -14015,14 +14021,16 @@ func _build_beach_env() -> void:
 		light_energy = 1.35, shadow_enabled = true, directional_shadow_max_distance = 200.0, light_angular_distance = 1.0,
 	})
 	add_child(sun)
-	var sky_mat := FortKit.sky_material()
-	sky_mat.set_shader_parameter("zenith", Color(0.25, 0.39, 0.63))
+	var sky_mat := ShorelineArt.surface(preload("res://scripts/shoreline_sky.gdshader"), {
+		cloud_noise = Tex.masonry_grain(), sun_amt = 1.0,
+	})
+	sky_mat.set_shader_parameter("zenith", Color(0.156, 0.353, 0.61))
 	sky_mat.set_shader_parameter("horizon", Color(0.98, 0.74, 0.5))
 	sky_mat.set_shader_parameter("glow", Color(1.0, 0.64, 0.32))
 	sky_mat.set_shader_parameter("ground", Color(0.24, 0.32, 0.38))
 	sky_mat.set_shader_parameter("cloud_lit", Color(1.0, 0.8, 0.6))
 	sky_mat.set_shader_parameter("cloud_dark", Color(0.52, 0.47, 0.55))
-	sky_mat.set_shader_parameter("coverage", 0.56)
+	sky_mat.set_shader_parameter("coverage", 0.419)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
@@ -14032,7 +14040,7 @@ func _build_beach_env() -> void:
 		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.02, ssao_enabled = true,
 		ssao_radius = 1.2, ssao_intensity = 1.3, glow_enabled = true, glow_intensity = 0.6, glow_bloom = 0.06,
 		glow_hdr_threshold = 1.2, fog_enabled = true, fog_density = 0.0018,
-		fog_light_color = Color(0.96, 0.76, 0.56),   # warm sea haze
+		fog_light_color = Color(0.888, 0.747, 0.607), fog_sky_affect = 0.23,
 		fog_sun_scatter = 0.35, fog_aerial_perspective = 0.35, adjustment_enabled = true,
 		adjustment_saturation = 1.06, adjustment_contrast = 1.04,
 	})
@@ -14466,6 +14474,7 @@ func _beach_lighthouse() -> void:
 	var pf := -(LH_R0 + porch_d - 0.9)                     # its front's outer face
 	var door_at := (LH_DOOR.x + LH_DOOR.y) * 0.5
 	_fk.frame = Transform3D(Basis(Vector3.UP, -deg_to_rad(door_at + 90.0)), b)   # (built facing -z, turned to face the door)
+	_shore_art.porch(pf, _sm["lamp"])
 	for sx: float in [-1.0, 1.0]:
 		_fk.box(Vector3(0.35, 3.7, pz - pf), Transform3D(Basis.IDENTITY, Vector3(sx * 2.225, LH_FLOOR + 1.85, (pz + pf) * 0.5)), _sm["plaster"], true)
 		_fk.box(Vector3(1.2, 3.7, 0.35), Transform3D(Basis.IDENTITY, Vector3(sx * 1.8, LH_FLOOR + 1.85, pf + 0.175)), _sm["plaster"], true)
@@ -14485,6 +14494,7 @@ func _beach_lighthouse() -> void:
 		var t0 := step * float(i)
 		var ty := LH_FLOOR + rise * (float(i) + 0.5)
 		_lh_block(treads, treads, LH_START + t0, LH_START + t0 + step, LH_NEWEL, LH_RI - 0.02, LH_RI - 0.02, ty - 0.26, ty)
+		_shore_art.tread(b + Vector3.UP * ty, _lh_dir(LH_START + t0), _lh_dir(LH_START + t0 + step))
 		if t0 + step <= LH_SOLID + 0.01:
 			var under := LH_FLOOR + rise * float(i)
 			if ty - 0.26 > LH_FLOOR + 0.02:
@@ -14600,11 +14610,12 @@ func _beach_lighthouse() -> void:
 		_fk.box(Vector3(0.1, 0.16, 0.18), Transform3D(Basis(Vector3.UP, -deg_to_rad(float(l[0]))), at), iron, false, 0.0, false)
 		_fk.box(Vector3(0.08, 0.1, 0.12), Transform3D(Basis(Vector3.UP, -deg_to_rad(float(l[0]))), at + d * 0.06), _sm["lamp"], false, 0.0, false)
 		_omni(at + d * 0.2, Color(1.0, 0.78, 0.5), 3.6, 1.3)
-	_lh_commit(white, _sm["plaster"])
-	_lh_commit(red, _sm["red"])
+	_shore_art.tower(b, top, windows)
+	_lh_commit(white, _shore_art.outer)
+	_lh_commit(red, _shore_art.paint)
 	_lh_commit(inner, stone)
-	_lh_commit(wash, _sm["plaster"])
-	_lh_commit(treads, stone)
+	_lh_commit(wash, _shore_art.lining)
+	_lh_commit(treads, _shore_art.grit)
 
 # The jetty, out over the surf from the sand: a plank deck on bents of piles,
 # braced, with a rail down the seaward side, gap-toothed.
@@ -14630,6 +14641,7 @@ func _beach_jetty() -> void:
 			var pw := 6.0 + rng.randf_range(-0.25, 0.15)
 			if pz > z0 + 0.15 or (_typhoon and pz > z0 - 1.4 and _ty_hash(Vector3(pz, 1.0, 34.0)) < 0.45):   # (the planks drawn whatever: the plain jetty's)
 				_fk.box(Vector3(pw, 0.09, 0.27), xf, _sm["deck_x"], false, 0.02)
+				_shore_art.fasteners(xf)
 		pz += 0.32
 	for sx: float in [32.2, 35.8]:
 		_fk.box(Vector3(0.24, 0.3, len), Transform3D(Basis.IDENTITY, Vector3(sx, 1.3, cz)), _sm["deck_z"], false, 0.04, false)
@@ -14647,6 +14659,7 @@ func _beach_jetty() -> void:
 		_fk.box(Vector3(6.6, 0.28, 0.3), Transform3D(Basis.IDENTITY, Vector3(34.0, 1.1, z)), _sm["deck_z"], false, 0.04, false)
 		_fk.box(Vector3(6.4, 0.12, 0.12), Transform3D(Basis(Vector3(0.0, 0.0, 1.0), 0.38 if posmod(int(z), 8) == 2 else -0.38), Vector3(34.0, 0.0, z)), _sm["deck_z"], false, 0.0, false)
 		if posmod(int(z), 12) != 6:
+			_shore_art.pier(z)
 			_fk.cyl(0.09, 0.09, 1.1, Transform3D(Basis.IDENTITY, Vector3(36.8, 2.1, z)), _sm["pile"], false, 8)
 			_fk.box(Vector3(0.14, 0.14, 4.2), Transform3D(Basis.IDENTITY, Vector3(36.8, 2.6, z + 2.0)), _sm["deck_z"], true, 0.03)
 		z += 4.0
@@ -14658,7 +14671,8 @@ func _beach_wreck() -> void:
 	var wb := Basis(Vector3.UP, 0.32) * Basis(Vector3(0.0, 0.0, 1.0), -0.2)
 	var wc := _on_shore(-26.0, 8.0, -1.1)
 	var hull := MeshInstance3D.new()
-	var hm := ShoreKit.hull(4141, 22.0, 7.6, 3.8, _sm["wreck"], _sm["wreck2"])
+	var hm := ShoreKit.hull(4141, 22.0, 7.6, 3.8, _shore_art.wreck, _shore_art.planks)
+	_shore_art.ship(Transform3D(wb, wc))
 	hull.mesh = hm
 	hull.transform = Transform3D(wb, wc)
 	add_child(hull)
