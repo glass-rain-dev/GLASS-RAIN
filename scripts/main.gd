@@ -19919,6 +19919,8 @@ void fragment() {
 }
 """
 
+const CityArt = preload("res://scripts/city_art.gd")
+var _city_art: CityArt
 var _city := {}                       # the city's materials (_city_materials)
 var _city_rng := RandomNumberGenerator.new()
 var _city_roofs: Array = []           # the marksmen's posts on the roofs
@@ -19960,8 +19962,6 @@ func _city_materials() -> void:
 	# fronts are slate, powder blue, teal, white, a blue-black brick, a few red
 	# brick and ochre among them; what was left behind is painted and bright.)
 	_city = {
-		"brick": _city_mat(Tex.blocks(1301, Color(0.47, 0.25, 0.22), Color(0.56, 0.58, 0.61), 14, 7), w, Vector2(0.5, 0.5)),
-		"brick2": _city_mat(Tex.blocks(1302, Color(0.25, 0.29, 0.35), Color(0.5, 0.53, 0.57), 14, 7), w, Vector2(0.5, 0.5)),
 		"plaster": _city_mat(Tex.plaster(1303, Color(0.52, 0.64, 0.76), 0.25), w, Vector2(0.2, 0.2)),
 		"plaster2": _city_mat(Tex.plaster(1304, Color(0.36, 0.57, 0.57), 0.3), w, Vector2(0.2, 0.2)),
 		"plaster3": _city_mat(Tex.plaster(1315, Color(0.76, 0.79, 0.82), 0.22), w, Vector2(0.2, 0.2)),
@@ -19973,10 +19973,7 @@ func _city_materials() -> void:
 		"trim": _city_mat(null, Color(0.72, 0.74, 0.77), Vector2.ONE, 1.0, 0.9),
 		"dark": _city_mat(null, Color(0.018, 0.02, 0.026), Vector2.ONE, 0.0, 1.0),
 		"soot": _city_mat(null, Color(0.045, 0.046, 0.05), Vector2.ONE, 0.3, 1.0),
-		"glass": _city_mat(null, Color(0.06, 0.1, 0.16), Vector2.ONE, 0.1, 0.06, 0.75),
-		"glass2": _city_mat(null, Color(0.05, 0.12, 0.13), Vector2.ONE, 0.1, 0.08, 0.7),
 		"shutter": _city_mat(Tex.panels(1319, Color(0.5, 0.54, 0.58), 16, 1, 0.4), w, Vector2(0.55, 0.55), 0.4, 0.7, 0.35),
-		"asphalt": _city_mat(Tex.gravel(1307, Color(0.13, 0.14, 0.16), Color(0.26, 0.27, 0.3), 5), w, Vector2(0.32, 0.32), 0.75),
 		"paving": _city_mat(Tex.blocks(1308, Color(0.45, 0.47, 0.5), Color(0.29, 0.3, 0.33), 8, 8, 0.1, 0.06, 0.4, 0.0), w, Vector2(0.4, 0.4)),
 		"setts": _city_mat(Tex.blocks(1311, Color(0.37, 0.39, 0.43), Color(0.21, 0.22, 0.25), 10, 14, 0.18, 0.08, 0.5), w, Vector2(0.35, 0.35)),
 		"curb": _city_mat(null, Color(0.58, 0.6, 0.63), Vector2.ONE, 1.0, 0.9),
@@ -20058,6 +20055,8 @@ func _build_city_level() -> void:
 	_city_ty_fronts.clear()
 	_city_tops.clear()
 	_fk = FortKit.new(_navregion)
+	_city_art = CityArt.new(_fk, 131992)
+	_city_art.prepare(self, _city, _typhoon)
 	_city_ground()
 	_city_terraces()
 	_city_skyline()
@@ -20068,6 +20067,8 @@ func _build_city_level() -> void:
 	_city_street_ends()
 	_city_streets()
 	_city_evac()
+	_city_art.garage(CITY_PARK_LV)
+	_city_art = null
 	_fk.commit(self)
 	_fk = null
 	var far := FortKit.new(self)                       # (the city past the rubble: seen, never stood on, its own batch)
@@ -20268,6 +20269,8 @@ func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, 
 	var hy1 := float(hole.position.y + hole.size.y) * CITY_STOREY + 0.6
 	var holed := hole.size.x > 0
 	var gl: Material = _city["glass2"] if xr.randf() < 0.3 else _city["glass"]
+	if shop and (not holed or hy0 > 5.6):
+		_city_art.shop(at, b, w, sd)
 	# flats over the shops: balconies on a share of the rendered and clad fronts
 	var flats: bool = mat == _city["plaster"] or mat == _city["plaster3"] or mat == _city["plaster4"] or mat == _city["panel"] or mat == _city["plaster2"]
 	var balc: bool = flats and w >= 6.0 and xr.randf() < 0.45
@@ -20322,6 +20325,8 @@ func _city_front(at: Vector3, n: Vector3, w: float, floors: int, mat: Material, 
 						whole = pick < 0.75
 				else:
 					whole = xr.randf() > 0.14
+			if whole and k < 5:
+				_city_art.mullions(at + b * Vector3(cx, y0 + (head + sill) * 0.5, -0.255), b, ow, head - sill)
 			if whole and run0 == INF:
 				run0 = left + float(i) * bay
 			elif not whole and run0 != INF:
@@ -20974,13 +20979,16 @@ func _city_streets() -> void:
 		_box_at(Vector3(0.09, 0.07, CITY_Z * 2.0), Transform3D(Basis.IDENTITY, Vector3(x, 0.035, 0.0)), steel, false, false)
 	var z := -CITY_Z + 8.0
 	while z < CITY_Z - 8.0:
+		var anchors: Array[Vector3] = []
 		for s: float in [-1.0, 1.0]:
 			var p := Vector3(s * 8.6, 0.0, z)
 			var lean := rng.randf_range(0.0, 0.5) if rng.randf() < 0.2 else 0.0
+			anchors.append(_city_art.span(p, -s * lean))
 			var b := Basis(Vector3.BACK, -s * lean)
 			_box_at(Vector3(0.24, 7.6, 0.24), Transform3D(b, p + b * Vector3(0.0, 3.8, 0.0)), steel, true, true)
 			if lean < 0.05:
 				_box_at(Vector3(4.6, 0.07, 0.07), Transform3D(Basis.IDENTITY, Vector3(s * 6.4, 7.1, z)), steel, false, false)
+		_city_art.wires(anchors[0], anchors[1])
 		if rng.randf() < 0.7:
 			var sag := 0.25 if rng.randf() < 0.7 else 2.4
 			_box_at(Vector3(0.04, 0.04, 18.0), Transform3D(Basis(Vector3.RIGHT, (6.75 - sag - 6.75) / 9.0), Vector3(0.0, 6.75 - sag * 0.5, z + 9.0)), steel, false, false)
@@ -21059,6 +21067,10 @@ func _city_car(p: Vector3, yaw: float, over := false) -> void:
 # The tram, thrown off its rails across the boulevard and settled leaning.
 func _city_tram(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, 0.12)
+	_city_art.tram(Transform3D(b, p))
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-4.79, 2.66]:
+			_omni(p + b * Vector3(side * 1.89, 2.76, z), Color(1.0, 0.68, 0.32), 4.6, 0.73)
 	var tram: Material = _city["tram"]
 	_box_at(Vector3(2.4, 1.5, 13.5), Transform3D(b, p + b * Vector3(0.0, 1.25, 0.0)), tram, true)
 	_box_at(Vector3(2.42, 1.0, 12.8), Transform3D(b, p + b * Vector3(0.0, 2.5, 0.0)), _city["dark"], true)
@@ -21337,7 +21349,8 @@ func _city_ground_y(x: float, z: float) -> float:
 func _city_auto(p: Vector3, yaw: float, paint: String, rng: RandomNumberGenerator, open := true) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var pm: Material = _city["car_" + paint]
-	var gl: Material = _city["glass"]
+	var gl: Material = _city["vehicle_glass"]
+	_city_art.car(Transform3D(b, p), pm)
 	# (solid to 1.15 m; under a deck, to 1.6, so its roof bakes no island of navmesh with 1.9 m over it)
 	var ch := 1.6 if CITY_PARK.has_point(Vector2(p.x, p.z)) else 1.15
 	_fk.collide_box(Vector3(1.9, ch, 4.5), Transform3D(b, p + Vector3(0.0, ch * 0.5, 0.0)))
@@ -21384,7 +21397,7 @@ func _city_coach(p: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
 	var body: Material = _city["bus"]
 	_fk.collide_box(Vector3(2.6, 3.3, 12.1), Transform3D(b, p + Vector3(0.0, 1.65, 0.0)))
 	_box_at(Vector3(2.55, 1.5, 12.0), Transform3D(b, p + b * Vector3(0.0, 1.15, 0.0)), body, false)
-	_box_at(Vector3(2.5, 1.05, 11.7), Transform3D(b, p + b * Vector3(0.0, 2.42, 0.05)), _city["glass"], false)
+	_box_at(Vector3(2.5, 1.05, 11.7), Transform3D(b, p + b * Vector3(0.0, 2.42, 0.05)), _city["vehicle_glass"], false)
 	_box_at(Vector3(2.55, 0.32, 11.9), Transform3D(b, p + b * Vector3(0.0, 3.1, 0.05)), body, false)
 	_box_at(Vector3(2.58, 0.24, 11.96), Transform3D(b, p + b * Vector3(0.0, 1.5, 0.0)), _city["stripe"], false, false)
 	var z := -4.6
@@ -21397,7 +21410,7 @@ func _city_coach(p: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
 			_cyl_at(0.52, 0.52, 0.3, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 1.12, 0.52, wz)), _city["rubber"], false, 12, false)
 	# the door, open (on its +x side), and the hold's doors swung up
 	_box_at(Vector3(0.05, 2.3, 1.0), Transform3D(b, p + b * Vector3(1.28, 1.55, -4.85)), _city["dark"], false, false)
-	_box_at(Vector3(0.04, 2.1, 0.48), Transform3D(b * Basis(Vector3.UP, 1.3), p + b * Vector3(1.45, 1.5, -5.3)), _city["glass"], false, false)
+	_box_at(Vector3(0.04, 2.1, 0.48), Transform3D(b * Basis(Vector3.UP, 1.3), p + b * Vector3(1.45, 1.5, -5.3)), _city["vehicle_glass"], false, false)
 	for hz: float in [-1.7, 1.7]:
 		_box_at(Vector3(0.04, 0.85, 2.9), Transform3D(b, p + b * Vector3(1.27, 0.85, hz)), _city["dark"], false, false)
 		var lift := b * Basis(Vector3.BACK, rng.randf_range(1.15, 1.45))
@@ -21413,7 +21426,7 @@ func _city_truck(p: Vector3, yaw: float) -> void:
 	_box_at(Vector3(1.2, 0.4, 7.0), Transform3D(b, p + b * Vector3(0.0, 0.75, 0.0)), _city["steel"], false)
 	_box_at(Vector3(2.3, 0.9, 0.85), Transform3D(b, p + b * Vector3(0.0, 1.35, -3.27)), ol, false)
 	_box_at(Vector3(2.4, 1.6, 1.7), Transform3D(b, p + b * Vector3(0.0, 1.8, -2.05)), ol, false)
-	_box_at(Vector3(2.2, 0.6, 0.06), Transform3D(b * Basis(Vector3.RIGHT, 0.1), p + b * Vector3(0.0, 2.2, -2.92)), _city["glass"], false, false)
+	_box_at(Vector3(2.2, 0.6, 0.06), Transform3D(b * Basis(Vector3.RIGHT, 0.1), p + b * Vector3(0.0, 2.2, -2.92)), _city["vehicle_glass"], false, false)
 	_box_at(Vector3(2.45, 0.25, 4.8), Transform3D(b, p + b * Vector3(0.0, 1.1, 1.3)), ol, false)
 	_box_at(Vector3(2.4, 1.45, 4.6), Transform3D(b, p + b * Vector3(0.0, 2.0, 1.35)), _city["canvas"], false)
 	_box_at(Vector3(2.15, 0.22, 4.6), Transform3D(b, p + b * Vector3(0.0, 2.82, 1.35)), _city["canvas"], false)
@@ -21432,7 +21445,7 @@ func _city_van(p: Vector3, yaw: float) -> void:
 	_fk.collide_box(Vector3(2.2, 2.9, 5.6), Transform3D(b, p + Vector3(0.0, 1.45, 0.0)))
 	_box_at(Vector3(2.1, 2.3, 3.6), Transform3D(b, p + b * Vector3(0.0, 1.65, 1.0)), wh, false)
 	_box_at(Vector3(2.0, 1.1, 1.9), Transform3D(b, p + b * Vector3(0.0, 1.05, -1.75)), wh, false)
-	_box_at(Vector3(1.9, 0.6, 1.4), Transform3D(b * Basis(Vector3.RIGHT, -0.25), p + b * Vector3(0.0, 1.85, -1.55)), _city["glass"], false)
+	_box_at(Vector3(1.9, 0.6, 1.4), Transform3D(b * Basis(Vector3.RIGHT, -0.25), p + b * Vector3(0.0, 1.85, -1.55)), _city["vehicle_glass"], false)
 	_box_at(Vector3(2.12, 0.28, 5.3), Transform3D(b, p + b * Vector3(0.0, 1.25, 0.1)), red, false, false)
 	for s: float in [-1.0, 1.0]:
 		_box_at(Vector3(0.02, 0.7, 0.22), Transform3D(b, p + b * Vector3(s * 1.06, 2.15, 1.3)), red, false, false)
@@ -21450,6 +21463,7 @@ func _city_van(p: Vector3, yaw: float) -> void:
 # sides and roof (`cross`). Solid (nobody stands in it, and the spawns keep out).
 func _city_tent(p: Vector3, yaw: float, wl: float, dp: float, mat: Material, cross: bool) -> void:
 	var b := Basis(Vector3.UP, yaw)
+	_city_art.tent(Transform3D(b, p), wl, dp, cross)
 	_fk.collide_box(Vector3(wl, 2.95, dp), Transform3D(b, p + Vector3(0.0, 1.475, 0.0)))
 	_no_spawn.append([p, maxf(wl, dp) * 0.6])
 	var eave := 1.9
@@ -21654,6 +21668,8 @@ func _city_item(p: Vector3, rng: RandomNumberGenerator, kind := -1) -> void:
 		kind = [0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 7, 8][rng.randi() % 15]
 	var yb := Basis(Vector3.UP, rng.randf() * TAU)
 	var col: Material = _city[CITY_ITEM_COLS[rng.randi() % CITY_ITEM_COLS.size()]]
+	if kind in [0, 1, 2, 6]:
+		_city_art.baggage(Transform3D(yb, p), kind)
 	match kind:
 		0:
 			_fk.box(Vector3(0.44, 0.64, 0.24), Transform3D(yb, p + Vector3(0.0, 0.32, 0.0)), col, false, -1.0, false)
