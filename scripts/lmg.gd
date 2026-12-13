@@ -166,9 +166,6 @@ func _teeth(parent: Node3D, mat: Material, y: float, z0: float, count: int, step
 	for i in count:
 		_part_on(parent, mat, Vector3(0.034, 0.006, 0.011), Vector3(0.0, y, z0 + float(i) * step))
 
-func _inlay() -> void:
-	ViewInlay.new().lmg(_gun, _cover)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -241,6 +238,10 @@ func _build_viewmodel() -> void:
 	var cz := -HINGE.z                                    # cover-local z of gun z = 0
 	var cy := -HINGE.y
 	_chamfered(_cover, park, Vector3(0.084, 0.03, 0.31), Vector3(0.0, 0.015, 0.155), 0.007)
+	_finish.relief(_cover, park, "lmg", [
+		[ViewFinish.TOP, Vector3(-23, 30, 243), 3.6, 85.0],
+		[ViewFinish.TOP, Vector3(23, 30, 243), 3.6, 85.0],
+	])
 	_part_on(_cover, park, Vector3(0.03, 0.012, 0.27), Vector3(0.0, 0.036, 0.145))
 	_teeth(_cover, steel, 0.045, 0.025, 12, 0.022)
 	_part_on(_cover, bright, Vector3(0.05, 0.012, 0.018), Vector3(0.0, 0.016, 0.305))       # the latch at its rear edge

@@ -35,7 +35,6 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
 const ViewFinish = preload("res://scripts/view_finish.gd")
-const ViewInlay = preload("res://scripts/view_inlay.gd")
 var _finish := ViewFinish.new()
 
 # how spent brass flies and lands (the rifle's); a gun's BRASS overrides any of it
@@ -189,7 +188,6 @@ func _ready() -> void:
 	var root := _player.get_parent() if _player != null else get_tree().root
 	root.add_child(_fx)
 	_build_viewmodel()
-	_inlay()
 	_build_fx()
 	_built()
 	_build_hud()
@@ -210,9 +208,6 @@ func _drawn() -> void:
 	pass
 
 func _build_viewmodel() -> void:
-	pass
-
-func _inlay() -> void:
 	pass
 
 func _build_fx() -> void:
@@ -353,6 +348,9 @@ func _tmat(kind: String, tint: Color, uv: float, rough: float, metal := 0.0, nsc
 		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
 	})
 	if kind in ["wood","walnut"]: mat.set_meta(&"timber",true)
+	# The metal texture also supplies the grain on brass and olive paint.
+	if kind in ["steel", "case"] and tint.r <= tint.b:
+		mat.set_meta(&"ferrous", true)
 	return mat
 
 func _plain(col: Color, rough: float, metal := 0.0) -> StandardMaterial3D:

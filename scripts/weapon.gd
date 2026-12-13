@@ -112,9 +112,6 @@ func _rail_teeth(mat: Material, y: float, z0: float, count: int, step: float) ->
 	for i in count:
 		_gpart(mat, Vector3(0.034, 0.006, 0.011), Vector3(0.0, y, z0 + float(i) * step))
 
-func _inlay() -> void:
-	ViewInlay.new().rifle(_gun)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -151,6 +148,12 @@ func _build_viewmodel() -> void:
 		_gcyl(steel, 0.0045, 0.004, Vector3(side, 0.03, 0.14), Vector3(0, 0, 90), 10)
 	# ===== upper receiver: chamfered, flat top rail, port, assist, deflector =====
 	_gpart(anod, Vector3(0.064, 0.07, 0.40), Vector3(0.0, 0.08, -0.04))
+	_finish.relief(_gun, anod, "rifle", [
+		[ViewFinish.SIDE, Vector3(-32, 82, -44), 6.5, 94.0],
+		[ViewFinish.SIDE, Vector3(-32, 65, -105), 5.3],
+		[ViewFinish.SIDE, Vector3(-32, 65, 86), 5.0],
+		[ViewFinish.SIDE, Vector3(-30, 28, -66), 6.5],
+	])
 	_gpart(anod, Vector3(0.02, 0.02, 0.40), Vector3(0.029, 0.112, -0.04), Vector3(0, 0, 45))
 	_gpart(anod, Vector3(0.02, 0.02, 0.40), Vector3(-0.029, 0.112, -0.04), Vector3(0, 0, -45))
 	_gpart(anod, Vector3(0.03, 0.01, 0.46), Vector3(0.0, 0.121, -0.10))

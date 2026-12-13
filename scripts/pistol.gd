@@ -102,9 +102,6 @@ func add_reserve(_n: int) -> void:
 
 # ------------------------------------------------------------------ model ----
 
-func _inlay() -> void:
-	ViewInlay.new().pistol(_slide)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)

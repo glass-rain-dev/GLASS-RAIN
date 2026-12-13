@@ -150,9 +150,6 @@ func _textures() -> Dictionary:
 
 # ------------------------------------------------------------------ model ----
 
-func _inlay() -> void:
-	ViewInlay.new().atrifle(_gun)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -191,6 +188,11 @@ func _build_viewmodel() -> void:
 	_cyl_on(_bolt, worn, 0.012, 0.012, Vector3(-0.036, 0.0, KNOB.z), Vector3(0, 0, 90), 12)
 	# ===== the trigger group under it =====
 	_gpart(blued, Vector3(0.05, 0.085, 0.24), Vector3(0.0, 0.0175, 0.03))
+	_finish.relief(_gun, blued, "atrifle", [
+		[ViewFinish.SIDE, Vector3(-25, 20, -63), 5.0],
+		[ViewFinish.SIDE, Vector3(-25, 20, 119), 5.0],
+		[ViewFinish.SIDE, Vector3(-25, 20, 24), 6.5, 85.0],
+	])
 	_gpart(blued, Vector3(0.016, 0.006, 0.095), Vector3(0.0, -0.062, 0.035))
 	_gpart(blued, Vector3(0.016, 0.04, 0.006), Vector3(0.0, -0.044, -0.012))
 	_gpart(blued, Vector3(0.016, 0.03, 0.006), Vector3(0.0, -0.048, 0.082))

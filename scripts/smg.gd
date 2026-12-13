@@ -158,9 +158,6 @@ func _textures() -> Dictionary:
 
 # ------------------------------------------------------------------ model ----
 
-func _inlay() -> void:
-	ViewInlay.new().smg(_gun)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -192,6 +189,11 @@ func _build_viewmodel() -> void:
 		_gpart(poly, Vector3(0.003, 0.004, 0.18), Vector3(side, -0.004, -0.2))
 		_gpart(black, Vector3(0.002, 0.03, 0.002), Vector3(side, 0.022, -0.31))    # the lower's parting line
 	_gpart(steel, Vector3(0.056, 0.05, 0.012), Vector3(0.0, 0.03, 0.028))         # rear end cap
+	_finish.relief(_gun, steel, "smg", [
+		[Basis.IDENTITY, Vector3(-19, 16, 34), 4.0],
+		[Basis.IDENTITY, Vector3(19, 16, 34), 4.0],
+		[ViewFinish.SIDE, Vector3(-30, 16, -85), 4.5],
+	])
 	# a rail along the top, with its cross-slots
 	_gpart(black, Vector3(0.03, 0.008, 0.25), Vector3(0.0, 0.064, -0.105))
 	for k in 8:

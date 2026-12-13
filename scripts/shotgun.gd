@@ -173,9 +173,6 @@ func _sphere_on(parent: Node3D, mat: StandardMaterial3D, r: float, pos: Vector3)
 	parent.add_child(m)
 	return m
 
-func _inlay() -> void:
-	ViewInlay.new().shotgun(_gun)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)

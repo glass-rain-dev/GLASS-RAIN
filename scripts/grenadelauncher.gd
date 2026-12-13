@@ -158,9 +158,6 @@ func _build_round(parent: Node3D) -> Array:
 	_cyl_on(proj, m["fuze"], 0.0065, 0.008, Vector3(0.0, 0.0, -0.0985), Vector3(90, 0, 0), 10)
 	return [case, proj]
 
-func _inlay() -> void:
-	ViewInlay.new().launcher(_gun, _cyl)
-
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -211,6 +208,13 @@ func _build_viewmodel() -> void:
 	_teeth_z(_gun, steel, 0.135, -0.355, 21, 0.022)
 	# ===== the rear frame: a broad upper with the recoil shield, a narrower lower =====
 	_chamfered(_gun, anod, Vector3(0.1, 0.085, 0.13), Vector3(0.0, 0.0825, 0.065), 0.01)
+	_finish.relief(_gun, cylm, "launcher", [
+		[ViewFinish.SIDE, Vector3(-50, 99, 23), 5.0],
+		[ViewFinish.SIDE, Vector3(-50, 66, 81), 5.0],
+		[ViewFinish.SIDE, Vector3(-50, 94, 62), 5.5, 39.0],
+		[Basis.IDENTITY, Vector3(-33, 106, 130), 4.5],
+		[Basis.IDENTITY, Vector3(33, 106, 130), 4.5],
+	])
 	_part_on(_gun, anod, Vector3(0.062, 0.05, 0.13), Vector3(0.0, 0.015, 0.065))
 	_part_on(_gun, anod, Vector3(0.016, 0.04, 0.02), Vector3(-0.035, -0.025, 0.012))    # the crane's rear lug
 	_part_on(_gun, cylm, Vector3(0.09, 0.075, 0.004), Vector3(0.0, 0.07, 0.0))          # the recoil shield

@@ -15,6 +15,7 @@ const NOTES := [
 		"Added room echoes and ambient sound that changes as you move under cover.",
 		"Impacts leave material-specific marks and debris. Water splashes and ripples.",
 		"Fixed enemy navigation on Stronghold, City and Breachsite, including their typhoon versions.",
+		"Removed the badges and coloured trim from all seven guns. Reworked the steel, wood and edge wear.",
 	]],
 	["13 DEC 2026", "GARRISON", [
 		"Reworked the specialist uniforms, elite armour, Warden shield and the way each enemy carries its gear.",
