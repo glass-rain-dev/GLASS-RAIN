@@ -841,6 +841,53 @@ static func ice(sd: int, clear: Color, frost: Color) -> Dictionary:
 # for the same reason: the material's roughness value is the base, the map is
 # the variation.
 
+# Shared greyscale dyes for the specialists. Flecks cut through the enamel,
+# while the reverse diagonal of every other stripe makes a herringbone twill.
+static func uniform(sd: int, enamel := false) -> Dictionary:
+	var ck := _key("uniform", [sd, enamel])
+	if _hit(ck):
+		return _got(ck)
+	var cloud := _layer(sd, 0.023, 3)
+	var scuff := _layer(sd + 11, 0.115, 3)
+	var grain := _layer(sd + 76, 0.63, 2)
+	var alb := PackedByteArray()
+	var hgt := PackedByteArray()
+	var rgh := PackedByteArray()
+	alb.resize(SIZE * SIZE * 3)
+	hgt.resize(alb.size())
+	rgh.resize(alb.size())
+	var p := 0
+	for y in SIZE:
+		for x in SIZE:
+			var a := float(cloud[p]) / 255.0
+			var b := float(scuff[p]) / 255.0
+			var g := float(grain[p]) / 255.0 - 0.5
+			var h: float
+			var r: float
+			var c: Color
+			if enamel:
+				var chip := smoothstep(0.661, 0.729, b + g * 0.24 + (a - 0.5) * 0.35)
+				var edge := 4.0 * chip * (1.0 - chip)
+				var scratch := smoothstep(0.66, 0.77, float(scuff[((y * 5 + x / 8) % SIZE) * SIZE + x / 8]) / 255.0 + g * 0.16)
+				var v := 0.59 + 0.41 * a + 0.13 * b + 0.15 * g - edge * 0.35
+				c = Color(v, v, v).lerp(Color(0.99, 0.91, 0.78), chip)
+				h = 0.58 - chip * 0.19 + edge * 0.06 + b * 0.035 - scratch * 0.09
+				r = 0.47 + a * 0.44 + g * 0.23 - chip * 0.22
+			else:
+				var warp := 1.0 if (y + absi((x % 32) - 16)) % 8 < 4 else 0.0
+				var fold := smoothstep(0.34, 0.72, a + (b - 0.5) * 0.47)
+				var dirt := smoothstep(0.5, 0.73, b + g * 0.17)
+				var v := 0.59 + fold * 0.32 + 0.086 * warp + g * 0.21
+				c = Color(v, v, v).lerp(Color(0.49, 0.421, 0.342), 0.59 * dirt)
+				h = 0.34 + 0.21 * fold + 0.047 * warp + g * 0.06 + b * 0.16
+				r = 0.95 - dirt * 0.24 - warp * 0.054
+			_put(alb, p * 3, c)
+			_put(hgt, p * 3, Color(h, h, h))
+			_put(rgh, p * 3, Color(r, r, r))
+			p += 1
+	return _keep(ck, _pack(alb, hgt, rgh, 1.06))
+
+
 # Twill: two diagonal thread directions crossing into a fine diamond weave, with
 # soft fold shading over it and a scatter of darker stains. Fatigues.
 static func cloth(sd: int) -> Dictionary:

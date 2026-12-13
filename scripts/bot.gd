@@ -910,6 +910,7 @@ static func _rig_textures() -> Dictionary:
 			"cloth": Tex.cloth(501), "plate": Tex.plate(502), "skin": Tex.skin(503),
 			"leather": Tex.leather(504), "gunmetal": Tex.gunmetal(505), "camo": Tex.camo(506),
 			"canvas": Tex.camo(507, false),
+			"twill": Tex.uniform(508), "enamel": Tex.uniform(509, true),
 		}
 		_blob_tex = Tex.blob()
 		_flash_tex = Tex.flash()
@@ -963,7 +964,7 @@ func _build_visuals() -> void:
 	# tinted by _base_col like the plain twill), every other man's plain twill
 	var infantry := _kind == "rifle" and not is_elite and not is_subop
 	_body_mat = _rig_mat("camo", _base_col, 1.95, 0.96, 0.0, 0.68) if infantry \
-			else _rig_mat("cloth", _base_col, 4.0 if is_subop else 3.4, 0.96, 0.0, 0.7)
+			else _rig_mat("twill", _base_col, 2.1, 0.96, 0.0, 0.77)
 	var mats := {
 		"cloth": _body_mat,
 		"gear": _rig_mat("plate", Color(0.17, 0.19, 0.15), 2.4, 0.9, 0.03, 0.6),
@@ -978,6 +979,15 @@ func _build_visuals() -> void:
 	}
 	if infantry:
 		mats["tape"] = _rig_mat("canvas", Color(0.69, 0.61, 0.43), 6.0, 0.94, 0.0, 0.48)
+	else:
+		var tape := Color("c29b62")
+		if is_signaller or is_warden:
+			tape = Color("c04e24")
+		elif is_elite or is_subop:
+			tape = Color("a7afb6")
+		elif is_sniper:
+			tape = Color("857656")
+		mats["tape"] = _rig_mat("canvas", tape, 3.7, 0.87)
 	var rubber := Build.mat({
 		# soles, seals, butt pads
 		albedo_color = Color(0.045, 0.045, 0.05), roughness = 0.97,
@@ -1097,6 +1107,28 @@ func _build_visuals() -> void:
 		mats["visor"] = _visor_mat
 		mats["blade"] = Build.mat({albedo_color = Color(0.5, 0.51, 0.53), metallic = 0.45, roughness = 0.32})
 		mats["edge"] = Build.mat({albedo_color = Color(0.82, 0.84, 0.87), metallic = 0.5, roughness = 0.2})
+	if not infantry:
+		for k in ["armour", "helm", "gear"]:
+			if mats.has(k):
+				_fabric(mats[k], "enamel", 1.45)
+		_fabric(mats["web"], "canvas", 2.45)
+		if is_sniper:
+			_fabric(mats["ghillie"], "camo", 1.27)
+			_fabric(mats["cover"], "twill", 1.8)
+		if is_runner:
+			_fabric(mats["sash"], "canvas", 2.3)
+		if is_elite or is_artillery:
+			_fabric(mats["mark"], "enamel", 1.7)
+	if is_sentry:
+		mats["tape"].albedo_color = Color("947140")
+		mats["web"].albedo_color = Color("52505a")
+	if drowned:
+		for k in ["gear", "web", "strap", "tape", "helm", "cover", "glove", "mark", "skin"]:
+			if mats.has(k) and mats[k] != _plate_mat:
+				mats[k].albedo_color = mats[k].albedo_color.lerp(Color("2a4b61"), 0.59)
+				mats[k].roughness *= 0.56
+		_fabric(_body_mat, "twill", 1.7)
+		_body_mat.roughness = 0.44
 	if infested:
 		# THE HOST's raised dead: pitch black through and through, every
 		# material on them (cloth, kit, armour, skin) with no more sheen than an
@@ -1129,6 +1161,10 @@ func _build_visuals() -> void:
 	_arm_len = Vector2(-(_off[Soldier.FARM_R] as Vector3).y, -(_off[Soldier.HAND_R] as Vector3).y)
 	_sk = sb.skeleton()
 	_rig.add_child(_sk)
+	if _rush and not is_runner:
+		# _bone only copies position and rotation. Keep the raised dead's
+		# unused prop hidden even when the rest of the skeleton animates.
+		_sk.set_bone_pose_scale(Soldier.GUN, Vector3.ONE * 0.001)
 	var mi := MeshInstance3D.new()
 	mi.mesh = built["mesh"]
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # see _build_blob
@@ -1136,6 +1172,13 @@ func _build_visuals() -> void:
 	for i in slots.size():
 		mi.set_surface_override_material(i, mats.get(slots[i], dark))
 	_sk.add_child(mi)
+	if is_sentry or drowned or infested:
+		var state := "infested" if infested else ("drowned" if drowned else "sentry")
+		var extra := MeshInstance3D.new()
+		Build.props(extra, {mesh = Soldier.Garrison.layer(sb, state, is_brute),
+			material_override = mats["web" if infested else ("cover" if drowned else "tape")],
+			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		_sk.add_child(extra)
 	# markers that ride the bones: the weapon (its muzzle and flash hang off it)
 	# and the head
 	_gunarm = Node3D.new()
@@ -1267,7 +1310,7 @@ func _look_of(r: Dictionary) -> Dictionary:
 	if is_subop:
 		# Daybreak's armour, head to foot (soldier.gd _daybreak_body), round the
 		# line's carbine (_build_weapon: his kind is still "rifle")
-		lk = {"kind": "daybreak", "headgear": 11, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
+		lk = {"kind": "daybreak", "headgear": 11, "subop": true, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
 	return lk
 
 # Every look the garrison can wear, each with a man of its kind to build its
@@ -1601,6 +1644,15 @@ func _pitch(m: StandardMaterial3D) -> void:
 # A textured rig material. The texture coordinates are baked into the body at
 # rest (soldier.gd), so the pattern rides with the limb as it bends; world or
 # object triplanar would have the weave sliding over the body as it walked.
+func _fabric(mat: StandardMaterial3D, kind: String, uv: float) -> void:
+	var tex: Dictionary = _rig_textures()[kind]
+	mat.albedo_texture = tex["albedo"]
+	mat.roughness_texture = tex["rough"]
+	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat.normal_enabled = true
+	mat.normal_texture = tex["normal"]
+	mat.uv1_scale = Vector3.ONE * uv
+
 func _rig_mat(kind: String, tint: Color, uv: float, rough: float, metal := 0.0, nscale := 1.0) -> StandardMaterial3D:
 	var t: Dictionary = _rig_textures()[kind]
 	var m := Build.mat({
@@ -1857,7 +1909,7 @@ func shield_down() -> void:
 # muzzle as the barrels spin up before a volley.
 func _build_gargoyle() -> void:
 	var tex := _rig_textures()
-	_body_mat = _drone_mat(tex["plate"], _base_col, 2.6, 0.55, 0.4)
+	_body_mat = _drone_mat(tex["enamel"], _base_col, 1.7, 0.72, 0.36)
 	var dark := _drone_mat(tex["gunmetal"], Color(0.2, 0.2, 0.21), 3.2, 0.42, 0.75)
 	var black := _drone_mat(tex["gunmetal"], Color(0.055, 0.055, 0.06), 3.2, 0.6, 0.4)
 	var hazard := _drone_mat(tex["plate"], Color(0.5, 0.38, 0.12), 3.5, 0.78, 0.1)   # gone dull under the grime
@@ -1871,7 +1923,7 @@ func _build_gargoyle() -> void:
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(1.0, 0.62, 0.18),
 	})
 	_g_nodes = Drone.build({"hull": _body_mat, "dark": dark, "black": black, "hazard": hazard,
-		"glass": glass, "eye": _g_ember, "disc": disc, "strobe": strobe})
+		"glass": glass, "eye": _g_ember, "disc": disc, "strobe": strobe}, is_minelayer)
 	_rig = Node3D.new()
 	add_child(_rig)
 	_rig.scale = Vector3.ONE * _scale
@@ -1961,6 +2013,7 @@ func _build_gargoyle() -> void:
 func _drone_mat(t: Dictionary, tint: Color, uv: float, rough: float, metal: float) -> StandardMaterial3D:
 	var m := Build.mat({
 		albedo_color = tint, albedo_texture = t["albedo"], roughness = rough, metallic = metal,
+		roughness_texture = t["rough"], roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED,
 		normal_enabled = true, normal_texture = t["normal"], normal_scale = 0.8, uv1_triplanar = true,
 		uv1_scale = Vector3.ONE * uv,
 		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
@@ -3231,7 +3284,20 @@ static func _recovery_pitch(u: float) -> float:
 func _footstep(hs: float) -> void:
 	if _player == null or global_position.distance_squared_to(_player.global_position) > 576.0:
 		return   # only the men close enough to hear
-	Sfx.play_3d(self, global_position, "en_step", lerpf(-15.0, -7.0, clampf(hs / 6.0, 0.0, 1.0)) + (3.0 if is_brute else 0.0),
+	var step := "en_step"
+	if infested:
+		step = "step_drag"
+	elif drowned:
+		step = "step_wet"
+	elif is_brute or is_warden or is_elite:
+		step = "step_iron"
+	elif is_signaller or is_artillery:
+		step = "step_pack"
+	elif is_runner or is_subop:
+		step = "step_rush"
+	elif is_sniper:
+		step = "step_scrim"
+	Sfx.play_3d(self, global_position, step, lerpf(-15.0, -7.0, clampf(hs / 6.0, 0.0, 1.0)) + (3.0 if is_brute else 0.0),
 		randf_range(0.88, 1.08) * (0.8 if is_brute else 1.0))
 
 # The upper body: lean, twist onto the target, breathing, the weapon's own
@@ -3290,6 +3356,8 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		yaw += twist
 	_spine_rot = Vector3(lean * 0.5 + _fl.x * 0.4, yaw * 0.45 + _fl.y * 0.4, bank * 0.5 + _fl.z * 0.5)
 	_chest_rot = Vector3(lean * 0.5 + breath * 0.012 + _fl.x * 0.6, yaw * 0.55 + _fl.y * 0.6, bank * 0.5 + _fl.z * 0.5)
+	if _kind != "rifle" or is_sentry or is_elite or is_subop or drowned or infested:
+		_load_shift()
 	if is_brute:
 		_spine_rot.z -= _pel_rot.z * 0.6     # the waist rolls against the hips: shoulders level over the plod
 	# chest-hung weapons swing as the old ones did; shouldered ones are solved in _pose
@@ -3337,6 +3405,7 @@ func _pose(delta: float) -> void:
 		# closing in, chin down and glaring up at you over the blade
 		_neck_rot.x -= 0.14 * _ready_amt
 		_head_rot.x += 0.06 * _ready_amt
+	_role_motion()
 	var gn := gc * Transform3D(Basis.from_euler(_neck_rot), Soldier.OFFSET[Soldier.NECK])
 	var gh := gn * Transform3D(Basis.from_euler(_head_rot), Soldier.OFFSET[Soldier.HEAD])
 	if is_signaller:
@@ -3357,6 +3426,70 @@ func _pose(delta: float) -> void:
 		_arm(side, gc)
 		_leg(side, gp)
 
+# Carry the weight of the upper kit a little behind the feet. Apply before
+# the arm solve, so hands remain on the handset and grips through the sway.
+func _load_shift() -> void:
+	var stride := _gait * TAU
+	var swing := sin(stride - 0.54) * _gait_w
+	var plant := cos(2.0 * stride - 0.77) * _gait_w
+	var free := 1.0 - _ready_amt
+	var breath := sin(_breath_t * 1.85)
+	if infested:
+		_spine_rot.x -= 0.086 + 0.035 * plant
+		_chest_rot.z -= 0.057 + 0.062 * swing
+	elif drowned:
+		_spine_rot.z += 0.037 * breath
+		_chest_rot.x -= 0.062 * free + 0.022 * swing
+	elif is_runner:
+		_spine_rot.x -= 0.075 * _gait_w
+		_chest_rot.y += 0.098 * swing
+		_chest_rot.z += 0.038 * swing
+	elif is_signaller or is_artillery:
+		_spine_rot.x -= 0.066 + 0.016 * plant
+		_chest_rot.z += (0.049 if is_signaller else 0.031) * swing
+		_chest_rot.y += 0.023 * breath * free
+	elif is_brute or is_warden:
+		_chest_rot.z += 0.038 * swing
+		_spine_rot.x -= (0.024 * plant + 0.015 * breath) * (1.0 - _brace)
+	elif is_sniper or is_sentry:
+		_spine_rot.x -= 0.052 * free
+		_chest_rot.y += free * 0.054 * sin(_breath_t * 1.24 - 0.7)
+	else:
+		_chest_rot.y += (0.068 if is_subop else 0.035) * swing * free
+		_spine_rot.z -= 0.032 * swing * free
+
+# Follow-through on the existing gait. Avoid moving the body root, foot
+# targets or attack windups. Attention settles as the character takes aim.
+func _role_motion() -> void:
+	var free := 1.0 - _ready_amt
+	var stride := _gait * TAU
+	var t := _breath_t
+	var turn := sin(stride - 0.64) * _gait_w
+	if infested:
+		var twitch := pow(maxf(0.0, sin(t * 3.11)), 18.0)
+		_head_rot.z += 0.157 + 0.211 * twitch
+		_neck_rot.x -= 0.141 + 0.063 * turn
+		_head_rot.y += 0.083 * sin(t * 5.1) * twitch
+	elif drowned:
+		_head_rot.z += 0.095 * cos(t * 1.05)
+		_neck_rot.x -= 0.089 * free
+	elif is_runner:
+		_neck_rot.x -= 0.057 * _gait_w
+		_head_rot.z -= 0.081 * turn
+		_head_rot.y += 0.115 * sin(t * 3.1) * free
+	elif is_signaller:
+		_head_rot.z -= 0.123 + 0.069 * sin(t * 1.87)
+		_neck_rot.x += 0.066 * sin(t * 2.98) - 0.11 * _lamp_glow
+	elif is_brute or is_warden or is_artillery:
+		_neck_rot.x -= (0.04 + 0.045 * cos(2.0 * stride - 0.8) * _gait_w) * (1.0 - _brace)
+		_head_rot.z += turn * 0.049
+	elif is_sniper or is_sentry:
+		_head_rot.y += 0.171 * tanh(3.0 * sin(1.24 * t)) * free
+		_head_rot.x += 0.048 * cos(t * 1.14) * free
+	elif is_subop or is_elite:
+		_head_rot.y += 0.093 * tanh(4.0 * sin(t * 1.7)) * free
+		_neck_rot.z -= 0.046 * turn
+
 func _bone(i: int, t: Transform3D) -> void:
 	_sk.set_bone_pose_position(i, t.origin)
 	_sk.set_bone_pose_rotation(i, t.basis.get_rotation_quaternion())
@@ -3371,7 +3504,7 @@ func _weapon_pose(gc: Transform3D, aim: Vector3) -> void:
 		# THE HOST's raised (2026-11-29): the gun let fall (its bone shrunk to
 		# nothing inside him), the bare hand where a runner's knife hand goes:
 		# pumping, on guard, clawing down across him
-		_gun_xf = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), Vector3(0.0, -0.3, 0.0))
+		_gun_xf = Transform3D(Basis.IDENTITY, Vector3(0.0, -0.3, 0.0))
 		_hands[0] = _runner_hand(gc)
 		_hands[1] = null
 		return
@@ -5641,10 +5774,13 @@ func _animate_gargoyle(delta: float) -> void:
 	_g_flinch *= exp(-5.0 * delta)
 	_g_amp = lerpf(_g_amp, clampf(0.7 + 0.3 * maxf(climb, 0.0) + 0.25 * absf(fwd) + 0.2 * absf(side) + 0.6 * _g_flinch, 0.4, 1.5), k)
 	_g_phase = fmod(_g_phase + delta * 62.0 * _g_amp, TAU)
-	_g_bob = 0.022 * sin(_breath_t * 2.4) + 0.008 * sin(_breath_t * 6.7)
+	var drift := _breath_t * (1.77 if is_minelayer else 2.65)
+	_g_bob = (0.029 if is_minelayer else 0.043) * sin(drift) + 0.008 * sin(_breath_t * 6.7)
 	var pitch := -0.34 * fwd + 0.08 * climb
 	var roll := clampf(-0.5 * side + 0.09 * yawrate, -0.6, 0.6)
-	_g_body = _g_body.lerp(Vector3(pitch, 0.0, roll), 1.0 - exp(-5.0 * delta))
+	var sway := 0.026 * (1.0 - _g_trail) * (1.0 - _g_cast)
+	_g_body = _g_body.lerp(Vector3(pitch + sway * cos(drift), 0.0, roll + sway * sin(drift * 0.7)),
+		1.0 - exp(-(3.6 if is_minelayer else 5.4) * delta))
 	_g_trail = lerpf(_g_trail, clampf(spd / (GARGOYLE_SPEED * 0.55), 0.0, 1.0), k)
 	var casting := _g_gather > 0.0 or _burst_left > 0
 	_g_cast = lerpf(_g_cast, 1.0 if casting else 0.0, 1.0 - exp(-(9.0 if casting else 3.0) * delta))
@@ -5679,7 +5815,7 @@ func _animate_gargoyle(delta: float) -> void:
 	if _gn_strobe.visible != strobe_on:
 		_gn_strobe.visible = strobe_on
 	if _g_rotor != null:
-		_g_rotor.pitch_scale = 0.85 + 0.3 * _g_amp
+		_g_rotor.pitch_scale = (0.74 if is_minelayer else 0.85) + 0.3 * _g_amp + 0.013 * cos(drift)
 	_garg_apply()
 
 # A round into its armour: the airframe knocked back and twisted away from the

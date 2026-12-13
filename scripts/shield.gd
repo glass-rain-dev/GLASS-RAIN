@@ -14,6 +14,8 @@ extends StaticBody3D
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
+const FortKit = preload("res://scripts/fortkit.gd")
+const Tex = preload("res://scripts/tex.gd")
 const Main = preload("res://scripts/main.gd")
 
 const LAYER := 1 << 10
@@ -47,7 +49,7 @@ func setup(sc: float, shield_hp: float, warden: Node, glow: Color) -> void:
 	_face = Build.mat({albedo_color = Color(0.2, 0.215, 0.24), roughness = 0.5, metallic = 0.45})
 	var paint := Build.mat({
 		# the painted band across the face
-		albedo_color = Color(0.42, 0.17, 0.06), roughness = 0.75,
+		albedo_color = Color("cc5929"), roughness = 0.75,
 	})
 	var rim := Build.mat({
 		# the rubber edge, the handle, the straps
@@ -65,6 +67,7 @@ func setup(sc: float, shield_hp: float, warden: Node, glow: Color) -> void:
 	})
 	_plate = Node3D.new()
 	add_child(_plate)
+	_dress_plate(sc, rim, paint)
 	var w := WIDTH * sc
 	var h := HEIGHT * sc
 	var t := THICK * sc
@@ -118,6 +121,61 @@ func setup(sc: float, shield_hp: float, warden: Node, glow: Color) -> void:
 		_cracks.append(c)
 
 # One piece of the plate (and, for the face and wings, its collision).
+# Relief is part of the falling plate. The three original collision
+# panels and the independent damage cracks stay in their original spaces.
+static var _relief: Array[ArrayMesh] = []
+
+static func _strip(t: SurfaceTool, pos: Vector3, size: Vector3, angle := 0.0) -> void:
+	FortKit._chamfer(t, size * 0.5, minf(0.006, size.z * 0.24), Transform3D(Basis(Vector3.BACK, angle), pos))
+
+static func _emboss() -> void:
+	if not _relief.is_empty():
+		return
+	var rim := SurfaceTool.new()
+	var orange := SurfaceTool.new()
+	var steel := SurfaceTool.new()
+	for t: SurfaceTool in [rim, orange, steel]:
+		t.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for s: float in [-1.0, 1.0]:
+		_strip(rim, Vector3(s * 0.276, 0, -0.029), Vector3(0.043, 1.451, 0.023))
+		_strip(steel, Vector3(s * 0.237, -0.015, -0.027), Vector3(0.012, 1.346, 0.014))
+		_strip(rim, Vector3(s * 0.17, 0.552, -0.043), Vector3(0.042, 0.168, 0.042))
+		_strip(orange, Vector3(s * 0.212, 0.552, -0.033), Vector3(0.025, 0.125, 0.013))
+		_strip(steel, Vector3(s * 0.096, 0.475, -0.038), Vector3(0.208, 0.028, 0.027), s * 0.149)
+		for i in 7:
+			FortKit._frustum(steel, 0.013, 0.01, 0.013, 8, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5),
+				Vector3(s * 0.275, -0.644 + 0.21 * i, -0.044)), true, true)
+		# The broken diamond on the shoulder patches, on the scale of a door.
+		for j: float in [-1.0, 1.0]:
+			_strip(rim, Vector3(s * 0.094, 0.064 + j * 0.126, -0.03), Vector3(0.308, 0.052, 0.027), -s * j * 0.982)
+			_strip(orange, Vector3(s * 0.094, 0.064 + j * 0.126, -0.046), Vector3(0.265, 0.022, 0.01), -s * j * 0.982)
+		_strip(steel, Vector3(s * 0.045, 0.062, -0.034), Vector3(0.019, 0.134, 0.023), -s * 0.174)
+		for i in 4:
+			_strip(rim, Vector3(0.127 * s, -0.437 - i * 0.048, -0.032), Vector3(0.176, 0.032, 0.019), -s * 0.125)
+			_strip(steel, Vector3(0.127 * s, -0.428 - i * 0.048, -0.042), Vector3(0.168, 0.009, 0.01), -s * 0.125)
+		for j: float in [-1.0, 1.0]:
+			_strip(steel, Vector3(s * 0.226, j * 0.679, -0.045), Vector3(0.157, 0.04, 0.026), s * j * 0.559)
+	_strip(steel, Vector3(0, 0.616, -0.038), Vector3(0.36, 0.024, 0.032))
+	_strip(rim, Vector3(0, 0.4, -0.028), Vector3(0.09, 0.09, 0.018), PI / 4)
+	_strip(rim, Vector3(0, -0.693, -0.028), Vector3(0.517, 0.069, 0.025))
+	for i in 7:
+		_strip(rim, Vector3((i - 3) * 0.074, -0.3, -0.037), Vector3(0.038, 0.112, 0.012), -0.47)
+	for t: SurfaceTool in [rim, orange, steel]:
+		_relief.append(t.commit())
+
+func _dress_plate(sc: float, rim: Material, paint: Material) -> void:
+	_emboss()
+	var enamel := Tex.uniform(509, true)
+	var steel := Build.mat({albedo_color = Color("67696b"), metallic = 0.63, roughness = 0.58})
+	for mat: StandardMaterial3D in [_face, paint, steel]:
+		Build.props(mat, {albedo_texture = enamel["albedo"], normal_enabled = true, normal_texture = enamel["normal"],
+			normal_scale = 0.69, roughness_texture = enamel["rough"], roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED,
+			uv1_triplanar = true, uv1_scale = Vector3.ONE * 1.38})
+	for i in _relief.size():
+		var mi := MeshInstance3D.new()
+		Build.props(mi, {mesh = _relief[i], scale = Vector3.ONE * sc, material_override = [rim, paint, steel][i]})
+		_plate.add_child(mi)
+
 func _box(size: Vector3, pos: Vector3, rot: Vector3, mat: Material, solid: bool) -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()

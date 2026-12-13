@@ -353,6 +353,11 @@ There is no test suite: changes are checked with headless/windowed probe scripts
   | 24 | Fallback |
   | 25 | THE HOST's second form (frantic) |
 
+## Enemy art
+
+- The specialist pass (2026-12-13) runs in `soldier.gd` when it assembles the cached parts. `scripts/garrison.gd` adds the specialist kit to the same skinned surfaces. Keep `dress` keyed by the body and `head` by headgear. SubOperatives have their own body cache key so Daybreak keeps his suit. `layer` uses a separate shared mesh on the same skeleton for sentries, drowned and infested troops. That keeps the number of looks in `bot.gd warm_jobs` at 234.
+- `bot.gd` assigns `Tex.uniform` twill and enamel from the rig cache. `_load_shift` moves the shoulders before the arm solve, `_role_motion` adds head movement, and `_footstep` picks one prewarmed sample with its equipment noise mixed in. The Warden relief stays with the falling plate in `shield.gd`. `drone.gd` caches two airframes. Both Manglers use `mangler.gd` for the limbs, moving ribs and heart, with the bare face from `soldier.gd` and their own neck.
+
 ## Map art
 
 - Orbital shop (2026-12-12). orbit_art.gd dresses the orbit instance only, using the pod face transforms and orbit_deck.gdshader. Fit each rack label after its text changes, including in _mark_taken. Rack positions, landing pods and the hatch control are unchanged.

@@ -10,6 +10,13 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["13 DEC 2026", "GARRISON", [
+		"Reworked the specialist uniforms, elite armour, Warden shield and the way each enemy carries its gear.",
+		"Sentries, drowned and infested troops now have distinct silhouettes.",
+		"Gargoyles and Minelayers have different hulls, flight animations and rotor sounds.",
+		"Both Manglers have new models with moving ribs and a pulsing core.",
+		"Added six enemy footstep sounds for different loads and conditions.",
+	]],
 	["12 DEC 2026", "FIRST PERSON", [
 		"All seven guns have new modelling, worn finishes and individual inlays, including both SMGs with AKIMBO.",
 		"Reworked the draw, stride, reload and follow-through animations for each gun.",

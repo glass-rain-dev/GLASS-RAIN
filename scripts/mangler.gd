@@ -104,6 +104,8 @@ var _die_t := 0.0
 var _hit_flash := 0.0
 # the model
 var _kit := {}
+var _heart: Node3D
+var _cage: Node3D
 var _root: Node3D
 var _torso: Node3D
 var _head: Node3D
@@ -242,6 +244,53 @@ func _wet(col: Color, rough: float) -> StandardMaterial3D:
 	var m := Build.mat({albedo_color = col, roughness = rough, metallic_specular = 0.42})
 	return m
 
+# A continuous taper through each joint. Transport the section axis around
+# bends so the ribs and neck don't twist when the curve passes vertical.
+func _form(node: Node3D, mat: Material, path: Array, radii: Array, sides := 10) -> void:
+	var t := _put(node, mat)
+	var axis := Vector3.RIGHT
+	var prev := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for i in path.size():
+		var a: Vector3 = path[maxi(0, i - 1)]
+		var b: Vector3 = path[mini(path.size() - 1, i + 1)]
+		var dir := (b - a).normalized()
+		if absf(axis.dot(dir)) > 0.96:
+			axis = Vector3.UP if absf(dir.y) < 0.9 else Vector3.FORWARD
+		var across := axis.cross(dir).normalized()
+		axis = dir.cross(across)
+		var ring := PackedVector3Array()
+		var ns := PackedVector3Array()
+		var r: Vector2 = radii[i]
+		for k in sides:
+			var angle := TAU * k / sides
+			var normal := (axis * cos(angle) * r.y + across * sin(angle) * r.x).normalized()
+			ring.append(path[i] + axis * cos(angle) * r.x + across * sin(angle) * r.y)
+			ns.append(normal)
+		for k in sides:
+			var j := (k + 1) % sides
+			if i > 0:
+				FortKit._tri(t, prev[k], prev[j], ring[j], normals[k], normals[j], ns[j], ns[k])
+				FortKit._tri(t, prev[k], ring[j], ring[k], normals[k], ns[j], ns[k], ns[k])
+			if i == 0 or i == path.size() - 1:
+				var end := -dir if i == 0 else dir
+				FortKit._tri(t, ring[k], ring[j], path[i], end, end, end, end)
+		prev = ring
+		normals = ns
+
+func _limb(node: Node3D, mat: Material, length: float, profile: Array) -> void:
+	var path := []
+	var radii := []
+	for p: Array in profile:
+		path.append(Vector3(0, -p[0] * length, p[1]))
+		radii.append(Vector2(p[2], p[3]))
+	_form(node, mat, path, radii)
+
+func _dye(mat: StandardMaterial3D, tex: Dictionary, scale_uv: float, bump: float) -> void:
+	Build.props(mat, {albedo_texture = tex["albedo"], roughness_texture = tex["rough"],
+		roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED, normal_enabled = true,
+		normal_texture = tex["normal"], normal_scale = bump, uv1_triplanar = true, uv1_scale = Vector3.ONE * scale_uv})
+
 func _build_model() -> void:
 	_fibre_mats = [_wet(Color(0.22, 0.05, 0.05), 0.44), _wet(Color(0.32, 0.08, 0.07), 0.4), _wet(Color(0.19, 0.045, 0.05), 0.5), _wet(Color(0.43, 0.17, 0.15), 0.46)]
 	_tendon = _wet(Color(0.74, 0.64, 0.56), 0.35)
@@ -260,6 +309,14 @@ func _build_model() -> void:
 	var leather := _wet(Color(0.08, 0.07, 0.06), 0.8)
 	var nail := _wet(Color(0.55, 0.5, 0.42), 0.4)
 	var maw := _wet(Color(0.06, 0.01, 0.01), 0.5)
+	var tex := Bot._rig_textures()
+	_dye(skin, tex["skin"], 0.92, 1.24)
+	_dye(livid, tex["skin"], 1.23, 1.15)
+	_dye(cloth, tex["camo"], 0.76, 0.91)
+	_dye(leather, tex["leather"], 1.6, 0.95)
+	_dye(_tendon, tex["skin"], 1.72, 0.83)
+	for m: StandardMaterial3D in _fibre_mats:
+		_dye(m, tex["leather"], 0.76, 0.64)
 	_glow = Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
 		emission = green, emission_energy_multiplier = 2.4,
@@ -282,19 +339,38 @@ func _build_model() -> void:
 		_rod(_torso, skin, Vector3(sx * 0.2, SPINE - 0.1, -0.36), Vector3(sx * 0.48, SPINE - 0.75, -0.34), 0.16, 0.07, 8)
 	# his ribs, every one showing, and his chest split open down the front: they
 	# spread like a cage round what is in him now
+	_cage = _node(_torso)
+	_heart = _node(_torso)
+	_heart.position = Vector3(0, 1.05, 0.543)
+	_form(_heart, _glow, [Vector3(0, -0.193, 0), Vector3(0.025, -0.08, 0.035), Vector3(0, 0.042, 0.044),
+		Vector3(-0.027, 0.155, 0.016), Vector3(-0.039, 0.197, 0)], [Vector2(0.022, 0.03), Vector2(0.105, 0.083),
+		Vector2(0.137, 0.109), Vector2(0.096, 0.068), Vector2(0.021, 0.03)], 14)
+	for s: float in [-1.0, 1.0]:
+		_form(_heart, _fibre_mats[1], [Vector3(s * 0.162, 0.21, -0.076), Vector3(s * 0.124, 0.128, 0.082),
+			Vector3(s * 0.094, 0.025, 0.125), Vector3(s * 0.07, -0.087, 0.091), Vector3(0, -0.212, -0.022)],
+			[Vector2(0.054, 0.061), Vector2(0.042, 0.037), Vector2(0.028, 0.032), Vector2(0.023, 0.02), Vector2(0.052, 0.062)])
+		_form(_torso, skin, [Vector3(s * 0.118, SPINE - 0.36, 0), Vector3(s * 0.35, SPINE - 0.054, 0),
+			Vector3(s * 0.622, SPINE - 0.026, 0), Vector3(s * 0.801, SPINE - 0.11, -0.014)],
+			[Vector2(0.23, 0.22), Vector2(0.21, 0.235), Vector2(0.207, 0.206), Vector2(0.126, 0.123)])
+		_rod(_torso, cloth, Vector3(s * 0.31, 0.17, 0.219), Vector3(s * 0.34, 0.319, 0.222), 0.051, 0.041)
 	for i in 7:
 		var ry := 0.95 + float(i) * 0.16
-		var out := 0.6 - absf(float(i) - 3.5) * 0.03
-		for sx in [-1.0, 1.0]:
-			var a := Vector3(sx * 0.14, ry, -0.32)
-			var b := Vector3(sx * out, ry - 0.08, 0.02)
-			var c := Vector3(sx * (out - 0.24), ry - 0.2, 0.44)
-			_rod(_torso, skin, a, b, 0.05, 0.045, 6)
-			_rod(_torso, skin, b, c, 0.045, 0.03, 6)
+		var out := 0.634 - absf(float(i) - 3.5) * 0.032
+		for sx: float in [-1.0, 1.0]:
+			var spread := 0.19 + 0.034 * sin(i * 1.27 + sx)
+			var tip := Vector3(sx * spread, ry - 0.186, 0.504 + sin(i * 0.49) * 0.075)
+			var bend := Vector3(sx * (out - 0.084), ry - 0.133, 0.394)
+			_form(_cage, skin, [Vector3(sx * 0.103, ry, -0.36), Vector3(sx * 0.412, ry + 0.021, -0.28),
+				Vector3(sx * out, ry - 0.062, 0.013), bend, tip, tip + Vector3(-sx * 0.036, 0.01, 0.063)],
+				[Vector2(0.053, 0.068), Vector2(0.06, 0.076), Vector2(0.049, 0.072),
+					Vector2(0.041, 0.059), Vector2(0.033, 0.051), Vector2(0.017, 0.025)], 8)
+			if i % 2 == 0:
+				_rod(_cage, _fibre_mats[i % 3], bend, Vector3(sx * 0.271, ry - 0.326, 0.409), 0.037, 0.008)
+			_rod(_cage, _tendon, tip, tip + Vector3(sx * 0.102, -0.103, -0.079), 0.021, 0.009)
 	_rod(_torso, maw, Vector3(0.0, 0.85, -0.12), Vector3(0.0, 1.95, -0.12), 0.36, 0.38, 10)          # the hollow of him
 	# the parasite's knot where his heart was (CORE), glowing, and its cords
 	# running out of him into the shoulders, the neck, the hips
-	_fibres(_torso, Vector3(0.0, 0.62, 0.05), Vector3(0.0, 1.62, 0.22), 0.36, 10, 1.6, 0.7)
+	_fibres(_torso, Vector3(0.0, 0.62, 0.05), Vector3(0.0, 1.62, 0.154), 0.316, 10, 1.6, 0.59)
 	_rod(_torso, _glow, Vector3(0.0, 0.96, 0.24), Vector3(0.0, 1.16, 0.28), 0.1, 0.08, 8)
 	for sx in [-1.0, 1.0]:
 		_fibres(_torso, Vector3(sx * 0.15, 1.45, 0.1), Vector3(sx * (SHOULDER_X - 0.05), SPINE - 0.05, 0.0), 0.13, 4, 0.9, 0.5)
@@ -313,7 +389,13 @@ func _build_model() -> void:
 	# the neck, drawn out long: his own skin over it, split down one side where
 	# the cords show
 	var nt := Vector3(0.0, SPINE, 0.0) + NECK
-	_rod(_torso, skin, Vector3(0.0, SPINE - 0.1, -0.08), nt, 0.22, 0.19, 10)         # (its end inside his skull, as thick as the neck under his jaw)
+	_form(_torso, skin, [Vector3(0, SPINE - 0.296, -0.14), Vector3(0, SPINE + 0.051, 0.031),
+		Vector3(0, SPINE + 0.497, 0.441), Vector3(0, SPINE + 0.79, 0.946), nt],
+		[Vector2(0.32, 0.321), Vector2(0.304, 0.271), Vector2(0.176, 0.194), Vector2(0.127, 0.148), Vector2(0.152, 0.171)], 14)
+	for s: float in [-1.0, 1.0]:
+		_form(_torso, livid, [Vector3(s * 0.315, SPINE - 0.08, 0.068), Vector3(s * 0.171, SPINE + 0.406, 0.401),
+			Vector3(s * 0.11, SPINE + 0.718, 0.896), nt + Vector3(s * 0.105, 0, -0.043)],
+			[Vector2(0.086, 0.12), Vector2(0.064, 0.084), Vector2(0.047, 0.052), Vector2(0.036, 0.051)], 8)
 	_fibres(_torso, Vector3(0.1, SPINE + 0.1, 0.02), Vector3(0.0, SPINE, 0.0) + NECK * 0.7 + Vector3(0.12, 0.0, 0.0), 0.1, 3, 0.6, 0.6)
 
 	# ---- his head: a man's, the face whole and calm (_face) ----
@@ -325,22 +407,30 @@ func _build_model() -> void:
 	# ---- the arms: each bone along its own -Y, from shoulder to wrist ----
 	for side in 2:
 		var ua := _node(_root)
-		_rod(ua, skin, Vector3(0.0, 0.05, 0.0), Vector3(0.0, -UARM, 0.0), 0.15, 0.1, 8)
-		_rod(ua, cloth, Vector3(0.0, 0.08, 0.0), Vector3(0.0, -0.55, 0.0), 0.2, 0.18, 8)                  # a rag of his sleeve
+		_limb(ua, skin, UARM, [[-0.05, 0, 0.108, 0.114], [0.014, 0, 0.19, 0.21], [0.23, 0, 0.145, 0.156],
+			[0.52, 0.04, 0.125, 0.153], [0.84, 0, 0.08, 0.098], [0.975, -0.026, 0.122, 0.144], [1.034, 0, 0.072, 0.082]])
+		_limb(ua, cloth, UARM, [[-0.067, 0, 0.1, 0.13], [-0.026, 0, 0.218, 0.22], [0.046, 0, 0.249, 0.25],
+			[0.154, 0, 0.197, 0.204], [0.181, 0, 0.207, 0.216], [0.22, 0, 0.174, 0.18]])
+		for k in 8:
+			var d := Vector3(cos(k * 0.785), 0, sin(k * 0.785))
+			_rod(ua, cloth, d * 0.185 + Vector3.DOWN * 0.504, d * 0.177 + Vector3.DOWN * (0.643 + 0.22 * absf(sin(k * 1.12))), 0.061, 0.004, 5)
 		_fibres(ua, Vector3(0.07, -0.7, 0.04), Vector3(0.06, -2.0, 0.05), 0.1, 3, 0.6, 0.6)             # split, the cords through it
 		var fa := _node(_root)
-		_rod(fa, skin, Vector3.ZERO, Vector3(0.0, -FARM, 0.0), 0.11, 0.075, 8)
+		_limb(fa, skin, FARM, [[-0.03, 0, 0.066, 0.082], [0.041, 0, 0.125, 0.133], [0.16, -0.022, 0.147, 0.125],
+			[0.34, 0, 0.089, 0.112], [0.766, 0, 0.059, 0.07], [0.946, 0, 0.057, 0.059], [1.023, 0, 0.086, 0.089]])
 		_rod(fa, _tendon, Vector3(0.05, -0.3, 0.06), Vector3(0.03, -FARM + 0.2, 0.05), 0.02)
 		_fibres(fa, Vector3(-0.05, -0.9, 0.02), Vector3(-0.04, -2.4, 0.0), 0.085, 3, 0.8, 0.6)
 		# his hand, drawn out like the rest of him: long fingers, the nails on them
 		var hd := _node(_root)
-		_box(hd, skin, Vector3(0.12, 0.42, 0.26), Vector3(0.0, -0.22, 0.0))
+		_limb(hd, skin, 0.45, [[0, 0, 0.063, 0.072], [0.33, 0.013, 0.08, 0.103], [0.71, 0, 0.064, 0.148], [1, 0, 0.05, 0.135]])
 		for f in 4:
 			var fz := (float(f) - 1.5) * 0.065
 			var k1 := Vector3(0.0, -0.42, fz)
 			var k2 := Vector3(0.02, -0.82, fz * 1.15)
 			var k3 := Vector3(0.05, -1.14 + absf(float(f) - 1.5) * 0.06, fz * 1.25)
-			_rod(hd, livid, k1, k2, 0.04, 0.034, 6)
+			_rod(hd, _tendon, Vector3(-0.053, -0.05, fz * 0.33), k1 + Vector3(-0.037, 0, 0), 0.013, 0.007)
+			_rod(hd, livid, k1, k2, 0.04, 0.034, 7)
+			_rod(hd, skin, k2 + Vector3.UP * 0.036, k2 - Vector3.UP * 0.028, 0.044, 0.04)
 			_rod(hd, livid, k2, k3, 0.034, 0.026, 6)
 			_box(hd, nail, Vector3(0.016, 0.06, 0.04), k3 + Vector3(-0.02, 0.02, 0.0))
 		_rod(hd, skin, Vector3(0.02, -0.1, 0.12), Vector3(0.06, -0.48, 0.22), 0.045, 0.03, 6)              # the thumb
@@ -359,7 +449,8 @@ func _build_model() -> void:
 			_box(th, cloth, Vector3(0.09, 0.42, 0.02), Vector3(cos(ang) * 0.21, -THIGH * 0.55 - 0.18, sin(ang) * 0.21), Vector3(0.0, rad_to_deg(-ang), 4.0))   # its tatters
 		_fibres(th, Vector3(0.0, -THIGH * 0.6, 0.12), Vector3(0.0, -THIGH + 0.15, 0.1), 0.1, 3, 0.6, 0.6)
 		var sh := _node(_root)
-		_rod(sh, skin, Vector3.ZERO, Vector3(0.0, -SHIN, 0.0), 0.12, 0.08, 8)
+		_limb(sh, skin, SHIN, [[-0.058, 0, 0.064, 0.077], [0, 0, 0.151, 0.149], [0.099, 0, 0.136, 0.123],
+			[0.263, -0.055, 0.152, 0.177], [0.514, -0.04, 0.123, 0.14], [0.828, 0, 0.075, 0.081], [1.02, 0, 0.097, 0.117]])
 		_rod(sh, skin, Vector3(0.0, -0.02, 0.05), Vector3(0.0, -0.18, 0.08), 0.13, 0.1, 8)                # the knee
 		_fibres(sh, Vector3(0.0, -0.3, 0.08), Vector3(0.0, -1.2, 0.07), 0.08, 3, 0.6, 0.6)
 		var ft := _node(_root)
@@ -396,6 +487,8 @@ func _build_face(parent: Node3D, skin: Material) -> void:
 	var mats := {
 		"skin": skin,
 		"dark": _wet(Color(0.16, 0.12, 0.12), 0.85),     # the hollows of his eyes, his lips parted
+		"strap": _wet(Color(0.125, 0.082, 0.072), 0.82),
+		"web": skin,
 		"ember": _wet(Color(0.34, 0.36, 0.35), 0.12),    # his eyes: open, wet, dull
 		"hair": _wet(Color(0.035, 0.03, 0.028), 0.9),
 	}
@@ -681,6 +774,10 @@ func _animate(delta: float) -> void:
 	elif _state == "sweep" or _state == "slam":
 		open = 0.6
 	_head.rotation = Vector3(hp * 0.6 + _twitch.x, hy * 0.8 + _twitch.y, _twitch.z * 1.5)
+	var beat := pow(maxf(0.0, sin(_t * 4.6)), 7.0) + 0.45 * pow(maxf(0.0, sin(_t * 4.6 - 1.16)), 9.0)
+	_heart.scale = Vector3.ONE * (1.0 + beat * 0.16 + open * 0.12)
+	var inhale := 0.027 * sin(_t * 1.96) + open * 0.053
+	_cage.scale = Vector3(1.0 + inhale, 1.0, 1.0 + 1.4 * inhale)
 	# the arms: hanging at its sides, too long, the fingers trailing on the ground
 	# beside its feet as it walks; or in the blow
 	for side in 2:
@@ -710,7 +807,15 @@ func _animate(delta: float) -> void:
 		_uarm[side].transform = Transform3D(r[0] as Basis, sh)
 		_farm[side].transform = Transform3D(r[1] as Basis, r[2] as Vector3)
 		var wrist := (r[2] as Vector3) + (r[1] as Basis) * Vector3(0.0, -FARM, 0.0)
-		_hand[side].transform = Transform3D((r[1] as Basis).rotated((r[1] as Basis).x, -0.35), wrist)
+		var drag := 0.14 * swing + 0.064 * sin(_t * 1.81 + sx) * (1.0 - open)
+		var palm := (r[1] as Basis).rotated((r[1] as Basis).x, -0.35 + drag)
+		# Lay the long fingers back along the floor as the wrist comes down.
+		# Leave the reach and sweep targets untouched.
+		if wrist.y < 1.22:
+			var dip := clampf((wrist.y - 0.064) / 1.14, 0.0, 1.0)
+			var trail := Basis(Vector3.UP, -sx * 0.25) * Basis(Vector3.RIGHT, acos(dip))
+			palm = palm.slerp(trail, 1.0 - smoothstep(0.76, 1.22, wrist.y))
+		_hand[side].transform = Transform3D(palm, wrist)
 	# the legs: long strides on a man's knees, feet planted
 	var stride := STRIDE * (1.0 if moving else 0.0)
 	for side in 2:

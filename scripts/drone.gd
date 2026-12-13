@@ -38,8 +38,8 @@ static var _cache := {}
 # armour, the one tinted when it is hit), dark (frame, gun, ducts), black
 # (blades, grilles), hazard (worn paint), glass (lenses), eye (the iris,
 # unshaded), disc (the blur of a spinning fan) and strobe.
-static func build(mats: Dictionary) -> Dictionary:
-	var m := _meshes()
+static func build(mats: Dictionary, carrier := false) -> Dictionary:
+	var m := _meshes(carrier)
 	var body := Node3D.new()
 	for part: Array in [["hull", "hull"], ["frame", "dark"], ["vents", "black"], ["paint", "hazard"]]:
 		_mi(body, m[part[0]], mats[part[1]])
@@ -98,9 +98,9 @@ static func _mi(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 
 # ------------------------------------------------------------ the meshes ----
 
-static func _meshes() -> Dictionary:
-	if not _cache.is_empty():
-		return _cache
+static func _meshes(carrier: bool) -> Dictionary:
+	if _cache.has(carrier):
+		return _cache[carrier]
 	var parts := ["hull", "frame", "vents", "paint", "head", "head_frame", "lens", "iris", "gun", "barrels",
 		"duct", "duct_paint", "blades", "disc", "leg", "tail", "strobe"]
 	var st := {}
@@ -109,14 +109,51 @@ static func _meshes() -> Dictionary:
 		t.begin(Mesh.PRIMITIVE_TRIANGLES)
 		st[p] = t
 	_build_hull(st)
+	_fairing(st, carrier)
 	_build_head(st)
 	_build_gun(st)
 	_build_duct(st)
 	_build_leg(st["leg"])
 	_build_tail(st)
+	var meshes := {}
 	for p in parts:
-		_cache[p] = (st[p] as SurfaceTool).commit()
-	return _cache
+		meshes[p] = (st[p] as SurfaceTool).commit()
+	_cache[carrier] = meshes
+	return meshes
+
+# Separate silhouettes above the rotors. Sloped twin vanes on the scout,
+# a high, ribbed cargo shroud on the heavier ochre airframe.
+static func _fairing(st: Dictionary, carrier: bool) -> void:
+	var hull: SurfaceTool = st["hull"]
+	var rail: SurfaceTool = st["frame"]
+	var stripe: SurfaceTool = st["paint"]
+	for s: float in [-1.0, 1.0]:
+		var a := Vector3(0.11 * s, 0.132, -0.118)
+		_strut(rail, a, a + Vector3(0, 0, 0.386), 0.026, 0.028)
+		if carrier:
+			var at := Vector3(s * 0.163, 0.108, 0.054)
+			_box(hull, Vector3(0.155, 0.224, 0.511), Transform3D(Basis.IDENTITY, at), 0.038)
+			for z: float in [-0.142, 0.142]:
+				_box(rail, Vector3(0.167, 0.238, 0.032), Transform3D(Basis.IDENTITY, at + Vector3(0, 0, z)), 0.009)
+			for i in 5:
+				_box(st["vents"], Vector3(0.109, 0.016, 0.02), Transform3D(Basis(Vector3.RIGHT, 0.34),
+					at + Vector3(0, 0.113, (i - 2) * 0.044)), 0.004)
+			for i in 3:
+				_box(rail, Vector3(0.027, 0.113, 0.009), Transform3D(Basis(Vector3.BACK, -0.54),
+					at + Vector3((i - 1) * 0.046, 0.008, -0.256)), 0.002)
+		else:
+			var mid := Vector3(s * 0.12, 0.167, 0.291)
+			var vane := Basis(Vector3.FORWARD, s * 0.42) * Basis(Vector3.RIGHT, 0.48)
+			_box(hull, Vector3(0.027, 0.251, 0.186), Transform3D(vane, mid), 0.008)
+			_box(stripe, Vector3(0.031, 0.026, 0.179), Transform3D(vane, mid + vane.y * 0.081), 0.005)
+		_strut(rail, Vector3(s * 0.132, 0.042, -0.18), Vector3(s * 0.488, 0.075, -0.251), 0.022, 0.02)
+		_strut(stripe, Vector3(s * 0.254, 0.071, -0.194), Vector3(s * 0.456, 0.083, -0.242), 0.009, 0.011, 0.003)
+		for i in 4:
+			_box(st["vents"], Vector3(0.025, 0.081, 0.017), Transform3D(Basis(Vector3.RIGHT, 0.4),
+				Vector3(s * 0.229, -0.007, -0.043 + i * 0.041)), 0.004)
+	for i in 4:
+		_box(rail, Vector3(0.102, 0.021, 0.023), Transform3D(Basis(Vector3.RIGHT, 0.32),
+			Vector3(0, 0.174, 0.026 + i * 0.038)), 0.004)
 
 static func _box(t: SurfaceTool, size: Vector3, xf: Transform3D, bevel := 0.008) -> void:
 	FortKit._chamfer(t, size * 0.5, bevel, xf)
@@ -247,6 +284,10 @@ static func _build_duct(st: Dictionary) -> void:
 		var a := PI * 0.5 * float(k)
 		_box(d, Vector3(0.4, 0.012, 0.02), Transform3D(Basis(Vector3.UP, a), Vector3(0.0, -0.03, 0.0)), 0.003)
 	_lathe(st["duct_paint"], [Vector2(0.2455, 0.008), Vector2(0.2455, 0.02)], 28)
+	for i in 8:
+		var turn := Basis(Vector3.UP, i * PI * 0.25)
+		_box(d, Vector3(0.039, 0.088, 0.035), Transform3D(turn, turn.z * 0.233), 0.006)
+		_box(st["duct_paint"], Vector3(0.044, 0.012, 0.044), Transform3D(turn, turn.z * 0.219 + Vector3.UP * 0.05), 0.003)
 	var bl: SurfaceTool = st["blades"]
 	for k in 4:
 		var a := TAU * float(k) / 4.0

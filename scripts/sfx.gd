@@ -28,6 +28,7 @@ const WARM := [
 	"smg_mag_out", "smg_mag_in", "smg_charge", "smg_bolt", "ar_shot", "ar_mag_out", "ar_mag_in", "ar_bolt", "at_shot", "sniper_shot", "at_bolt_open", "at_load", "at_bolt_close", "at_bolt_lock",
 	"lmg_shot", "lmg_cover_open", "lmg_cover_close", "lmg_box_off", "lmg_box_on", "lmg_belt", "lmg_charge", "gl_shot",
 	"gl_index", "gl_open", "gl_eject", "gl_load", "gl_close", "gl_case", "flesh", "gib",
+	"step_iron", "step_pack", "step_rush", "step_scrim", "step_wet", "step_drag",
 	"whistle", "en_step", "en_fall", "impact", "impact2", "impact3", "hit", "reload", "pickup", "pickup_ammo", "pickup_med", "kill", "heal", "sniper_bolt", "c4_plant", "c4_clacker", "swing", "so_jump", "so_land", "so_dash", "melee_hit",
 	"shotgun", "marker", "aegis", "step", "pc_step0", "pc_step1", "pc_step2", "pc_step3", "pc_land", "pc_wet", "launch", "laugh", "heartbeat", "pod_door", "pod_rumble", "pod_hiss",
 	"pod_fall", "pod_impact", "pod_launch", "pod_warp", "rain", "surf",
@@ -194,6 +195,8 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"drone_crash": s = _make_drone_crash()
 		"en_rifle": s = _make_en_rifle()
 		"en_step": s = _make_en_step()
+		"step_iron", "step_pack", "step_rush", "step_scrim", "step_wet", "step_drag":
+			s = _make_en_step(name.trim_prefix("step_"))
 		"en_fall": s = _make_en_fall()
 		"en_clatter": s = _make_en_clatter()
 		"impact": s = _make_impact()
@@ -1585,8 +1588,9 @@ static func _make_en_rifle() -> AudioStreamWAV:
 
 # A boot coming down: a heel thud, the scuff of grit under the sole, and the
 # kit on him rattling with the step.
-static func _make_en_step() -> AudioStreamWAV:
+static func _make_en_step(kit := "") -> AudioStreamWAV:
 	var n := int(RATE * 0.22)
+	var sole := 1.18 if kit == "rush" else (0.86 if kit in ["iron", "drag"] else 1.0)
 	var buf := PackedFloat32Array()
 	buf.resize(n)
 	var lp := 0.0
@@ -1597,10 +1601,40 @@ static func _make_en_step() -> AudioStreamWAV:
 		lp += 0.18 * (noise - lp)
 		lp2 += 0.05 * (lp - lp2)
 		var scuff := (lp - lp2) * exp(-t * 38.0) * 1.3 * smoothstep(0.0, 0.006, t)
-		var heel := sin(TAU * lerpf(110.0, 62.0, clampf(t / 0.04, 0.0, 1.0)) * t) * exp(-t * 45.0) * 0.75
+		var heel := sin(TAU * lerpf(110.0, 62.0, clampf(t / 0.04, 0.0, 1.0)) * t * sole) * exp(-t * 45.0 * sole) * 0.75
 		buf[i] = tanh((scuff + heel) * 1.4)
 	_click(buf, int(0.012 * RATE), 3400.0, 0.12)                # buckles
 	_click(buf, int(0.03 * RATE), 4600.0, 0.08)
+	# The sole and equipment share one sample and one spatial voice. Delay the
+	# gear a fraction after heel contact so different loads have different weight.
+	if kit != "":
+		for i in n:
+			buf[i] *= 0.68 * smoothstep(0.0, 0.0035, float(i) / RATE)
+	match kit:
+		"iron":
+			_knock(buf, int(0.007 * RATE), 131.0, 0.46, 39.0, 0.54)
+			_knock(buf, int(0.043 * RATE), 587.0, 0.35, 34.0, 0.68)
+			_knock(buf, int(0.078 * RATE), 1063.0, 0.24, 45.0, 0.59)
+		"pack":
+			_slide(buf, int(0.011 * RATE), 0.089, 0.28, 1260.0)
+			_knock(buf, int(0.041 * RATE), 408.0, 0.23, 62.0, 0.6)
+			_knock(buf, int(0.071 * RATE), 1930.0, 0.12, 88.0)
+		"rush":
+			_slide(buf, int(0.005 * RATE), 0.062, 0.39, 2580.0)
+			_knock(buf, int(0.019 * RATE), 291.0, 0.27, 76.0)
+		"scrim":
+			_slide(buf, int(0.016 * RATE), 0.15, 0.3, 3640.0)
+			_slide(buf, int(0.059 * RATE), 0.09, 0.21, 1690.0)
+		"wet":
+			_slide(buf, int(0.008 * RATE), 0.161, 0.36, 1670.0)
+			for k in 6:
+				_knock(buf, int((0.014 + 0.022 * k) * RATE), _rng.randf_range(580, 2950), 0.28 - k * 0.022, 79.0, 0.29, 2)
+		"drag":
+			_slide(buf, int(0.041 * RATE), 0.143, 0.41, 805.0)
+			_knock(buf, int(0.013 * RATE), 207.0, 0.31, 37.0, 0.51)
+			_knock(buf, int(0.076 * RATE), 308.0, 0.15, 56.0, 0.34)
+	if kit != "":
+		_norm(buf, 0.86)
 	return _wav(buf)
 
 static func _norm(buf: PackedFloat32Array, peak := 0.92) -> void:

@@ -21,6 +21,8 @@ extends RefCounted
 # rifle's parts): rounded where the old ones were boxes. Texture coordinates
 # are baked at rest so the weave rides with the limb as it bends.
 
+const Garrison = preload("res://scripts/garrison.gd")
+
 enum { PELVIS, SPINE, CHEST, NECK, HEAD, GUN, MAG, UARM_R, FARM_R, HAND_R, UARM_L, FARM_L, HAND_L,
 	THIGH_R, SHIN_R, FOOT_R, THIGH_L, SHIN_L, FOOT_L }
 const BONES := 19
@@ -541,10 +543,13 @@ static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 	var hkey := "head|%s|%s|%s|%s|%s|%s" % [look.get("headgear", 0), look.get("masked", false), look.get("cap", 0),
 		look.get("goggles", false), look.get("ears", false), look.get("beard", false)]
 	var S: GDScript = load("res://scripts/soldier.gd")
+	if look.get("subop", false):
+		bkey += "|subop"  # Daybreak's portrait has the same suit.
 	if not _pieces.has(bkey):
 		var b = S.new(look.get("gun_rest", Vector3.ZERO), look.get("mag_rest", Vector3.ZERO), look.get("kind", ""))
 		b.res = RES
 		b.build_body(look)
+		Garrison.dress(b, look)
 		if weapon.is_valid():
 			weapon.call(b)
 		_pieces[bkey] = b.finish()
@@ -552,6 +557,7 @@ static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 		var h = S.new()
 		h.res = RES
 		h._head(look)
+		Garrison.head(h, look.get("headgear", 0))
 		_pieces[hkey] = h.finish()
 	var body: Dictionary = _pieces[bkey]
 	var head: Dictionary = _pieces[hkey]
@@ -591,7 +597,6 @@ func build_body(look: Dictionary) -> void:
 		_runner_kit()
 
 func _legs(look: Dictionary) -> void:
-	var infantry: bool = look.get("kind") == "rifle" and not look.get("elite", false)
 	for s in [1.0, -1.0]:
 		var th: int = THIGH_R if s > 0.0 else THIGH_L
 		var sh: int = SHIN_R if s > 0.0 else SHIN_L
@@ -608,7 +613,7 @@ func _legs(look: Dictionary) -> void:
 				Vector2(0.069, 0.075), Vector2(0.067, 0.073), Vector2(0.065, 0.071), Vector2(0.066, 0.073),
 				Vector2(0.061, 0.066), Vector2(0.058, 0.062)],
 			Vector3.FORWARD, [T, T, T, T, {th: 0.8, sh: 0.2}, {th: 0.5, sh: 0.5}, {th: 0.2, sh: 0.8}, S, S, S],
-			2.2, true, false, 12, 2, infantry)
+			2.2, true, false, 12, 2, true)
 		# cargo pocket on the outside of the thigh, its flap and a button (not the
 		# runner's: his thighs are taped, _runner_kit)
 		var taped: bool = look.get("kind", "") == "runner"
@@ -629,25 +634,7 @@ func _legs(look: Dictionary) -> void:
 			band("strap", Vector3(x, 0.70, 0.0), Vector3.UP, Vector2(0.088, 0.094), 0.02, Vector3.FORWARD, T)
 		# the kneepad on the shin's top, and its straps
 		body(sh)
-		if infantry:
-			_line_boot(x, sh, ft, {th: 0.8, sh: 0.2})
-			continue
-		rbox("gear", Vector3(0.105, 0.115, 0.04), Vector3(x, 0.515, -0.074), Vector3(-6, 0, 0), 3.0, S)
-		rbox("rubber", Vector3(0.07, 0.03, 0.018), Vector3(x, 0.515, -0.096), Vector3(-6, 0, 0), 4.0, S)
-		band("strap", Vector3(x, 0.465, 0.0), Vector3.UP, Vector2(0.068, 0.074), 0.016, Vector3.FORWARD, S)
-		band("strap", Vector3(x, 0.565, 0.0), Vector3.UP, Vector2(0.071, 0.077), 0.016, Vector3.FORWARD, {th: 0.8, sh: 0.2})
-		# the boot: a laced shaft over the trouser cuff, the foot, a lugged sole
-		tube("glove", [Vector3(x, 0.245, 0.002), Vector3(x, 0.17, 0.004), Vector3(x, 0.10, 0.006), Vector3(x, 0.06, 0.012)],
-			[Vector2(0.066, 0.071), Vector2(0.063, 0.068), Vector2(0.062, 0.074), Vector2(0.064, 0.08)],
-			Vector3.FORWARD, [{sh: 0.85, ft: 0.15}, {sh: 0.4, ft: 0.6}, {ft: 1.0}, {ft: 1.0}], 2.4, false, false)
-		var F := {ft: 1.0}
-		body(ft)
-		rbox("glove", Vector3(0.106, 0.085, 0.27), Vector3(x, 0.058, -0.052), Vector3.ZERO, 3.2, F)
-		rbox("glove", Vector3(0.1, 0.07, 0.09), Vector3(x, 0.05, -0.15), Vector3(-6, 0, 0), 2.6, F)     # toe box
-		rbox("rubber", Vector3(0.114, 0.03, 0.29), Vector3(x, 0.015, -0.055), Vector3.ZERO, 6.0, F)     # sole
-		rbox("rubber", Vector3(0.11, 0.022, 0.075), Vector3(x, 0.03, 0.06), Vector3.ZERO, 6.0, F)       # heel
-		rbox("strap", Vector3(0.05, 0.11, 0.02), Vector3(x, 0.14, -0.068), Vector3(-14, 0, 0), 6.0, {sh: 0.3, ft: 0.7})   # laces
-		band("strap", Vector3(x, 0.215, 0.002), Vector3.UP, Vector2(0.068, 0.073), 0.018, Vector3.FORWARD, {sh: 0.8, ft: 0.2})
+		_line_boot(x, sh, ft, {th: 0.8, sh: 0.2})
 
 # Narrow binding, laces and stitched marks. These paths are already sampled.
 func _binding(slot: String, path: Array, width: float, normal: Vector3, w: Dictionary, depth := 0.002) -> void:
@@ -922,7 +909,7 @@ func _arms(look: Dictionary) -> void:
 				Vector3(x, 1.225, 0.008), Vector3(x, 1.16, 0.012), Vector3(x, 1.10, 0.01), Vector3(x, 1.03, 0.004), Vector3(x, 0.955, 0.0)],
 			[Vector2(0.058, 0.06), Vector2(0.07, 0.068), Vector2(0.06, 0.058), Vector2(0.053, 0.052),
 				Vector2(0.052, 0.051), Vector2(0.054, 0.052), Vector2(0.05, 0.047), Vector2(0.043, 0.04)],
-			Vector3.FORWARD, [U, U, U, {ua: 0.85, fa: 0.15}, {ua: 0.5, fa: 0.5}, {ua: 0.15, fa: 0.85}, F, F], 2.1, true, false, 12, 2, infantry)
+			Vector3.FORWARD, [U, U, U, {ua: 0.85, fa: 0.15}, {ua: 0.5, fa: 0.5}, {ua: 0.15, fa: 0.85}, F, F], 2.1, true, false, 12, 2, true)
 		# a shoulder plate (not the runner's: he runs light, _runner_kit) and an elbow pad
 		if infantry:
 			tube("gear", [Vector3(x, 1.484, 0), Vector3(x + s * 0.006, 1.452, 0), Vector3(x + s * 0.007, 1.417, 0)],
@@ -946,14 +933,14 @@ func _arms(look: Dictionary) -> void:
 			var py := 1.363 if assault else 1.341
 			rbox("strap", Vector3(0.01, 0.069, 0.062), Vector3(px, py, 0), Vector3.ZERO, 5.0, U)
 			_line_mark(Vector3(px + s * 0.006, py, 0), Vector3.BACK, Vector3.RIGHT * s, U)
-			band("web", Vector3(x, 0.976, 0), Vector3.UP, Vector2(0.054, 0.052), 0.042, Vector3.FORWARD, F)
-			band("strap", Vector3(x, 0.964, 0), Vector3.UP, Vector2(0.055, 0.053), 0.013, Vector3.FORWARD, F)
-			# Close the sleeve into the glove even when the wrist turns hard.
-			tube("glove", [Vector3(x, 0.976, 0), Vector3(x, 0.949, 0), Vector3(x, 0.916, 0),
-					Vector3(x, 0.894, 0), Vector3(x, 0.869, 0)],
-				[Vector2(0.041, 0.04), Vector2(0.05, 0.048), Vector2(0.044, 0.043),
-					Vector2(0.041, 0.039), Vector2(0.026, 0.04)], Vector3.FORWARD,
-				[F, F, {fa: 0.65, hd: 0.35}, {fa: 0.15, hd: 0.85}, {hd: 1.0}], 2.2, false, true, 8, 1)
+		band("web", Vector3(x, 0.976, 0), Vector3.UP, Vector2(0.054, 0.052), 0.042, Vector3.FORWARD, F)
+		band("strap", Vector3(x, 0.964, 0), Vector3.UP, Vector2(0.055, 0.053), 0.013, Vector3.FORWARD, F)
+		# Close the sleeve into the glove even when the wrist turns hard.
+		tube("glove", [Vector3(x, 0.976, 0), Vector3(x, 0.949, 0), Vector3(x, 0.916, 0),
+				Vector3(x, 0.894, 0), Vector3(x, 0.869, 0)],
+			[Vector2(0.041, 0.04), Vector2(0.05, 0.048), Vector2(0.044, 0.043),
+				Vector2(0.041, 0.039), Vector2(0.026, 0.04)], Vector3.FORWARD,
+			[F, F, {fa: 0.65, hd: 0.35}, {fa: 0.15, hd: 0.85}, {hd: 1.0}], 2.2, false, true, 8, 1)
 		rbox("gear", Vector3(0.07, 0.075, 0.04), Vector3(x, 1.165, 0.052), Vector3.ZERO, 3.0, {ua: 0.5, fa: 0.5})
 		band("strap", Vector3(x, 1.03, 0.004), Vector3.UP, Vector2(0.052, 0.049), 0.014, Vector3.FORWARD, F)
 		_glove(s, x, 0.905)
@@ -1348,14 +1335,14 @@ func _brute_arms(elite := false) -> void:
 		var U := {ua: 1.0}
 		var F := {fa: 1.0}
 		body(ua)
-		tube("cloth", [Vector3(x, 1.52, 0.0), Vector3(x * 1.02, 1.46, 0.0), Vector3(x * 1.02, 1.36, 0.004), Vector3(x, 1.24, 0.008),
+		tube("cloth", [Vector3(x, 1.466, 0.0), Vector3(x * 1.02, 1.438, 0.0), Vector3(x * 1.02, 1.36, 0.004), Vector3(x, 1.24, 0.008),
 				Vector3(x, ey + 0.03, 0.012), Vector3(x, ey, 0.012), Vector3(x, ey - 0.03, 0.01), Vector3(x, 1.03, 0.004), Vector3(x, wy + 0.055, 0.0)],
-			[Vector2(0.085, 0.085), Vector2(0.098, 0.095), Vector2(0.088, 0.085), Vector2(0.08, 0.077), Vector2(0.074, 0.072),
+			[Vector2(0.053, 0.052), Vector2(0.093, 0.09), Vector2(0.088, 0.085), Vector2(0.08, 0.077), Vector2(0.074, 0.072),
 				Vector2(0.073, 0.071), Vector2(0.074, 0.071), Vector2(0.07, 0.066), Vector2(0.06, 0.056)],
 			Vector3.FORWARD, [U, U, U, U, {ua: 0.85, fa: 0.15}, {ua: 0.5, fa: 0.5}, {ua: 0.15, fa: 0.85}, F, F], 2.1, true, false)
 		# the pauldron, part-held by the chest so it stays on the shoulder as the arm comes up
-		var PW := {ua: 0.65, CHEST: 0.35}
-		rbox("gear", Vector3(0.25, 0.17, 0.28), Vector3(s * 0.262, 1.475, 0.0), Vector3(0, 0, -s * 16), 2.4, PW, true)   # the dome
+		var PW := {ua: 0.85, CHEST: 0.15}
+		rbox("gear", Vector3(0.27, 0.207, 0.292), Vector3(s * 0.258, 1.471, 0.0), Vector3(0, 0, -s * 16), 2.6, PW, true)   # the dome
 		rbox("metal", Vector3(0.24, 0.018, 0.27), Vector3(s * 0.262, 1.471, 0.0), Vector3(0, 0, -s * 16), 6.0, PW)       # its brass lip
 		if elite:
 			rbox("gear", Vector3(0.3, 0.05, 0.32), Vector3(s * 0.29, 1.578, 0.0), Vector3(0, 0, -s * 20), 3.0, PW)        # the spaulder
@@ -1738,6 +1725,8 @@ func _line_face(look: Dictionary) -> void:
 	else:
 		_line_mask()
 	# A folded collar fills the gap when he turns his head.
+	if look.get("headgear", 0) == 6:
+		return  # The Mangler's long neck is modelled with its torso.
 	var N := {NECK: 0.7, HEAD: 0.3}
 	tube("web", [Vector3(0, 1.504, 0.004), Vector3(0, 1.53, 0.005), Vector3(0, 1.55, 0.002),
 			Vector3(0, 1.565, 0.006), Vector3(0, 1.578, 0.004)],
@@ -1863,9 +1852,10 @@ func _head(look: Dictionary) -> void:
 	var face := "bala" if hg == 10 or hg == 14 or hg == 15 else "skin"
 	body(NECK)
 	# a short, thick neck: trapezius sloping into it from the shoulders
-	tube(face, [Vector3(0.0, 1.47, 0.008), Vector3(0.0, 1.53, 0.004), Vector3(0.0, 1.585, 0.008), Vector3(0.0, 1.625, 0.014)],
-		[Vector2(0.064, 0.062), Vector2(0.058, 0.058), Vector2(0.054, 0.054), Vector2(0.05, 0.05)],
-		Vector3.FORWARD, [{CHEST: 0.5, NECK: 0.5}, N, {NECK: 0.5, HEAD: 0.5}, HD], 2.0, false, false, 12)
+	if hg != 6:
+		tube(face, [Vector3(0.0, 1.47, 0.008), Vector3(0.0, 1.53, 0.004), Vector3(0.0, 1.585, 0.008), Vector3(0.0, 1.625, 0.014)],
+			[Vector2(0.064, 0.062), Vector2(0.058, 0.058), Vector2(0.054, 0.054), Vector2(0.05, 0.05)],
+			Vector3.FORWARD, [{CHEST: 0.5, NECK: 0.5}, N, {NECK: 0.5, HEAD: 0.5}, HD], 2.0, false, false, 12)
 	body(HEAD)
 	if hg in [0, 1, 2]:
 		_line_face(look)
@@ -1886,32 +1876,36 @@ func _head(look: Dictionary) -> void:
 			rbox("cloth", Vector3(0.03, 0.08, 0.02), Vector3(0.0, 1.72, 0.112), Vector3(-30, 0, 10), 3.0, HD)       # the tails
 		return
 	# the head, chin to crown (23 cm): a squared jaw, sunken sockets, the embers
-	tube(face, [Vector3(0.0, 1.575, -0.054), Vector3(0.0, 1.598, -0.043), Vector3(0.0, 1.636, -0.02),
-			Vector3(0.0, 1.682, -0.005), Vector3(0.0, 1.726, 0.0), Vector3(0.0, 1.764, 0.006), Vector3(0.0, 1.784, 0.01)],
-		[Vector2(0.03, 0.024), Vector2(0.054, 0.052), Vector2(0.073, 0.082), Vector2(0.082, 0.096),
-			Vector2(0.085, 0.1), Vector2(0.069, 0.084), Vector2(0.038, 0.046)],
-		Vector3.FORWARD, [HD, HD, HD, HD, HD, HD, HD], 2.6, true, true, 16)
-	rbox(face, Vector3(0.019, 0.04, 0.026), Vector3(0.0, 1.664, -0.097), Vector3(14, 0, 0), 2.6, HD)       # nose
-	rbox(face, Vector3(0.012, 0.02, 0.02), Vector3(0.0, 1.69, -0.098), Vector3(30, 0, 0), 2.4, HD)        # its bridge
-	for ex in [1.0, -1.0]:
-		rbox("dark", Vector3(0.046, 0.026, 0.024), Vector3(ex * 0.034, 1.688, -0.088), Vector3(0, 0, ex * -6), 2.4, HD)   # socket
-		ball("ember", 0.0085, Vector3(ex * 0.034, 1.688, -0.1), HD)                                                 # the ember eye
-		rbox(face, Vector3(0.02, 0.05, 0.034), Vector3(ex * 0.085, 1.68, 0.006), Vector3(0, 0, ex * 8), 2.4, HD)   # ear
-	if face == "skin":
-		rbox("dark", Vector3(0.044, 0.008, 0.012), Vector3(0.0, 1.618, -0.08), Vector3.ZERO, 3.0, HD)          # mouth
-	if look.get("beard", false) and not masked:
-		# a black wrap pulled up over the jaw and chin
-		tube("dark", [Vector3(0.0, 1.565, -0.052), Vector3(0.0, 1.596, -0.044), Vector3(0.0, 1.632, -0.024)],
-			[Vector2(0.04, 0.032), Vector2(0.064, 0.062), Vector2(0.081, 0.088)],
-			Vector3.FORWARD, [HD, HD, HD], 2.6, true, false, 16)
-	if masked:
-		# a half-face respirator: the moulded cup, two filter cans, its harness
-		rbox("rubber", Vector3(0.11, 0.075, 0.07), Vector3(0.0, 1.624, -0.082), Vector3(12, 0, 0), 2.6, HD)
-		rbox("gun", Vector3(0.05, 0.04, 0.03), Vector3(0.0, 1.612, -0.118), Vector3(12, 0, 0), 4.0, HD)
+	if hg in [5, 6, 8]:
+		_line_face(look)
+		body(HEAD)
+	else:
+		tube(face, [Vector3(0.0, 1.575, -0.054), Vector3(0.0, 1.598, -0.043), Vector3(0.0, 1.636, -0.02),
+				Vector3(0.0, 1.682, -0.005), Vector3(0.0, 1.726, 0.0), Vector3(0.0, 1.764, 0.006), Vector3(0.0, 1.784, 0.01)],
+			[Vector2(0.03, 0.024), Vector2(0.054, 0.052), Vector2(0.073, 0.082), Vector2(0.082, 0.096),
+				Vector2(0.085, 0.1), Vector2(0.069, 0.084), Vector2(0.038, 0.046)],
+			Vector3.FORWARD, [HD, HD, HD, HD, HD, HD, HD], 2.6, true, true, 16)
+		rbox(face, Vector3(0.019, 0.04, 0.026), Vector3(0.0, 1.664, -0.097), Vector3(14, 0, 0), 2.6, HD)       # nose
+		rbox(face, Vector3(0.012, 0.02, 0.02), Vector3(0.0, 1.69, -0.098), Vector3(30, 0, 0), 2.4, HD)        # its bridge
 		for ex in [1.0, -1.0]:
-			cyl("gun", 0.026, 0.028, 0.032, Vector3(ex * 0.058, 1.61, -0.094), Vector3(78, ex * 34, 0), HD)
-			cyl("metal", 0.02, 0.02, 0.034, Vector3(ex * 0.062, 1.608, -0.099), Vector3(78, ex * 34, 0), HD)
-		band("strap", Vector3(0.0, 1.652, 0.0), Vector3(0, 1, 0.35), Vector2(0.09, 0.104), 0.012, Vector3.FORWARD, HD)
+			rbox("dark", Vector3(0.046, 0.026, 0.024), Vector3(ex * 0.034, 1.688, -0.088), Vector3(0, 0, ex * -6), 2.4, HD)   # socket
+			ball("ember", 0.0085, Vector3(ex * 0.034, 1.688, -0.1), HD)                                                 # the ember eye
+			rbox(face, Vector3(0.02, 0.05, 0.034), Vector3(ex * 0.085, 1.68, 0.006), Vector3(0, 0, ex * 8), 2.4, HD)   # ear
+		if face == "skin":
+			rbox("dark", Vector3(0.044, 0.008, 0.012), Vector3(0.0, 1.618, -0.08), Vector3.ZERO, 3.0, HD)          # mouth
+		if look.get("beard", false) and not masked:
+			# a black wrap pulled up over the jaw and chin
+			tube("dark", [Vector3(0.0, 1.565, -0.052), Vector3(0.0, 1.596, -0.044), Vector3(0.0, 1.632, -0.024)],
+				[Vector2(0.04, 0.032), Vector2(0.064, 0.062), Vector2(0.081, 0.088)],
+				Vector3.FORWARD, [HD, HD, HD], 2.6, true, false, 16)
+		if masked:
+			# a half-face respirator: the moulded cup, two filter cans, its harness
+			rbox("rubber", Vector3(0.11, 0.075, 0.07), Vector3(0.0, 1.624, -0.082), Vector3(12, 0, 0), 2.6, HD)
+			rbox("gun", Vector3(0.05, 0.04, 0.03), Vector3(0.0, 1.612, -0.118), Vector3(12, 0, 0), 4.0, HD)
+			for ex in [1.0, -1.0]:
+				cyl("gun", 0.026, 0.028, 0.032, Vector3(ex * 0.058, 1.61, -0.094), Vector3(78, ex * 34, 0), HD)
+				cyl("metal", 0.02, 0.02, 0.034, Vector3(ex * 0.062, 1.608, -0.099), Vector3(78, ex * 34, 0), HD)
+			band("strap", Vector3(0.0, 1.652, 0.0), Vector3(0, 1, 0.35), Vector2(0.09, 0.104), 0.012, Vector3.FORWARD, HD)
 	match hg:
 		3:
 			# a riot helmet: a full dome down over the ears and nape, a face
