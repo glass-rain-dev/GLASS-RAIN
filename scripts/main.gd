@@ -3230,11 +3230,18 @@ func _fort_grass() -> void:
 		transform_format = MultiMesh.TRANSFORM_3D, use_colors = true, mesh = tuft,
 		instance_count = spots.size(),
 	})
-	for i in spots.size():
+	var count := 0
+	for pos: Vector3 in spots:
 		var s := rng.randf_range(0.7, 1.4)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.3), s)), spots[i]))
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.3), s)), pos)
 		var g := rng.randf_range(0.75, 1.1)
-		mm.set_instance_color(i, Color(g * rng.randf_range(0.9, 1.08), g, g * rng.randf_range(0.85, 1.0)))
+		var tint := Color(g * rng.randf_range(0.9, 1.08), g, g * rng.randf_range(0.85, 1.0))
+		if _near_pod(pos, POD_GRASS_CLEARANCE):
+			continue
+		mm.set_instance_transform(count, xf)
+		mm.set_instance_color(count, tint)
+		count += 1
+	mm.visible_instance_count = count
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -6261,8 +6268,6 @@ func _debug_deploy() -> void:
 # The drop pod, in orbit between maps: the same steel room that came down to
 # fetch you (droppod.gd), its racks holding the offers. Walk to a rack and
 # press E to take it; work the hatch control to drop into the next map.
-const OrbitArt = preload("res://scripts/orbit_art.gd")
-
 func _build_shop_level() -> void:
 	_setup_input()
 	_build_materials()
@@ -6313,28 +6318,30 @@ func _build_shop_level() -> void:
 		if offers.size() >= SHOP_OFFERS:
 			break
 		offers.append(o)
+	var stock := FortKit.new(_pod_node)
 	for i in mini(SHOP_OFFERS, offers.size()):
 		var offer: Array = offers[i]
 		match str(offer[0]):
 			"weapon":
-				_pod_rack(i, "weapon", offer[1], WEAPON_NAMES[offer[1]])
+				_pod_rack(stock, i, "weapon", offer[1], WEAPON_NAMES[offer[1]])
 			"wupgrade":
 				var wu2: Dictionary = WEAPON_UPGRADE[offer[1]]
-				_pod_rack(i, "wupgrade", str(wu2["key"]), str(wu2["name"]))
+				_pod_rack(stock, i, "wupgrade", str(wu2["key"]), str(wu2["name"]))
 			"wupgrade2":
 				var wt2: Dictionary = WEAPON_UPGRADE_2[offer[1]]
-				_pod_rack(i, "wupgrade", str(wt2["key"]), str(wt2["name"]))
+				_pod_rack(stock, i, "wupgrade", str(wt2["key"]), str(wt2["name"]))
 			"upgrade":
-				_pod_rack(i, "upgrade", offer[1], PERK_NAMES[offer[1]])
+				_pod_rack(stock, i, "upgrade", offer[1], PERK_NAMES[offer[1]])
 			"ptier":
 				var nt := tier(offer[1]) + 1
-				_pod_rack(i, "upgrade", "%s_%d" % [offer[1], nt], str(PERK_TIERS[offer[1]][nt - 2]))
+				_pod_rack(stock, i, "upgrade", "%s_%d" % [offer[1], nt], str(PERK_TIERS[offer[1]][nt - 2]))
 	# and always, a rack beside the five: one to three medkits (a roll), to take
 	# in place of any of them
 	var kits := randi_range(1, 3)
-	_pod_rack(SHOP_OFFERS, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
+	_pod_rack(stock, SHOP_OFFERS, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
+	stock.commit(_pod_node)
+	stock.body.queue_free()
 	_spawn_player(Vector3(0.0, DropPod.DECK + 0.05, 1.4))   # where you stood in the pod as it sealed
-	OrbitArt.dress(_pod_node)
 	_pod_node.orbit()
 	_build_shop_hud()
 	_start_music()
@@ -6363,104 +6370,32 @@ func _build_orbit_env() -> void:
 	})
 	_add_env(env)
 
-# One of the pod's four racks holding an offer: a frame on the wall, a lit
-# cradle, the thing itself floating over it, its name above. Where you stand to
-# take it is what _shop_process measures to.
-func _pod_rack(i: int, kind: String, key: String, disp_name: String) -> void:
-	var rx: Transform3D = DropPod.rack_xf(i)
-	var col := Color(0.4, 0.9, 1.0)
-	match kind:
-		"weapon":
-			col = Color(0.95, 0.9, 0.75)
-		"wupgrade":
-			col = Color(0.25, 1.0, 0.5)
-		"medkit":
-			col = Color(1.0, 0.3, 0.25)
-	var frame := Build.mat({albedo_color = Color(0.09, 0.09, 0.1), metallic = 0.6, roughness = 0.45})
-	var lit := StandardMaterial3D.new()
-	Build.props(lit, {albedo_color = col, emission_enabled = true, emission = col, emission_energy_multiplier = 2.2})
-	for part: Array in [[Vector3(1.5, 2.5, 0.1), Vector3(0.0, 1.45, -0.05), frame], [Vector3(1.2, 0.08, 0.5), Vector3(0.0, 0.95, -0.28), frame],
-			[Vector3(1.0, 0.03, 0.04), Vector3(0.0, 1.0, -0.52), lit], [Vector3(1.32, 0.05, 0.05), Vector3(0.0, 2.62, -0.12), lit]]:
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = part[0]
-		bm.material = part[2]
-		mi.mesh = bm
-		mi.transform = rx * Transform3D(Basis.IDENTITY, part[1])
-		_pod_node.add_child(mi)
-	if kind == "medkit":
-		_pod_kits(rx, int(key))
-	else:
-		var item := MeshInstance3D.new()
-		var im := BoxMesh.new()
-		var imat := StandardMaterial3D.new()
-		match kind:
-			"weapon":
-				im.size = Vector3(0.9, 0.28, 0.34)
-				Build.props(imat, {albedo_color = Color(0.10, 0.10, 0.12), metallic = 0.6, roughness = 0.35})
-			"upgrade":
-				im.size = Vector3(0.42, 0.42, 0.42)
-				Build.props(imat, {
-					albedo_color = Color(0.4, 0.9, 1.0), emission_enabled = true,
-					emission = Color(0.3, 0.85, 1.0), emission_energy_multiplier = 1.4,
-				})
-			"wupgrade":
-				im.size = Vector3(0.7, 0.34, 0.34)
-				Build.props(imat, {
-					albedo_color = Color(0.35, 1.0, 0.55), emission_enabled = true,
-					emission = Color(0.25, 1.0, 0.5), emission_energy_multiplier = 1.7,
-				})
-			_:
-				im.size = Vector3(0.55, 0.4, 0.55)
-				Build.props(imat, {
-					albedo_color = Color(0.9, 0.92, 0.92), emission_enabled = true,
-					emission = Color(0.9, 0.15, 0.15), emission_energy_multiplier = 0.8,
-				})
-		im.material = imat
-		item.mesh = im
-		item.transform = rx * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.38, -0.32))
-		_pod_node.add_child(item)
-	var l := OmniLight3D.new()
-	Build.props(l, {
-		light_color = col, omni_range = 2.6, light_energy = 1.1,
-		transform = rx * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.6, -0.6)),
-	})
-	_pod_node.add_child(l)
+# Keep the item names fixed to the wall, including after TAKEN or FORFEIT.
+func _fit_rack_label(tag: Label3D) -> void:
+	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tag.width = 452.0
+	var size := tag.font.get_multiline_string_size(tag.text, HORIZONTAL_ALIGNMENT_CENTER,
+		tag.width, tag.font_size, -1, TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+	tag.pixel_size = minf(1.35 / tag.width, 0.85 / maxf(1.0, size.y))
+
+func _pod_rack(stock: FortKit, i: int, kind: String, key: String, disp_name: String) -> void:
+	var rx := DropPod.rack_xf(i)
+	stock.frame = rx
+	_pod_node.stock_shelf(stock, kind, int(key) if kind == "medkit" else 0)
 	var tag := Label3D.new()
 	Build.props(tag, {
 		text = disp_name, font_size = 48,
-		modulate = Color(0.95, 0.9, 0.7), outline_size = 3, font = Hud.display(3),
+		modulate = Color(0.9, 0.9, 0.86), outline_size = 3, font = Hud.display(3),
 		outline_modulate = Color(0.0, 0.0, 0.0, 0.75),
-		transform = rx * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 2.15, -0.165)),
+		transform = rx * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 2.0, -0.087)),
 	})
 	_pod_node.add_child(tag)
 	if kind == "weapon" and _owned.get(key, false):
 		tag.text = "%s\nOWNED" % disp_name
 	elif (kind == "upgrade" or kind == "wupgrade") and _upgrades.get(key, false):
 		tag.text = "%s\nOWNED" % disp_name
-	OrbitArt.fit(tag)
+	_fit_rack_label(tag)
 	_pedestals.append({"pos": _pod_node.to_global(DropPod.rack_stand(i)), "kind": kind, "key": key, "name": disp_name, "tag": tag})
-
-# The medkit rack's shelf: the kits on offer, one to three side by side, each
-# a white case with a red cross, like the ones the dead drop.
-func _pod_kits(rx: Transform3D, n: int) -> void:
-	var white := Build.mat({albedo_color = Color(0.9, 0.92, 0.92), roughness = 0.6})
-	var red := StandardMaterial3D.new()
-	Build.props(red, {
-		albedo_color = Color(0.85, 0.12, 0.12), emission_enabled = true, emission = Color(0.9, 0.1, 0.1),
-		emission_energy_multiplier = 1.2,
-	})
-	for j in n:
-		var x := (float(j) - float(n - 1) * 0.5) * 0.38
-		for part: Array in [[Vector3(0.32, 0.24, 0.32), Vector3(x, 1.11, -0.3), white],
-				[Vector3(0.22, 0.04, 0.08), Vector3(x, 1.25, -0.3), red], [Vector3(0.08, 0.04, 0.22), Vector3(x, 1.25, -0.3), red]]:
-			var mi := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = part[0]
-			bm.material = part[2]
-			mi.mesh = bm
-			mi.transform = rx * Transform3D(Basis.IDENTITY, part[1])
-			_pod_node.add_child(mi)
 
 func _build_shop_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -6775,7 +6710,7 @@ func _mark_taken(ped: Dictionary) -> void:
 		else:
 			t.text = "%s\nFORFEIT" % p["name"]
 			t.modulate = Color(0.42, 0.40, 0.38)
-		OrbitArt.fit(t)
+		_fit_rack_label(t)
 	Sfx.play_2d(self, "pickup", 0.0, 1.05)
 	_update_run_labels()
 
@@ -7203,15 +7138,7 @@ func _roof_unit(size: Vector3, pos: Vector3) -> void:
 
 # Is `p` within `r` of one of this map's pod sites (landing or arrival)?
 func _near_pod(p: Vector3, r: float) -> bool:
-	var spots: Array = []
-	for s: Array in POD_SITES.get(_level, []):
-		spots.append(s[0])
-	if POD_ARRIVE.has(_level):
-		spots.append(POD_ARRIVE[_level][0])
-	for q: Vector3 in spots:
-		if Vector2(q.x - p.x, q.z - p.z).length() < r:
-			return true
-	return false
+	return _pod_ground(Vector2(p.x, p.z), r)
 
 # A skylight (2026-11-17: it was a wooden box): the solid curb, a glass ridge on
 # it lit warm from the floor below, its frame.
@@ -9578,11 +9505,20 @@ func _snow_floor() -> void:
 		spots.append(Vector3(q.x, _snow_h(q.x, q.y) - 0.12, q.y))
 	var mm := MultiMesh.new()
 	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, use_colors = true, mesh = tuft, instance_count = spots.size()})
-	for i in spots.size():
+	# Draw every random value before skipping a tuft, so the rocks, trunks
+	# and young pines that follow keep their original positions.
+	var count := 0
+	for pos: Vector3 in spots:
 		var s := rng.randf_range(0.6, 1.25)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.4), s)), spots[i]))
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.4), s)), pos)
 		var g := rng.randf_range(0.75, 1.1)
-		mm.set_instance_color(i, Color(g, g * rng.randf_range(0.92, 1.0), g * rng.randf_range(0.8, 0.95)))
+		var tint := Color(g, g * rng.randf_range(0.92, 1.0), g * rng.randf_range(0.8, 0.95))
+		if _near_pod(pos, POD_GRASS_CLEARANCE):
+			continue
+		mm.set_instance_transform(count, xf)
+		mm.set_instance_color(count, tint)
+		count += 1
+	mm.visible_instance_count = count
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -14789,10 +14725,9 @@ func _beach_dressing() -> void:
 			var clear := _beach_clear(px, pz)
 			if clear and rng.randf() < g * 0.85:
 				var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.25)), Vector3(px, y - 0.05, pz))
-				if rng.randf() < 0.4:
-					tall.append(xf)
-				else:
-					short.append(xf)
+				var high := rng.randf() < 0.4
+				if not _near_pod(xf.origin, POD_GRASS_CLEARANCE):
+					(tall if high else short).append(xf)
 			z += 1.0
 		x += 1.0
 	_mire_instances(FortKit.tuft_mesh(1.1, 0.7, _sm["marram"]), short, false)
@@ -15892,6 +15827,7 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 # reserve's pod came down with a pine standing in it (2026-11-29).
 const POD_TREE_CELL := 8.0
 const POD_HULL := 4.2             # your pod's hull, round its middle, and a little over (a reserve's shell keeps DropShell.CLEAR)
+const POD_GRASS_CLEARANCE := POD_HULL + 0.9  # blades can reach past the tuft's centre
 var _pod_trees := {}
 
 func _tree_at(p: Vector3, reach: float) -> void:
@@ -15911,14 +15847,13 @@ func _tree_near(p: Vector3, r: float) -> bool:
 
 # Within `r` of where this map's pods come down (its POD_SITES and where yours arrives)?
 func _pod_ground(q: Vector2, r: float) -> bool:
-	var at: Array = []
 	for s: Array in POD_SITES.get(_level, []):
-		at.append(s[0])
-	if POD_ARRIVE.has(_level):
-		at.append(POD_ARRIVE[_level][0])
-	for p: Vector3 in at:
-		if Vector2(p.x - q.x, p.z - q.y).length() < r:
+		var p: Vector3 = s[0]
+		if q.distance_squared_to(Vector2(p.x, p.z)) < r * r:
 			return true
+	if POD_ARRIVE.has(_level):
+		var p: Vector3 = POD_ARRIVE[_level][0]
+		return q.distance_squared_to(Vector2(p.x, p.z)) < r * r
 	return false
 
 # One man out of a reserve's pod, at the foot of its ramp (droppod.gd). At the
@@ -19473,6 +19408,8 @@ func _mire_vegetation() -> void:
 				Color(rng.randf_range(0.8, 1.1), rng.randf_range(0.85, 1.05), rng.randf_range(0.7, 0.95))])
 			if rng.randf() < 0.3:
 				heads.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), 0.0, rng.randf_range(-0.1, 0.1))), Vector3(p.x, MIRE_WATER + rng.randf_range(1.0, 1.6), p.z)))
+	tufts = tufts.filter(func(t: Array) -> bool: return not _near_pod(t[0].origin, POD_GRASS_CLEARANCE))
+	heads = heads.filter(func(xf: Transform3D) -> bool: return not _near_pod(xf.origin, POD_GRASS_CLEARANCE))
 	var reed_mesh := FortKit.tuft_mesh(0.75, 1.7, m["reed"])
 	var mm := MultiMesh.new()
 	Build.props(mm, {
@@ -19496,6 +19433,7 @@ func _mire_vegetation() -> void:
 			var r := sqrt(rng.randf()) * 2.6
 			var y := 0.18 + 0.75 * (1.0 - r * r / 7.0)
 			grass.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.5, 0.9)), mp + Vector3(cos(a) * r, y, sin(a) * r)), Color(0.9, 0.95, 0.8)])
+	grass = grass.filter(func(t: Array) -> bool: return not _near_pod(t[0].origin, POD_GRASS_CLEARANCE))
 	var gmesh := FortKit.tuft_mesh(0.8, 0.7, m["reed"])
 	var gm := MultiMesh.new()
 	Build.props(gm, {

@@ -94,9 +94,15 @@ static func _flat(c: Color, rough: float, metallic := 0.0, glow := 0.0) -> Stand
 # so changing scene never stalls on a texture).
 static func _m(key: String) -> StandardMaterial3D:
 	if _mats.is_empty():
-		var plate := Tex.plate(907)
-		_mats["hull"] = _surface(plate, Color(0.52, 0.53, 0.5), 0.5, 0.55)
-		_mats["scorch"] = _surface(plate, Color(0.11, 0.095, 0.085), 0.4, 0.55)
+		var steel := Tex.gunmetal(305)
+		_mats["hull"] = _surface(steel, Color(0.52, 0.53, 0.53), 0.5, 0.9)
+		_mats["rack"] = _surface(steel, Color(0.28, 0.29, 0.30), 0.45, 1.2)
+		_mats["kit"] = _flat(Color(0.82, 0.83, 0.81), 0.68)
+		_mats["medkit"] = _flat(Color(0.86, 0.16, 0.12), 0.55, 0.0, 0.45)
+		_mats["upgrade"] = _flat(Color(0.46, 0.78, 0.87), 0.45, 0.0, 0.8)
+		_mats["weapon"] = _flat(Color(0.92, 0.85, 0.66), 0.45, 0.0, 0.8)
+		_mats["wupgrade"] = _flat(Color(0.42, 0.85, 0.55), 0.45, 0.0, 0.8)
+		_mats["scorch"] = _surface(Tex.plate(907), Color(0.11, 0.095, 0.085), 0.4, 0.55)
 		_mats["panel"] = _surface(Tex.panels(911, Color(0.46, 0.47, 0.49), 4, 3, 0.35), Color(1, 1, 1), 0.3, 0.6)
 		_mats["deck"] = _surface(Tex.ribbed(913, Color(0.2, 0.2, 0.22), 18, Color(0.3, 0.2, 0.1), 0.3), Color(1, 1, 1), 0.6, 0.9)
 		_mats["dark"] = _flat(Color(0.05, 0.05, 0.06), 0.6, 0.5)
@@ -131,6 +137,22 @@ static func rack_stand(i: int) -> Vector3:
 	var ang := PI / 4.0 * float(k)
 	return Vector3(sin(ang), 0.0, -cos(ang)) * (A - 1.15) + Vector3(0.0, DECK, 0.0)
 
+# Stock is only present in orbit. The rack face and shelf stay in the pod.
+func stock_shelf(fk: FortKit, kind: String, kits: int) -> void:
+	fk.box(Vector3(0.21, 0.025, 0.008), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.96, -0.533)), _m(kind), false, 0.0)
+	if kind == "medkit":
+		for j in kits:
+			var x := (float(j) - float(kits - 1) * 0.5) * 0.38
+			fk.box(Vector3(0.32, 0.24, 0.32), Transform3D(Basis.IDENTITY, Vector3(x, 1.11, -0.3)), _m("kit"), false, 0.018)
+			fk.box(Vector3(0.15, 0.05, 0.01), Transform3D(Basis.IDENTITY, Vector3(x, 1.11, -0.463)), _m("medkit"), false, 0.0)
+			fk.box(Vector3(0.05, 0.15, 0.012), Transform3D(Basis.IDENTITY, Vector3(x, 1.11, -0.463)), _m("medkit"), false, 0.0)
+		return
+	# Plain lidded cases, resting on the shelf. Only the pilot light is coloured.
+	var w := 0.9 if kind == "weapon" else (0.7 if kind == "wupgrade" else 0.46)
+	fk.box(Vector3(w, 0.24, 0.34), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.11, -0.3)), _m("hull"), false, 0.018)
+	fk.box(Vector3(w + 0.012, 0.06, 0.35), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.26, -0.3)), _m("hull"), false, 0.01)
+	fk.box(Vector3(0.07, 0.08, 0.02), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.22, -0.48)), _m("dark"), false, 0.004)
+
 func build() -> void:
 	var fk := FortKit.new(self)
 	Surfaces.tag(fk.body, "steel")
@@ -163,9 +185,17 @@ func build() -> void:
 			fk.box(Vector3(fw - 0.9, 0.07, 0.05), _face_xf(ang, A + T + 0.03, 0.0, wall_h - 0.3), _m("amber"), false, 0.0)   # a running light round the top
 		var ca := ang + PI / 8.0
 		fk.box(Vector3(0.28, wall_h + 0.2, 0.3), Transform3D(Basis(Vector3.UP, PI - ca), Vector3(sin(ca), 0.0, -cos(ca)) * (circ - 0.02) + Vector3(0.0, wall_h * 0.5, 0.0)), _m("dark"), false)
-		# inside: a panel on each wall, a strip of light along the top of it
+		# Inside, the original steel liner on every wall except the hatch.
 		if k != 0:
 			fk.box(Vector3(fw - 0.5, ROOM_H - 0.5, 0.05), _face_xf(ang, A - 0.02, 0.0, DECK + ROOM_H * 0.5), _m("panel"), false, 0.01)
+	# Same empty steel racks at pickup, in orbit and at touchdown. Only the
+	# stock and its labels belong to the shop. Keep the walkway clear.
+	for i in RACK_WALLS.size():
+		var rx := rack_xf(i)
+		fk.box(Vector3(1.5, 2.5, 0.08), rx.translated_local(Vector3(0.0, 1.45, -0.04)), _m("rack"), false, 0.012)
+		fk.box(Vector3(1.22, 0.06, 0.46), rx.translated_local(Vector3(0.0, 0.96, -0.30)), _m("rack"), false, 0.008)
+		for x: float in [-0.49, 0.49]:
+			fk.box(Vector3(0.04, 0.39, 0.04), rx * Transform3D(Basis(Vector3.RIGHT, -PI/4.0), Vector3(x, 0.79, -0.21)), _m("rack"), false)
 	# the roof: a stepped octagonal crown, a beacon on it, vents round it
 	fk.cyl(circ, circ * 0.62, 1.3, Transform3D(oct, Vector3(0.0, wall_h + 0.65, 0.0)), _m("hull"), false, 8)
 	fk.cyl(circ * 0.4, circ * 0.32, 0.5, Transform3D(oct, Vector3(0.0, wall_h + 1.55, 0.0)), _m("dark"), false, 8)

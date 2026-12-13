@@ -16,6 +16,7 @@ const NOTES := [
 		"Impacts leave material-specific marks and debris. Water splashes and ripples.",
 		"Fixed enemy navigation on Stronghold, City and Breachsite, including their typhoon versions.",
 		"Removed the badges and coloured trim from all seven guns. Reworked the steel, wood and edge wear.",
+		"The shop and landed pods now share a plain steel cabin. Supplies sit on shelves with labels above them.",
 	]],
 	["13 DEC 2026", "GARRISON", [
 		"Reworked the specialist uniforms, elite armour, Warden shield and the way each enemy carries its gear.",

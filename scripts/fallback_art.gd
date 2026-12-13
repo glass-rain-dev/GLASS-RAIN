@@ -331,6 +331,8 @@ func _understory() -> void:
 			var p := _ground(x + rng.randf_range(-1.76, 1.76), z + rng.randf_range(-1.76, 1.76))
 			var s := tall * rng.randf_range(0.57, 1.26)
 			var rot := Basis(Vector3.UP, rng.randf() * TAU)
+			if world._near_pod(p, world.POD_GRASS_CLEARANCE):
+				continue
 			_plant(plant, p - Vector3.UP * 0.04, rot * Basis.from_scale(Vector3(s * 1.34, s, s * 1.34)))
 	# Young firs tucked against the existing rocks break up the tree line.
 	for a: Vector2 in [Vector2(-8.8, -17), Vector2(8, -24), Vector2(-4, -38), Vector2(-14.4, -72),

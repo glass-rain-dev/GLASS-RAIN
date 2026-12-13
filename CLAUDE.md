@@ -367,7 +367,7 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Map art
 
-- Orbital shop (2026-12-12). orbit_art.gd dresses the orbit instance only, using the pod face transforms and orbit_deck.gdshader. Fit each rack label after its text changes, including in _mark_taken. Rack positions, landing pods and the hatch control are unchanged.
+- Drop pod and shop (2026-12-13). Keep the cabin plain steel. DropPod.build() supplies the same ribbed deck, hatch, seats and six steel shelves at pickup, in orbit and on arrival. Shop stock, small category lights and labels appear only in orbit. Use rack_xf for the shelf and its stock. Call _fit_rack_label when an offer changes, including in _mark_taken. Keep tall grass clear of POD_SITES and POD_ARRIVE with POD_GRASS_CLEARANCE.
 
 - The Plant (2026-12-12). plant_art.gd switches FortKit batches with _build_plant_level so the shell, heaters and equipment stay on their authored light layers. plant_skin.gdshader covers the different floor finishes, cladding, enamel, wrap and textiles. Blankets follow the seeded nest mattresses. No signage or additional story elements.
 
