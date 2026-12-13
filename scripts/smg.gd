@@ -158,6 +158,9 @@ func _textures() -> Dictionary:
 
 # ------------------------------------------------------------------ model ----
 
+func _inlay() -> void:
+	ViewInlay.new().smg(_gun)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -542,6 +545,7 @@ func _flash_tick(delta: float, t: float, star: MeshInstance3D, tongues: Array[Me
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.22, 0.77, 0.17, 0.64),
 	"wrist": WRIST, "land": Vector2(2.6, 0.25), "sway": Vector3(0.012, 0.1, 8.0), "sway_aim": 0.35,
 	"bob": Vector3(0.008, 0.010, 0.02), "bob_aim": 0.25, "stride": Vector2(3.0, 0.75),
 	"breath_rate": 0.0016, "breath": Vector2(0.0018, 0.004), "sprint_rate": Vector2(8.0, 16.0),
@@ -609,6 +613,10 @@ func _animate(delta: float, held: bool) -> void:
 	if _dual:
 		_lrig.position = Vector3(-sp.x, sp.y, sp.z) + bp
 		_lrig.rotation = Vector3(sr.x, -sr.y, -sr.z) + br
+		# The trailing hand catches up before both settle.
+		var delay := sin(PI*clampf(_draw_t/_draw_time,0.,1.))
+		_lrig.position.y -= delay*delay*0.046
+		_lrig.rotation.z -= delay*delay*0.15
 
 	# ---- the action: the bolt runs, locks back on empty; the trigger breaks ----
 	var locked := _mag == 0 and not _released

@@ -166,6 +166,9 @@ func _teeth(parent: Node3D, mat: Material, y: float, z0: float, count: int, step
 	for i in count:
 		_part_on(parent, mat, Vector3(0.034, 0.006, 0.011), Vector3(0.0, y, z0 + float(i) * step))
 
+func _inlay() -> void:
+	ViewInlay.new().lmg(_gun, _cover)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -596,6 +599,7 @@ func _moving() -> bool:
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.96, 0.58, 0.34, 0.81),
 	"wrist": PIVOT, "land": Vector2(3.4, 0.35), "sway": Vector3(0.016, 0.13, 6.0), "sway_aim": 0.35,
 	"bob": Vector3(0.011, 0.013, 0.026), "bob_aim": 0.3, "stride": Vector2(2.8, 0.66),
 	"breath_rate": 0.0014, "breath": Vector2(0.002, 0.004), "sprint_rate": Vector2(6.5, 13.0),

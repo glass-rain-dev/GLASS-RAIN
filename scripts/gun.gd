@@ -33,6 +33,9 @@ const Hands = preload("res://scripts/hands.gd")
 const Main = preload("res://scripts/main.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
+const ViewFinish = preload("res://scripts/view_finish.gd")
+const ViewInlay = preload("res://scripts/view_inlay.gd")
+var _finish := ViewFinish.new()
 
 # how spent brass flies and lands (the rifle's); a gun's BRASS overrides any of it
 const BRASS_DEFAULT := {
@@ -94,6 +97,10 @@ var _flash_t := 0.0
 var _cooldown := 0.0
 var _buffer := 0.0
 var _draw_t := 0.0
+var _breath_phase := 0.0
+var _pace := 0.0
+var _body_speed := Vector3.ZERO
+var _follow := Vector3.ZERO
 var _since_shot := 1.0
 var _cycle_t := 1.0            # seconds since the last shot (drives the action)
 var _burst := 0                # rounds in the current burst
@@ -181,6 +188,7 @@ func _ready() -> void:
 	var root := _player.get_parent() if _player != null else get_tree().root
 	root.add_child(_fx)
 	_build_viewmodel()
+	_inlay()
 	_build_fx()
 	_built()
 	_build_hud()
@@ -201,6 +209,9 @@ func _drawn() -> void:
 	pass
 
 func _build_viewmodel() -> void:
+	pass
+
+func _inlay() -> void:
 	pass
 
 func _build_fx() -> void:
@@ -271,6 +282,8 @@ func set_active(a: bool) -> void:
 		if not was or _draw_t >= _draw_time:
 			_draw_t = 0.0              # bring it up into view
 			_look_init = false
+			_follow = Vector3.ZERO
+			_pace = 0.0
 			if is_inside_tree():
 				Sfx.play_2d(self, "draw", _draw_sfx.x, randf_range(_draw_sfx.y, _draw_sfx.z))
 		_update_ammo()
@@ -278,14 +291,18 @@ func set_active(a: bool) -> void:
 
 # ------------------------------------------------------------------ model ----
 
-func _part_on(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, rot := Vector3.ZERO) -> MeshInstance3D:
+func _part_on(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, rot := Vector3.ZERO, bevel := 0.0) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	bm.material = mat
-	Build.props(m, {
-		mesh = bm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
-	})
+	if bevel>0.0 or (sz[sz.max_axis_index()] >= 0.019 and sz[sz.min_axis_index()] >= 0.003 and mat is StandardMaterial3D and not mat.emission_enabled):
+		m.mesh = ViewFinish.block(sz,bevel)
+		m.material_override = _finish.surface(mat)
+	else:
+		var bm := BoxMesh.new()
+		bm.size = sz
+		bm.material = _finish.surface(mat)
+		m.mesh = bm
+	m.position = pos
+	m.rotation_degrees = rot
 	parent.add_child(m)
 	return m
 
@@ -298,7 +315,7 @@ func _cyl_on(parent: Node3D, mat: Material, r: float, h: float, pos: Vector3, ro
 	var cm := CylinderMesh.new()
 	Build.props(cm, {
 		top_radius = r if r_top < 0.0 else r_top, bottom_radius = r, height = h,
-		radial_segments = seg if seg > 0 else _cyl_seg, rings = 1, material = mat,
+		radial_segments = seg if seg > 0 else maxi(_cyl_seg,28 if r>=0.015 else 16), rings = 1, material = _finish.surface(mat),
 	})
 	Build.props(m, {
 		mesh = cm, position = pos, rotation = Vector3(deg_to_rad(rot.x), deg_to_rad(rot.y), deg_to_rad(rot.z)),
@@ -320,26 +337,22 @@ func _torus_on(parent: Node3D, mat: Material, inner: float, outer: float, pos: V
 func _gcyl(mat: Material, r: float, h: float, pos: Vector3, rot := Vector3.ZERO, seg := 0) -> MeshInstance3D:
 	return _cyl_on(_gun, mat, r, h, pos, rot, seg)
 
-# A long block with its top edges chamfered off at 45°: most of what stops a
-# receiver reading as a brick.
+# Use one continuous section through the corners and bevel both ends.
 func _chamfered(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, c: float) -> void:
-	_part_on(parent, mat, Vector3(sz.x - c * 2.0, sz.y, sz.z), pos)
-	_part_on(parent, mat, Vector3(sz.x, sz.y - c * 2.0, sz.z), pos)
-	for sx in [-1.0, 1.0]:
-		for sy in [-1.0, 1.0]:
-			_part_on(parent, mat, Vector3(c * 1.414, c * 1.414, sz.z),
-				pos + Vector3(sx * (sz.x * 0.5 - c), sy * (sz.y * 0.5 - c), 0.0), Vector3(0.0, 0.0, 45.0))
+	_part_on(parent,mat,sz,pos,Vector3.ZERO,c)
 
 # A textured material, triplanar in object space so the texture rides with the part.
 func _tmat(kind: String, tint: Color, uv: float, rough: float, metal := 0.0, nscale := 1.0) -> StandardMaterial3D:
 	var t: Dictionary = _textures()[kind]
-	return Build.mat({
+	var mat := Build.mat({
 		albedo_color = tint, albedo_texture = t["albedo"], roughness = rough, roughness_texture = t["rough"],
 		roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED, metallic = metal, normal_enabled = true,
 		normal_texture = t["normal"], normal_scale = nscale, uv1_triplanar = true,
 		uv1_scale = Vector3(uv, uv, uv),
 		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
 	})
+	if kind in ["wood","walnut"]: mat.set_meta(&"timber",true)
+	return mat
 
 func _plain(col: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	return Build.mat({albedo_color = col, roughness = rough, metallic = metal})
@@ -494,8 +507,8 @@ func _rifle_grip_hand(h: Hands) -> void:
 		to_grip * Vector3(-0.034, -0.008, 0.112), to_grip * Vector3(-0.04, 0.004, 0.085),
 		to_grip * Vector3(-0.041, 0.01, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 
-# The support hand, rigid, closed on the angled foregrip (`_afg`), as
-# `_support` under `parent` (the part of the gun it rides with).
+# The fingers keep their pose. The sleeve pivots separately, so lifting
+# the hand never swings a cut-off forearm into the middle of the frame.
 func _afg_hand(h: Hands, parent: Node3D) -> void:
 	_support = Node3D.new()
 	parent.add_child(_support)
@@ -511,7 +524,11 @@ func _afg_hand(h: Hands, parent: Node3D) -> void:
 			[-0.088, 0.0112, 0.006, [0.048, 0.032, 0.026]]]:
 		smcp.append(h.wrap_finger(ap, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, AFG_H, AFG_K))
 		sk += smcp[smcp.size() - 1] / 4.0
-	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _afg.transform.basis.inverse() * _sup_fore)
+	_fore_ap = (to_afg.basis * _sup_fore).normalized()
+	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _fore_ap, true)
+	_forearm = h.forearm
+	_wrist_ap = swrist
+	_ap0 = ap.transform if parent == _gun else parent.transform * ap.transform
 	h.thumb(ap, [sk.lerp(swrist, 0.5) + Vector3(0.008, 0.03, 0.0), to_afg * Vector3(-0.04, 0.05, -0.335),
 		to_afg * Vector3(-0.046, 0.068, -0.355), to_afg * Vector3(-0.048, 0.078, -0.39),
 		to_afg * Vector3(-0.046, 0.083, -0.415)], 0.0136, _afg.transform.basis.inverse() * Vector3(-0.8, 0.6, 0.0))
@@ -571,21 +588,58 @@ func _carry(delta: float) -> Array:
 	var tgt := (-dl / maxf(delta, 0.001) * sw.x).limit_length(sw.y) * lerpf(1.0, _feel["sway_aim"], _aim)
 	_sway = _sway.lerp(tgt, 1.0 - exp(-sw.z * delta))
 	# stride and breathing
-	var amp := clampf(hs / 15.0, 0.0, 1.0) * (1.0 if grounded else 0.0) * lerpf(1.0, _feel["bob_aim"], _aim)
+	# Gesture sets the weight, sweep and two accents in the reload pose.
+	# Keep the new motion on the rig with both hands, clear of the camera.
+	var gesture: Vector4 = _feel["gesture"]
+	var weight := gesture.x
+	var side := gesture.y
+	var free := (1.0-_aim)*(1.0-_aim)
+	var speed := _cam.global_basis.inverse()*pv if _cam else pv
+	if _draw_t<=delta: _body_speed = speed
+	_body_speed = _body_speed.lerp(speed,1.0-exp(-delta*lerpf(15.,7.,weight)))
+	_follow = _follow.lerp((_body_speed-speed).limit_length(12.0),1.0-exp(-delta*19.0))
+	var run := clampf(hs / 15.0, 0.0, 1.0) if grounded else 0.0
+	_pace = lerpf(_pace,run,1.0-exp(-delta*12.0))
+	var amp := _pace * lerpf(1.0, _feel["bob_aim"], _aim)
 	var stride: Vector2 = _feel["stride"]
 	_bob_t += delta * (stride.x + hs * stride.y)
-	var breath := sin(Time.get_ticks_msec() * float(_feel["breath_rate"])) * (1.0 - _aim * 0.7)
+	_breath_phase = fmod(_breath_phase+delta*1000.0*float(_feel["breath_rate"])*(1.+0.36*_pace),TAU)
+	var breath := (sin(_breath_phase)+0.14*sin(2.*_breath_phase+0.3))*(1.0-0.7*_aim)
 	# the sprint carry: muzzle down and across the body
 	var sprinting := grounded and Input.is_action_pressed("sprint") and hs > 10.0 \
 		and _aim < 0.2 and not _reloading and _since_shot > 0.35
 	var sr_rate: Vector2 = _feel["sprint_rate"]
 	_sprint_k = lerpf(_sprint_k, 1.0 if sprinting else 0.0, 1.0 - exp(-(sr_rate.x if sprinting else sr_rate.y) * delta))
 	# the draw: up from below, rolling in
-	var undrawn := pow(1.0 - _draw_t / _draw_time, 3.0)
+	var u := clampf(_draw_t/_draw_time,0.,1.)
+	var undrawn := 1.0-smoothstep(-0.08,0.75+0.09*weight,u)
+	var lift := sin(PI*u)
+	var sweep := lift*lift*side*free
+	var settle := sin(PI*smoothstep(0.53,1.0,u))*free
 	var bob: Vector3 = _feel["bob"]
 	var bre: Vector2 = _feel["breath"]
-	var sp := Vector3(sin(_bob_t) * bob.x, -absf(cos(_bob_t)) * bob.y, 0.0) * amp
-	var sr := Vector3(0.0, 0.0, sin(_bob_t) * bob.z * amp)
+	var phase := _bob_t-0.23*weight
+	var sp := Vector3(sin(phase)*bob.x, -(0.54+0.46*cos(2.*phase))*bob.y, sin(2.*phase-0.52)*bob.y*0.31)*amp
+	var sr := Vector3(0.0, 0.0, sin(phase-0.27)*bob.z*amp)
+	sp += _follow*Vector3(0.0012,0.00078,0.001)*free*(0.65+weight)
+	sr.z -= _follow.x*0.0032*free
+	sp.x += cos(_breath_phase-0.35)*bre.x*0.56*free
+	sp.z -= breath*bre.x*0.62*free
+	sp += Vector3(0.024*sweep,(0.006+weight*0.006)*settle,-0.011*settle)
+	sr += Vector3(0.022*settle,0.083*sweep,-0.107*sweep-0.033*side*settle)
+	if _reloading:
+		var v := clampf(_reload_t/maxf(_reload_time,0.001),0.,1.)
+		var arc := sin(PI*v)
+		var first := exp(-pow((v-gesture.z)*17.,2.))
+		var second := exp(-pow((v-gesture.w)*20.,2.))
+		var accent := (first-second)*arc
+		sp += Vector3(0.012*side*sin(TAU*v),0.009*accent,-0.012*arc)*arc
+		sr += Vector3(0.036*accent,0.03*arc*arc*side,0.052*side*accent)
+	if _since_shot<0.42:
+		var t := _since_shot/(0.66+0.55*weight)
+		var echo := exp(-t*15.)*sin(t*47.)*free
+		sp.z += echo*(0.004+0.009*weight)
+		sr.z += echo*side*0.023
 	sp.y += breath * bre.x
 	sr.x += breath * bre.y
 	sr.y += _sway.x

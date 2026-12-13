@@ -102,6 +102,9 @@ func add_reserve(_n: int) -> void:
 
 # ------------------------------------------------------------------ model ----
 
+func _inlay() -> void:
+	ViewInlay.new().pistol(_slide)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -372,6 +375,7 @@ func _update_flash(delta: float) -> void:
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.32, -1.0, 0.21, 0.69),
 	"wrist": WRIST, "land": Vector2(2.6, 0.25), "sway": Vector3(0.011, 0.1, 9.0), "sway_aim": 0.35,
 	"bob": Vector3(0.008, 0.010, 0.02), "bob_aim": 0.25, "stride": Vector2(3.0, 0.75),
 	"breath_rate": 0.0016, "breath": Vector2(0.0018, 0.004), "sprint_rate": Vector2(8.0, 16.0),

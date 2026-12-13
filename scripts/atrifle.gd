@@ -150,6 +150,9 @@ func _textures() -> Dictionary:
 
 # ------------------------------------------------------------------ model ----
 
+func _inlay() -> void:
+	ViewInlay.new().atrifle(_gun)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -387,6 +390,7 @@ func _update_flash(delta: float) -> void:
 	_fade_tracers(delta)
 
 const FEEL := {
+	"gesture": Vector4(1.0, -0.48, 0.31, 0.74),
 	"wrist": PIVOT, "land": Vector2(4.0, 0.4), "sway": Vector3(0.016, 0.14, 5.0), "sway_aim": 0.35,
 	"bob": Vector3(0.012, 0.014, 0.028), "bob_aim": 0.3, "stride": Vector2(2.7, 0.66),
 	"breath_rate": 0.0013, "breath": Vector2(0.0024, 0.005), "sprint_rate": Vector2(6.0, 12.0),
@@ -425,6 +429,7 @@ func _animate(delta: float, _held := false) -> void:
 	var tb := Basis.from_euler(Vector3(0.1, 0.2, 0.25) * tilt)
 	var load := Transform3D(tb, Vector3(-0.12, 0.07, 0.05) * tilt + PORT_C - tb * PORT_C)
 	_rig.transform = carry * load
+	_aim_forearm(hand, smoothstep(0.0, 0.08, hand.origin.length()))
 	var trig := _since_shot < 0.08 or Input.is_action_pressed("fire") and _mag > 0 and not _reloading
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 

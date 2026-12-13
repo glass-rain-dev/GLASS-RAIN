@@ -10,6 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["12 DEC 2026", "FIRST PERSON", [
+		"All seven guns have new modelling, worn finishes and individual inlays, including both SMGs with AKIMBO.",
+		"Reworked the draw, stride, reload and follow-through animations for each gun.",
+		"Each gun has a new stereo sound, with quieter peaks and separate handling sounds for Daybreak.",
+	]],
 	["12 DEC 2026", "MAPS", [
 		"The orbital shop has a marked deck, jump seats and lit display panels that keep each offer and its status on the same shelf.",
 		"The Plant has lit dock doors, worn turbines, refitted heaters and quilted bedding with blankets draped over the nest.",

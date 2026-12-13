@@ -112,6 +112,9 @@ func _rail_teeth(mat: Material, y: float, z0: float, count: int, step: float) ->
 	for i in count:
 		_gpart(mat, Vector3(0.034, 0.006, 0.011), Vector3(0.0, y, z0 + float(i) * step))
 
+func _inlay() -> void:
+	ViewInlay.new().rifle(_gun)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -144,7 +147,7 @@ func _build_viewmodel() -> void:
 	_gpart(anod, Vector3(0.072, 0.012, 0.094), Vector3(0.0, -0.074, -0.06))         # its flared lip
 	_gpart(anod, Vector3(0.058, 0.045, 0.05), Vector3(0.0, 0.045, 0.165))           # buffer junction
 	for side in [0.0335, -0.0335]:
-		_gpart(black, Vector3(0.002, 0.03, 0.002), Vector3(side, 0.0, -0.105))       # takedown pin heads
+		_gpart(black, Vector3(0.002, 0.03, 0.002), Vector3(side, -0.043, -0.097))
 		_gcyl(steel, 0.0045, 0.004, Vector3(side, 0.03, 0.14), Vector3(0, 0, 90), 10)
 	# ===== upper receiver: chamfered, flat top rail, port, assist, deflector =====
 	_gpart(anod, Vector3(0.064, 0.07, 0.40), Vector3(0.0, 0.08, -0.04))
@@ -250,11 +253,11 @@ func _build_viewmodel() -> void:
 		_gpart(optic, Vector3(0.006, 0.0124, 0.08), Vector3(cos(th) * 0.034, 0.185 + sin(th) * 0.034, -0.02), Vector3(0, 0, rad_to_deg(th)))
 	_gtorus(optic, 0.03, 0.039, Vector3(0.0, 0.185, 0.016), Vector3(90, 0, 0))
 	_gtorus(optic, 0.028, 0.040, Vector3(0.0, 0.185, -0.058), Vector3(90, 0, 0))
-	_gcyl(steel, 0.013, 0.024, Vector3(0.0, 0.224, -0.012))                        # elevation turret
-	_gcyl(steel, 0.016, 0.008, Vector3(0.0, 0.238, -0.012))
-	_gcyl(steel, 0.013, 0.024, Vector3(0.030, 0.185, -0.012), Vector3(0, 0, 90))   # windage turret
+	_gcyl(steel, 0.013, 0.009, Vector3(0.0, 0.219, -0.012))                        # elevation turret
+	_gcyl(steel, 0.016, 0.008, Vector3(0.0, 0.227, -0.012))
+	_gcyl(steel, 0.013, 0.009, Vector3(0.038, 0.185, -0.012), Vector3(0, 0, 90))   # windage turret
 	_gcyl(steel, 0.016, 0.008, Vector3(0.044, 0.185, -0.012), Vector3(0, 0, 90))
-	_gcyl(steel, 0.015, 0.022, Vector3(-0.031, 0.185, 0.012), Vector3(0, 0, 90))   # brightness knob
+	_gcyl(steel, 0.015, 0.009, Vector3(-0.038, 0.185, 0.012), Vector3(0, 0, 90))   # brightness knob
 	_gtorus(optic, 0.030, 0.038, Vector3(0.0, 0.185, -0.074), Vector3(90, 0, 0))   # hood
 	_gtorus(rubber, 0.028, 0.037, Vector3(0.0, 0.185, 0.030), Vector3(90, 0, 0))   # eyecup
 	_gcyl(glass, 0.027, 0.004, Vector3(0.0, 0.185, -0.056), Vector3(90, 0, 0))     # objective lens
@@ -397,6 +400,7 @@ func _update_flash(delta: float) -> void:
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.57, -0.62, 0.26, 0.68),
 	"wrist": PIVOT, "land": Vector2(2.8, 0.3), "sway": Vector3(0.012, 0.1, 7.5), "sway_aim": 0.3,
 	"bob": Vector3(0.009, 0.011, 0.022), "bob_aim": 0.25, "stride": Vector2(3.0, 0.72),
 	"breath_rate": 0.0015, "breath": Vector2(0.0018, 0.004), "sprint_rate": Vector2(7.5, 15.0),
@@ -436,6 +440,7 @@ func _animate(delta: float, held: bool) -> void:
 	var tb := Basis.from_euler(Vector3(0.18, 0.2, -0.45) * tilt + Vector3(0.0, -0.08, 0.55) * catch_k)
 	var load := Transform3D(tb, Vector3(-0.13, 0.11, 0.03) * tilt + MAGWELL - tb * MAGWELL)
 	_rig.transform = carry * load
+	_aim_forearm(hand, tilt)
 
 	# ---- the action: the carrier runs and locks back on empty; the dust cover
 	#      flies open on the first round; the trigger breaks ----

@@ -167,11 +167,14 @@ func _ellipse_on(parent: Node3D, mat: StandardMaterial3D, rx: float, ry: float, 
 func _sphere_on(parent: Node3D, mat: StandardMaterial3D, r: float, pos: Vector3) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var sm := SphereMesh.new()
-	Build.props(sm, {radius = r, height = r * 2.0, radial_segments = 20, rings = 10, material = mat})
+	Build.props(sm, {radius = r, height = r * 2.0, radial_segments = 28, rings = 16, material = _finish.surface(mat)})
 	m.mesh = sm
 	m.position = pos
 	parent.add_child(m)
 	return m
+
+func _inlay() -> void:
+	ViewInlay.new().shotgun(_gun)
 
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
@@ -647,6 +650,7 @@ func _update_flash(delta: float) -> void:
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.69, 0.86, 0.19, 0.82),
 	"wrist": PIVOT, "land": Vector2(3.0, 0.3), "sway": Vector3(0.014, 0.12, 7.0), "sway_aim": 0.35,
 	"bob": Vector3(0.01, 0.012, 0.025), "bob_aim": 0.25, "stride": Vector2(3.0, 0.7),
 	"breath_rate": 0.0015, "breath": Vector2(0.002, 0.005), "sprint_rate": Vector2(7.0, 14.0),

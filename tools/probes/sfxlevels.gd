@@ -14,19 +14,23 @@ func _init() -> void:
 	if OS.get_environment("NAMES") == "ALL":
 		names = PackedStringArray(Sfx.get("WARM") if Sfx.get("WARM") != null else Sfx.WARM)
 	for n: String in names:
-		var s: AudioStreamWAV = Sfx._stream(n)
+		var s: AudioStreamWAV = Sfx._stream(n, OS.get_environment("HELD") == "1")
 		if s == null:
 			print("SFXLEVEL %-14s (none)" % n)
 			continue
 		var data := s.data
-		var count := data.size() / 2
+		# The two channels share a clock. Keep the peak of either and
+		# average the power per frame for the same 100 ms window as mono.
+		var channels := 2 if s.stereo else 1
+		var count := data.size() / (2 * channels)
 		var peak := 0.0
 		var sq := PackedFloat32Array()
 		sq.resize(count)
 		for i in count:
-			var v := float(data.decode_s16(i * 2)) / 32767.0
-			peak = maxf(peak, absf(v))
-			sq[i] = v * v
+			for j in channels:
+				var v := float(data.decode_s16((i * channels + j) * 2)) / 32767.0
+				peak = maxf(peak, absf(v))
+				sq[i] += v * v / channels
 		var win := int(s.mix_rate * 0.1)
 		var best := 0.0
 		var acc := 0.0

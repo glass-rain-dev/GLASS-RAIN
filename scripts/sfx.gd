@@ -3,10 +3,12 @@ extends RefCounted
 # (cached by name), then played fire-and-forget as 2D (the player's own gun) or
 # positional 3D (enemies / world impacts) one-shots that free themselves.
 const Build = preload("res://scripts/build.gd")
+const ViewSound = preload("res://scripts/view_sound.gd")
 
 const RATE := 44100
 
 static var _cache: Dictionary = {}
+static var _close: Dictionary = {}
 static var _lock := Mutex.new()                  # one synthesis at a time: the warmer and the game share the cache and _rng
 static var _rng := RandomNumberGenerator.new()   # private, so synthesizing off-thread never races the game's global randf
 static var _warm_task := -1
@@ -75,7 +77,7 @@ static func play_2d(node: Node, name: String, vol := 0.0, pitch := 1.0) -> void:
 	if scene == null:
 		return
 	var p := AudioStreamPlayer.new()
-	Build.props(p, {stream = _stream(name), volume_db = vol, pitch_scale = pitch})
+	Build.props(p, {stream = _stream(name, node.is_in_group("weapon")), volume_db = vol, pitch_scale = pitch})
 	scene.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
@@ -95,11 +97,13 @@ static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch :=
 	p.finished.connect(p.queue_free)
 	p.play()
 
-static func _stream(name: String) -> AudioStreamWAV:
+static func _stream(name: String, held := false) -> AudioStreamWAV:
 	_lock.lock()
 	if not _cache.has(name):
 		_cache[name] = _synth(name)
-	var s: AudioStreamWAV = _cache[name]
+		if ViewSound.FOLEY.has(name):
+			_close[name] = ViewSound.close(name, _cache[name])
+	var s: AudioStreamWAV = _close[name] if held and _close.has(name) else _cache[name]
 	_lock.unlock()
 	return s
 
@@ -1013,7 +1017,7 @@ static func _make_pistol_shot() -> AudioStreamWAV:
 		buf[i] = tanh(s * 2.1) * 0.9
 	_click(buf, int(0.009 * RATE), 2600.0, 0.35)    # the slide slams back
 	_click(buf, int(0.040 * RATE), 1850.0, 0.42)    # and home into battery
-	return _wav(buf)
+	return ViewSound.report("pistol_shot",buf,RATE)
 
 # The trigger breaking on nothing: a light, dead click.
 static func _make_dry_fire() -> AudioStreamWAV:
@@ -1120,7 +1124,7 @@ static func _make_sg_shot() -> AudioStreamWAV:
 		if st >= 0.0:
 			s += (lp * 0.7 + sin(TAU * 140.0 * st) * 0.3) * exp(-st * 40.0) * 0.4
 		buf[i] = tanh(s * 2.3) * 0.95
-	return _wav(buf)
+	return ViewSound.report("sg_shot",buf,RATE)
 
 # Breaking the action: the top lever clicking over against its spring, then the
 # barrels swinging down on the hinge and fetching up on the stop with a heavy,
@@ -1234,7 +1238,7 @@ static func _make_smg_shot() -> AudioStreamWAV:
 		buf[i] = tanh(s * 2.0) * 0.88
 	_click(buf, int(0.005 * RATE), 2900.0, 0.3)     # the bolt thrown back
 	_click(buf, int(0.022 * RATE), 1900.0, 0.36)    # and home into battery
-	return _wav(buf)
+	return ViewSound.report("smg_shot",buf,RATE)
 
 # (its reload's handling: below, with the other struck things)
 
@@ -1279,7 +1283,7 @@ static func _make_ar_shot() -> AudioStreamWAV:
 		buf[i] = tanh(s * 2.15) * 0.92
 	_click(buf, int(0.01 * RATE), 2500.0, 0.25)     # carrier back
 	_click(buf, int(0.04 * RATE), 1700.0, 0.3)      # and locked home
-	return _wav(buf)
+	return ViewSound.report("ar_shot",buf,RATE)
 
 # ---- the marksman's shot (bot.gd _sniper_fire, 2026-11-17: it was the
 # shotgun's pitched down) ----
@@ -1470,7 +1474,7 @@ static func _make_at_shot() -> AudioStreamWAV:
 		if e2 >= 0.0:
 			s += lp * exp(-e2 * 16.0) * 0.18
 		buf[i] = tanh(s * 2.4) * 0.95
-	return _wav(buf)
+	return ViewSound.report("at_shot",buf,RATE)
 
 # The recoil throwing the bolt open: the handle knocked up, the bolt flying
 # back to its stop, the big case leaving, ringing.
@@ -1706,7 +1710,7 @@ static func _make_lmg_shot() -> AudioStreamWAV:
 	_click(buf, int(0.024 * RATE), 2100.0, 0.26)     # the pawl throwing the next link over
 	_thud(buf, int(0.032 * RATE), 110.0, 0.22, 40.0)  # the bolt bottoming on its buffer
 	_click(buf, int(0.033 * RATE), 1400.0, 0.24)
-	return _wav(buf)
+	return ViewSound.report("lmg_shot",buf,RATE)
 
 # The cover: the latches pressed, the spring popping it, the swing up and the
 # clank of it fetching up against its stop.
@@ -1808,7 +1812,7 @@ static func _make_gl_shot() -> AudioStreamWAV:
 		var tail := room * exp(-t * 8.0) * 0.3 * minf(t / 0.02, 1.0)
 		buf[i] = tanh((push * 1.1 + pipe * 0.55 + gas * 0.9 + thump + tail) * 1.9) * 0.92
 	_click(buf, 0, 1500.0, 0.45)                       # the striker
-	return _wav(buf)
+	return ViewSound.report("gl_shot",buf,RATE)
 
 # The clockwork turning the next chamber up: the spring whirring the ratchet
 # through its teeth and the cylinder stop dropping into its notch.

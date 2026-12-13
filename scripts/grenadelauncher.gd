@@ -158,6 +158,9 @@ func _build_round(parent: Node3D) -> Array:
 	_cyl_on(proj, m["fuze"], 0.0065, 0.008, Vector3(0.0, 0.0, -0.0985), Vector3(90, 0, 0), 10)
 	return [case, proj]
 
+func _inlay() -> void:
+	ViewInlay.new().launcher(_gun, _cyl)
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -512,6 +515,7 @@ func _physics_process(delta: float) -> void:
 # aimed, the stride's rate [base, per m/s], breathing [rate; height, pitch],
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
+	"gesture": Vector4(0.85, -0.78, 0.27, 0.86),
 	"wrist": PIVOT, "land": Vector2(3.0, 0.3), "sway": Vector3(0.014, 0.12, 6.5), "sway_aim": 0.3,
 	"bob": Vector3(0.01, 0.012, 0.024), "bob_aim": 0.25, "stride": Vector2(2.9, 0.7),
 	"breath_rate": 0.0015, "breath": Vector2(0.002, 0.004), "sprint_rate": Vector2(7.0, 14.0),
@@ -552,6 +556,7 @@ func _animate(delta: float) -> void:
 	var load := Transform3D(tb, Vector3(-0.14, 0.11, 0.04) * side_k + Vector3(-0.12, 0.02, 0.0) * tip_k
 		+ Vector3(-0.12, 0.07, -0.03) * load_k + CYL - tb * CYL)
 	_rig.transform = carry * load
+	_aim_forearm(hand, clampf(side_k + tip_k + load_k, 0.0, 1.0))
 	var trig := Input.is_action_pressed("fire") and not _reloading or _since_shot < 0.08
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 
