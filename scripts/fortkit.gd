@@ -14,6 +14,8 @@ const Build = preload("res://scripts/build.gd")
 
 const CELL := 96.0
 
+const Surfaces = preload("res://scripts/surfaces.gd")
+
 # ------------------------------------------------------------------ batch ----
 
 var _st := {}          # [material, cell] key -> SurfaceTool
@@ -40,18 +42,20 @@ func _tool(mat: Material, at: Vector3, shadow: bool) -> SurfaceTool:
 		_shadow[key] = shadow
 	return _st[key]
 
-func collide_box(size: Vector3, xf: Transform3D) -> void:
+func collide_box(size: Vector3, xf: Transform3D, surface := "") -> void:
 	xf = frame * xf
 	var cs := CollisionShape3D.new()
+	Surfaces.tag(cs, surface)
 	var bs := BoxShape3D.new()
 	bs.size = size
 	cs.shape = bs
 	cs.transform = xf
 	body.add_child(cs)
 
-func collide_cyl(r: float, h: float, xf: Transform3D) -> void:
+func collide_cyl(r: float, h: float, xf: Transform3D, surface := "") -> void:
 	xf = frame * xf
 	var cs := CollisionShape3D.new()
+	Surfaces.tag(cs, surface)
 	var c := CylinderShape3D.new()
 	c.radius = r
 	c.height = h
@@ -69,7 +73,7 @@ func box(size: Vector3, xf: Transform3D, mat: Material, collide := true, bevel :
 	var b := bevel if bevel >= 0.0 else minf(0.14, minf(size.x, minf(size.y, size.z)) * 0.14)
 	_chamfer(_tool(mat, xf.origin, shadow), size * 0.5, b, xf)
 	if collide:
-		_collide_raw(BoxShape3D.new(), size, xf)
+		_collide_raw(BoxShape3D.new(), size, xf, mat)
 
 # A cylinder or a frustum (r1 at the top), along its own Y, capped.
 func cyl(r0: float, r1: float, h: float, xf: Transform3D, mat: Material, collide := true, seg := 16, shadow := true) -> void:
@@ -81,7 +85,7 @@ func cyl(r0: float, r1: float, h: float, xf: Transform3D, mat: Material, collide
 		var c := CylinderShape3D.new()
 		c.radius = maxf(r0, r1)
 		c.height = h
-		_collide_raw(c, Vector3.ZERO, xf)
+		_collide_raw(c, Vector3.ZERO, xf, mat)
 
 func _clipped(at: Vector3) -> bool:
 	for c: AABB in clip:
@@ -107,10 +111,11 @@ func arrays(a: Array, xf: Transform3D, mat: Material, shadow := true) -> void:
 			t.add_vertex(xf * v[k])
 
 # A shape already in world space (box and cyl have applied the frame once).
-func _collide_raw(s: Shape3D, size: Vector3, xf: Transform3D) -> void:
+func _collide_raw(s: Shape3D, size: Vector3, xf: Transform3D, mat: Material) -> void:
 	if s is BoxShape3D:
 		(s as BoxShape3D).size = size
 	var cs := CollisionShape3D.new()
+	Surfaces.tag(cs, Surfaces.finish(mat))
 	cs.shape = s
 	cs.transform = xf
 	body.add_child(cs)

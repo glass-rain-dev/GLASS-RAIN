@@ -17,6 +17,7 @@ extends Node3D
 # the player's place in the pod across them (carry()).
 
 const FortKit = preload("res://scripts/fortkit.gd")
+const Surfaces = preload("res://scripts/surfaces.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Tex = preload("res://scripts/tex.gd")
 const Hud = preload("res://scripts/hud.gd")
@@ -132,6 +133,7 @@ static func rack_stand(i: int) -> Vector3:
 
 func build() -> void:
 	var fk := FortKit.new(self)
+	Surfaces.tag(fk.body, "steel")
 	# the heat shield and the scorched band round the foot: this pod's own, so
 	# they can glow white-hot coming down and cool off once it is down
 	_hot = (_m("scorch") as StandardMaterial3D).duplicate()
@@ -217,6 +219,7 @@ func build() -> void:
 	_door_pivot.position = Vector3(0.0, DECK, -(A + T))
 	add_child(_door_pivot)
 	_door_body = AnimatableBody3D.new()
+	Surfaces.tag(_door_body, "steel")
 	_door_body.sync_to_physics = false
 	_door_pivot.add_child(_door_body)
 	var dcs := CollisionShape3D.new()

@@ -18,6 +18,8 @@ const SwapMenu = preload("res://scripts/swapmenu.gd")    # the story's trade, wh
 const Cutscene = preload("res://scripts/cutscene.gd")
 const PauseMenu = preload("res://scripts/pausemenu.gd")  # ESC: everything stops; RESUME or MAIN MENU
 const Build = preload("res://scripts/build.gd")
+const Surfaces = preload("res://scripts/surfaces.gd")
+const Acoustics = preload("res://scripts/acoustics.gd")
 const HIT_TIME := 0.18             # hitmarker flash duration
 
 # Scene ids: statics survive scene reloads, so we get a clean tree per transition.
@@ -118,16 +120,21 @@ static var _wet_fn := Callable()      # ...or the map's own test, where its wate
 
 # Whether a foot at p is in the flood.
 static func wet_at(p: Vector3) -> bool:
+	return water_height(p) > -INF
+
+# Impact spray belongs on top of a flood, even where the solid floor is
+# well below it. Keep the same tolerance used by feet at its edge.
+static func water_height(p: Vector3) -> float:
 	if _wet_fn.is_valid():
-		return bool(_wet_fn.call(p))
+		return float(_wet_fn.call(p))
 	if p.y >= _flood_y + 0.15:
-		return false
+		return -INF
 	if _flood_rects.is_empty():
-		return true
+		return _flood_y
 	for r: Rect2 in _flood_rects:
 		if r.has_point(Vector2(p.x, p.z)):
-			return true
-	return false
+			return _flood_y
+	return -INF
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
@@ -721,6 +728,8 @@ func _ready() -> void:
 		_add_kill_floor()
 		add_child(load("res://scripts/console.gd").new())   # the debug console (~)
 	_add_storm()
+	if _level in FIGHT_MAPS or _level == MAP_SHOP:
+		add_child(Acoustics.new(_level, _typhoon))
 	apply_graphics()           # the graphics high or standard (settings.gd hifi)
 	if _level in FIGHT_MAPS and OS.get_environment("REHEARSE") != "0":
 		_rehearse_fx()        # the first blast's shaders, gibs and drops built now, unseen (THE REHEARSAL)
@@ -1490,6 +1499,10 @@ func _build_materials() -> void:
 	_mat_sand = _surf(Color(0.62, 0.56, 0.38), 0.98, 0.0, 0.5)
 	_mat_keep = _surf(Color(0.46, 0.43, 0.48), 0.85, 0.05, 0.22)
 	_mat_snow = _surf(Color(0.86, 0.88, 0.93), 0.95, 0.0, 0.18)
+	Surfaces.tag(_mat_wood, "wood")
+	Surfaces.tag(_mat_sand, "sand")
+	Surfaces.tag(_mat_dirt, "earth")
+	Surfaces.tag(_mat_snow, "snow")
 	_roof_deck = null
 
 # Same triplanar setup as _surf(), but driven by a baked texture trio instead of
@@ -1532,6 +1545,7 @@ func _roof_materials() -> StandardMaterial3D:
 	_mat_metal = _tex_surf(Tex.ribbed(63, Color(0.30, 0.29, 0.27), 9, Color(0.38, 0.19, 0.09)), 0.62, 0.62, 1.0)
 	_mat_wood = _tex_surf(Tex.blocks(120, Color(0.42, 0.29, 0.18), Color(0.16, 0.12, 0.09),
 		5, 1, 0.18, 0.06, 0.28, 0.0), 0.42)
+	Surfaces.tag(_mat_wood, "wood")
 	_roof_deck = _tex_surf(Tex.gravel(9, Color(0.22, 0.22, 0.24), Color(0.50, 0.47, 0.44), 5), 0.40, 0.0, 1.1)
 	_roof_trim = {
 		"dark": _surf(Color(0.07, 0.07, 0.08), 0.55, 0.6, 1.0),
@@ -1659,6 +1673,7 @@ func _cyl_at(r0: float, r1: float, h: float, xf: Transform3D, mat: Material, col
 		return
 	var body := StaticBody3D.new()
 	body.transform = xf
+	Surfaces.tag(body, Surfaces.finish(mat))
 	body.add_child(mesh)
 	var cs := CollisionShape3D.new()
 	var sh := CylinderShape3D.new()
@@ -1941,7 +1956,7 @@ func _height_grid(rect: Rect2, step: float, h: Callable) -> Dictionary:
 
 # A height field's surfaces ([indices, material] each) drawn as one mesh, and
 # `faces` as one concave body in the navmesh's region, to stand on.
-func _height_sheet(g: Dictionary, parts: Array, faces: PackedVector3Array, shadow := true) -> void:
+func _height_sheet(g: Dictionary, parts: Array, faces: PackedVector3Array, shadow := true, surface := "earth") -> void:
 	var am := ArrayMesh.new()
 	for part in parts:
 		var arr := []
@@ -1959,6 +1974,7 @@ func _height_sheet(g: Dictionary, parts: Array, faces: PackedVector3Array, shado
 	var cs := CollisionShape3D.new()
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
+	Surfaces.tag(cs, surface)
 	cs.shape = shape
 	var body := StaticBody3D.new()
 	body.add_child(cs)
@@ -2316,7 +2332,7 @@ func _fort_car(lay: Transform3D, paint: String, open: bool) -> void:
 	var steel: Material = _fm["galv"]
 	var rust: Material = _fm["rust"]
 	_fk.arrays(_fort_car_body(), xf, pm)
-	_fk.collide_box(Vector3(1.8, 0.95, 4.5), xf.translated_local(Vector3(0.0, 0.48, 0.0)))
+	_fk.collide_box(Vector3(1.8, 0.95, 4.5), xf.translated_local(Vector3(0.0, 0.48, 0.0)), "steel")
 	# the cab: its floor dark, the roof on six pillars, the dash, the wheel, the seats' backs
 	_fk.box(Vector3(1.62, 0.02, 1.74), xf.translated_local(Vector3(0.0, 0.905, -0.12)), dark, false, 0.0)
 	_fk.box(Vector3(1.5, 0.06, 1.02), xf.translated_local(Vector3(0.0, 1.41, -0.12)), pm, false, 0.03)
@@ -2652,10 +2668,10 @@ func _fort_ditch_water(water: Material) -> void:
 	add_child(mi)
 
 # Wet underfoot: in the ditch's water or the field's.
-func _fort_wet(p: Vector3) -> bool:
+func _fort_wet(p: Vector3) -> float:
 	if p.y < FT_POND_Y + 0.15:
-		return true
-	return p.y < FT_DITCH_Y + 0.15 and _fort_d(p.x, p.z) < 13.5
+		return FT_POND_Y
+	return FT_DITCH_Y if p.y < FT_DITCH_Y + 0.15 and _fort_d(p.x, p.z) < 13.5 else -INF
 
 # Whether the gale has this tree of the wood down (in a patch it went through,
 # where it falls clear of the camp, the road and the pod's grounds); if so it
@@ -2942,14 +2958,14 @@ func _fort_camp() -> void:
 				var ax := along.normalized()
 				var ay := (down - ax * down.dot(ax)).normalized()
 				_fk.box(Vector3(along.length() + 0.2, down.length() + 0.2, 0.06), Transform3D(Basis(ax, ay, ax.cross(ay)), o + (r0 + r1 + g0 + g1) * 0.25), canvas, false, 0.0)
-			_fk.collide_box(Vector3(3.0, 1.0, 4.4), Transform3D(b, o + Vector3(0.0, 0.5, 0.0)))
+			_fk.collide_box(Vector3(3.0, 1.0, 4.4), Transform3D(b, o + Vector3(0.0, 0.5, 0.0)), "wood")
 			continue
 		for sx in [-1.0, 1.0]:
 			_fk.box(Vector3(0.06, 3.0, 4.6), Transform3D(b * Basis(Vector3.BACK, sx * deg_to_rad(36.0)), o + b * Vector3(sx * 0.9, 1.22, 0.0)), canvas, false, 0.0)
 		_fk.cyl(0.07, 0.07, 5.0, Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), o + b * Vector3(0.0, 2.42, 0.0)), wood, false, 6)
 		for sz in [-2.3, 2.3]:
 			_fk.cyl(0.06, 0.06, 2.45, Transform3D(b, o + b * Vector3(0.0, 1.22, sz)), wood, false, 6)
-		_fk.collide_box(Vector3(3.4, 2.4, 4.6), Transform3D(b, o + Vector3(0.0, 1.2, 0.0)))
+		_fk.collide_box(Vector3(3.4, 2.4, 4.6), Transform3D(b, o + Vector3(0.0, 1.2, 0.0)), "wood")
 	# stores: crates (olive, stencilled once) and plastic drums by the tents
 	for c0: Vector3 in [Vector3(-27.0, 0.0, 149.0), Vector3(-28.4, 0.0, 149.4), Vector3(-27.6, 1.2, 149.2), Vector3(16.0, 0.0, 150.0)]:
 		var c := c0
@@ -2997,12 +3013,12 @@ func _fort_camp() -> void:
 		var ob := Basis(Vector3.UP, deg_to_rad(-30.0)) * Basis(Vector3.FORWARD, PI * 0.5)
 		var op := to + Vector3(4.6, 1.22, 2.4)
 		_fort_container(Transform3D(ob, op - ob * Vector3(0.0, 1.295, 0.0)), 6.06, _fm["cont_b"], 0.0)
-		_fk.collide_box(Vector3(2.6, 2.5, 6.2), Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), op))
-		_fk.collide_box(Vector3(2.6, 2.7, 6.2), Transform3D(tb, to + Vector3(0.0, 1.35, 0.0)))
+		_fk.collide_box(Vector3(2.6, 2.5, 6.2), Transform3D(Basis(Vector3.UP, deg_to_rad(-30.0)), op), "steel")
+		_fk.collide_box(Vector3(2.6, 2.7, 6.2), Transform3D(tb, to + Vector3(0.0, 1.35, 0.0)), "steel")
 	else:
 		_fort_container(Transform3D(top, to + Vector3(0.25, 2.61, 0.3)), 6.06, _fm["cont_b"], 0.0)
 	if not _typhoon:
-		_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)))
+		_fk.collide_box(Vector3(3.6, 7.0, 7.0), Transform3D(tb, to + Vector3(0.0, 3.5, 0.0)), "steel")
 	_fk.frame = Transform3D.IDENTITY
 
 # Trees of several kinds (`meshes`, and `xforms` a list of transforms for each)
@@ -4835,6 +4851,7 @@ func _box_node(size: Vector3, xf: Transform3D, mat: Material, collide: bool, par
 	if collide:
 		var body := StaticBody3D.new()
 		body.transform = xf
+		Surfaces.tag(body, Surfaces.finish(mat))
 		body.add_child(mesh)
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
@@ -8363,6 +8380,8 @@ func _snow_materials() -> void:
 		"roof": _snowy("est_roof", Color(0.14, 0.13, 0.12), Color(0.24, 0.23, 0.22), 0.55, 0.9),
 		"open_rust": _snowy("est_rust", Color(0.18, 0.09, 0.05), Color(0.3, 0.16, 0.08), 0.6, 0.85),
 	}
+	Surfaces.tag(_cab["open_floor"], "snow")
+	Surfaces.tag(_cab["roof"], "snow")
 
 # ---- the estate ----
 # Its plan: x east, z south. Walls at x EST_W (the west end) and z EST_N / EST_S;
@@ -9256,7 +9275,7 @@ func _snow_ground() -> void:
 			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
 			if maxf(absf(mid.x), absf(mid.z)) < SNOW_EDGE + 6.0:
 				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
-	_height_sheet(g, [[idx, HomesteadArt.coat(3, _typhoon)]], faces, false)
+	_height_sheet(g, [[idx, HomesteadArt.coat(3, _typhoon)]], faces, false, "snow")
 
 # The country beyond: rings out from the ground's edge to the far mountains,
 # snow over all of it, the hills' lower slopes dark with forest and rock
@@ -11829,6 +11848,10 @@ func _pent_materials() -> void:
 		"log": _tex_surf(Tex.bark(620, Color(0.18, 0.13, 0.1), 7), 1.6), "fruit": _surf(Color(0.85, 0.42, 0.08), 0.35, 0.0, 0.2),
 		"screen": _pent_glow(Color(0.3, 0.45, 0.7), 0.9), "amber": _pent_glow(Color(1.0, 0.6, 0.2), 2.5),
 		"glass": FortKit.rain_glass()}
+	for key in ["glass", "iglass", "skyglass", "mirror", "crystal"]:
+		Surfaces.tag(_pm[key], "glass")
+	for key in ["oak", "walnut", "wainscot", "dkwood"]:
+		Surfaces.tag(_pm[key], "wood")
 	_pm.merge(ceils)
 
 # The night: a storm sky lit from below by the city, cool storm light through the
@@ -12171,7 +12194,7 @@ static func _pent_ty_open(p: Vector3) -> bool:
 func _pent_ty_glass(side: int) -> void:
 	var glass: Material = _pm["glass"]
 	_fk.collide_box(Vector3(100.0, 5.0, 0.3) if side == 0 else Vector3(0.3, 5.0, 70.0),
-		Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, -35.0) if side == 0 else Vector3(50.0, 2.5, 0.0)))
+		Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, -35.0) if side == 0 else Vector3(50.0, 2.5, 0.0)), "glass")
 	for i in (20 if side == 0 else 14):
 		var b := _pent_ty_bay(side, i)
 		if _pent_ty_broken(side, i):
@@ -14065,6 +14088,7 @@ func _beach_terrain() -> void:
 	add_child(mi)
 	var cs := CollisionShape3D.new()
 	cs.shape = t[1]
+	Surfaces.tag(cs, "sand")
 	_fk.body.add_child(cs)
 	# the sea: a finely cut sheet over the shallows (it swells and laps the
 	# shelf), a plain one out to the haze
@@ -14640,7 +14664,7 @@ func _beach_jetty() -> void:
 	var cz := (zend + z0) * 0.5
 	# the deck: one walking surface, laid as planks with daylight between them
 	# on two stringers
-	_fk.collide_box(Vector3(6.0, 0.3, len), Transform3D(Basis.IDENTITY, Vector3(34.0, 1.4, cz)))
+	_fk.collide_box(Vector3(6.0, 0.3, len), Transform3D(Basis.IDENTITY, Vector3(34.0, 1.4, cz)), "wood")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 3434
 	var pz := -31.0 + 0.16
@@ -16577,10 +16601,10 @@ func _cathedral_typhoon() -> void:
 	# The shattered panes and their rubble are built with the other windows.
 	# Keep the original boundaries across the openings.
 	var rz := -54.0 * CATH_W
-	_fk.collide_box(Vector3(TY_ROSE.size.x, TY_ROSE.size.y, 1.0), Transform3D(Basis.IDENTITY, Vector3(0.0, TY_ROSE.get_center().y, rz + 0.9)))
+	_fk.collide_box(Vector3(TY_ROSE.size.x, TY_ROSE.size.y, 1.0), Transform3D(Basis.IDENTITY, Vector3(0.0, TY_ROSE.get_center().y, rz + 0.9)), "glass")
 	for wz: int in TY_WINDOWS:
 		var w := _ty_window(wz)
-		_fk.collide_box(Vector3(1.0, w.size.y, w.size.x), Transform3D(Basis.IDENTITY, Vector3(wx + 1.0, w.get_center().y, w.get_center().x)))
+		_fk.collide_box(Vector3(1.0, w.size.y, w.size.x), Transform3D(Basis.IDENTITY, Vector3(wx + 1.0, w.get_center().y, w.get_center().x)), "glass")
 	# ---- the chandelier down in the nave: its wheel on its side, half in the
 	# water, the chain in a heap, the candles out of it
 	var iron := _surf(Color(0.07, 0.07, 0.08), 0.55, 0.65, 0.5)
@@ -16928,6 +16952,7 @@ func _cath_light(size: Vector2, pos: Vector3, yaw: float, count: int, pot: int, 
 	if broken:
 		_cath_art.broken_window(self, t, size, count, mat, CATH_TRI)
 	else:
+		Surfaces.pane(_fk.body, t, size, count == 0)
 		_pane_quad(size, pos, mat, yaw)
 	return pane
 
@@ -17982,12 +18007,14 @@ func _cathedral_offices(stone: StandardMaterial3D, stone2: StandardMaterial3D, m
 	})
 	_pane_quad(Vector2(w1 - w0, head - sill), Vector3(wx, (sill + head) * 0.5, (w0 + w1) * 0.5), glass, PI * 0.5)
 	var pane := StaticBody3D.new()
+	Surfaces.tag(pane, "glass")
 	var ps := CollisionShape3D.new()
 	var pb := BoxShape3D.new()
 	pb.size = Vector3(0.3, head - sill, w1 - w0)
 	ps.shape = pb
 	pane.add_child(ps)
 	pane.position = Vector3(wx, (sill + head) * 0.5, (w0 + w1) * 0.5)
+	Surfaces.pane(pane, Transform3D(Basis(Vector3.UP, PI * 0.5), pane.position), Vector2(w1 - w0, head - sill), false)
 	add_child(pane)
 	# ---- the chapter office: three desks to the window, shelves down two
 	# walls, cabinets, a rug ----
@@ -18832,7 +18859,7 @@ func _walk_at(c: Vector3, along_x: bool, a: float, off: float, y: float) -> Vect
 # a sagging rope run between them; a lantern on a hooked pole every twelve.
 func _mire_walk(c: Vector3, size: Vector3) -> void:
 	var m: Dictionary = _mm
-	_fk.collide_box(size, Transform3D(Basis.IDENTITY, c))
+	_fk.collide_box(size, Transform3D(Basis.IDENTITY, c), "wood")
 	var along_x := size.x > size.z
 	var length := size.x if along_x else size.z
 	var width := size.z if along_x else size.x
@@ -18939,14 +18966,14 @@ func _mire_stairs(cx: float, z_foot: float) -> void:
 	var slope := atan2(rise, run)
 	var mid := Vector3(cx, MIRE_DECK - rise * 0.5, z_foot + float(n) - 1.0 - run * 0.5)
 	_fk.collide_box(Vector3(4.0, 0.3, sqrt(rise * rise + run * run)),
-		Transform3D(Basis(Vector3.RIGHT, -slope), mid + Vector3(0.0, -0.15 * cos(slope), 0.15 * sin(slope))))
+		Transform3D(Basis(Vector3.RIGHT, -slope), mid + Vector3(0.0, -0.15 * cos(slope), 0.15 * sin(slope))), "wood")
 	for i in n:
 		var sh := MIRE_DECK * float(i + 1) / float(n)
 		var z := z_foot + (float(i) + 0.5)
 		if i < n - 1:
-			_fk.collide_box(Vector3(4.0, sh - 0.25, 1.35), Transform3D(Basis.IDENTITY, Vector3(cx, (sh - 0.25) * 0.5, z)))
+			_fk.collide_box(Vector3(4.0, sh - 0.25, 1.35), Transform3D(Basis.IDENTITY, Vector3(cx, (sh - 0.25) * 0.5, z)), "wood")
 		else:
-			_fk.collide_box(Vector3(4.0, sh, 1.175), Transform3D(Basis.IDENTITY, Vector3(cx, sh * 0.5, z + 0.0875)))   # (the landing: from the slab's head on)
+			_fk.collide_box(Vector3(4.0, sh, 1.175), Transform3D(Basis.IDENTITY, Vector3(cx, sh * 0.5, z + 0.0875)), "wood")   # (the landing: from the slab's head on)
 		for k in 4:
 			_fk.box(Vector3(0.95, 0.07, 1.3), Transform3D(Basis(Vector3.UP, randf_range(-0.02, 0.02)), Vector3(cx - 1.5 + float(k), sh - 0.035, z)), m["board_z"], false, 0.012)
 		_fk.box(Vector3(4.0, sh - 0.07, 0.12), Transform3D(Basis.IDENTITY, Vector3(cx, (sh - 0.07) * 0.5, z - 0.6)), m["beam"], false, 0.01, false)
@@ -18963,7 +18990,7 @@ func _mire_stairs(cx: float, z_foot: float) -> void:
 func _mire_platform(c: Vector3, hw: float, hd: float) -> void:
 	var m: Dictionary = _mm
 	var top := MIRE_DECK
-	_fk.collide_box(Vector3(hw * 2.0, 0.4, hd * 2.0), Transform3D(Basis.IDENTITY, c + Vector3(0.0, top - 0.2, 0.0)))
+	_fk.collide_box(Vector3(hw * 2.0, 0.4, hd * 2.0), Transform3D(Basis.IDENTITY, c + Vector3(0.0, top - 0.2, 0.0)), "wood")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(c.x * 17.0 + c.z * 5.0) + 313
 	var rows := int(hd * 2.0 / 0.27)
@@ -19202,7 +19229,7 @@ func _mire_structures() -> void:
 			var x := -w * 0.5 + (float(k) + 0.5) * cw
 			var edge := minf(float(k), float(cols - 1 - k))
 			var hk := h * clampf(0.45 + 0.25 * edge + rng.randf_range(-0.1, 0.15), 0.35, 1.0)
-			_fk.collide_box(Vector3(cw, hk, t), xf * Transform3D(Basis.IDENTITY, Vector3(x, hk * 0.5, 0.0)))
+			_fk.collide_box(Vector3(cw, hk, t), xf * Transform3D(Basis.IDENTITY, Vector3(x, hk * 0.5, 0.0)), "wood")
 			var rows := maxi(1, int(hk / 0.45))
 			for r in rows:
 				var bh := 0.44 if r < rows - 1 else maxf(0.2, hk - 0.45 * float(rows - 1) - 0.01)
@@ -20011,6 +20038,8 @@ func _city_materials() -> void:
 		"sign": _city_mat(null, Color(0.05, 0.22, 0.55), Vector2.ONE, 0.2, 0.5, 0.2),
 		"paper": _city_mat(null, Color(0.86, 0.87, 0.88), Vector2.ONE, 0.0, 1.0),
 	}
+	Surfaces.tag(_city["wood"], "wood")
+	Surfaces.tag(_city["sand"], "sand")
 	# car paint, luggage and awnings draw on these
 	for e: Array in [["red", Color(0.55, 0.06, 0.05)], ["blue", Color(0.07, 0.19, 0.45)], ["white", Color(0.8, 0.81, 0.83)],
 			["yellow", Color(0.82, 0.58, 0.06)], ["green", Color(0.1, 0.3, 0.21)], ["silver", Color(0.52, 0.55, 0.58)],
@@ -21153,7 +21182,7 @@ func _city_hedgehog(p: Vector3, yaw: float) -> void:
 		var d := (b * axis).normalized()
 		var x := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
 		_box_at(Vector3(0.16, 0.16, 2.3), Transform3D(Basis(x, d.cross(x), d), p + Vector3(0.0, 0.75, 0.0)), _city["steel"], false)
-	_fk.collide_box(Vector3(1.2, 1.3, 1.2), Transform3D(b, p + Vector3(0.0, 0.65, 0.0)))
+	_fk.collide_box(Vector3(1.2, 1.3, 1.2), Transform3D(b, p + Vector3(0.0, 0.65, 0.0)), "steel")
 
 # A crater: the scorch, the road thrown up round its lip in lumps.
 func _city_crater(p: Vector3, r: float, sd: int) -> void:
@@ -21358,7 +21387,7 @@ func _city_auto(p: Vector3, yaw: float, paint: String, rng: RandomNumberGenerato
 	_city_art.car(Transform3D(b, p), pm)
 	# (solid to 1.15 m; under a deck, to 1.6, so its roof bakes no island of navmesh with 1.9 m over it)
 	var ch := 1.6 if CITY_PARK.has_point(Vector2(p.x, p.z)) else 1.15
-	_fk.collide_box(Vector3(1.9, ch, 4.5), Transform3D(b, p + Vector3(0.0, ch * 0.5, 0.0)))
+	_fk.collide_box(Vector3(1.9, ch, 4.5), Transform3D(b, p + Vector3(0.0, ch * 0.5, 0.0)), "steel")
 	_box_at(Vector3(1.84, 0.56, 4.36), Transform3D(b, p + b * Vector3(0.0, 0.66, 0.0)), pm, false)
 	_box_at(Vector3(1.78, 0.12, 1.15), Transform3D(b * Basis(Vector3.RIGHT, 0.07), p + b * Vector3(0.0, 0.96, -1.55)), pm, false)
 	_box_at(Vector3(1.62, 0.48, 2.1), Transform3D(b, p + b * Vector3(0.0, 1.17, 0.2)), gl, false)
@@ -21400,7 +21429,7 @@ func _city_auto(p: Vector3, yaw: float, paint: String, rng: RandomNumberGenerato
 func _city_coach(p: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var body: Material = _city["bus"]
-	_fk.collide_box(Vector3(2.6, 3.3, 12.1), Transform3D(b, p + Vector3(0.0, 1.65, 0.0)))
+	_fk.collide_box(Vector3(2.6, 3.3, 12.1), Transform3D(b, p + Vector3(0.0, 1.65, 0.0)), "steel")
 	_box_at(Vector3(2.55, 1.5, 12.0), Transform3D(b, p + b * Vector3(0.0, 1.15, 0.0)), body, false)
 	_box_at(Vector3(2.5, 1.05, 11.7), Transform3D(b, p + b * Vector3(0.0, 2.42, 0.05)), _city["vehicle_glass"], false)
 	_box_at(Vector3(2.55, 0.32, 11.9), Transform3D(b, p + b * Vector3(0.0, 3.1, 0.05)), body, false)
@@ -21427,7 +21456,7 @@ func _city_coach(p: Vector3, yaw: float, rng: RandomNumberGenerator) -> void:
 func _city_truck(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var ol: Material = _city["olive"]
-	_fk.collide_box(Vector3(2.5, 3.2, 7.4), Transform3D(b, p + Vector3(0.0, 1.6, 0.0)))
+	_fk.collide_box(Vector3(2.5, 3.2, 7.4), Transform3D(b, p + Vector3(0.0, 1.6, 0.0)), "steel")
 	_box_at(Vector3(1.2, 0.4, 7.0), Transform3D(b, p + b * Vector3(0.0, 0.75, 0.0)), _city["steel"], false)
 	_box_at(Vector3(2.3, 0.9, 0.85), Transform3D(b, p + b * Vector3(0.0, 1.35, -3.27)), ol, false)
 	_box_at(Vector3(2.4, 1.6, 1.7), Transform3D(b, p + b * Vector3(0.0, 1.8, -2.05)), ol, false)
@@ -21447,7 +21476,7 @@ func _city_van(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var wh: Material = _city["bus"]
 	var red: Material = _city["red"]
-	_fk.collide_box(Vector3(2.2, 2.9, 5.6), Transform3D(b, p + Vector3(0.0, 1.45, 0.0)))
+	_fk.collide_box(Vector3(2.2, 2.9, 5.6), Transform3D(b, p + Vector3(0.0, 1.45, 0.0)), "steel")
 	_box_at(Vector3(2.1, 2.3, 3.6), Transform3D(b, p + b * Vector3(0.0, 1.65, 1.0)), wh, false)
 	_box_at(Vector3(2.0, 1.1, 1.9), Transform3D(b, p + b * Vector3(0.0, 1.05, -1.75)), wh, false)
 	_box_at(Vector3(1.9, 0.6, 1.4), Transform3D(b * Basis(Vector3.RIGHT, -0.25), p + b * Vector3(0.0, 1.85, -1.55)), _city["vehicle_glass"], false)
@@ -21549,7 +21578,7 @@ func _city_canopy(p: Vector3, mat: Material, rng: RandomNumberGenerator) -> void
 # A light tower on its trailer (yellow), left running: four lamps on a mast, lit.
 func _city_floodlight(p: Vector3, yaw: float) -> void:
 	var b := Basis(Vector3.UP, yaw)
-	_fk.collide_box(Vector3(1.3, 1.3, 2.3), Transform3D(b, p + Vector3(0.0, 0.65, 0.0)))
+	_fk.collide_box(Vector3(1.3, 1.3, 2.3), Transform3D(b, p + Vector3(0.0, 0.65, 0.0)), "steel")
 	_box_at(Vector3(1.3, 0.9, 2.3), Transform3D(b, p + b * Vector3(0.0, 0.85, 0.0)), _city["hiyel"], false)
 	for s: float in [-1.0, 1.0]:
 		_cyl_at(0.3, 0.3, 0.2, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.72, 0.3, 0.2)), _city["rubber"], false, 10, false)
@@ -24250,18 +24279,18 @@ func _fb_ty_dark_commit() -> void:
 			(c as GeometryInstance3D).layers = FB_DARK
 
 # Wet underfoot: in the apron's water, the pit's pool, the dead end's, or a run.
-func _fb_wet(p: Vector3) -> bool:
+func _fb_wet(p: Vector3) -> float:
 	if p.y < FB_TY_APRON + 0.15 and p.z > -70.0 and p.z < 16.0:
-		return true
+		return FB_TY_APRON
 	if p.y < FB_TY_PIT + 0.15 and _fb_pit.has_point(Vector2(p.x, p.z)):
-		return true
+		return FB_TY_PIT
 	if p.y < FB_TY_SUMP + 0.15 and _fb_sump.has_point(Vector2(p.x, p.z)):
-		return true
+		return FB_TY_SUMP
 	for r: Array in _fb_runs:
 		var c: Vector3 = r[0]
 		if absf(p.y - c.y) < 0.8 and Vector2(p.x - c.x, p.z - c.z).length() < float(r[1]) + 0.2:
-			return true
-	return false
+			return c.y
+	return -INF
 
 # Everyone starts up the canyon, 50 to 160 m out: riflemen, runners and the rest
 # among the ridges and boulders, sentries behind them, marksmen on the ledges,
@@ -24720,7 +24749,7 @@ func _pl_warehouse() -> void:
 			var mx := dx - 1.9 + float(i) * 1.25 + _rng.randf_range(-0.15, 0.15)
 			var lean := Basis(Vector3.UP, _rng.randf_range(-0.12, 0.12)) * Basis(Vector3.RIGHT, -_rng.randf_range(0.12, 0.22))
 			_pl_bx(k, Vector3(0.92, 1.95, 0.2), Transform3D(lean, Vector3(mx, 0.97, PL_S - 0.62)), _pl["mattress"] if i % 2 == 0 else _pl["blanket2"], false, false)
-		k.collide_box(Vector3(5.6, 2.0, 0.7), Transform3D(Basis.IDENTITY, Vector3(dx, 1.0, PL_S - 0.55)))
+		k.collide_box(Vector3(5.6, 2.0, 0.7), Transform3D(Basis.IDENTITY, Vector3(dx, 1.0, PL_S - 0.55)), "steel")
 	# the doors through to the plant: steel frames, the hazard paint on their jambs
 	var frame := func(z0: float, z1: float, head: float) -> void:
 		for fz: float in [z0, z1]:
@@ -24747,7 +24776,7 @@ func _pl_warehouse() -> void:
 		var n := _rng.randi_range(4, 10)
 		for j in n:
 			_pl_b(k, Vector3(1.2, 0.14, 1.0), p + Vector3(_rng.randf_range(-0.03, 0.03), 0.07 + float(j) * 0.145, 0.0), _pl["pallet"], false, _rng.randf_range(-0.04, 0.04), false)
-		k.collide_box(Vector3(1.2, float(n) * 0.145, 1.0), Transform3D(Basis.IDENTITY, p + Vector3(0.0, float(n) * 0.0725, 0.0)))
+		k.collide_box(Vector3(1.2, float(n) * 0.145, 1.0), Transform3D(Basis.IDENTITY, p + Vector3(0.0, float(n) * 0.0725, 0.0)), "steel")
 	for z: float in [-30.0, -16.5, -6.0]:
 		_pl_b(k, Vector3(1.1, 1.5, 1.1), Vector3(PL_W0 + 0.9, 0.75, z), _pl["wrap"], true)
 		_pl_b(k, Vector3(1.2, 0.14, 1.0), Vector3(PL_W0 + 0.9, 0.07, z), _pl["pallet"], false, 0.0, false)
@@ -24768,7 +24797,7 @@ func _pl_forklift(k: FortKit, at: Vector3, yaw: float) -> void:
 	for sx: float in [-0.55, 0.55]:
 		for sz: float in [-1.0, 0.6]:
 			_pl_c(k, 0.28, 0.28, 0.22, xf * Transform3D(Basis(Vector3.FORWARD, PI * 0.5), Vector3(sx, 0.28, sz)), _pl["black"], false, 14)
-	k.collide_box(Vector3(1.3, 2.5, 2.9), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.25, 0.0)))
+	k.collide_box(Vector3(1.3, 2.5, 2.9), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.25, 0.0)), "steel")
 
 # ---- the racks ----
 
@@ -24785,7 +24814,7 @@ func _pl_rack(x: float, z0: float, z1: float) -> void:
 	var h := PL_RACK_H
 	var run := z1 - z0
 	var mid := (z0 + z1) * 0.5
-	k.collide_box(Vector3(d, h, run), Transform3D(Basis.IDENTITY, Vector3(x, h * 0.5, mid)))
+	k.collide_box(Vector3(d, h, run), Transform3D(Basis.IDENTITY, Vector3(x, h * 0.5, mid)), "steel")
 	_pl_b(k, Vector3(0.16, h - 0.2, run - 0.2), Vector3(x, (h - 0.2) * 0.5, mid), _pl["flue"], false, 0.0, true)
 	var bays := maxi(1, int(round(run / PL_BAY)))
 	var bw := run / float(bays)
@@ -24909,7 +24938,7 @@ func _pl_turbines() -> void:
 			_pl_c(k, r + 0.1, r + 0.1, 0.16, Transform3D(hor, Vector3(x1 - 0.08, 1.9, tz)), _pl["steel"], false, 28)
 		for sz: float in [-1.0, 1.0]:
 			_pl_slab(k, 8.0, 23.5, tz + sz * 1.86 - 0.08, tz + sz * 1.86 + 0.08, 1.82, 1.98, _pl["steel"], false)    # the casing's split flange
-		k.collide_box(Vector3(15.5, 3.4, 3.8), Transform3D(Basis.IDENTITY, Vector3(15.75, 2.1, tz)))
+		k.collide_box(Vector3(15.5, 3.4, 3.8), Transform3D(Basis.IDENTITY, Vector3(15.75, 2.1, tz)), "steel")
 		_pl_slab(k, 23.5, 24.5, tz - 1.1, tz + 1.1, 0.4, 2.6, _pl["steel"])                 # the bearing pedestal
 		_pl_c(k, 0.36, 0.36, 1.0, Transform3D(hor, Vector3(24.0, 1.9, tz)), _pl["chrome"], false, 16)
 		_pl_slab(k, 24.5, 29.5, tz - 1.7, tz + 1.7, 0.4, 3.4, _pl["gen"])
@@ -24952,7 +24981,7 @@ func _pl_turbines() -> void:
 		_pl_b(k, Vector3(0.8, 2.3, 0.96), Vector3(PL_WALL + 0.6, 1.15, z), _pl["grey"], false, 0.0, true)
 		for j in 3:
 			_pl_b(k, Vector3(0.03, 0.05, 0.05), Vector3(PL_WALL + 1.01, 1.9 - float(j) * 0.1, z - 0.25 + float(j) * 0.25), [_pl["gauge"], _pl["amber"], _pl["alarm"]][(i + j) % 3], false, 0.0, false)
-	k.collide_box(Vector3(0.8, 2.3, 8.0), Transform3D(Basis.IDENTITY, Vector3(PL_WALL + 0.6, 1.15, -27.7)))
+	k.collide_box(Vector3(0.8, 2.3, 8.0), Transform3D(Basis.IDENTITY, Vector3(PL_WALL + 0.6, 1.15, -27.7)), "steel")
 	_pl_slab(k, PL_WALL + 0.2, PL_WALL + 0.5, -31.6, -23.8, 4.8, 5.0, _pl["steel"], false)      # the cable tray, on through the wall
 	# the gauge boards along the north wall
 	for i in 6:
@@ -25264,7 +25293,7 @@ func _pl_yard() -> void:
 	fence.call(Vector3(-39.0, 0.0, 10.4), Vector3(-34.0, 0.0, 10.4))
 	fence.call(Vector3(-34.0, 0.0, 10.4), Vector3(-29.5, 0.0, 10.4), true)
 	fence.call(Vector3(-29.5, 0.0, 10.4), Vector3(-29.5, 0.0, 4.8))
-	k.collide_box(Vector3(9.6, 2.4, 5.6), Transform3D(Basis.IDENTITY, Vector3(-34.2, 1.2, 7.6)))
+	k.collide_box(Vector3(9.6, 2.4, 5.6), Transform3D(Basis.IDENTITY, Vector3(-34.2, 1.2, 7.6)), "steel")
 	# the wellheads: each a valve stack on its cellar's kerb, its wing line up to the rack
 	for wh: Vector3 in [Vector3(-26.0, 0.0, 19.6), Vector3(8.5, 0.0, 19.8)]:
 		_pl_slab(k, wh.x - 1.6, wh.x + 1.6, wh.z - 1.6, wh.z + 1.6, -0.02, 0.25, _pl["concrete"])
@@ -25279,7 +25308,7 @@ func _pl_yard() -> void:
 		_pl_pipe(k, wh + Vector3(0.2, 1.55, 0.0), wing, 0.13, _pl["red"])
 		_pl_pipe(k, wing, Vector3(wing.x, PL_RACK_Y + 0.35, wing.z), 0.13, _pl["pipe"])
 		_pl_pipe(k, Vector3(wing.x, PL_RACK_Y + 0.35, wing.z - 0.13), Vector3(wing.x, PL_RACK_Y + 0.35, PL_RACK_Z), 0.13, _pl["pipe"])
-		k.collide_box(Vector3(1.3, 2.7, 1.3), Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 1.35, 0.0)))
+		k.collide_box(Vector3(1.3, 2.7, 1.3), Transform3D(Basis.IDENTITY, wh + Vector3(0.0, 1.35, 0.0)), "steel")
 	# the silencer by the warehouse, venting
 	var sil := Vector3(-34.5, 0.0, 19.0)
 	_pl_c(k, 2.4, 2.4, 4.6, Transform3D(Basis.IDENTITY, sil + Vector3(0.0, 2.3, 0.0)), _pl["rust"], true, 28)
@@ -25358,7 +25387,7 @@ func _pl_yard() -> void:
 	var foot := base + Vector3(0.6, 0.3, 0.2)
 	_pl_c(k, 0.26, 0.16, foot.distance_to(tip + Vector3(0.0, 0.2, 0.0)), _pl_along(foot, tip + Vector3(0.0, 0.2, 0.0)), _pl["steel"], false, 12)
 	var dirn := (tip - foot).normalized()
-	k.collide_box(Vector3(0.5, 0.5, foot.distance_to(tip)), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z)), (foot + tip) * 0.5 + Vector3(0.0, -0.05, 0.0)))
+	k.collide_box(Vector3(0.5, 0.5, foot.distance_to(tip)), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z)), (foot + tip) * 0.5 + Vector3(0.0, -0.05, 0.0)), "steel")
 	_pl_bx(k, Vector3(2.4, 0.6, 0.12), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z) + PI * 0.5) * Basis(Vector3.RIGHT, 0.4), tip + Vector3(0.0, 0.35, 0.0)), _pl["steel_dark"], false)
 	_pl_bx(k, Vector3(0.42, 0.37, 0.02), Transform3D(Basis(Vector3.UP, atan2(dirn.x, dirn.z)), tip + Vector3(0.4, 0.5, 0.25)), _pl["cold_lamp"], false, false)
 	# the fence along the yard's edge, panels leaning or blown flat
@@ -25413,7 +25442,7 @@ func _pl_truck(k: FortKit, at: Vector3, yaw: float) -> void:
 	for wx: float in [2.6, -1.6, -2.9]:
 		for sz: float in [-1.0, 1.0]:
 			_pl_c(k, 0.5, 0.5, 0.32, xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(wx, 0.5, sz)), _pl["black"], false, 16)
-	k.collide_box(Vector3(7.6, 2.9, 2.4), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.45, 0.0)))
+	k.collide_box(Vector3(7.6, 2.9, 2.4), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.45, 0.0)), "steel")
 
 # Steam: billows rising off `at`, `w` across, driven down the storm's wind.
 func _pl_steam(at: Vector3, w: float, n: int, size: float, life: float) -> void:

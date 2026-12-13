@@ -20,11 +20,12 @@ const Tex = preload("res://scripts/tex.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const FortKit = preload("res://scripts/fortkit.gd")
 const Chunks = preload("res://scripts/chunks.gd")
+const ContactArt = preload("res://scripts/contact_art.gd")
 const Build = preload("res://scripts/build.gd")
 
 static var _t: Dictionary = {}          # textures
 static var _m: Dictionary = {}          # materials and meshes, by name
-static var _decals: Array = []          # [Decal, kind], oldest first
+static var _decals: Array = []          # [Decal or glass crack, kind], oldest first
 const DECAL_MAX := {"hole": 70, "blood": 64, "scorch": 14}
 
 # ------------------------------------------------------------- resources --
@@ -158,10 +159,7 @@ static func _onto(n: Vector3, along := Vector3.ZERO, spin := 0.0) -> Basis:
 
 # --------------------------------------------------------------- decals --
 
-static func decal(scene: Node, kind: String, pos: Vector3, normal: Vector3, size: float, depth: float,
-		life: float, along := Vector3.ZERO) -> Decal:
-	if scene == null:
-		return null
+static func _reserve_mark(kind: String) -> void:
 	# recycle the oldest of this kind past its cap; forget any the level took with it
 	var n := 0
 	for i in range(_decals.size() - 1, -1, -1):
@@ -173,13 +171,19 @@ static func decal(scene: Node, kind: String, pos: Vector3, normal: Vector3, size
 	if n >= int(DECAL_MAX[kind]):
 		for i in _decals.size():
 			if _decals[i][1] == kind:
-				(_decals[i][0] as Decal).queue_free()
+				(_decals[i][0] as Node).queue_free()
 				_decals.remove_at(i)
 				break
+
+static func decal(scene: Node, kind: String, pos: Vector3, normal: Vector3, size: float, depth: float,
+		life: float, along := Vector3.ZERO, texture: Texture2D = null) -> Decal:
+	if scene == null:
+		return null
+	_reserve_mark(kind)
 	var d := Decal.new()
 	match kind:
 		"hole":
-			d.texture_albedo = _tex("hole%d" % (randi() % 3))
+			d.texture_albedo = texture if texture != null else _tex("hole%d" % (randi() % 3))
 		"scorch":
 			d.texture_albedo = _tex("scorch%d" % (randi() % 2))
 		_:
@@ -200,12 +204,82 @@ static func decal(scene: Node, kind: String, pos: Vector3, normal: Vector3, size
 
 # A round striking something hard. `mark` leaves a bullet hole; `light` a
 # moment of light (left off for the enemy's rounds, which come in numbers).
-static func impact(scene: Node, pos: Vector3, normal: Vector3, col: Color, power := 1.0, mark := true, light := true) -> void:
+static func impact(scene: Node, pos: Vector3, normal: Vector3, col: Color, power := 1.0, mark := true, light := true, surface := "") -> void:
 	if scene == null:
 		return
 	if normal.length() < 0.1:
 		normal = Vector3.UP
 	normal = normal.normalized()
+	var custom := ContactArt.LOOK.has(surface)
+	var look: Array = ContactArt.LOOK.get(surface, ContactArt.LOOK["stone"])
+	var splash := surface == "water"
+	if not custom or surface == "steel":
+		_sparks(scene, pos, normal, col, power)
+		if light:
+			_light(scene, pos + normal * 0.15, col, 3.2 * power, 3.5, 0.11)
+	# The plume is brief on glass and metal. Loose powder hangs in the air.
+	var plume: Color = look[2]
+	var scale: float = look[3] * power
+	var dp := _emitter(scene, pos + normal * 0.04, _sprite("dust", "smoke", false, true),
+			int(4.0 * power) + 1, 0.32 if surface in ["water", "steel", "glass", "mud"] else 0.7)
+	Build.props(dp, {
+		direction = normal, spread = 55.0, gravity = Vector3.UP * (-3.0 if splash else 0.6),
+		initial_velocity_min = 0.6 * power, initial_velocity_max = 2.2 * power,
+		damping_min = 2.5, damping_max = 4.0, angle_max = 360.0,
+		scale_amount_min = 0.18 * scale, scale_amount_max = 0.42 * scale,
+		scale_amount_curve = _curve([Vector2(0.0, 0.5), Vector2(1.0, 1.8)]),
+		color_ramp = _ramp([[0.0, plume], [1.0, Color(plume, 0.0)]]),
+	})
+	# A one-shot emitter can fire as it enters the tree. Restart only after
+	# its velocity and spread are set or every particle falls in one clump.
+	dp.restart()
+	var mesh: Mesh = ContactArt.chip(surface) if custom else _rod("chip", Color(0.22, 0.21, 0.2), 0.02, 0.016, false)
+	var count := 14 if splash else (8 if custom else 4)
+	var ch := _emitter(scene, pos + normal * 0.012, mesh, int(count * power), 0.48)
+	Build.props(ch, {
+		direction = normal, spread = 61.0 if custom else 50.0, gravity = Vector3.DOWN * 15.0,
+		initial_velocity_min = 1.8, initial_velocity_max = maxf(2.5, 5.0 * power),
+		angular_velocity_min = -900.0, angular_velocity_max = 900.0, particle_flag_align_y = surface in ["wood", "water", "glass"],
+		particle_flag_rotate_y = surface not in ["wood", "water", "glass"], angle_max = 360.0,
+		scale_amount_min = 0.6, scale_amount_max = 1.4, lifetime_randomness = 0.32,
+		scale_amount_curve = _curve([Vector2(0.0, 1.0), Vector2(0.62, 1.0), Vector2(1.0, 0.0)]),
+	})
+	ch.restart()
+	if splash:
+		var ripple := MeshInstance3D.new()
+		Build.props(ripple, {mesh = ContactArt.ripple(), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		scene.add_child(ripple)
+		ripple.global_transform = Transform3D(_onto(normal).scaled(Vector3.ONE * 0.09), pos + normal * 0.028)
+		var wave := ripple.create_tween().set_parallel()
+		wave.tween_property(ripple, "scale", Vector3.ONE * power * 0.75, 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		wave.tween_property(ripple, "transparency", 1.0, 0.46)
+		wave.chain().tween_callback(ripple.queue_free)
+		return
+	if not mark:
+		return
+	if not custom:
+		decal(scene, "hole", pos, normal, clampf(0.085 * power, 0.06, 0.13), 0.12, 25.0)
+		return
+	var size: float = look[4] * clampf(power, 0.72, 1.32)
+	var take := randi() % 2
+	if surface == "glass":
+		_reserve_mark("hole")
+		var crack := MeshInstance3D.new()
+		Build.props(crack, {mesh = ContactArt.crack(take), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		scene.add_child(crack)
+		crack.global_transform = Transform3D(_onto(normal, Vector3.ZERO, randf() * TAU).scaled(Vector3.ONE * size), pos + normal * 0.008)
+		_decals.append([crack, "hole"])
+		var tw := crack.create_tween()
+		tw.tween_interval(15.0)
+		tw.tween_property(crack, "transparency", 1.0, 2.0)
+		tw.tween_callback(crack.queue_free)
+	else:
+		var grain := Vector3.ZERO
+		if surface == "wood":
+			grain = Vector3.RIGHT if absf(normal.y) > 0.75 else normal.cross(Vector3.UP)
+		decal(scene, "hole", pos, normal, size, 0.12, 25.0, grain, ContactArt.mark(surface, take))
+
+static func _sparks(scene: Node, pos: Vector3, normal: Vector3, col: Color, power: float) -> void:
 	# sparks: hot rods streaking off the face, falling
 	var sp := _emitter(scene, pos, _rod("spark", Color(1.0, 1.0, 1.0), 0.09, 0.008), int(9.0 * power), 0.32)
 	sp.particle_flag_align_y = true
@@ -220,35 +294,7 @@ static func impact(scene: Node, pos: Vector3, normal: Vector3, col: Color, power
 	sp.damping_max = 4.0
 	sp.lifetime_randomness = 0.5
 	sp.color_ramp = _ramp([[0.0, Color(col.r * 3.0, col.g * 3.0, col.b * 3.0, 1.0)], [0.6, Color(col.r * 1.5, col.g * 0.9, col.b * 0.5, 0.8)], [1.0, Color(col.r, col.g * 0.4, 0.0, 0.0)]])
-	# dust: a soft grey puff swelling off the face
-	var dp := _emitter(scene, pos + normal * 0.04, _sprite("dust", "smoke", false, true), int(4.0 * power) + 1, 0.7)
-	dp.direction = normal
-	dp.spread = 55.0
-	dp.gravity = Vector3(0.0, 0.6, 0.0)
-	dp.initial_velocity_min = 0.6 * power
-	dp.initial_velocity_max = 2.2 * power
-	dp.damping_min = 2.5
-	dp.damping_max = 4.0
-	dp.scale_amount_min = 0.18 * power
-	dp.scale_amount_max = 0.42 * power
-	dp.scale_amount_curve = _curve([Vector2(0.0, 0.5), Vector2(1.0, 1.8)])
-	dp.angle_max = 360.0
-	dp.color_ramp = _ramp([[0.0, Color(0.66, 0.64, 0.6, 0.6)], [1.0, Color(0.6, 0.58, 0.55, 0.0)]])
-	# chips: grit flung off and falling
-	var ch := _emitter(scene, pos, _rod("chip", Color(0.22, 0.21, 0.2), 0.02, 0.016, false), int(4.0 * power), 0.5)
-	ch.direction = normal
-	ch.spread = 50.0
-	ch.gravity = Vector3(0.0, -15.0, 0.0)
-	ch.initial_velocity_min = 2.0
-	ch.initial_velocity_max = 5.0 * power
-	ch.angular_velocity_min = -900.0
-	ch.angular_velocity_max = 900.0
-	ch.scale_amount_min = 0.6
-	ch.scale_amount_max = 1.4
-	if light:
-		_light(scene, pos + normal * 0.15, col, 3.2 * power, 3.5, 0.11)
-	if mark:
-		decal(scene, "hole", pos, normal, clampf(0.085 * power, 0.06, 0.13), 0.12, 25.0)
+	sp.restart()
 
 # ------------------------------------------------------------- explosions --
 
@@ -846,6 +892,7 @@ static func shared_mesh(name: String) -> Mesh:
 # Build everything shared up front (called as a level loads), so the first blast
 # or wound of a fight doesn't stall it making textures.
 static func warm() -> void:
+	ContactArt.warm()
 	_tex("smoke")
 	_glow_tex()
 	_rocks()

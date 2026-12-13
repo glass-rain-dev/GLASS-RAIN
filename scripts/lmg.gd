@@ -1021,8 +1021,8 @@ func _fire() -> void:
 				Sfx.play_3d(self, hit.position, "hit", 0.0, randf_range(0.95, 1.06))
 				get_tree().call_group("game", "flash_hitmarker", false)
 			else:
-				_spawn_impact(hit.position)
-				Sfx.play_3d(self, hit.position, "impact", -3.0, randf_range(0.95, 1.08))
+				var sound := _spawn_impact(hit)
+				Sfx.play_3d(self, hit.position, sound, -3.0, randf_range(0.95, 1.08))
 				break
 			if not (col is CollisionObject3D):
 				break

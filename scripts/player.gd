@@ -12,6 +12,7 @@ const Hud = preload("res://scripts/hud.gd")     # the HUD's type, colour and pie
 const Main = preload("res://scripts/main.gd")
 const Creep = preload("res://scripts/creep.gd")
 const Build = preload("res://scripts/build.gd")
+const Surfaces = preload("res://scripts/surfaces.gd")
 const Hands = preload("res://scripts/hands.gd")
 const Loot = preload("res://scripts/loot.gd")
 
@@ -920,7 +921,8 @@ func _melee_begin() -> void:
 		if _lunge_to != null and not _melee_in_reach():
 			_melee_wind = maxf(MELEE_WIND, _lunge_t * (RAV_SPEED if Main.tier("ravaging") >= 1 else 1.0) - MELEE_WHIP * 0.5)   # (in the swing's time)
 		_rc_roll -= 0.03 * minf(dist, 2.0)                                     # you lean into it
-		Sfx.play_2d(self, "pc_step%d" % randi_range(0, 3), -6.0, randf_range(0.9, 1.0))
+		if not mute_steps:
+			Sfx.play_2d(self, "env_step_%s_%d" % [_surface(), randi_range(0, 3)], -6.0, randf_range(0.9, 1.0))
 	Sfx.play_2d(self, "swing", -4.0 + minf(dist, 2.0), randf_range(0.95, 1.08) - 0.06 * minf(dist, 2.0))
 
 # The man the charge is going for is within the gun's own melee reach.
@@ -1621,7 +1623,8 @@ func _physics_process(delta: float) -> void:
 		_land_t = LAND_TIME * clampf(-fall_v / 22.0, 0.25, 1.0)   # bigger dip on harder landings
 		if fall_v < -5.0:                                        # (not a stair stepped down)
 			var hard := clampf((-fall_v - 5.0) / 17.0, 0.0, 1.0)
-			Sfx.play_2d(self, "pc_wet" if (Creep.player_on or Main.wet_at(global_position)) else "pc_land", lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
+			if not mute_steps:
+				Sfx.play_2d(self, "env_land_" + _surface(), lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
 			_bob_t = 0.0                                         # (the next step falls a stride after landing)
 	elif _was_on_floor and not now_floor:
 		_coyote = COYOTE_TIME
@@ -1763,20 +1766,25 @@ func _ledge_ahead(motion: Vector3) -> bool:
 # Your footfall: one of four takes of a boot coming down (never the same one
 # twice running), harder the faster you go and soft crouched; in the Host's
 # creep it is wet.
+func _surface() -> String:
+	if Creep.player_on or Main.wet_at(global_position):
+		return "water"
+	return Surfaces.underfoot(self)
+
 var _last_step := -1
 func _footstep(hspeed: float) -> void:
 	if mute_steps:
 		return
 	var k := clampf((hspeed - 2.0) / (SPRINT_SPEED - 2.0), 0.0, 1.0)
 	var vol := lerpf(-12.0, -5.0, k) - 7.0 * clampf(_crouch_t, 0.0, 1.0)
-	if Creep.player_on or Main.wet_at(global_position):     # (THE HOST's creep, or the typhoon's flood)
-		Sfx.play_2d(self, "pc_wet", vol - 1.0, randf_range(0.9, 1.1))
-		return
+	var kind := _surface()
+	if kind == "water":
+		vol -= 1.0
 	var v := randi() % 3
 	if v >= _last_step:
 		v += 1                                  # (skips the last one)
 	_last_step = v
-	Sfx.play_2d(self, "pc_step%d" % v, vol, randf_range(0.93, 1.05) + 0.05 * k)
+	Sfx.play_2d(self, "env_step_%s_%d" % [kind, v], vol, randf_range(0.93, 1.05) + 0.05 * k)
 
 func _update_view_feel(delta: float, grounded: bool) -> void:
 	var hspeed := Vector2(velocity.x, velocity.z).length()

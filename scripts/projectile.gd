@@ -9,6 +9,7 @@ const Main = preload("res://scripts/main.gd")   # the storm's drift, and your ro
 const Fx = preload("res://scripts/fx.gd")       # shared meaty impact burst
 const Shield = preload("res://scripts/shield.gd")
 const Build = preload("res://scripts/build.gd")
+const Surfaces = preload("res://scripts/surfaces.gd")
 
 const SPEED := 45.0
 const LIFETIME := 4.0
@@ -138,11 +139,11 @@ func _physics_process(delta: float) -> void:
 	var hit := Main.shot_ray(space, q) if _targets.has("bots") else space.intersect_ray(q)   # (yours: WALLHACKS)
 	if not hit.is_empty():
 		global_position = hit.position
-		_impact(hit.collider, hit.position, hit.normal)
+		_impact(hit.collider, hit.position, hit.normal, hit.shape)
 		return
 	global_position = to
 
-func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO) -> void:
+func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO, shape_index := -1) -> void:
 	var dealt := false
 	if falloff.y > 0.0:
 		# spent with the distance it has come (asked for 2026-11-29: the shotgun's
@@ -169,8 +170,10 @@ func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO) -> void:
 				if _burn and node.has_method("ignite"):
 					node.ignite(4.5)                   # DRAGON'S BREATH: set them alight
 				get_tree().call_group("game", "flash_hitmarker", false)
+	var water := Main.water_height(pos) if not dealt and nrm.y > 0.48 else -INF
+	var finish := Surfaces.contact(col, shape_index, nrm, pos, water)
 	if not dealt and (not pellet or randf() < 0.3):
-		Sfx.play_3d(self, pos, ["impact", "impact2", "impact3"][randi() % 3], -11.0 if pellet else -6.0, randf_range(0.92, 1.08))   # three of them: enemy fire lands in streams
+		Sfx.play_3d(self, finish.point, Surfaces.impact_sound(finish.kind), -11.0 if pellet else -6.0, randf_range(0.92, 1.08))
 	# a hard surface: the player's rounds get the full burst; the enemy's, which
 	# come in numbers, sparks and a hole without the light. A heavy round leaves
 	# a scorch and a small blast of grit.
@@ -181,10 +184,10 @@ func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO) -> void:
 		if scale.x > 1.5:
 			Fx.impact(scene, pos, face, _col, 1.8, false, true)
 			Fx.decal(scene, "scorch", pos, face, 0.9 * scale.x, 0.4, 30.0)
-		elif _targets.has("bots"):
-			Fx.impact(scene, pos, face, _col, 0.6 if pellet else 1.25)
 		else:
-			Fx.impact(scene, pos, face, _col, 0.55, true, false)
+			var lit := _targets.has("bots")
+			var power := (0.6 if pellet else 1.25) if lit else 0.55
+			Fx.impact(scene, finish.point, face, _col, power, finish.mark, lit, finish.kind)
 	queue_free()
 
 func _in_targets(col: Node) -> bool:

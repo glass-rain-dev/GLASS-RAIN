@@ -638,8 +638,8 @@ func _fire() -> void:
 			_strike(col, col, dmg, p, sunder)
 		var inside := _pass > 0 and p.distance_to(cast_from) < 0.001   # (started in it: no face to burst)
 		if not inside:
-			_spawn_impact(p)
-			Sfx.play_3d(self, p, "impact", 0.0, randf_range(0.7, 0.78))
+			var sound := _spawn_impact(hit)
+			Sfx.play_3d(self, p, sound, 0.0, randf_range(0.7, 0.78))
 		var depth := _through(space, hit, fwd)
 		if depth < 0.0:
 			break
@@ -647,7 +647,7 @@ func _fire() -> void:
 		if (out - origin).dot(fwd) >= RANGE:
 			endp = to
 			break                            # (it comes out past its range: spent)
-		_spawn_impact(out)                   # (and the far side bursts too)
+		_spawn_impact(hit, out)                   # (and the far side bursts too)
 		cast_from = out + fwd * 0.02
 		# a line along a face, inside its skin, meets it again at once with nothing
 		# to cross, and would crawl along it 2 cm a cast: the next cast steps off it

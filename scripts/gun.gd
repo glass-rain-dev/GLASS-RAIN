@@ -33,6 +33,7 @@ const Hands = preload("res://scripts/hands.gd")
 const Main = preload("res://scripts/main.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
+const Surfaces = preload("res://scripts/surfaces.gd")
 const ViewFinish = preload("res://scripts/view_finish.gd")
 const ViewInlay = preload("res://scripts/view_inlay.gd")
 var _finish := ViewFinish.new()
@@ -771,8 +772,8 @@ func melee_strike(aim := Vector3.INF) -> bool:
 		Sfx.play_2d(self, "melee_hit", -1.0, randf_range(0.92, 1.05))
 		get_tree().call_group("game", "flash_hitmarker", false)
 	else:
-		_melee_spark(hit)
-		Sfx.play_3d(self, hit.position, "impact", -2.0, randf_range(0.9, 1.05))
+		var sound := _melee_spark(hit)
+		Sfx.play_3d(self, hit.position, sound, -2.0, randf_range(0.9, 1.05))
 		Sfx.play_2d(self, "melee_hit", -9.0, randf_range(1.2, 1.35))
 	return true
 
@@ -785,8 +786,8 @@ func _melee_scrap() -> void:
 			_scrap_refill()
 
 # A melee blow landing on the world.
-func _melee_spark(hit: Dictionary) -> void:
-	_spawn_impact(hit.position)
+func _melee_spark(hit: Dictionary) -> String:
+	return _spawn_impact(hit)
 
 # Outgoing damage scale from the player's perks (DEATH WISH / DEATH FROM ABOVE),
 # and on a gun fired a round a pull, ADRENALINE's stacks (Main.adren_dmg).
@@ -809,12 +810,13 @@ func _spawn_tracer(a: Vector3, b: Vector3) -> void:
 	t.look_at(b, up)
 	t.scale = Vector3(1.0, 1.0, dist)
 
-func _spawn_impact(point: Vector3) -> void:
-	var scene := get_tree().current_scene
-	if scene == null:
-		return
-	var nrm := (_cam.global_position - point).normalized() if _cam != null else Vector3.UP
-	Fx.impact(scene, point, nrm, Color(1.0, 0.7, 0.32), _impact_size)
+func _spawn_impact(hit: Dictionary, far_point := Vector3.INF, size := -1.0, tint := Color(1.0, 0.7, 0.32)) -> String:
+	var point: Vector3 = hit.position if far_point == Vector3.INF else far_point
+	var nrm: Vector3 = hit.normal if far_point == Vector3.INF else -hit.normal
+	var water := Main.water_height(point) if nrm.y > 0.48 else -INF
+	var finish := Surfaces.contact(hit.collider, int(hit.get("shape", -1)), nrm, point, water)
+	Fx.impact(get_tree().current_scene, finish.point, nrm, tint, _impact_size if size < 0.0 else size, finish.mark, true, finish.kind)
+	return Surfaces.impact_sound(finish.kind)
 
 # ---- recoil hooks: the view kick itself lives in the player (one model for
 # every gun); each gun reports its shot with its own weight, and reads the

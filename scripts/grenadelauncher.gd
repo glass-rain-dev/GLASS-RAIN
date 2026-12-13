@@ -99,8 +99,8 @@ func _holster() -> void:
 		_reloading = false
 		_sync_chambers()
 
-func _melee_spark(hit: Dictionary) -> void:
-	Fx.impact(get_tree().current_scene, hit.position, hit.normal, Color(1.0, 0.8, 0.5), 0.8)
+func _melee_spark(hit: Dictionary) -> String:
+	return _spawn_impact(hit, Vector3.INF, 0.8, Color(1.0, 0.8, 0.5))
 
 # Its smoke: the base's curl with its own count, life, drift, size and speed.
 func _puff(tex: Texture2D, amount: int, life: float, dir: Vector3, s0: float, s1: float, v0: float, v1: float) -> GPUParticles3D:

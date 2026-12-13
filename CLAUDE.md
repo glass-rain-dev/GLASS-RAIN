@@ -358,6 +358,12 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 - The specialist pass (2026-12-13) runs in `soldier.gd` when it assembles the cached parts. `scripts/garrison.gd` adds the specialist kit to the same skinned surfaces. Keep `dress` keyed by the body and `head` by headgear. SubOperatives have their own body cache key so Daybreak keeps his suit. `layer` uses a separate shared mesh on the same skeleton for sentries, drowned and infested troops. That keeps the number of looks in `bot.gd warm_jobs` at 234.
 - `bot.gd` assigns `Tex.uniform` twill and enamel from the rig cache. `_load_shift` moves the shoulders before the arm solve, `_role_motion` adds head movement, and `_footstep` picks one prewarmed sample with its equipment noise mixed in. The Warden relief stays with the falling plate in `shield.gd`. `drone.gd` caches two airframes. Both Manglers use `mangler.gd` for the limbs, moving ribs and heart, with the bare face from `soldier.gd` and their own neck.
 
+## Environmental sound and impacts
+
+- `$G --headless --path . --script res://tools/probes/environment.gd` checks the sound set, loop seams, room bus cleanup, shared collision shapes, flood and pane positions, and the cap on marks.
+- `scripts/surfaces.gd` reads the hit shape on a shared FortKit body. `Tex` keeps the recipe on its albedo even on cache hits. Use `Surfaces.tag(material, kind)` on bespoke finishes or pass the kind to `collide_box` / `collide_cyl` for a separate collider. Masonry is the fallback. `Main.water_height` returns the flood surface or `-INF` and `wet_at` keeps its boolean contract.
+- `world_sound.gd` makes the seeded takes and loops in Sfx's warm pass. `acoustics.gd` owns the scene bus and cover blend for the fight maps and shop. Only contacts, enemy footfalls and the two ambient loops use it. Weather still handles its own shelter mix. `contact_art.gd` caches chips, cracks, scuffs and ripples. Pass a finish to `Fx.impact` for a world hit and omit it for a special effect.
+
 ## Map art
 
 - Orbital shop (2026-12-12). orbit_art.gd dresses the orbit instance only, using the pod face transforms and orbit_deck.gdshader. Fit each rack label after its text changes, including in _mark_taken. Rack positions, landing pods and the hatch control are unchanged.

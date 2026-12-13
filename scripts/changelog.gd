@@ -10,6 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["13 DEC 2026", "ENVIRONMENT", [
+		"Footsteps, landings and impacts now sound different on nine surfaces.",
+		"Added room echoes and ambient sound that changes as you move under cover.",
+		"Impacts leave material-specific marks and debris. Water splashes and ripples.",
+	]],
 	["13 DEC 2026", "GARRISON", [
 		"Reworked the specialist uniforms, elite armour, Warden shield and the way each enemy carries its gear.",
 		"Sentries, drowned and infested troops now have distinct silhouettes.",

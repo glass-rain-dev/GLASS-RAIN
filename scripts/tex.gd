@@ -37,6 +37,8 @@ static var _dir := CACHE_DIR
 static var _live := {}     # key -> [WeakRef albedo, normal, rough]
 static var _last := {}     # the trio _hit just found, for _got
 
+static var _recipes := {}
+
 static func _key(name: String, args: Array) -> String:
 	if not _ready_dir:
 		_ready_dir = true
@@ -59,7 +61,9 @@ static func _key(name: String, args: Array) -> String:
 			var fa := FileAccess.open(_dir + "/src.txt", FileAccess.WRITE)
 			if fa != null:
 				fa.store_string(src)
-	return ("%s|%s|%d" % [name, str(args), SIZE]).md5_text()
+	var key := ("%s|%s|%d" % [name, str(args), SIZE]).md5_text()
+	_recipes[key] = name
+	return key
 
 # Whether the trio for `k` is to hand: still alive this session, or on disk.
 static func _hit(k: String) -> bool:
@@ -87,6 +91,8 @@ static func _got(_k: String) -> Dictionary:
 	return _last
 
 static func _hold(k: String, d: Dictionary) -> void:
+	# Retain the surface family through both cold generation and PNG cache loads.
+	d["albedo"].set_meta(&"recipe", _recipes.get(k, ""))
 	_live[k] = [weakref(d["albedo"]), weakref(d["normal"]), weakref(d["rough"])]
 
 # A trio just baked: written to disk (the images _pack left in "_img") and held.

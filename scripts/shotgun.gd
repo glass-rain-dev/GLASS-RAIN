@@ -140,8 +140,8 @@ func _holster() -> void:
 	_hand_blend = 0.0
 	_want_close = false
 
-func _melee_spark(hit: Dictionary) -> void:
-	Fx.impact(get_tree().current_scene, hit.position, hit.normal, Color(1.0, 0.8, 0.5), 0.8)
+func _melee_spark(hit: Dictionary) -> String:
+	return _spawn_impact(hit, Vector3.INF, 0.8, Color(1.0, 0.8, 0.5))
 
 # The baked furniture, shared by every shotgun this session.
 static var _tex: Dictionary = {}

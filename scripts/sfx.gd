@@ -4,6 +4,7 @@ extends RefCounted
 # positional 3D (enemies / world impacts) one-shots that free themselves.
 const Build = preload("res://scripts/build.gd")
 const ViewSound = preload("res://scripts/view_sound.gd")
+const WorldSound = preload("res://scripts/world_sound.gd")
 
 const RATE := 44100
 
@@ -64,7 +65,7 @@ static func warmed() -> bool:
 	return _warmed
 
 static func _warm_all() -> void:
-	for n: String in WARM:
+	for n: String in WARM + WorldSound.names():
 		if _warm_stop:
 			return
 		_stream(n)
@@ -73,12 +74,17 @@ static func _warm_halt() -> void:
 	_warm_stop = true
 	WorkerThreadPool.wait_for_task_completion(_warm_task)
 
+static func _room_bus(scene: Node, name: String) -> StringName:
+	if name.begins_with("env_") or name.begins_with("step_") or name == "en_step":
+		return scene.get_meta(&"environment_bus", &"Master")
+	return &"Master"
+
 static func play_2d(node: Node, name: String, vol := 0.0, pitch := 1.0) -> void:
 	var scene := node.get_tree().current_scene
 	if scene == null:
 		return
 	var p := AudioStreamPlayer.new()
-	Build.props(p, {stream = _stream(name, node.is_in_group("weapon")), volume_db = vol, pitch_scale = pitch})
+	Build.props(p, {stream = _stream(name, node.is_in_group("weapon")), volume_db = vol, pitch_scale = pitch, bus = _room_bus(scene, name)})
 	scene.add_child(p)
 	p.finished.connect(p.queue_free)
 	p.play()
@@ -91,6 +97,7 @@ static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch :=
 		return
 	var p := AudioStreamPlayer3D.new()
 	Build.props(p, {
+		bus = _room_bus(scene, name),
 		stream = _stream(name), volume_db = vol, pitch_scale = pitch, unit_size = reach, max_distance = maxf(140.0, reach * 12.0),
 	})
 	scene.add_child(p)
@@ -109,6 +116,8 @@ static func _stream(name: String, held := false) -> AudioStreamWAV:
 	return s
 
 static func _synth(name: String) -> AudioStreamWAV:
+	if name.begins_with("env_"):
+		return WorldSound.make(name)
 	var s: AudioStreamWAV
 	match name:
 		"shoot": s = _make_shoot()

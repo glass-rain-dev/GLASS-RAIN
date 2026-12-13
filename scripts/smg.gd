@@ -871,9 +871,9 @@ func _fire() -> void:
 						and (_player as Node3D).global_position.distance_to(hit.position) <= POINT_BLANK:
 					col.flinch()
 			else:
-				_spawn_impact(hit.position)
+				var sound := _spawn_impact(hit)
 				if randf() < 0.5:
-					Sfx.play_3d(self, hit.position, "impact", -4.0, randf_range(0.95, 1.08))
+					Sfx.play_3d(self, hit.position, sound, -4.0, randf_range(0.95, 1.08))
 		ends.append(endp)
 	Sfx.play_2d(self, "smg_shot", -1.0, randf_range(0.96, 1.05))
 	# now the kick: the view, and the gun on its spring in the hand. A burst
