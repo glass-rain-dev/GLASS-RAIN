@@ -1751,6 +1751,10 @@ func _build_fort_level() -> void:
 	# nav only covers the playable southern strip + approach (the rest is sheared);
 	# the ground is its own, sculpted (_fort_ground: the field lies below the castle)
 	_build_environment(false, AABB(Vector3(-165.0, -9.0, 25.0), Vector3(330.0, 68.0, 150.0)))
+	# Watershed overlaps triangles on the steep eastern approach.
+	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_LAYERS
+	# Simplify the collinear notch at the inner wall (a zero-area triangle).
+	_navregion.navigation_mesh.edge_max_error = 1.5
 	_fort_ground()
 	_fort_atmosphere()
 	# every block of the fortress is merged by material into a few meshes
@@ -1776,8 +1780,6 @@ func _build_fort_level() -> void:
 	_fort_rocks()
 	_fort_hills()
 	_fort_grass()
-	# (its sculpted ground cut the field into enough small pieces that two baked edges can land in one merge slot, as on Breachsite)
-	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_bake_nav()
 	# You come at it from outside now: the besiegers' camp at the edge of the
 	# wood, behind a mantlet, the road running up to the gatehouse and the whole
@@ -20086,6 +20088,8 @@ func _build_city_level() -> void:
 	_city_materials()
 	_city_env()
 	_new_navregion(AABB(Vector3(-CITY_X - 2.0, -1.5, -CITY_Z - 2.0), Vector3(CITY_X * 2.0 + 4.0, 36.0, CITY_Z * 2.0 + 4.0)))
+	# Keep the fallen block's sloping heaps from folding over each other.
+	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_LAYERS
 	_city_ty_fronts.clear()
 	_city_tops.clear()
 	_fk = FortKit.new(_navregion)
@@ -22107,6 +22111,9 @@ func _build_breach_level() -> void:
 	_br_materials()
 	_br_env()
 	_new_navregion(AABB(Vector3(-BR_EDGE, -1.5, -BR_EDGE), Vector3(BR_EDGE * 2.0, BR_TOP + 13.5, BR_EDGE * 2.0)))
+	# The stair winds above itself. Monotone keeps each landing on its
+	# own turn instead of triangulating through to the bottom of the shaft.
+	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_MONOTONE
 	_fk = FortKit.new(_navregion)
 	_br_art = BreachArt.new(_fk, 12103)
 	_br_shaft()
@@ -22130,8 +22137,6 @@ func _build_breach_level() -> void:
 		_breach_typhoon()
 	_br_hatches()
 	_br_signs()
-	# (its stacked decks cut the floor into enough small pieces that two baked edges can land in one merge slot)
-	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_bake_nav()
 	_spawn_player(Vector3(0.0, BR_TOP + 1.0, 27.0))     # in the yard, the headhouse ahead
 	_spawn_breach_bots()
