@@ -180,6 +180,7 @@ const HOT_CLEAVE_TELL := 0.48
 # ---- what each state costs him when you hit it ----
 const COMMIT_MULT := 1.15      # winding, lunging, swinging: hittable, not helpless (1.35 until 2026-12-07, when he attacked half as often)
 const OPEN_MULT := 2.2         # recovering: punish him
+const INTRO_GUARD := 0.1       # knelt and rising: 90% off (2026-12-15, asked for: shot from the stage's far end before he was up)
 const RALLY_MULT := 0.25       # the stim going in: he shrugs most of it off
 const HEADSHOT := 1.1          # a round in the helmet: his armour is "top of the line" (1.5, the soldiers', until 2026-12-09, asked for)
 const PARRY_ARC := 0.22        # dot(facing, toward attacker) the ward covers
@@ -1674,6 +1675,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 		match _state:
 			"kneel":
 				_woken = true
+				amount *= INTRO_GUARD
 			"guard":
 				if src != null:
 					var to := src.global_position - global_position
@@ -1687,8 +1689,10 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 						Sfx.play_3d(self, point, "impact", -2.0, 2.2)
 			"stalk":
 				_pressure += amount
-			"wind", "rush", "swing", "spin", "cleave", "leap", "skyward", "rise":
+			"wind", "rush", "swing", "spin", "cleave", "leap", "skyward":
 				amount *= COMMIT_MULT
+			"rise":
+				amount *= INTRO_GUARD
 			"rally":
 				amount *= RALLY_MULT
 				Fx.impact(scene, point, (point - global_position).normalized(), COL_STIM, 0.6)

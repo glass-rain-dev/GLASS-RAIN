@@ -515,7 +515,7 @@ const PRICE_UPGRADE := {
 const WEAPON_UPGRADE := {
 	"pistol": {"key": "wu_pistol_bore", "name": "MATCH BARREL — PISTOL\nDEAD-ON · 70% LESS RECOIL", "cost": 500},
 	"smg": {"key": "wu_smg_momentum", "name": "POINT BLANK — SMG\nFASTER HELD · CLOSE HITS SPOIL THEIR AIM", "cost": 700},
-	"shotgun": {"key": "wu_shotgun_scatter", "name": "SCATTERSHOT — SHOTGUN\n+40% PELLETS · 40% WIDER SPREAD", "cost": 800},
+	"shotgun": {"key": "wu_shotgun_scatter", "name": "SCATTERSHOT — SHOTGUN\n+15% PELLETS · 40% WIDER SPREAD", "cost": 800},
 	"launcher": {"key": "wu_launcher_blast", "name": "HIGH EXPLOSIVE — GRENADE LAUNCHER\n60% LARGER EXPLOSIONS", "cost": 900},
 	"lmg": {"key": "wu_lmg_belt", "name": "DUG IN — LMG\nCROUCH STILL TO PLANT: FULL SPIN, NO KICK", "cost": 1000},
 	"rifle": {"key": "wu_rifle_pierce", "name": "OVERPENETRATION — RIFLE\nFMJ ROUNDS PUNCH THROUGH ALL", "cost": 800},
@@ -532,7 +532,7 @@ const WEAPON_UPGRADE_2 := {
 	"lmg": {"key": "wu_lmg_emplace", "needs": "wu_lmg_belt", "name": "EMPLACEMENT — LMG\nNO RELOAD: THE BELT NEVER ENDS · PLANTED: 40% LESS DAMAGE TAKEN"},
 	"atrifle": {"key": "wu_at_sunder", "needs": "wu_at_heavy", "name": "SUNDER — ANTI-TANK RIFLE\nWHAT IT HITS TAKES 25% MORE FROM EVERYTHING ELSE FOR 30 S"},
 	"c4": {"key": "wu_c4_shock", "needs": "wu_c4_demo", "name": "SHELLSHOCK — C4\nSURVIVORS, AND ALL IN TWICE ITS REACH: 75% SLOWER, NO LOCK, SHOTS WIDE, 10 S"},
-	"shotgun": {"key": "wu_shotgun_dragon", "needs": "wu_shotgun_scatter", "name": "DRAGON'S BREATH — SHOTGUN\nEVERY PELLET SETS ITS MARK ALIGHT · +20% PELLETS"},
+	"shotgun": {"key": "wu_shotgun_dragon", "needs": "wu_shotgun_scatter", "name": "DRAGON'S BREATH — SHOTGUN\nEVERY PELLET SETS ITS MARK ALIGHT · +15% PELLETS"},
 	# (WILDFIRE, "wu_shotgun_wildfire" - the burning dead set their neighbours
 	# alight - left the shop 2026-11-03; its code in bot.gd and mangler.gd is kept)
 }
@@ -551,7 +551,7 @@ const PERK_NAMES := {
 	"fuse": "DEAD MAN'S FUSE\nBRUTES ERUPT ON DEATH",
 	"berserker": "DEATH WISH\nUNDER HALF HEALTH: UP TO +45% DMG",
 	"executioner": "EXECUTIONER\n2X DMG: FOES UNDER 40% HP, BOSSES UNDER 25%",
-	"adrenaline": "ADRENALINE\nEACH HIT TAKEN: +5.6% FIRE RATE & RELOAD, -2.1% DMG TAKEN · 30s, TO 5\nSEMI-AUTO GUNS: +3.9% DMG, NOT FIRE RATE",
+	"adrenaline": "ADRENALINE\nPER HIT TAKEN: +5.6% FIRE RATE & RELOAD, -1.7% DMG TAKEN\nUP TO 5 · 30 S · A MEDKIT CLEARS THEM",
 	"skyfall": "DEATH FROM ABOVE\n+25% DMG WHILE AIRBORNE",
 	"lastresort": "LAST RESORT\nA KILL: +1 HP, UP TO 50 HP",
 	"ravaging": "RAVAGING STRIKES\nMELEE: LONGER REACH AND CHARGE · 40% FASTER SWING",
@@ -573,7 +573,7 @@ const PERK_TIERS := {
 	"strider": ["STRIDER II\n+23% MOVE SPEED", "STRIDER III\n+38% MOVE SPEED"],
 	"aegis": ["AEGIS II\n16% CHANCE TO IGNORE DAMAGE", "AEGIS III\n20% CHANCE TO IGNORE DAMAGE"],
 	"berserker": ["DEATH WISH II\nUP TO +90% DMG","DEATH WISH III\nTRIPLED WHILE YOU CARRY NO MEDKITS"],
-	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.8% DMG TAKEN A STACK · 45s, TO 8\nSEMI-AUTO GUNS: +5.9% DMG, NOT FIRE RATE", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -4% DMG TAKEN A STACK · 90s, TO 10\nSEMI-AUTO GUNS: +7% DMG, NOT FIRE RATE"],
+	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.2% DMG TAKEN · UP TO 8 · 40 S", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -3.2% DMG TAKEN · UP TO 10 · 50 S"],
 	"executioner": ["EXECUTIONER II\nFOES UNDER 55% HP, BOSSES UNDER 35%", "EXECUTIONER III\n3X DMG · A WOUNDED HEADSHOT KILLS"],
 	"fuse": ["DEAD MAN'S FUSE II\nSIGNALLERS TOO · 20% BIGGER BLASTS", "DEAD MAN'S FUSE III\nA MANGLER'S DEATH LEVELS EVERYTHING ROUND IT"],
 	"lastresort": ["LAST RESORT II\nUP TO 80 HP", "LAST RESORT III\nA KILL: +2 HP, UP TO 100 HP"],
@@ -6307,13 +6307,12 @@ func _build_shop_level() -> void:
 		if (wk == "c4" or _owned.get(wk, false)) and _upgrades.get(w2["needs"], false) and not _upgrades.get(w2["key"], false):
 			others.append(["wupgrade2", wk])
 	weapons.shuffle()
-	others.shuffle()
 	var offers := []
 	if _intro_shop and not weapons.is_empty():
 		offers.append(weapons.pop_front())      # opening shop: exactly one gun on the table
 	else:
 		others.append_array(weapons)            # afterwards a weapon is just another roll
-		others.shuffle()
+	others = _shop_draw(others)
 	for o in others:
 		if offers.size() >= SHOP_OFFERS:
 			break
@@ -6431,6 +6430,19 @@ func _flash_prompt(msg: String) -> void:
 const HATCH_HOLD := 1.5         # seconds E is held at the hatch to drop without having chosen
 var _hatch_hold := -1.0         # how long it has been (-1: not pressed there)
 const SHOP_OFFERS := 5           # the pod's picks (four until 2026-12-09); the medkits hang on the rack after them
+# What builds on what you hold (a perk's next tier, a gun's mods) comes up
+# HELD_ODDS times as often as anything else (2026-12-15, asked for: 20% more).
+const HELD_ODDS := 1.2
+
+# The pool in a weighted random order: each offer drawn in proportion to its
+# weight among those left (a key of u^(1/w), highest first).
+func _shop_draw(pool: Array) -> Array:
+	var keyed := []
+	for o: Array in pool:
+		var w := HELD_ODDS if str(o[0]) in ["ptier", "wupgrade", "wupgrade2"] else 1.0
+		keyed.append([pow(randf(), 1.0 / w), o])
+	keyed.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
+	return keyed.map(func(e: Array) -> Array: return e[1])
 const TAKE_HOLD := 0.25          # seconds E is held at a rack to take its pick (2026-12-09)
 var _take_hold := -1.0           # ...how long it has been (-1: not held)
 var _take_ped: Dictionary = {}   # ...at which rack

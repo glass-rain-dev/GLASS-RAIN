@@ -2227,7 +2227,36 @@ func _rof_mul() -> float:
 
 # Is a round landing here a headshot? (The pistol asks, for HEADHUNTER.)
 func is_head_point(point: Vector3) -> bool:
-	return not is_gargoyle and point != Vector3.ZERO and point.y - global_position.y >= _neck() * _scale
+	if is_gargoyle or point == Vector3.ZERO:
+		return false
+	# by where his head is as he stands now (2026-12-15, asked for: a fixed
+	# height missed the head of a man crouched, lunging, landing or bent, and
+	# counted the plate under it): from just under the skull's base up over
+	# his helmet, the band the capsule is struck in round it
+	var base := _skull_base()
+	if point.y >= base.y - 0.07 * _scale and point.y <= base.y + 0.42 * _scale:
+		return true
+	# Up close and from under him a round at his head goes into his capsule
+	# (as wide as his shoulders: a brute's is 0.77 m) well below it, so follow
+	# the line from your eye on through him to see whether it meets the skull.
+	# (The garrison's and the infected's blows don't come from your eye.)
+	if Main._src in ["garrison", "infected", "host", "storm"]:
+		return false
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return false
+	var dir := (point - cam.global_position).normalized()
+	var c := base + Vector3.UP * 0.13 * _scale
+	var t := clampf((c - point).dot(dir), 0.0, 0.8 * _scale)   # (only as far as he goes)
+	return (point + dir * t).distance_to(c) <= HEAD_R * _scale
+
+# The base of his skull as he is posed (the head bone); stood up straight
+# without a skeleton.
+const HEAD_R := 0.11   # the skull and helmet, rig units, for a line through him
+func _skull_base() -> Vector3:
+	if _sk != null and is_instance_valid(_sk):
+		return _sk.to_global(_sk.get_bone_global_pose(Soldier.HEAD).origin)
+	return global_position + Vector3.UP * (_neck() + 0.03) * _scale
 
 # Where his neck is (rig units): a warden in his crouch carries his head lower.
 func _neck() -> float:
@@ -3884,7 +3913,7 @@ func _skull_stun() -> void:
 
 # Where his head is (for SKULLCRACKER III's second headshot).
 func head_point() -> Vector3:
-	return global_position + Vector3.UP * (_neck() + 0.16) * _scale
+	return _skull_base() + Vector3.UP * 0.13 * _scale
 
 func skull_target() -> bool:
 	return not _dead and not is_gargoyle and is_visible_in_tree()
@@ -5278,12 +5307,16 @@ var _maul_foe: Node3D = null
 var _foe: Node3D = null
 var _foe_t := 0.0
 var _foe_hold := 0.0
+var _foe_no: Node3D = null      # one he found no road to (a sentry on his wall): left alone for FOE_NO
+var _foe_no_t := 0.0
+const FOE_NO := 10.0
 
 func _fight_host(delta: float) -> bool:
 	if is_gargoyle or is_subop or ambient or rising > 0.0 or has_meta("host_taken") or (not infested and (is_signaller or is_artillery)):
 		return false
 	_foe_t -= delta
 	_foe_hold = maxf(0.0, _foe_hold - delta)
+	_foe_no_t -= delta
 	if _foe_t <= 0.0:
 		_foe_t = FOE_LOOK * randf_range(0.8, 1.25)
 		var f := _pick_foe()
@@ -5380,7 +5413,7 @@ func _pick_near(want_infected: bool) -> Node3D:
 		bd = minf(bd, global_position.distance_to(_player.global_position))
 	var best: Node3D = null
 	for b in list:
-		if b == self or not _foe_ok(b):
+		if b == self or not _foe_ok(b) or (b == _foe_no and _foe_no_t > 0.0):
 			continue
 		var d := global_position.distance_to((b as Node3D).global_position)
 		if d < bd:
@@ -5433,9 +5466,17 @@ func _foe_road(delta: float) -> Vector3:
 	if _repath_t <= 0.0:
 		_repath_t = REPATH_TIME
 		_resubmit(_foe.global_position)
+		# no road that ends at him (up on a post, over a wall): drop him and
+		# go back to what he was doing, or the infected stood in a heap under
+		# the wall for good (2026-12-15)
+		if _agent.get_final_position().distance_to(_foe.global_position) > 2.5:
+			_foe_no = _foe
+			_foe_no_t = FOE_NO
+			_foe = null
+			return Vector3.ZERO
 	var go := _agent.get_next_path_position() - global_position
 	go.y = 0.0
-	return go.normalized() if go.length() > 0.1 else Vector3.ZERO
+	return _unjam(go.normalized(), delta) if go.length() > 0.1 else Vector3.ZERO
 
 # Killed by one of the infected: up as one of them, the body gone.
 func _rise_infected() -> void:

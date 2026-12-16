@@ -28,7 +28,8 @@ const RISE := 0.62            # then up, faster and faster: e^(RISE t)
 const TEXT_AT := 3.0
 const REP0 := 2.6             # the first line, typed and held (s)...
 const REP_SHRINK := 0.85      # ...each after it this much quicker (so they all go by in about 20 s)
-const SHOWN := 6              # lines in the box at once
+const SHOWN := 6              # lines in the box at first; past that it grows upward a line a repetition
+const GROW_TOP := 40.0        # ...until its top is this far under the screen's (2026-12-15, asked for)
 const END_AT := 23.0          # (s) and gone, to the title
 
 const RAIN_SHADER := """
@@ -206,10 +207,15 @@ func _type(delta: float) -> void:
 				_typed = 0.0
 				_rep += 1
 				_lines.append(LINE)
-				if _lines.size() > SHOWN:
+				if _lines.size() > 400:
 					_lines.pop_front()
 	var shown: Array = _lines.duplicate()
 	shown.append(LINE.substr(0, int(_typed)))
-	while shown.size() > SHOWN:
+	# the box grows upward a line at a time past SHOWN, as far as the screen lets it
+	var lh := _text.get_theme_font("font").get_height(_text.get_theme_font_size("font_size")) + float(_text.get_theme_constant("line_spacing"))
+	var room := get_viewport().get_visible_rect().size.y - 262.0 - GROW_TOP
+	var most := SHOWN + maxi(0, int(room / maxf(lh, 1.0)))
+	while shown.size() > most:
 		shown.pop_front()
+	_box.offset_top = -262.0 - lh * float(maxi(0, shown.size() - SHOWN))
 	_text.text = "\n".join(shown)

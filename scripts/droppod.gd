@@ -414,7 +414,7 @@ func orbit() -> void:
 	state = ORBIT
 	_t = 0.0
 	_veil_on(1.0)
-	_set_screen("DP-07  IN ORBIT\nTAKE ONE")
+	_set_screen("DP-07  IN ORBIT")
 
 # In a new map: it has just touched down round you in the dark.
 var quiet_landing := false   # set by main for a run's first touchdown: down without the thud through the hull

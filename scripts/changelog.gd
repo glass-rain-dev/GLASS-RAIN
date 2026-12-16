@@ -10,6 +10,18 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["15 DEC 2026", "BALANCE", [
+		"All damage you take is 9% lower, with or without perks.",
+		"ADRENALINE: using a medkit clears every stack.",
+		"ADRENALINE: stacks last 30 / 40 / 50 s by tier (was 30 / 45 / 90).",
+		"ADRENALINE: damage taken per stack -1.7% / -2.2% / -3.2% by tier (was -2.1% / -2.8% / -4%).",
+		"Shotgun: 10 pellets a shell (was 12). SCATTERSHOT and DRAGON'S BREATH each add 15% of that (12, then 13; was 17, then 20).",
+		"Wynard takes 90% less damage while kneeling and getting up.",
+		"Pod shop: next tiers of your perks and mods for your guns come up 20% more often.",
+		"Headshots on soldiers follow where the head actually is (crouched, lunging, bent over); brutes' heads now count up close.",
+		"Infected no longer bunch up under soldiers they cannot reach.",
+		"Ending: the text box grows upward with each repetition once it is full.",
+	]],
 	["13 DEC 2026", "ENVIRONMENT", [
 		"Footsteps, landings and impacts now sound different on nine surfaces.",
 		"Added room echoes and ambient sound that changes as you move under cover.",

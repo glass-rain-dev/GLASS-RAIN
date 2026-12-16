@@ -136,8 +136,9 @@ var _adren_n := 0             # ADRENALINE: stacks, one per hit taken: faster ha
 const VOID_FALL_DMG := 20.0  # off the rooftops into the street: dragged back up, this much the worse
 const ADREN_MAX := [0, 5, 8, 10]   # ADRENALINE: stacks top out here, by tier (I and II were 10 until 2026-12-07)
 const ADREN_RUSH := [0.0, 0.056, 0.084, 0.1]     # per stack, by tier: fire rate and reload speed (I and II 40% up, 2026-11-13)
-const ADREN_GUARD := [0.0, 0.021, 0.028, 0.04]   # per stack, by tier: off every blow taken
-const ADREN_TIME := [0.0, 30.0, 45.0, 90.0]   # how long the stacks last after the last hit
+const ADREN_GUARD := [0.0, 0.017, 0.022, 0.032]   # per stack, by tier: off every blow taken (a fifth less since 2026-12-15, asked for; 0.021, 0.028, 0.04)
+const ADREN_TIME := [0.0, 30.0, 40.0, 50.0]   # how long the stacks last after the last hit (30, 45, 90 until 2026-12-15)
+const BASE_GUARD := 0.91      # every blow on you, perk or none (2026-12-15, asked for, with ADRENALINE cut)
 const ADREN_BAR := 190.0      # the countdown bar's length, full
 const AEGIS_CHANCE := [0.0, 0.11, 0.16, 0.2]   # (III's first hit after 6 s unhurt, always shrugged, cut 2026-11-06: too good)
 # LAST RESORT, by tier: what a kill gives back, and the most it will ever bring
@@ -1108,6 +1109,8 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		Sfx.play_2d(self, "aegis", -4.0, randf_range(0.97, 1.03))   # (a bell over it)
 		_dmg_dir_from(attacker, point, true)              # light, where the hit would have shown
 		return
+	# Every blow lands at BASE_GUARD: a core of the game, not a perk's
+	amount *= BASE_GUARD
 	# ADRENALINE: each stack takes a little off every blow
 	if _adren_n > 0:
 		amount *= 1.0 - float(ADREN_GUARD[Main.tier("adrenaline")]) * float(_adren_n)
@@ -1505,6 +1508,8 @@ func _physics_process(delta: float) -> void:
 		_medkits -= 1
 		Main._saved_kits = _medkits   # keep the run state authoritative at all times
 		add_health(_hp_max * 0.25)
+		_adren_n = 0         # ADRENALINE: a medkit spends every stack (2026-12-15, asked for)
+		_adren_t = 0.0
 		_update_kits()
 		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))
 	if Input.is_action_just_pressed("torch"):

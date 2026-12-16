@@ -10,8 +10,8 @@ extends "res://scripts/gun.gd"
 #
 # It handles like a double gun. The front trigger fires the right barrel, the
 # rear the left; each lock's gold indicator drops when its barrel fires. The
-# twelve pellets go out in an even, round pattern (one down the middle, rings of
-# four and seven round it) aimed where the crosshair is but leaving the muzzle,
+# ten pellets go out in an even, round pattern (one down the middle, rings of
+# three and six round it) aimed where the crosshair is but leaving the muzzle,
 # so what you point at is what you hit. The kick rocks the gun about its butt on
 # a heavy spring, and it sways, bobs, carries low at a sprint and comes up from
 # below on the draw. The reload is the gun's own: the lever is thumbed over and
@@ -23,15 +23,14 @@ extends "res://scripts/gun.gd"
 const Projectile = preload("res://scripts/projectile.gd")
 
 const FIRE_RATE := 0.22        # one barrel, then the other: two shells almost together
-const PELLETS := 12            # 1 + 4 + 7: see _pattern
-const PELLET_DAMAGE := 37.4    # x12 = 449 per shell: deletes riflemen, 2 shells ~ a brute (up close: FALLOFF)
+const PELLETS := 10            # 1 + 3 + 6: see _pattern (12 until 2026-12-15, asked for: 15% fewer)
+const PELLET_DAMAGE := 37.4    # x10 = 374 per shell: deletes riflemen, 2 shells ~ a brute (up close: FALLOFF)
 const FALLOFF := Vector3(12.0, 30.0, 0.5)   # a pellet's damage: whole to 12 m, down to half by 30 m and on (2026-11-29, asked for: it out-fought every gun to 20 m)
 const PELLET_SPEED := 185.0    # effectively instant inside 25 m
 const SPREAD := 0.05           # tight combat pattern: most pellets connect to ~15 m
 const ADS_SPREAD := 0.022      # aimed: near-slug cluster for mid-range picks
-const SCATTER_PELLETS := 1.4      # SCATTERSHOT (the first mod): 40% more pellets...
-const SCATTER_SPREAD := 1.4       # ...and a 40% wider pattern
-const DRAGON_PELLETS := 1.2       # DRAGON'S BREATH (the second): 20% more on top, all of them alight
+const MOD_PELLETS := 0.15         # each of its two mods: 15% of a plain shell more (2026-12-15, asked for; SCATTERSHOT was 40% more and DRAGON'S BREATH 20% on top)
+const SCATTER_SPREAD := 1.4       # SCATTERSHOT (the first mod): a 40% wider pattern
 const MAG_SIZE := 2
 const PICKUP_AMMO := 4             # four shells
 const RESERVE_START := 30
@@ -898,12 +897,13 @@ func _fire() -> void:
 	var pdmg := PELLET_DAMAGE
 	pdmg *= _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	var dragon: bool = Main._upgrades.get("wu_shotgun_dragon", false)   # DRAGON'S BREATH
-	var pellets := PELLETS
+	var mods := 0
 	if Main._upgrades.get("wu_shotgun_scatter", false):   # SCATTERSHOT
-		pellets = roundi(float(PELLETS) * SCATTER_PELLETS)
+		mods += 1
 		spread *= SCATTER_SPREAD
 	if dragon:
-		pellets = roundi(float(pellets) * DRAGON_PELLETS)
+		mods += 1                          # (DRAGON'S BREATH: every pellet alight)
+	var pellets := roundi(float(PELLETS) * (1.0 + MOD_PELLETS * float(mods)))   # 10, 12, 13
 	var pcol := Color(1.0, 0.42, 0.12) if dragon else PELLET_COLOR
 	# RAPID ACTION III: sometimes a second shell's worth goes with it, free, each pattern turned its own way
 	for _s in Main.shots_per_round():
@@ -954,7 +954,7 @@ func _fire() -> void:
 # little and the whole pattern turned at random, so a shell throws an even,
 # round, readable pattern instead of a clump with strays.
 func _pattern(i: int, turn: float, n := PELLETS) -> Vector2:
-	var inner := roundi(float(n - 1) * 0.36)   # (1 + 4 + 7 for a plain shell's 12; wider rings for more)
+	var inner := roundi(float(n - 1) * 0.36)   # (1 + 3 + 6 for a plain shell's 10; wider rings for more)
 	var outer := n - 1 - inner
 	var r := 0.0
 	var a := turn
