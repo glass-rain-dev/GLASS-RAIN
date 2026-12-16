@@ -26,6 +26,8 @@ const HandGrenade = preload("res://scripts/handgrenade.gd")
 const Tex = preload("res://scripts/tex.gd")
 const Soldier = preload("res://scripts/soldier.gd")   # the skinned body and its skeleton
 const Drone = preload("res://scripts/drone.gd")       # the hunter-killer drone's airframe
+const Erilim = preload("res://scripts/erilim.gd")     # THE ERILIM's airframe
+const Missile = preload("res://scripts/missile.gd")   # ...and its missiles
 const Ragdoll = preload("res://scripts/ragdoll.gd")   # the body going limp as he dies
 const Fx = preload("res://scripts/fx.gd")             # blood, gibs, blasts
 const Build = preload("res://scripts/build.gd")
@@ -239,6 +241,39 @@ const MINE_EVERY := Vector2(5.0, 8.0)
 const MINE_FROM_YOU := Vector2(7.0, 45.0)       # how far off you a mine is laid
 const MINE_APART := 4.0              # from any other mine
 const MINELAYER_HULL := Color(0.5, 0.42, 0.13)  # its plate: hazard yellow gone dull, not the hunter's olive
+# THE ERILIM (2026-12-16, asked for: "flying anti air units who only have a
+# small and weak attack while youre on the ground, but rapidly lock onto you and
+# barrage you with missiles while youre on the air", "fairly noticeably large",
+# "substantial health pools", "largely establish distance from the player via
+# slowish hovering away", "they also need line of sight", missiles "very
+# quickly with a lockon warning, but can be destroyed by shooting it"; "theyre
+# also drones"; "hoverjets rather than rotors and bulk to store the missiles").
+# A drone (is_gargoyle) on its own airframe (erilim.gd). It keeps ERILIM_DIST
+# off you, ERILIM_HOVER over you, at ERILIM_SPEED (you can run it down), drifting
+# round, and further round and up while it can't see you (_er_desired). On the
+# ground it has only its light gun (_er_gun). Once you have been off the ground
+# ERILIM_AIR in its sight within ERILIM_RANGE, it locks on over ERILIM_LOCK (the
+# warning: player.gd missile_warn; landing drains it twice as fast) and fires
+# ERILIM_SALVO missiles out of its bays (missile.gd), then reloads (_er_tick).
+const ERILIM_HP := 1400.0
+const ERILIM_SCALE := Erilim.SCALE   # (6.9 m across its jets: at its standoff a drone is a dot)
+const ERILIM_HULL := Color(0.25, 0.28, 0.31)   # blue-grey plate: not the hunter's olive
+const ERILIM_EYE := Color(1.0, 0.6, 0.15)      # its optic's amber, red as it locks
+const ERILIM_SPEED := 5.5
+const ERILIM_DIST := Vector2(38.0, 56.0)
+const ERILIM_HOVER := Vector2(10.0, 16.0)
+const ERILIM_TOP := 40.0             # the highest it climbs over you to get over what is between
+const ERILIM_RANGE := 110.0
+const ERILIM_AIR := 0.12            # off the ground this long before it counts (a step down is no flight)
+const ERILIM_LOCK := 0.45
+const ERILIM_SALVO := 5
+const ERILIM_SALVO_GAP := 0.11
+const ERILIM_RELOAD := 3.2          # from a salvo's last missile until it can lock again
+const ERILIM_GUN_CD := Vector2(1.8, 2.6)
+const ERILIM_GUN_DAMAGE := 3.0
+const ERILIM_GUN_SPEED := 34.0
+const ERILIM_GUN_RANGE := 70.0
+const ERILIM_MASS := 0.2            # how far a round knocks it about, against a hunter
 # Warden variant: a lean riot trooper, a rifleman's height, crouched behind a
 # tall curved ballistic shield. The shield blocks the player's fire outright
 # (and shelters whoever he is screening) until its integrity is spent. It
@@ -422,6 +457,7 @@ var is_sentry := false            # set before add_child: holds position and sni
 var is_runner := false            # set before add_child: fast fragile melee skirmisher
 var is_gargoyle := false          # set before add_child: flying, evasive burst-firer
 var is_minelayer := false         # set before add_child, with is_gargoyle: a drone that never fires and lays mines (MINELAYER_*)
+var is_erilim := false            # set before add_child, with is_gargoyle: THE ERILIM, the anti-air drone (ERILIM_*)
 var is_warden := false            # set before add_child: armoured shield-bearer
 var is_sniper := false            # set before add_child: extreme-range marksman
 var is_signaller := false         # set before add_child: the buffing support officer (never fires)
@@ -581,6 +617,20 @@ var _g_nodes := {}                   # body, head, gun, barrels, ducts, rotors, 
 var _g_ember: StandardMaterial3D     # the optic's red iris
 var _ml_goal := Vector3.INF          # THE MINELAYER: where it is laying its next mine
 var _ml_t := 2.0                     # ...the time before it picks one
+var _er_lock := 0.0                  # THE ERILIM: how far its lock on you has come (1: it fires)
+var _er_salvo := 0                   # ...missiles still to go in this salvo
+var _er_salvo_t := 0.0
+var _er_reload := 0.0                # ...until it can lock again
+var _er_tube := 0                    # ...the next tube to fire (erilim.gd tube_at)
+var _er_gun_t := 2.0                 # ...until its gun's next round
+var _er_noses: Array = []            # ...the warheads in its tubes
+var _er_plumes: Array = []           # ...its jets' exhaust
+var _er_hot: StandardMaterial3D      # ...the nozzles' glowing mouths
+var _er_main: Node                   # ...main, for the map's bounds
+var _er_shown := -1.0                # ...the lock its optic last showed
+var _g_eye := DRONE_EYE              # the optic's colour (THE ERILIM's amber)
+var _g_gun_at := Drone.GUN_AT        # where the gun hangs under the head
+var _g_mass := 1.0                   # how far a round knocks it about
 var _ml_age := 0.0                   # ...and how long it has been going for it
 var _g_orb: MeshInstance3D           # the heat at the muzzle as the barrels spin up
 var _g_halo: MeshInstance3D          # the optic's glow, so it reads at range
@@ -736,6 +786,14 @@ func _ready() -> void:
 			_hp = MINELAYER_HP
 			_base_col = MINELAYER_HULL
 			_ml_t = randf_range(1.5, 4.0)
+		if is_erilim:
+			_hp = ERILIM_HP
+			_scale = ERILIM_SCALE
+			_base_col = ERILIM_HULL
+			_g_eye = ERILIM_EYE
+			_g_gun_at = Erilim.GUN_AT
+			_g_mass = ERILIM_MASS
+			_er_gun_t = randf_range(1.0, 3.0)
 	elif is_warden:
 		_hp = WARDEN_HP
 		_scale = WARDEN_SCALE
@@ -1914,7 +1972,7 @@ func _build_gargoyle() -> void:
 	var black := _drone_mat(tex["gunmetal"], Color(0.055, 0.055, 0.06), 3.2, 0.6, 0.4)
 	var hazard := _drone_mat(tex["plate"], Color(0.5, 0.38, 0.12), 3.5, 0.78, 0.1)   # gone dull under the grime
 	var glass := Build.mat({albedo_color = Color(0.02, 0.02, 0.025), roughness = 0.06, metallic = 0.3})
-	_g_ember = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = DRONE_EYE})
+	_g_ember = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = _g_eye})
 	var disc := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		albedo_color = Color(0.13, 0.13, 0.14, 0.3), cull_mode = BaseMaterial3D.CULL_DISABLED,
@@ -1922,8 +1980,22 @@ func _build_gargoyle() -> void:
 	var strobe := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(1.0, 0.62, 0.18),
 	})
-	_g_nodes = Drone.build({"hull": _body_mat, "dark": dark, "black": black, "hazard": hazard,
-		"glass": glass, "eye": _g_ember, "disc": disc, "strobe": strobe}, is_minelayer)
+	var mats := {"hull": _body_mat, "dark": dark, "black": black, "hazard": hazard,
+		"glass": glass, "eye": _g_ember, "disc": disc, "strobe": strobe}
+	if is_erilim:
+		# its jets' hot mouths and their plumes (the plume's falloff is erilim.gd's)
+		_er_hot = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.78, 0.9, 1.0)})
+		mats["hot"] = _er_hot
+		mats["plume"] = Build.mat({
+			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+			blend_mode = BaseMaterial3D.BLEND_MODE_ADD, cull_mode = BaseMaterial3D.CULL_DISABLED,
+			albedo_texture = Erilim.plume_tex(), albedo_color = Color(0.45, 0.68, 1.0, 0.85),
+		})
+		_g_nodes = Erilim.build(mats)
+		_er_noses = _g_nodes["noses"]
+		_er_plumes = _g_nodes["plumes"]
+	else:
+		_g_nodes = Drone.build(mats, is_minelayer)
 	_rig = Node3D.new()
 	add_child(_rig)
 	_rig.scale = Vector3.ONE * _scale
@@ -1943,7 +2015,7 @@ func _build_gargoyle() -> void:
 	_gn_legs = _g_nodes["legs"]
 	_upper = body
 	_muzzle = Marker3D.new()
-	_muzzle.position = Drone.MUZZLE
+	_muzzle.position = Erilim.MUZZLE if is_erilim else Drone.MUZZLE
 	_gunarm.add_child(_muzzle)
 	# the heat at the muzzle: a hot core in a soft glow, grown through the tell
 	var om := Build.mat({
@@ -1953,7 +2025,7 @@ func _build_gargoyle() -> void:
 	})
 	_g_orb = MeshInstance3D.new()
 	var oq := QuadMesh.new()
-	oq.size = Vector2(0.34, 0.34)
+	oq.size = Vector2(0.34, 0.34) * (1.8 if is_erilim else 1.0)
 	oq.material = om
 	Build.props(_g_orb, {
 		mesh = oq, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, position = _muzzle.position,
@@ -1972,25 +2044,26 @@ func _build_gargoyle() -> void:
 	_g_orb.add_child(core)
 	# the optic's glow: one red spark is invisible at forty metres
 	var hm := om.duplicate() as StandardMaterial3D
-	hm.albedo_color = Color(DRONE_EYE.r, DRONE_EYE.g, DRONE_EYE.b, 0.5)
+	hm.albedo_color = Color(_g_eye.r, _g_eye.g, _g_eye.b, 0.5)
 	_g_halo = MeshInstance3D.new()
 	var hq := QuadMesh.new()
-	hq.size = Vector2(0.17, 0.17)
+	hq.size = Vector2(0.17, 0.17) * (3.0 if is_erilim else 1.0)
 	hq.material = hm
 	Build.props(_g_halo, {
 		mesh = hq, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		position = Drone.EYE_AT + Vector3(0.0, 0.0, -0.014),
+		position = (Erilim.EYE_AT + Vector3(0.0, 0.0, -0.03)) if is_erilim else (Drone.EYE_AT + Vector3(0.0, 0.0, -0.014)),
 	})
 	_head.add_child(_g_halo)
 	# the fans' whine, rising and falling with how hard they're working
 	_g_rotor = AudioStreamPlayer3D.new()
 	Build.props(_g_rotor, {
-		stream = Sfx._stream("drone_rotor"), volume_db = -16.0, unit_size = 4.0, max_distance = 60.0,
+		stream = Sfx._stream("er_jets" if is_erilim else "drone_rotor"), volume_db = -9.0 if is_erilim else -16.0,
+		unit_size = 10.0 if is_erilim else 4.0, max_distance = 160.0 if is_erilim else 60.0,
 		position = Vector3(0.0, DRONE_CENTRE * _scale, 0.0),
 	})
 	add_child(_g_rotor)
 	_g_rotor.play(randf() * 0.9)
-	for s in ["drone_shot", "drone_lock", "drone_hit", "drone_fail", "drone_crash"]:
+	for s in ["drone_shot", "drone_lock", "drone_hit", "drone_fail", "drone_crash", "er_launch", "er_missile", "er_pop", "er_lock"]:
 		Sfx._stream(s)                  # synthesized now, not mid-fight
 	if is_minelayer:
 		_minelayer_kit(body, dark, hazard)
@@ -2000,12 +2073,14 @@ func _build_gargoyle() -> void:
 	# in the talons hanging under it
 	_shape = CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(1.55, 0.62, 1.3) * _scale
+	bs.size = (Erilim.BOX if is_erilim else Vector3(1.55, 0.62, 1.3)) * _scale
 	_shape.shape = bs
-	_shape.position.y = (DRONE_CENTRE - 0.09) * _scale
+	_shape.position.y = (DRONE_CENTRE - (0.12 if is_erilim else 0.09)) * _scale
 	add_child(_shape)
 	_eyes = Marker3D.new()
 	_eyes.position = Vector3(0.0, DRONE_CENTRE * _scale, -0.42 * _scale)
+	if is_erilim:
+		_eyes.position = (Vector3(0.0, DRONE_CENTRE, 0.0) + Erilim.HEAD_AT + Erilim.EYE_AT + Vector3(0.0, 0.0, -0.2)) * _scale   # (out past its lens: the airframe is in its own way)
 	add_child(_eyes)
 
 # A drone material: the rig's textures laid on in the airframe's own space
@@ -2953,6 +3028,11 @@ func _garg_death_begin() -> void:
 	velocity.y = maxf(velocity.y, 0.0) + 1.2           # the blow lifts it a moment before it drops
 	var at := global_position + Vector3(0.0, DRONE_CENTRE * _scale, 0.0)
 	Fx.impact(get_tree().current_scene, at, Vector3.UP, Color(0.3, 0.3, 0.3), 1.6, false, true)
+	for p: Node3D in _er_plumes:
+		p.visible = false                 # (THE ERILIM's jets flame out)
+	if _er_hot != null:
+		_er_hot.albedo_color = Color(0.3, 0.16, 0.1)
+	_er_salvo = 0
 	Sfx.play_3d(self, at, "drone_fail", 0.0, randf_range(0.94, 1.06))
 	_g_dust = CPUParticles3D.new()
 	Build.props(_g_dust, {
@@ -2986,7 +3066,7 @@ func _death_step_gargoyle(delta: float) -> void:
 	_gun_recoil = 0.0
 	var u := clampf(_death_t / 0.8, 0.0, 1.0)
 	var fl := (randf_range(0.3, 1.0) if randf() < 0.65 else 0.0) * (1.0 - u)   # the optic stuttering out
-	_g_ember.albedo_color = Color(0.04, 0.02, 0.02).lerp(DRONE_EYE, fl)
+	_g_ember.albedo_color = Color(0.04, 0.02, 0.02).lerp(_g_eye, fl)
 	_g_halo.visible = fl > 0.2
 	(_g_nodes["strobe"] as Node3D).visible = false
 	_tint(_base_col.lerp(_base_col.darkened(0.45), u))
@@ -3008,8 +3088,8 @@ func _garg_land() -> void:
 	global_position.y = _g_floor
 	var scene := get_tree().current_scene
 	var at := global_position + Vector3(0.0, 0.3, 0.0)
-	Fx.explosion(scene, at, 0.5)
-	Sfx.play_3d(self, at, "drone_crash", 3.0, randf_range(0.92, 1.04))
+	Fx.explosion(scene, at, 1.4 if is_erilim else 0.5)
+	Sfx.play_3d(self, at, "drone_crash", 6.0 if is_erilim else 3.0, randf_range(0.92, 1.04) * (0.7 if is_erilim else 1.0))
 	if _g_rotor != null:
 		_g_rotor.stop()
 	var ch := Fx.Chunks.new()
@@ -3018,14 +3098,14 @@ func _garg_land() -> void:
 	ch.hold = 8.0
 	var bm := BoxMesh.new()
 	var mat := Fx._lit("dronescrap", Color(0.17, 0.17, 0.16), 0.55, 0.6)
-	for i in 7:
+	for i in (16 if is_erilim else 7):
 		var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.3, 1.0), randf_range(-1.0, 1.0)).normalized()
-		ch.add(bm, mat, at + d * 0.2, d * randf_range(2.0, 6.0), randf_range(0.05, 0.13) * _scale,
+		ch.add(bm, mat, at + d * 0.2, d * randf_range(2.0, 6.0), randf_range(0.05, 0.13) * _scale * (2.6 if is_erilim else 1.0),
 			Vector3(randf_range(0.6, 2.4), randf_range(0.2, 0.5), randf_range(0.6, 1.6)))
 	# the wreck: down on its belly, a fan gone, the rest knocked askew, dark
 	rotation = Vector3(0.0, rotation.y, 0.0)
 	var body: Node3D = _g_nodes["body"]
-	body.position = Vector3(0.0, 0.17, 0.0)
+	body.position = Vector3(0.0, Erilim.WRECK_Y if is_erilim else 0.17, 0.0)
 	body.rotation = Vector3(randf_range(-0.2, 0.2), 0.0, randf_range(-0.5, 0.5))
 	var ducts: Array = _g_nodes["ducts"]
 	var gone := randi() % ducts.size()
@@ -5621,6 +5701,9 @@ func _fly_engage(delta: float) -> void:
 		_orbit_ang += _orbit_dir * randf_range(0.9, 2.1)              # sudden lateral relocation
 		_orbit_r = GARGOYLE_PREF_DIST + randf_range(-1.0, 1.0) * GARGOYLE_DIST_BAND * 0.5
 		_orbit_h = GARGOYLE_HOVER_Y + randf_range(-2.5, 3.5)
+		if is_erilim:
+			_repos_t *= 3.0
+			_orbit_h = randf_range(ERILIM_HOVER.x, ERILIM_HOVER.y)
 	_orbit_ang += _orbit_dir * delta * 0.5                           # constant slide so it's never static
 	var desired := ppos + Vector3(cos(_orbit_ang), 0.0, sin(_orbit_ang)) * _orbit_r
 	desired.y = ppos.y + _orbit_h + sin(_breath_t * 2.2) * 1.0
@@ -5629,6 +5712,9 @@ func _fly_engage(delta: float) -> void:
 		desired = _ml_desired(ppos, desired)      # THE MINELAYER: to its place, or waiting out of the way
 		if _ml_goal != Vector3.INF:
 			hop_to = _ml_goal
+	if is_erilim:
+		desired = _er_desired(ppos, delta)      # THE ERILIM: out at its standoff, high over you
+		hop_to = desired
 	# Under a roof (the catacombs' vaults, a crypt) it holds below it, and a
 	# wall between it and where it wants to be is gone round along the
 	# soldiers' navmesh: flown straight at its orbit point it pressed itself up
@@ -5646,7 +5732,12 @@ func _fly_engage(delta: float) -> void:
 		_g_hold = false
 		if not _fly_clear(global_position, capped):
 			var off := _g_block_at - _g_mid()
-			_g_hop_at = _fly_hop(hop_to)
+			if is_erilim and global_position.y < ppos.y + ERILIM_TOP and _g_ceil_here - global_position.y > 6.0:
+				# (THE ERILIM goes up over what is in its way, too big and too high
+				# for the soldiers' roads round it; at ERILIM_TOP, as a drone does)
+				_g_hop_at = Vector3(global_position.x, minf(global_position.y + 8.0, ppos.y + ERILIM_TOP), global_position.z)
+			else:
+				_g_hop_at = _fly_hop(hop_to)
 			if _g_hop_at == Vector3.INF:
 				_g_hop_at = off        # (no road round it either: it holds off the face of what is in the way, never pressed into it)
 				_g_hold = true
@@ -5665,17 +5756,26 @@ func _fly_engage(delta: float) -> void:
 			# nor higher than it already is once over that.
 			desired.y = minf(desired.y, maxf(ppos.y + GARGOYLE_TOP, minf(global_position.y, desired.y)))
 	desired.y = minf(desired.y, _g_ceil_here - 1.0)
-	if global_position.y > ppos.y + GARGOYLE_TOP and velocity.y > 0.0 and not (_g_hop_at != Vector3.INF and not _g_hold):
+	if global_position.y > ppos.y + (ERILIM_TOP if is_erilim else GARGOYLE_TOP) and velocity.y > 0.0 and not (_g_hop_at != Vector3.INF and not _g_hold):
 		velocity.y = 0.0              # (nothing it does up there is worth climbing for: anything flung up, a pod's lift, stops)
 	var steer := (desired - global_position) * 2.2
-	velocity = velocity.lerp(steer.limit_length(MINELAYER_SPEED if is_minelayer else GARGOYLE_SPEED), 1.0 - exp(-5.0 * delta))
+	var top := MINELAYER_SPEED if is_minelayer else GARGOYLE_SPEED
+	var want := steer.limit_length(top)
+	if is_erilim:
+		# heavy and slow to answer, its climb its own (backing off at its
+		# pace from you sprinting at it, it still keeps its height over you)
+		want = Vector3(steer.x, 0.0, steer.z).limit_length(ERILIM_SPEED) + Vector3(0.0, clampf(steer.y, -3.0, 4.5), 0.0)
+	velocity = velocity.lerp(want, 1.0 - exp(-(1.8 if is_erilim else 5.0) * delta))
 	var look := ppos - global_position
 	if is_minelayer and Vector2(velocity.x, velocity.z).length() > 2.0:
 		look = velocity                         # (it faces its way; its optic still turns to you)
 	if Vector2(look.x, look.z).length() > 0.1:
-		rotation.y = lerp_angle(rotation.y, atan2(-look.x, -look.z), 1.0 - exp(-9.0 * delta))
+		rotation.y = lerp_angle(rotation.y, atan2(-look.x, -look.z), 1.0 - exp(-(2.5 if is_erilim else 9.0) * delta))
 	if is_minelayer:
 		_ml_tick(delta)
+		return
+	if is_erilim:
+		_er_tick(delta, dist)
 		return
 	# burst fire: the tell, a quick volley, then cool down before the next
 	_fire_t -= delta
@@ -5815,13 +5915,13 @@ func _animate_gargoyle(delta: float) -> void:
 	_g_flinch *= exp(-5.0 * delta)
 	_g_amp = lerpf(_g_amp, clampf(0.7 + 0.3 * maxf(climb, 0.0) + 0.25 * absf(fwd) + 0.2 * absf(side) + 0.6 * _g_flinch, 0.4, 1.5), k)
 	_g_phase = fmod(_g_phase + delta * 62.0 * _g_amp, TAU)
-	var drift := _breath_t * (1.77 if is_minelayer else 2.65)
+	var drift := _breath_t * (1.2 if is_erilim else (1.77 if is_minelayer else 2.65))
 	_g_bob = (0.029 if is_minelayer else 0.043) * sin(drift) + 0.008 * sin(_breath_t * 6.7)
 	var pitch := -0.34 * fwd + 0.08 * climb
 	var roll := clampf(-0.5 * side + 0.09 * yawrate, -0.6, 0.6)
 	var sway := 0.026 * (1.0 - _g_trail) * (1.0 - _g_cast)
 	_g_body = _g_body.lerp(Vector3(pitch + sway * cos(drift), 0.0, roll + sway * sin(drift * 0.7)),
-		1.0 - exp(-(3.6 if is_minelayer else 5.4) * delta))
+		1.0 - exp(-(2.0 if is_erilim else (3.6 if is_minelayer else 5.4)) * delta))
 	_g_trail = lerpf(_g_trail, clampf(spd / (GARGOYLE_SPEED * 0.55), 0.0, 1.0), k)
 	var casting := _g_gather > 0.0 or _burst_left > 0
 	_g_cast = lerpf(_g_cast, 1.0 if casting else 0.0, 1.0 - exp(-(9.0 if casting else 3.0) * delta))
@@ -5850,13 +5950,15 @@ func _animate_gargoyle(delta: float) -> void:
 	var cast_q := snappedf(_g_cast, 0.004)
 	if cast_q != _g_cast_shown:
 		_g_cast_shown = cast_q
-		_g_ember.albedo_color = DRONE_EYE.lerp(Color(1.0, 0.72, 0.6), 0.6 * cast_q)
+		_g_ember.albedo_color = _g_eye.lerp(Color(1.0, 0.72, 0.6), 0.6 * cast_q)
 		_g_halo.scale = Vector3.ONE * (1.0 + 0.9 * cast_q)
 	var strobe_on := fmod(_breath_t + _g_phase * 0.01, 1.1) < 0.09
 	if _gn_strobe.visible != strobe_on:
 		_gn_strobe.visible = strobe_on
 	if _g_rotor != null:
 		_g_rotor.pitch_scale = (0.74 if is_minelayer else 0.85) + 0.3 * _g_amp + 0.013 * cos(drift)
+	if is_erilim:
+		_er_look()
 	_garg_apply()
 
 # A round into its armour: the airframe knocked back and twisted away from the
@@ -5868,9 +5970,9 @@ func _garg_react(amount: float, point: Vector3) -> void:
 	var lp := _rig.global_transform.affine_inverse() * point if point != Vector3.ZERO else Vector3(0.0, DRONE_CENTRE, 0.0)
 	var k := clampf(amount / 30.0, 0.3, 1.6)
 	var side := clampf(lp.x / 0.3, -1.0, 1.0)
-	_g_hitv += Vector3(d.z * 3.2, -side * 2.4, -d.x * 2.0 - side * 1.6) * k
-	_g_flinch = minf(_g_flinch + 0.6 * k, 1.0)
-	velocity += dw * 1.2 * k
+	_g_hitv += Vector3(d.z * 3.2, -side * 2.4, -d.x * 2.0 - side * 1.6) * k * _g_mass
+	_g_flinch = minf(_g_flinch + 0.6 * k * _g_mass, 1.0)
+	velocity += dw * 1.2 * k * _g_mass
 
 # The pose numbers onto the pivots: the airframe, the head and its gun, each
 # fan's tilt and spin (pairs turning opposite ways), the talons, the tail.
@@ -5880,7 +5982,7 @@ func _garg_apply() -> void:
 	# them, not two); both have unit scale, and from_euler is the nodes' own YXZ
 	_gn_body.transform = Transform3D(Basis.from_euler(b), Vector3(0.0, DRONE_CENTRE + _g_bob, 0.0))
 	_head.rotation = Vector3(_g_look.x, _g_look.y, -b.z * 0.5)
-	_gn_gun.transform = Transform3D(Basis(Vector3.RIGHT, _gun_recoil * 0.12), Drone.GUN_AT + Vector3(0.0, 0.0, _gun_recoil * 0.05))
+	_gn_gun.transform = Transform3D(Basis(Vector3.RIGHT, _gun_recoil * 0.12), _g_gun_at + Vector3(0.0, 0.0, _gun_recoil * 0.05))
 	_gn_barrels.rotation.z = _g_tail
 	for i in _gn_ducts.size():
 		var s := 1.0 if i % 2 == 0 else -1.0
@@ -6013,6 +6115,114 @@ func _ml_pick() -> Vector3:
 		if free:
 			return on
 	return Vector3.INF
+
+# ---- THE ERILIM (ERILIM_*, erilim.gd, missile.gd) ----
+
+# Where it means to be: out along the line from you to it, as far as it is
+# but never nearer than ERILIM_DIST.x nor further than .y (closed on, it backs
+# off at its pace; left far off, it comes in), _orbit_h over you, drifting
+# slowly round you; out of your sight it goes round faster and climbs,
+# looking for a line on you. Kept inside the map's bounds where it has them.
+func _er_desired(ppos: Vector3, delta: float) -> Vector3:
+	_blind_t = 0.0 if _can_see else _blind_t + delta
+	var off := global_position - ppos
+	off.y = 0.0
+	if off.length() < 0.5:
+		off = Vector3(cos(_orbit_ang), 0.0, sin(_orbit_ang))
+	var ang := atan2(off.z, off.x) + _orbit_dir * (0.02 if _blind_t < 1.0 else 0.25)
+	var r := clampf(off.length(), ERILIM_DIST.x, ERILIM_DIST.y)
+	var desired := ppos + Vector3(cos(ang), 0.0, sin(ang)) * r
+	desired.y = ppos.y + _orbit_h + clampf((_blind_t - 1.0) * 3.0, 0.0, 14.0) + sin(_breath_t * 0.9) * 0.8
+	if _er_main == null:
+		_er_main = get_tree().get_first_node_in_group("game")
+	if _er_main != null:
+		var rect: Variant = _er_main.get("_play_rect")
+		if rect is Rect2 and (rect as Rect2).has_area():
+			var b := (rect as Rect2).grow(-6.0)
+			desired.x = clampf(desired.x, b.position.x, b.end.x)
+			desired.z = clampf(desired.z, b.position.y, b.end.y)
+	return desired
+
+# Its weapons, each tick of its flight: a salvo going out, a tube at a time;
+# else the lock, building while you are off the ground in its sight and in
+# its reach (and its bays loaded), draining twice as fast once you are down
+# (told to you while it builds: player.gd missile_warn); else, at you on the
+# ground, its light gun now and then.
+func _er_tick(delta: float, dist: float) -> void:
+	if _er_reload > 0.0:
+		_er_reload -= delta
+		if _er_reload <= 0.0:
+			for n: Node3D in _er_noses:
+				n.visible = true           # the bays loaded again
+	if _er_salvo > 0:
+		_er_salvo_t -= delta
+		if _er_salvo_t <= 0.0:
+			_er_launch()
+			_er_salvo -= 1
+			_er_salvo_t = ERILIM_SALVO_GAP
+			if _er_salvo == 0:
+				_er_reload = ERILIM_RELOAD * _rof_mul()
+		return
+	var air: Variant = _player.get("_air_t")
+	var aloft := air is float and float(air) > ERILIM_AIR
+	if aloft and _can_see and dist < ERILIM_RANGE and _er_reload <= 0.0 and _shock_t <= 0.0:
+		_er_lock += delta / ERILIM_LOCK
+		if _er_lock >= 1.0:
+			_er_lock = 0.0
+			_er_salvo = ERILIM_SALVO
+			_er_salvo_t = 0.0
+			return
+	else:
+		_er_lock = maxf(_er_lock - delta * 2.0 / ERILIM_LOCK, 0.0)
+	if _er_lock > 0.0 and _player.has_method("missile_warn"):
+		_player.missile_warn(_er_lock)
+	_er_gun_t -= delta
+	if _er_gun_t <= 0.0 and _er_lock <= 0.0 and _can_see and dist < ERILIM_GUN_RANGE:
+		_er_gun_t = randf_range(ERILIM_GUN_CD.x, ERILIM_GUN_CD.y) * _rof_mul()
+		_er_gun()
+
+# A round off the light rotary under its sensor ball: all it has for a man
+# on his feet.
+func _er_gun() -> void:
+	_pose_now()
+	var from := _muzzle.global_position
+	var aim := _shot_dir(from, ERILIM_GUN_SPEED, 0.03, 0.06)
+	var bolt := Projectile.new()
+	get_tree().current_scene.add_child(bolt)
+	bolt.setup(from, aim, self, ERILIM_GUN_DAMAGE, ERILIM_GUN_SPEED,
+		PackedStringArray(["player"]), Color(1.0, 0.78, 0.4))
+	_gun_recoil = 1.0
+	Sfx.play_3d(self, from, "drone_shot", -6.0, randf_range(1.25, 1.4))
+	_fire_fx()
+
+# A missile out of the next tube (the bays turn about): its warhead gone from
+# the tube, kicked out forward and up, and the frame rocked by it.
+func _er_launch() -> void:
+	if _player == null:
+		return
+	var i := _er_tube
+	_er_tube = (_er_tube + 1) % Erilim.TUBE_N
+	if i < _er_noses.size():
+		(_er_noses[i] as Node3D).visible = false
+	var bx := _gn_body.global_transform
+	var from := bx * Erilim.tube_at(i)
+	var m := Missile.new()
+	get_tree().current_scene.add_child(m)
+	m.launch(from, (-bx.basis.z + Vector3.UP * 0.35).normalized(), self, _player)
+	Sfx.play_3d(self, from, "er_launch", 2.0, randf_range(0.92, 1.08), 40.0)
+	_g_hitv.x -= 0.4
+
+# Its look in flight, over the drones' (_animate_gargoyle): the jets' plumes
+# with their thrust, and its optic going from amber to red as it locks.
+func _er_look() -> void:
+	var thrust := 1.3 * (0.55 + 0.45 * _g_amp)
+	for p: Node3D in _er_plumes:
+		p.scale = Vector3(1.0, thrust * randf_range(0.88, 1.12), 1.0)
+	var hot := snappedf(1.0 if _er_salvo > 0 else _er_lock, 0.02)
+	if hot != _er_shown:
+		_er_shown = hot
+		_g_ember.albedo_color = _g_eye.lerp(Color(1.0, 0.06, 0.03), hot)
+		_g_halo.scale = Vector3.ONE * (1.0 + 0.9 * hot)
 
 # A round off the rotary under its chin, the gun kicking back on its mount.
 func _gargoyle_fire() -> void:

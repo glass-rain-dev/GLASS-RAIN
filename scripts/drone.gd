@@ -171,12 +171,10 @@ static func _strut(t: SurfaceTool, a: Vector3, b: Vector3, w: float, h: float, b
 static func _zcyl(t: SurfaceTool, r0: float, r1: float, h: float, at: Vector3, seg := 12) -> void:
 	_cyl(t, r0, r1, h, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), at), seg)
 
-# The hull: a loft of angular sections (an octagon with its corners cut),
-# every face flat, so the armour catches the light in planes.
-static func _build_hull(st: Dictionary) -> void:
-	var t: SurfaceTool = st["hull"]
-	var secs := [[-0.42, 0.075, 0.062, -0.01], [-0.32, 0.15, 0.1, 0.0], [-0.12, 0.21, 0.13, 0.01],
-		[0.1, 0.22, 0.125, 0.015], [0.3, 0.17, 0.1, 0.02], [0.48, 0.085, 0.06, 0.03]]
+# A loft of angular sections, each [z, half width, half height, centre's y]:
+# an octagon with its corners cut, every face flat, so the armour catches the
+# light in planes; both ends capped. (The Erilim's fuselage is one too: erilim.gd.)
+static func loft(t: SurfaceTool, secs: Array) -> void:
 	var rings: Array = []
 	for s: Array in secs:
 		var hw: float = s[1]
@@ -210,6 +208,13 @@ static func _build_hull(st: Dictionary) -> void:
 			c += p / 8.0
 		for j in 8:
 			FortKit._tri(t, c, r[j], r[(j + 1) % 8], n, n, n, n)
+
+# The hull: a loft (above), and armour laid over it.
+static func _build_hull(st: Dictionary) -> void:
+	var t: SurfaceTool = st["hull"]
+	var secs := [[-0.42, 0.075, 0.062, -0.01], [-0.32, 0.15, 0.1, 0.0], [-0.12, 0.21, 0.13, 0.01],
+		[0.1, 0.22, 0.125, 0.015], [0.3, 0.17, 0.1, 0.02], [0.48, 0.085, 0.06, 0.03]]
+	loft(t, secs)
 	# armour over it: a spine plate, a belly plate, cheek plates at the nose
 	_box(t, Vector3(0.11, 0.045, 0.52), Transform3D(Basis(Vector3.RIGHT, 0.02), Vector3(0.0, 0.148, 0.02)), 0.012)
 	_box(t, Vector3(0.28, 0.03, 0.5), Transform3D(Basis.IDENTITY, Vector3(0.0, -0.128, 0.04)), 0.01)

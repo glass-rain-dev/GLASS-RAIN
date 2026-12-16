@@ -383,6 +383,50 @@ func _update_sky() -> void:
 		_sky_ui.text = txt
 	_sky_ui.visible = true
 
+# ---- THE ERILIM's warning (bot.gd _er_tick, missile.gd) ----
+# A lock building on you is told every tick by the Erilim that has it
+# (missile_warn, the strongest one held a moment); a line under your sights,
+# MISSILE LOCK, pulsing with a tick in your helmet that quickens as the lock
+# comes on; while any of their missiles are in the air at you, MISSILES INCOMING
+# and the tick at its fastest.
+const LOCK_COL := Color(1.0, 0.32, 0.22)
+var _lock_k := 0.0
+var _lock_hold := 0.0
+var _lock_tick := 0.0
+var _lock_pulse := 0.0
+var _lock_ui: Label
+
+func missile_warn(k: float) -> void:
+	_lock_k = maxf(_lock_k, clampf(k, 0.0, 1.0))
+	_lock_hold = 0.12
+
+func _update_lock(delta: float) -> void:
+	if _lock_ui == null:
+		return
+	_lock_hold -= delta
+	if _lock_hold <= 0.0:
+		_lock_k = 0.0
+	var incoming := 0
+	for m in get_tree().get_nodes_in_group("er_missile"):
+		if m.get("target") == self:
+			incoming += 1
+	if _lock_k <= 0.0 and incoming == 0:
+		if _lock_ui.visible:
+			_lock_ui.visible = false
+		_lock_tick = 0.0
+		return
+	_lock_tick -= delta
+	if _lock_tick <= 0.0:
+		_lock_tick = 0.05 if incoming > 0 else lerpf(0.2, 0.06, _lock_k)
+		Sfx.play_2d(self, "er_lock", -5.0 if incoming > 0 else -8.0, 1.3 if incoming > 0 else 1.0)
+		_lock_pulse = 1.0
+	_lock_pulse = maxf(_lock_pulse - delta * 9.0, 0.0)
+	var txt := "MISSILES INCOMING" if incoming > 0 else "MISSILE LOCK"
+	if _lock_ui.text != txt:
+		_lock_ui.text = txt
+	_lock_ui.modulate.a = 0.45 + 0.55 * _lock_pulse
+	_lock_ui.visible = true
+
 # ---- ARSENAL OF CAPTIVITY's trackers ----
 # A line of its own colour over the health with a bar under it, for a perk's
 # timed effect.
@@ -1352,6 +1396,11 @@ func _build_player_hud() -> void:
 	_wish_bar = ColorRect.new()
 	Build.props(_wish_bar, {color = Hud.BLOOD, size = Vector2(0.0, 3.0), mouse_filter = Control.MOUSE_FILTER_IGNORE})
 	wtrack.add_child(_wish_bar)
+	# THE ERILIM's lock on you, under your sights (_update_lock)
+	_lock_ui = Hud.label("", 18, LOCK_COL, Hud.caption(6))
+	Build.props(_lock_ui, {anchor_left = 0.0, anchor_right = 1.0, anchor_top = 0.6, anchor_bottom = 0.6,
+		horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER, visible = false})
+	layer.add_child(_lock_ui)
 	# DEATH FROM ABOVE: while you are in the air, its number, in a pale sky blue
 	_sky_ui = Hud.label("", 14, SKY_COL, Hud.caption(4))
 	_sky_ui.position = Vector2(0.0, -30.0)
@@ -1570,6 +1619,7 @@ func _physics_process(delta: float) -> void:
 	_update_adren()
 	_update_wish()
 	_update_sky()
+	_update_lock(delta)
 	_tick_perks(delta)
 	if Main._noclip:
 		_fly(delta)

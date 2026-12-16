@@ -23,7 +23,7 @@ static var _warm_stop := false
 # spot, as before.
 const WARM := [
 	"gore", "scream", "shriek", "explosion", "en_rifle", "sg_shot", "drone_rotor", "drone_crash",
-	"drone_fail", "drone_shot", "drone_lock", "drone_hit", "en_clatter", "radio0", "radio1", "radio2", "toll", "despair",
+	"drone_fail", "drone_shot", "drone_lock", "drone_hit", "er_jets", "er_lock", "er_launch", "er_missile", "er_pop", "en_clatter", "radio0", "radio1", "radio2", "toll", "despair",
 	"shoot", "shoot_pistol", "shoot_lmg", "pistol_shot", "dry_fire", "mag_out", "mag_in", "slide_release",
 	"brass", "draw", "sg_open", "sg_eject", "sg_hull", "sg_shell", "sg_close", "smg_shot",
 	"smg_mag_out", "smg_mag_in", "smg_charge", "smg_bolt", "ar_shot", "ar_mag_out", "ar_mag_in", "ar_bolt", "at_shot", "sniper_shot", "at_bolt_open", "at_load", "at_bolt_close", "at_bolt_lock",
@@ -195,6 +195,11 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"drone_rotor": s = _make_drone_rotor()
 		"drone_hit": s = _make_drone_hit()
 		"drone_fail": s = _make_drone_fail()
+		"er_jets": s = _make_er_jets()
+		"er_lock": s = _make_er_lock()
+		"er_launch": s = _make_er_launch()
+		"er_missile": s = _make_er_missile()
+		"er_pop": s = _make_er_pop()
 		"rt_snap": s = _make_rt_snap()
 		"rt_groan": s = _make_rt_groan()
 		"rt_short": s = _make_rt_short()
@@ -326,6 +331,7 @@ const LEVEL := {
 	"pickup_ammo": -13.0, "pickup_med": -13.0, "pickup": -13.0, "heal": -14.0, "marker": -16.0,
 	"aegis": -15.0, "heartbeat": -15.0, "nade_tick": -16.0, "sniper_bolt": -13.0, "sunder": -14.0,
 	"so_jump": -15.0, "so_land": -14.0, "so_dash": -15.0, "melee_hit": -9.0,
+	"er_lock": -15.0, "er_pop": -11.0,
 }
 
 # The RMS of a buffer's loudest 100 ms, in dB under full scale.
@@ -5201,4 +5207,147 @@ static func _make_c4_clacker() -> AudioStreamWAV:
 	_spring(buf, _at(0.01), 0.06, 0.12)
 	_knock(buf, _at(0.085), 1300.0, 0.7, 65.0, 0.5)
 	_knock(buf, _at(0.086), 3100.0, 0.3, 120.0, 0.4)
+	return _soft(buf)
+
+# ---- THE ERILIM (2026-12-16): its jets, its lock, its missiles ----
+
+# A two-pole resonator rung by `x`: a narrow band of the noise, not a tone.
+static func _ring(st: PackedFloat32Array, x: float, f: float, r: float) -> float:
+	var y := 2.0 * r * cos(TAU * f / RATE) * st[0] - r * r * st[1] + x * (1.0 - r)
+	st[1] = st[0]
+	st[0] = y
+	return y
+
+static func _rms(buf: PackedFloat32Array) -> float:
+	var s := 0.0
+	for v in buf:
+		s += v * v
+	return sqrt(s / maxf(float(buf.size()), 1.0))
+
+# Its lift jets, as a seamless loop: a deep roar of air, the hiss over it, and
+# the turbines' whine (two narrow bands of the noise a little apart, so they
+# beat), the roar swelling with the gusts of the exhaust.
+static func _make_er_jets() -> AudioStreamWAV:
+	var fade := _at(0.2)
+	var n := _at(1.2) + fade
+	var roar := PackedFloat32Array()
+	var hiss := PackedFloat32Array()
+	var whine := PackedFloat32Array()
+	roar.resize(n)
+	hiss.resize(n)
+	whine.resize(n)
+	var lo := 0.0
+	var lo2 := 0.0
+	var mid := 0.0
+	var s1 := PackedFloat32Array([0.0, 0.0])
+	var s2 := PackedFloat32Array([0.0, 0.0])
+	var s3 := PackedFloat32Array([0.0, 0.0])
+	var gust := 0.0
+	var gv := 0.0
+	for i in n:
+		var x := _rng.randf_range(-1.0, 1.0)
+		lo += 0.018 * (x - lo)
+		lo2 += 0.05 * (lo - lo2)
+		mid += 0.2 * (x - mid)
+		gv += _rng.randf_range(-1.0, 1.0) * 0.002 - gv * 0.0004
+		gust = clampf(gust + gv * 0.01, -0.35, 0.35)
+		roar[i] = lo2 * (1.0 + gust)
+		hiss[i] = x - mid
+		whine[i] = _ring(s1, x, 2650.0, 0.9992) + _ring(s2, x, 2674.0, 0.9992) + 0.5 * _ring(s3, x, 5310.0, 0.999)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var rr := 1.0 / maxf(_rms(roar), 1e-6)
+	var rh := 1.0 / maxf(_rms(hiss), 1e-6)
+	var rw := 1.0 / maxf(_rms(whine), 1e-6)
+	for i in n:
+		buf[i] = roar[i] * rr * 1.0 + hiss[i] * rh * 0.16 + whine[i] * rw * 0.22
+	var m := n - fade
+	for i in fade:
+		var u := float(i) / float(fade)
+		buf[i] = buf[i] * u + buf[m + i] * (1.0 - u)
+	buf.resize(m)
+	_norm(buf, 0.75)
+	var s := _wav(buf)
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_begin = 0
+	s.loop_end = m - 1
+	return s
+
+# One tick of the lock warning in your helmet: a hard, bright electronic knock.
+static func _make_er_lock() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(0.06))
+	_knock(buf, 0, 3400.0, 0.6, 260.0, 0.65, 4)
+	_knock(buf, _at(0.001), 5200.0, 0.3, 320.0, 0.5, 3)
+	return _soft(buf)
+
+# A missile leaving its tube: the ejection charge's crack, a low thump in the
+# bay, then the motor lighting a tenth of a second on, a roar brightening as it
+# runs up and dying away down range.
+static func _make_er_launch() -> AudioStreamWAV:
+	var n := _at(1.0)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var lo := 0.0
+	var band := 0.0
+	var band2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		lo += 0.012 * (x - lo)
+		var k := lerpf(0.06, 0.45, clampf((t - 0.08) / 0.25, 0.0, 1.0))
+		band += k * (x - band)
+		band2 += 0.02 * (band - band2)
+		var crack := x * exp(-t * 140.0) * 0.9
+		var thump := lo * exp(-t * 18.0) * 6.0
+		var motor := (band - band2) * smoothstep(0.07, 0.13, t) * exp(-maxf(t - 0.12, 0.0) * 3.2) * 1.6
+		buf[i] = crack + thump + motor
+	_norm(buf, 0.9)
+	for i in n:
+		buf[i] = tanh(buf[i] * 1.5) * 0.85
+	return _wav(buf)
+
+# Its motor in flight, as a loop: a ragged roar with the crackle of the burn.
+static func _make_er_missile() -> AudioStreamWAV:
+	var fade := _at(0.15)
+	var n := _at(0.9) + fade
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var a := 0.0
+	var b := 0.0
+	var pop := 0.0
+	for i in n:
+		var x := _rng.randf_range(-1.0, 1.0)
+		a += 0.3 * (x - a)
+		b += 0.03 * (a - b)
+		if _rng.randf() < 0.003:
+			pop = _rng.randf_range(0.5, 1.0) * (1.0 if _rng.randf() < 0.5 else -1.0)
+		pop *= 0.93
+		buf[i] = (a - b) * 1.4 + b * 2.0 + pop * 0.5
+	var m := n - fade
+	for i in fade:
+		var u := float(i) / float(fade)
+		buf[i] = buf[i] * u + buf[m + i] * (1.0 - u)
+	buf.resize(m)
+	_norm(buf, 0.8)
+	var s := _wav(buf)
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_begin = 0
+	s.loop_end = m - 1
+	return s
+
+# A missile shot out of the air: its casing cracking open, a hard metallic
+# knock, and the motor's fuel fizzing out.
+static func _make_er_pop() -> AudioStreamWAV:
+	var n := _at(0.5)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var hp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		hp += 0.35 * (x - hp)
+		buf[i] = x * exp(-t * 90.0) * 0.8 + (x - hp) * exp(-t * 7.0) * 0.25
+	_knock(buf, 0, 1300.0, 0.5, 45.0, 0.55, 5)
+	_knock(buf, _at(0.002), 2900.0, 0.25, 80.0, 0.5, 4)
 	return _soft(buf)

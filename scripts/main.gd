@@ -67,7 +67,7 @@ static var _intro_shop := false    # in the opening shop: leaving it deploys sta
 static var _first_landing := false # a run (or a debug deploy) has yet to touch down: that touchdown is made without the hull's thud
 static var _briefed := false       # the story's opening scene (Magdelaine's briefing) has played this run
 static var _shop_picked := false   # one pick per shop: the other three are forfeited
-const OOB_Y := -30.0               # below every map's lowest real floor: you have left the world
+const OOB_Y := -60.0               # below every map's lowest real floor: you have left the world (-30 until 2026-12-16, when the Stronghold's valleys went down to -32)
 const OOB_XZ := 400.0              # ...or strayed absurdly far from any arena
 var _oob_t := 0.0                  # out-of-bounds watchdog tick
 var _play_rect := Rect2()          # (x, z) where anyone can be on this map (empty: no such check), over _play_floor
@@ -171,7 +171,7 @@ const MAP_NAMES := {
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
 # that is not right on top of you, and turns its hatch to you.
 const POD_SITES := {
-	0: [[Vector3(-43.0, -4.5, 163.0), false], [Vector3(-133.0, -4.5, 130.0), false], [Vector3(122.0, -4.5, 163.0), false]],   # (on the field below the castle: FORT_CAMP_Y)
+	0: [[Vector3(-43.0, -7.5, 169.0), false], [Vector3(-151.0, -23.4, 170.0), false], [Vector3(153.0, -25.2, 166.0), false]],   # (the camp, FORT_CAMP_Y; the grounds in the valleys, FORT_FLATS)
 	1: [[Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],        # the drowned yard
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
 	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(20.0, 0.49, -6.0), false], [Vector3(-22.0, 13.32, 62.0), false]],
@@ -191,7 +191,7 @@ const POD_SITES := {
 # hatch faces -Z turned through this, as the player's view does), roofed (it
 # leaves by warp, not on its motors)].
 const POD_ARRIVE := {
-	0: [Vector3(-5.0, -4.5, 156.0), 0.0, false],              # (the camp's terrace, FORT_CAMP_Y)
+	0: [Vector3(-5.0, -7.5, 162.0), 0.0, false],              # (the camp's terrace, FORT_CAMP_Y)
 	1: [Vector3(-2.0, 0.0, 106.0), PI * 0.125, true],         # the antechamber, under its vault, hatch to the open passage
 	4: [Vector3(-24.0, 0.0, 34.0), 0.0, false],                   # the forecourt, hatch to the house
 	8: [Vector3(0.0, 0.2, -14.0), PI, false],
@@ -1750,7 +1750,7 @@ func _build_fort_level() -> void:
 	_fort_materials()
 	# nav only covers the playable southern strip + approach (the rest is sheared);
 	# the ground is its own, sculpted (_fort_ground: the field lies below the castle)
-	_build_environment(false, AABB(Vector3(-165.0, -9.0, 25.0), Vector3(330.0, 68.0, 150.0)))
+	_build_environment(false, AABB(Vector3(-165.0, -40.0, 25.0), Vector3(330.0, 104.0, 157.0)))   # (down the hill to the valleys, z to the camp's far edge)
 	# Watershed overlaps triangles on the steep eastern approach.
 	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_LAYERS
 	# Simplify the collinear notch at the inner wall (a zero-area triangle).
@@ -1785,32 +1785,40 @@ func _build_fort_level() -> void:
 	# wood, behind a mantlet, the road running up to the gatehouse and the whole
 	# fortress standing over it. (It used to drop you at the bonfire in the
 	# middle of the outer bailey, with half the garrison in arm's reach.)
-	_spawn_player(Vector3(-6.0, FORT_CAMP_Y + 1.5, 147.0), 0.0)
+	_spawn_player(Vector3(-6.0, FORT_CAMP_Y + 1.5, 147.0 + FORT_CAMP_DZ), 0.0)
 	_spawn_bots()
 	_build_hud()
 	_start_music()
 
-# ---- the lie of the land (2026-11-29, asked for: "make castle much less flat,
-# it still looks like an early map") ----
-# The castle keeps its ground: everything inside FORT_BERM (its walls and their
-# scarps, a berm round them) stands at 0 as it was built. Round it a dry ditch
-# (its sides walkable), a lip past it, and from there the glacis falls away to
-# the field, FORT_FIELD under the castle's feet, rolling, with knolls
-# (FORT_KNOLLS) and the besiegers' camp on a terrace of its own (FORT_CAMP);
-# far out it climbs to meet the hills. The ravelin stands up out of the ditch on
-# its own foundation (_ravelin). Everything on the field is set on it
-# (_fort_h): the camp (its batch laid in a frame FORT_CAMP_Y down), the rocks,
-# the wood, the grass, the road, the wrecks and signs, the garrison's spots
-# (_pool), the pod's landing grounds (POD_SITES, POD_ARRIVE).
+# ---- the lie of the land (2026-11-29, asked for: "make castle much less flat";
+# made over 2026-12-16, asked for: the field still read "really flat, with the
+# hills kind of unnaturally placed on top of an obviously flat plane ... id like
+# this to actually feel real re elevation") ----
+# The castle crowns a hill. Everything inside FORT_BERM (its walls and their
+# scarps, a berm round them) stands at 0 as it was built; round it a dry ditch
+# (its sides walkable), its outer bank level with the castle's ground, and from
+# there the hill falls away. South, where the road runs, it goes down a spur to
+# the besiegers' camp on its terrace (FORT_CAMP, at FORT_CAMP_Y) and on down
+# past it; east, west and north it drops to the valleys round the hill
+# (FORT_VALE), convex at the top and easing out at the foot, its sides cut by
+# gullies and spurs running down them. Past the valleys the ground climbs into
+# foothills and on into the mountains (_fort_hill_h is this ground with the
+# mountains on it, so there is no seam). Everything on it is set on it
+# (_fort_h): the camp (its batch laid in a frame FORT_CAMP_Y down and
+# FORT_CAMP_DZ along), the rocks, the wood, the grass, the road, the wrecks and
+# signs, the garrison's spots (_pool), the pod's grounds (POD_SITES,
+# POD_ARRIVE, FORT_FLATS).
 const FORT_BERM := 103.5
-const FORT_SOLID := Rect2(-174.0, -110.0, 348.0, 290.0)   # (x, z) the ground stood on; the map is walled at its edge
-const FORT_FIELD := -5.0
-const FORT_CAMP := Rect2(-56.0, 130.0, 100.0, 36.0)     # x -56..44, z 130..166
-const FORT_CAMP_Y := -4.5
-const FORT_FLATS := [[Vector2(-133.0, 130.0), 9.0], [Vector2(122.0, 163.0), 9.0]]   # the pod's landing grounds, at FORT_CAMP_Y
-const FORT_KNOLLS := [[Vector2(-78.0, 142.0), 15.0, 4.2], [Vector2(66.0, 130.0), 12.0, 3.4], [Vector2(-132.0, 62.0), 17.0, 4.0],
-	[Vector2(134.0, 44.0), 15.0, 4.4], [Vector2(118.0, 118.0), 12.0, 3.0], [Vector2(-112.0, -40.0), 18.0, 5.0], [Vector2(96.0, -130.0), 20.0, 5.5]]
-var _fort_nz: FastNoiseLite
+const FORT_SOLID := Rect2(-166.0, -110.0, 332.0, 296.0)   # (x, z) the ground stood on; the map is walled at its edge (x 174, z 180 until 2026-12-16)
+const FORT_VALE := -28.0       # the valleys' floor, a few metres either way, eased out over -32 (OOB_Y went from -30 to -60 for it)
+const FORT_CAMP := Rect2(-56.0, 136.0, 100.0, 36.0)     # x -56..44, z 136..172
+const FORT_CAMP_Y := -7.5      # (-4.5 until 2026-12-16)
+const FORT_CAMP_DZ := 6.0      # the camp moved this far down the spur with the hill: its pieces are laid where they were, in a frame this far along
+const FORT_RAMP := 19.5        # the spur's fall from the ditch's bank (13 m out) to the camp's edge, near straight: the road's grade
+const FORT_FLATS := [[Vector2(-151.0, 170.0), 9.0, -23.4], [Vector2(153.0, 166.0), 9.0, -25.2]]   # the pod's grounds in the valleys south-west and south-east, where the land lies near level: where, how far round, at what height
+var _fort_nz: FastNoiseLite    # the swells
+var _fort_gz: FastNoiseLite    # the gullies and spurs down the hill's sides
+var _fort_vz: FastNoiseLite    # the valleys' floor, and the foothills round the horizon
 
 # How far (x, z) is out past the berm: 0 on the castle's own ground.
 static func _fort_d(x: float, z: float) -> float:
@@ -1827,24 +1835,54 @@ func _fort_h(x: float, z: float) -> float:
 		return 0.0
 	if _fort_nz == null:
 		_fort_nz = FastNoiseLite.new()
-		Build.props(_fort_nz, {seed = 1709, frequency = 0.022, fractal_octaves = 3})
-	# the ditch (2.2 m deep, its sides under 30 degrees), the lip past it, the glacis down to the field
-	var h := -2.2 * smoothstep(1.0, 5.5, d) * (1.0 - smoothstep(8.5, 13.0, d))
-	h += 0.8 * smoothstep(11.0, 14.0, d) * (1.0 - smoothstep(14.0, 19.0, d))
-	h += FORT_FIELD * smoothstep(15.0, 46.0, d)
-	h += (_fort_nz.get_noise_2d(x, z) * 1.7 + _fort_nz.get_noise_2d(x * 3.3 + 41.0, z * 3.3) * 0.45) * smoothstep(22.0, 52.0, d)
+		Build.props(_fort_nz, {seed = 1709, frequency = 0.009, fractal_octaves = 4})
+		_fort_gz = FastNoiseLite.new()
+		Build.props(_fort_gz, {seed = 2203, frequency = 1.0, fractal_octaves = 3})
+		_fort_vz = FastNoiseLite.new()
+		Build.props(_fort_vz, {seed = 3317, frequency = 0.006, fractal_octaves = 2})
 	var q := Vector2(x, z)
-	for k: Array in FORT_KNOLLS:
-		var u := clampf(q.distance_to(k[0]) / float(k[1]), 0.0, 1.0)
-		h += float(k[2]) * (1.0 - u * u) * (1.0 - u * u)
-	# far out, up to the hills' feet (their ground is -2 at 290)
-	h = lerpf(h, -2.0, smoothstep(200.0, 290.0, q.length()))
-	# the camp's terrace and the pod's grounds, level
+	var a := atan2(z, x)
+	# the ditch: 2.2 m deep, its sides under 30 degrees, its outer bank at 0
+	var h := -2.2 * smoothstep(1.0, 5.5, d) * (1.0 - smoothstep(8.5, 13.0, d))
+	# how low the hill goes here and how it gets there: down the spur (south,
+	# as wide as the camp) to the camp's level at its edge and on down past it;
+	# elsewhere to the valleys over 65 m (part straight, part eased: as a pure
+	# S the middle of the slope was over the navmesh's 45 degrees)
+	var spur := (1.0 - smoothstep(50.0, 105.0, absf(x + 6.0))) * smoothstep(90.0, 112.0, z)
+	var vale := FORT_VALE + _fort_vz.get_noise_2d(x, z) * 3.0
+	var low := lerpf(vale, FORT_CAMP_Y - 22.0 * smoothstep(FORT_CAMP.end.y + 4.0, 270.0, z), spur)
+	var ramp := clampf((d - 13.0) / FORT_RAMP, 0.0, 1.0)
+	ramp = ramp * 0.75 + ramp * ramp * (3.0 - 2.0 * ramp) * 0.25
+	var t := clampf((d - 13.0) / 65.0, 0.0, 1.0)
+	var fall := lerpf(t * 0.45 + t * t * (3.0 - 2.0 * t) * 0.55, ramp, spur)
+	h += low * fall
+	# the ground's own lie: broad swells, and gullies and spurs down the hill's
+	# sides (noise drawn round the castle and stretched down the slope); none on
+	# the ditch's bank, less on the spur, and the road graded smooth down it
+	var side := 4.0 * fall * (1.0 - fall)
+	var gully := _fort_gz.get_noise_3d(cos(a) * 4.5, sin(a) * 4.5, d * 0.012)
+	var relief := _fort_nz.get_noise_2d(x, z) * 5.0 + gully * 3.0 * side + _fort_nz.get_noise_2d(x * 5.1 + 41.0, z * 5.1) * 0.5
+	relief *= smoothstep(15.0, 42.0, d) * lerpf(1.0, 0.45, spur)
+	relief *= 1.0 - (1.0 - smoothstep(5.0, 12.0, absf(x))) * smoothstep(98.0, 106.0, z)
+	h += relief
+	# past the edge of the map the valleys go on down, deep round the hill (no
+	# one stands there: OOB_Y is no matter), and past them the foothills climb
+	# to the mountains' feet
+	var outside := Vector2(maxf(maxf(FORT_SOLID.position.x - x, x - FORT_SOLID.end.x), 0.0), maxf(maxf(FORT_SOLID.position.y - z, z - FORT_SOLID.end.y), 0.0)).length()
+	var deep := smoothstep(0.0, 50.0, outside)
+	h -= 16.0 * deep * fall
+	h += 72.0 * smoothstep(210.0, 330.0, q.length()) * (0.6 + 0.4 * _fort_vz.get_noise_2d(cos(a) * 160.0, sin(a) * 160.0))
+	# (the deepest hollows eased out over -32 where a man can go)
+	var floor_y := -32.0 - 16.0 * deep
+	if h < floor_y:
+		h = floor_y - 3.0 * (1.0 - exp((h - floor_y) / 3.0))
+	# the camp's terrace and the pod's grounds, level (the camp's north edge
+	# met by the spur's own fall in 2 m, the rest of it eased in over 9)
 	var cdx := maxf(maxf(FORT_CAMP.position.x - x, x - FORT_CAMP.end.x), 0.0)
-	var cdz := maxf(maxf(FORT_CAMP.position.y - z, z - FORT_CAMP.end.y), 0.0)
+	var cdz := maxf((FORT_CAMP.position.y - z) * 4.5, maxf(z - FORT_CAMP.end.y, 0.0))
 	h = lerpf(FORT_CAMP_Y, h, smoothstep(0.0, 9.0, sqrt(cdx * cdx + cdz * cdz)))
 	for f: Array in FORT_FLATS:
-		h = lerpf(FORT_CAMP_Y, h, smoothstep(float(f[1]), float(f[1]) + 7.0, q.distance_to(f[0])))
+		h = lerpf(float(f[2]), h, smoothstep(float(f[1]), float(f[1]) + 11.0, q.distance_to(f[0])))
 	return h
 
 # Inside the walls (the same day): the yards were flat. The middle wall's
@@ -1912,7 +1950,8 @@ func _fort_ground() -> void:
 		for i in nx - 1:
 			var a := j * nx + i
 			var d := a + nx + 1
-			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
+			if minf(Vector2(v[a].x, v[a].z).length(), Vector2(v[d].x, v[d].z).length()) < 294.0:
+				idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])   # (past 294 the mountains' mesh is the ground)
 			var mid := (v[a] + v[d]) * 0.5
 			if FORT_SOLID.has_point(Vector2(mid.x, mid.z)):
 				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
@@ -1922,7 +1961,7 @@ func _fort_ground() -> void:
 	# 120 m of drawn ground with nothing under it, and you fell through it),
 	# from well under the ground to well over anything to climb.
 	var r := FORT_SOLID
-	var lo := -30.0
+	var lo := -60.0
 	var hi := 70.0
 	_add_barrier(Vector3(r.size.x + 4.0, hi - lo, 2.0), Vector3(r.get_center().x, (hi + lo) * 0.5, r.position.y - 1.0))
 	_add_barrier(Vector3(r.size.x + 4.0, hi - lo, 2.0), Vector3(r.get_center().x, (hi + lo) * 0.5, r.end.y + 1.0))
@@ -2104,9 +2143,10 @@ func _fort_modern(rng: RandomNumberGenerator) -> void:
 			transform = Transform3D(b, at + Vector3(0.0, 2.0, 0.09)),
 		})
 		add_child(l)
-	# two cars left at the roadside long ago (`_fort_car`): a green one, its door
-	# hanging open, and a cream one with its bonnet up
-	for c in [[Vector3(-19.0, 0.0, 124.0), 0.5, "car_a", true], [Vector3(64.0, 0.0, 128.0), -1.2, "car_b", false]]:
+	# two cars left long ago (`_fort_car`): a green one at the roadside, its door
+	# hanging open, and a cream one run off into the dry ditch with its bonnet up
+	# (it stood on the field at (64, 128) until the hill, 2026-12-16, put that at 29 degrees)
+	for c in [[Vector3(-19.0, 0.0, 124.0), 0.5, "car_a", true], [Vector3(40.0, 0.0, 110.2), -1.45, "car_b", false]]:
 		var at: Vector3 = c[0]
 		at.y = _fort_h(at.x, at.z)
 		# (laid on the slope: pitched and rolled to the ground under its wheels)
@@ -2487,7 +2527,7 @@ const FT_BREACH_X := -54.0                 # the gap's middle
 const FT_CREST := 2.6                      # the rubble's top in the gap (over the wall's stump, 2.2)
 const FT_BREACH_OFF := Rect2(-61.0, 58.0, 14.0, 21.0)   # no garrison set down here (the rubble, the wall that came down)
 const FT_DITCH_Y := -1.45                  # the flooded ditch (its bottom is at -2.2)
-const FT_POND_Y := -5.3                    # the water standing in the field's hollows (the field lies at -5 rolling a metre either way: a tenth of the field south of the castle is under it, 0.8 m at the deepest; the camp and the pod's grounds at -4.5)
+const FT_POND_Y := -25.8                   # the water standing in the valleys round the hill: about 1% of the slope south of the shear wall, 1.4 m at the deepest, and lakes in the deeper valleys past the map's edge; the camp and the pod's grounds stay dry (-5.3, on the old field, until 2026-12-16)
 const FT_FELL := 0.65                      # in a patch the gale went through, the share of the wood down...
 const FT_FELL_PATCH := 0.5                 # ...and the share of the wood's 34 m patches it went through
 const GALE_COLD := 0.6                     # the share of the fires the gale has put out (the Stronghold's and the Homestead's)
@@ -2689,7 +2729,7 @@ func _fort_felled(p: Vector3, k: int, s: float, fallen: Array) -> bool:
 	var h: float = float(FORT_PINE_H[k]) * s
 	for t: float in [0.3, 0.6, 0.95]:
 		var q := p + d * h * t
-		if absf(q.x + 6.0) < 52.0 and q.z > 128.0 and q.z < 172.0:
+		if absf(q.x + 6.0) < 52.0 and q.z > 128.0 + FORT_CAMP_DZ and q.z < 172.0 + FORT_CAMP_DZ:
 			return false                         # (not across the camp)
 		if _pod_ground(Vector2(q.x, q.z), 9.5) or (absf(q.x) < 7.0 and q.z > 92.0):
 			return false                         # (nor where a pod comes down, nor across the road)
@@ -2907,8 +2947,8 @@ func _fort_grounds() -> void:
 	# out past the walls the road goes over the ground (_fort_h): down through
 	# the ditch, over the lip, down the glacis to the camp, in pieces along it
 	var z := 101.0
-	while z < 153.0:
-		var z1 := minf(z + 2.0, 153.0)
+	while z < 153.0 + FORT_CAMP_DZ:
+		var z1 := minf(z + 2.0, 153.0 + FORT_CAMP_DZ)
 		var h0 := _fort_h(0.0, z) + 0.025
 		var h1 := _fort_h(0.0, z1) + 0.025
 		var tilt := Basis(Vector3.RIGHT, -atan2(h1 - h0, z1 - z))
@@ -2924,7 +2964,7 @@ func _fort_grounds() -> void:
 # and a trebuchet standing idle against the dawn.
 func _fort_camp() -> void:
 	var wood := _mat_wood
-	_fk.frame = Transform3D(Basis.IDENTITY, Vector3(0.0, FORT_CAMP_Y, 0.0))   # (all of it on the camp's terrace)
+	_fk.frame = Transform3D(Basis.IDENTITY, Vector3(0.0, FORT_CAMP_Y, FORT_CAMP_DZ))   # (all of it on the camp's terrace, moved down the spur)
 	# mantlets: corrugated iron on a timber frame and an axle, propped from behind
 	# (`_fort_mantlet`; in the typhoon every other one is blown over on its face)
 	var mi := 0
@@ -3000,7 +3040,7 @@ func _fort_camp() -> void:
 			_fort_drum(Transform3D(rb, c - rb.y * 0.45))
 		else:
 			_fort_drum(Transform3D(Basis(Vector3.UP, c.x + c.z), c))
-	_brazier(Vector3(-12.0, FORT_CAMP_Y, 151.0), 0.9)
+	_brazier(Vector3(-12.0, FORT_CAMP_Y, 151.0 + FORT_CAMP_DZ), 0.9)
 	# where the trebuchet stood: two shipping containers, one dumped on the
 	# other, the paint long gone to rust, a door hanging open (the same room
 	# the trebuchet's frame took)
@@ -3061,7 +3101,7 @@ func _fort_forest() -> void:
 		var ang := rng.randf() * TAU
 		var rad := 150.0 + 140.0 * pow(rng.randf(), 1.5)
 		var p := Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
-		if absf(p.x + 6.0) < 52.0 and p.z > 128.0 and p.z < 172.0:
+		if absf(p.x + 6.0) < 52.0 and p.z > 128.0 + FORT_CAMP_DZ and p.z < 172.0 + FORT_CAMP_DZ:
 			continue                                  # the besiegers have cleared their camp
 		p.y = _fort_h(p.x, p.z)
 		var k := rng.randi() % 3
@@ -3099,7 +3139,7 @@ func _fort_rocks() -> void:
 		var r := Vector2(p.x, p.z).length()
 		var inside := absf(p.x) < 100.0 and p.z < 100.0                 # the fort's own footprint
 		var road := absf(p.x) < 7.0 and p.z > 92.0
-		var camp := absf(p.x + 6.0) < 46.0 and p.z > 134.0 and p.z < 162.0
+		var camp := absf(p.x + 6.0) < 46.0 and p.z > 134.0 + FORT_CAMP_DZ and p.z < 162.0 + FORT_CAMP_DZ
 		var ravelin := absf(p.x) < 18.0 and p.z > 98.0 and p.z < 128.0
 		if inside or road or camp or ravelin or r > 165.0:
 			continue
@@ -3145,14 +3185,14 @@ func _fort_hill_h(q: Vector2) -> float:
 	var rise := smoothstep(290.0, 560.0, r) * (1.0 - smoothstep(900.0, 1100.0, r) * 0.45)
 	var soft := 0.5 + 0.5 * _fh_noise.get_noise_2d(d.x * 2.0 + r * 0.0015, d.y * 2.0)
 	var ridge := 1.0 - absf(_fh_noise.get_noise_2d(d.x * 5.0 + 31.0, d.y * 5.0 + r * 0.003))
-	return (soft * 0.45 + ridge * ridge * 0.55) * 330.0 * rise - 2.0
+	return _fort_h(q.x, q.y) + (soft * 0.45 + ridge * ridge * 0.55) * 330.0 * rise   # (on the foothills: the ground under the play area, carried on out)
 
 func _fort_hills() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	const SEG := 160
-	const RINGS := 7
-	var radii := [290.0, 360.0, 440.0, 520.0, 620.0, 760.0, 900.0, 1100.0]
+	var radii := [290.0, 305.0, 325.0, 350.0, 380.0, 440.0, 520.0, 620.0, 760.0, 900.0, 1100.0]   # (close at first, where the foothills' own lie still shows)
+	var RINGS := radii.size() - 1
 	var rows: Array = []
 	for ri in RINGS + 1:
 		var row: Array = []
@@ -3212,7 +3252,7 @@ func _fort_grass() -> void:
 	var tries := 0
 	while spots.size() < 9500 and tries < 50000:
 		tries += 1
-		var p := Vector3(rng.randf_range(-150.0, 150.0), 0.0, rng.randf_range(-20.0, 165.0))
+		var p := Vector3(rng.randf_range(-150.0, 150.0), 0.0, rng.randf_range(-20.0, 171.0))
 		if absf(p.x) < 4.5 and p.z > 40.0:
 			continue                                  # the road
 		if absf(p.x) < 96.0 and p.z < 97.0:
@@ -4222,6 +4262,8 @@ func spawn_add(pos: Vector3, kind: String, drowned := false) -> void:
 			_spawn_bot(pos, false, false, false, false, false, false, false, false, drowned, false, false, true)
 		"minelayer":
 			_spawn_bot(pos, false, false, false, false, false, false, false, false, false, false, false, false, true)
+		"erilim":
+			_spawn_bot(pos, false, false, false, false, false, false, false, false, false, false, false, false, false, true)
 		_:
 			_spawn_bot(pos, false, false, false, false, false, false, false, false, drowned, false, drowned or _elite_roll())   # (THE RAIN's riflemen are always the first rank, asked for 2026-11-16)
 	_bots_alive += 1
@@ -15232,7 +15274,7 @@ func _on_floor(map: RID, p: Vector3) -> bool:
 	var q := NavigationServer3D.map_get_closest_point(map, p)
 	return Vector2(q.x - p.x, q.z - p.z).length() < 0.5 and absf(q.y - p.y) < 1.5
 
-func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signaller := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false) -> void:
+func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signaller := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false, erilim := false) -> void:
 	pos = _free_spawn(pos)
 	var bot := CharacterBody3D.new()
 	bot.set_script(load("res://scripts/bot.gd"))
@@ -15248,10 +15290,12 @@ func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gar
 		bot.set("is_subop", true)
 	if runner:
 		bot.set("is_runner", true)
-	if gargoyle or minelayer:
+	if gargoyle or minelayer or erilim:
 		bot.set("is_gargoyle", true)
 	if minelayer:
 		bot.set("is_minelayer", true)
+	if erilim:
+		bot.set("is_erilim", true)
 	if warden:
 		bot.set("is_warden", true)
 	if sniper:
@@ -15593,6 +15637,7 @@ func _muster() -> void:
 	_bots_alive = made + _reserve.size() + _capped.size()
 	_bots_alive += _spawn_manglers()      # THE MANGLER, from the seventh wave
 	_bots_alive += _spawn_minelayers()    # THE MINELAYER, from the fifth
+	_bots_alive += _spawn_erilim()        # THE ERILIM, from wave ERILIM_FROM
 	_bots_alive += _spawn_subops()        # the SubOperatives, from wave SUBOP_FROM
 	_first_n = _on_field()
 	_muster_plan = {"wave": wave, "theme": theme[0], "mood": mood, "swing": swing, "spread": spread,
@@ -16101,6 +16146,87 @@ func _spawn_minelayers() -> int:
 		if not room.intersect_ray(q).is_empty():
 			off = at
 		_spawn_bot(off, false, false, false, false, false, false, false, false, false, false, false, false, true)
+	return n
+
+# ---- THE ERILIM ----
+# (2026-12-16, asked for: anti-air drones, "they should start on wave 11"; bot.gd
+# THE ERILIM.) Rolled each wave as the minelayers are, on top of the muster's
+# bill, only on the maps open to the sky enough for a 5 m airframe to keep its
+# distance over (ERILIM_MAPS: not the Catacombs, the Homestead's wood, the
+# Auditorium, the Penthouse, the Cathedral, Breachsite's shaft or the Plant). Set
+# down over the air spots (else the floor's, ERILIM_LIFT up) with open sky over
+# and room round its airframe, ERILIM_FAR from where the fight is joined. Boss
+# waves have none (their garrison is never mustered). Env ERILIM=n forces n, on
+# any map.
+const ErilimKit = preload("res://scripts/erilim.gd")
+const ERILIM_FROM := 11
+const ERILIM_ROLLS := [   # [the wave it opens, its chance there, gained each wave, its ceiling]
+	[ERILIM_FROM, 0.75, 0.05, 1.0],
+	[14, 0.3, 0.05, 0.8],
+	[17, 0.2, 0.04, 0.6],
+	[21, 0.15, 0.03, 0.45],
+]
+const ERILIM_MAPS := [0, 2, 8, 10, 13, 14]
+const ERILIM_FAR := Vector2(45.0, 110.0)
+const ERILIM_LIFT := 12.0
+
+static func erilim_for(wave: int) -> int:
+	var n := 0
+	for r: Array in ERILIM_ROLLS:
+		if wave >= int(r[0]) and randf() < minf(float(r[1]) + float(r[2]) * float(wave - int(r[0])), float(r[3])):
+			n += 1
+	return n
+
+func _spawn_erilim() -> int:
+	var n := erilim_for(_stage + 1) if ERILIM_MAPS.has(_level) else 0
+	if OS.get_environment("ERILIM") != "":
+		n = int(OS.get_environment("ERILIM"))
+	if n <= 0:
+		return 0
+	var start := _start_at
+	if POD_ARRIVE.has(_level):
+		start = POD_ARRIVE[_level][0]
+	var pl := get_tree().get_first_node_in_group("player")
+	if pl is Node3D and not _pod_arriving:
+		start = (pl as Node3D).global_position
+	var space := get_world_3d().direct_space_state
+	var frame := BoxShape3D.new()
+	frame.size = ErilimKit.BOX * ErilimKit.SCALE + Vector3.ONE   # (its airframe and a margin; its middle 1.13 over its origin, scaled)
+	var fit := PhysicsShapeQueryParameters3D.new()
+	fit.shape = frame
+	fit.collision_mask = 1
+	var ex: Array[RID] = []
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b is CollisionObject3D:
+			ex.append((b as CollisionObject3D).get_rid())
+	fit.exclude = ex
+	var from: Array = _pools.get("gargoyle", [])
+	var lift := 4.0
+	if from.is_empty():
+		from = _pools.get("field", [])
+		lift = ERILIM_LIFT
+	var spots: Array = []
+	for p: Vector3 in from:
+		var at := p + Vector3.UP * lift
+		var up := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.2, at + Vector3.UP * 30.0)
+		up.collision_mask = 1
+		if not space.intersect_ray(up).is_empty():
+			continue
+		fit.transform = Transform3D(Basis.IDENTITY, at + Vector3.UP * 1.13 * ErilimKit.SCALE)
+		if not space.intersect_shape(fit, 1).is_empty():
+			continue
+		spots.append(at)
+	if spots.is_empty():
+		return 0
+	var far: Array = spots.filter(func(p: Vector3) -> bool:
+		var d := p.distance_to(start)
+		return d >= ERILIM_FAR.x and d <= ERILIM_FAR.y)
+	if far.is_empty():
+		far = spots
+	far.shuffle()
+	for i in n:
+		_spawn_bot(far[i % far.size()] + Vector3(randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)),
+			false, false, false, false, false, false, false, false, false, false, false, false, false, true)
 	return n
 
 # ---- THE INFECTED (2026-12-09, asked for: "Infected of increasing frequency in
