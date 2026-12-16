@@ -561,6 +561,12 @@ func _animate(delta: float) -> void:
 		+ Vector3(-0.12, 0.07, -0.03) * load_k + CYL - tb * CYL)
 	_rig.transform = carry * load
 	_aim_forearm(hand, clampf(side_k + tip_k + load_k, 0.0, 1.0))
+	var release := 0.0
+	if _reloading:
+		var u := _reload_t/_reload_time
+		release = _reach(u,0.0,RK["latch"]) + _reach(u,RK["level"],RK["load0"]+0.055)
+		release += _reach(u,RK["load1"],RK["close0"]) + _reach(u,RK["close"],RK["back"])
+	_relax_hand(release)
 	var trig := Input.is_action_pressed("fire") and not _reloading or _since_shot < 0.08
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 

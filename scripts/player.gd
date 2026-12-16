@@ -602,6 +602,7 @@ func _c4_update(delta: float) -> void:
 # is at C4_RELEASE, and the hand drops away as the gun comes back up. ----
 var _c4_vm: Node3D                     # the hand and its brick, in the camera's space
 var _c4_vm_brick: Node3D
+var _throw_fingers: Array = []
 var _c4_anim := -1.0                   # time into the throw (-1: none)
 var _c4_thrown := false
 const C4_ANIM := 0.62
@@ -644,7 +645,9 @@ func _c4_build_vm() -> void:
 	var sk := Vector3.ZERO
 	for f in [[0.042, 0.0128, 0.03, [0.058, 0.038, 0.03]], [0.017, 0.0134, 0.03, [0.062, 0.04, 0.032]],
 			[-0.008, 0.0128, 0.032, [0.058, 0.038, 0.03]], [-0.031, 0.0112, 0.036, [0.048, 0.032, 0.026]]]:
-		mcp.append(h.wrap_finger(gf, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, hd, hk))
+		var finger := h.jointed_finger(gf, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, hd, hk)
+		_throw_fingers.append(finger)
+		mcp.append(finger["knuckle"])
 		sk += mcp[mcp.size() - 1] / 4.0
 	var fore := gb.inverse() * Vector3(-0.55, -0.55, 0.62)
 	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore)
@@ -669,6 +672,8 @@ func _c4_anim_update(delta: float) -> void:
 	_c4_vm.visible = true
 	_c4_vm.position = (a[1] as Vector3).lerp(b[1], k)
 	_c4_vm.rotation = (a[2] as Vector3).lerp(b[2], k)
+	var spread := smoothstep(C4_RELEASE-0.045,C4_RELEASE+0.053,t) * (1.0-smoothstep(C4_RELEASE+0.105,C4_ANIM,t))
+	Hands.pose_fingers(_throw_fingers, Hands.blend(_throw_fingers, Vector3(0,-1,-1), Vector3(-0.61,0.22,0.14), spread))
 	_c4_vm_brick.visible = not _c4_thrown
 	# the gun dips out of the way and comes back (unless a swing has it)
 	if _melee_t < 0.0:

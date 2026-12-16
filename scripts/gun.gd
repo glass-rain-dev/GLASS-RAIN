@@ -82,6 +82,8 @@ var _fx: Node3D                # the gun's effects, parented in the world (trace
 var _rig: Node3D               # sway, bob, sprint carry, draw and the reload cant
 var _wrist: Node3D             # the recoil spring turns this, about the shoulder or the wrist
 var _gun: Node3D
+var _main_arm: Node3D
+var _arm_follow := Vector3.ZERO
 var _grip_piv: Node3D
 var _afg: Node3D               # an angled foregrip's frame (Y up its length)
 var _magazine: Node3D          # its own node: stripped, swapped and seated by the support hand
@@ -498,16 +500,16 @@ func _rifle_grip_hand(h: Hands) -> void:
 			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
 			[-0.087, 0.0117, 0.012, [0.049, 0.032, 0.026]]]:
 		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, RIFLE_GRIP_C, RIFLE_GRIP_H, RIFLE_GRIP_K))
-	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42))
+	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42), true)
+	_main_arm = h.forearm
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
 		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
 	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
-		to_grip * Vector3(-0.034, -0.008, 0.112), to_grip * Vector3(-0.04, 0.004, 0.085),
-		to_grip * Vector3(-0.041, 0.01, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
+		to_grip * Vector3(-0.042, -0.013, 0.112), to_grip * Vector3(-0.048, -0.009, 0.085),
+		to_grip * Vector3(-0.042, -0.004, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 
-# The fingers keep their pose. The sleeve pivots separately, so lifting
-# the hand never swings a cut-off forearm into the middle of the frame.
+# Let the fingers and the sleeve move independently of the palm.
 func _afg_hand(h: Hands, parent: Node3D) -> void:
 	_support = Node3D.new()
 	parent.add_child(_support)
@@ -521,7 +523,9 @@ func _afg_hand(h: Hands, parent: Node3D) -> void:
 			[-0.04, 0.0134, -0.004, [0.062, 0.04, 0.032]],
 			[-0.065, 0.0128, 0.0, [0.058, 0.038, 0.03]],
 			[-0.088, 0.0112, 0.006, [0.048, 0.032, 0.026]]]:
-		smcp.append(h.wrap_finger(ap, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, AFG_H, AFG_K))
+		var finger := h.jointed_finger(ap, f[0], f[1], f[2], f[3], -1.0, Vector2.ZERO, AFG_H, AFG_K)
+		_fingers.append(finger)
+		smcp.append(finger["knuckle"])
 		sk += smcp[smcp.size() - 1] / 4.0
 	_fore_ap = (to_afg.basis * _sup_fore).normalized()
 	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _fore_ap, true)
@@ -646,6 +650,16 @@ func _carry(delta: float) -> Array:
 	sp.x += _sway.x * 0.05
 	var cp: Vector3 = (_feel["sprint_pos"] as Vector3) * _sprint_k + (_feel["draw_pos"] as Vector3) * undrawn
 	var cr: Vector3 = (_feel["sprint_rot"] as Vector3) * _sprint_k + (_feel["draw_rot"] as Vector3) * undrawn
+	# The sleeve lags behind the palm. Rotate at the actual wrist so that
+	# the hand keeps its contact and the forearm absorbs the change of pace.
+	if _main_arm:
+		var gait := sin(phase-0.57)*amp
+		var roll := 0.046*gait + 0.013*breath + 0.12*sweep - 0.015*_follow.x
+		var lift_arm := 0.018*cos(phase*2.0)*amp - 0.09*lift - 0.012*_follow.y
+		_main_arm.rotation = Vector3(lift_arm - 0.32*_rp,0.021*gait - 0.4*_sway.x,roll - 0.5*_rr)
+		_arm_follow = Vector3(-lift_arm,0.32*_sway.x,-roll)*0.62
+		if _forearm:
+			_forearm.rotation = _arm_follow
 	return [sp, sr, cp, cr]
 
 # Tracers burn out.
@@ -872,29 +886,39 @@ func _mix(a: Array, b: Array, t: float, bulge := Vector3.ZERO) -> Array:
 # The fingers' pose between two poses, each finger's own: [knuckle, joint,
 # joint] for the four of them, the little fingers a shade more closed.
 func _fingers_at(a: Vector3, b: Vector3, t: float) -> Array:
-	var out: Array = []
-	for i in _fingers.size():
-		var bend: Array = (_fingers[i] as Dictionary)["bend"]
-		var pa := Vector3(a.x, float(bend[0]) if a.y < 0.0 else a.y + 0.05 * float(i), float(bend[1]) if a.z < 0.0 else a.z)
-		var pb := Vector3(b.x, float(bend[0]) if b.y < 0.0 else b.y + 0.05 * float(i), float(bend[1]) if b.z < 0.0 else b.z)
-		out.append(pa.lerp(pb, t))
-	return out
+	return Hands.blend(_fingers,a,b,t)
 
 func _set_fingers(pose: Array) -> void:
-	for i in _fingers.size():
-		var f: Dictionary = _fingers[i]
-		var p: Vector3 = pose[i]
-		var s: float = f["sign"]
-		var bend: Array = f["bend"]
-		(f["piv"][0] as Node3D).rotation.y = s * p.x
-		(f["piv"][1] as Node3D).rotation.y = s * (p.y - float(bend[0]))
-		(f["piv"][2] as Node3D).rotation.y = s * (p.z - float(bend[1]))
+	Hands.pose_fingers(_fingers,pose)
+
+# A short release and a longer curl, centred on each free movement of
+# the hand. The existing pose clocks still control the points of contact.
+static func _reach(u: float, start: float, end: float) -> float:
+	var t := clampf((u-start)/maxf(end-start,0.001),0.0,1.0)
+	return smoothstep(0.0,0.37,t)*(1.0-smoothstep(0.46,1.0,t))
+
+func _relax_hand(amount: float) -> void:
+	if amount > 0.0 or _hand_live:
+		_set_fingers(_fingers_at(P_GRIP,P_OPEN,clampf(amount,0.0,1.0)))
+		_hand_live = amount > 0.0
+
+func _reach_between(keys: Dictionary) -> void:
+	var amount := 0.0
+	if _reloading:
+		var u := clampf(_reload_t/_reload_time,0.0,1.0)
+		amount = _reach(u,0.0,keys["grab"])
+		if keys.has("hand"):
+			amount += _reach(u,keys["seat"],keys["hand"]) * 0.78
+			amount += _reach(u,keys.get("let",keys["hand"]),keys["back"])
+		else:
+			amount += _reach(u,keys["seat"],keys["back"])
+	_relax_hand(amount)
 
 # Swing the forearm about the wrist to come from the elbow, `k` of the way
 # from how it was built to hang (on its grip, 0).
 func _aim_forearm(hand: Transform3D, k: float) -> void:
 	if k <= 0.001:
-		_forearm.quaternion = Quaternion.IDENTITY
+		_forearm.rotation = _arm_follow
 		return
 	var holder := get_parent() as Node3D
 	var e: Vector3 = _gun.global_transform.affine_inverse() * (holder.global_transform * ELBOW)
@@ -903,7 +927,7 @@ func _aim_forearm(hand: Transform3D, k: float) -> void:
 	var q := Quaternion(_fore_ap, d)
 	if q.get_angle() > WRIST_MAX:
 		q = Quaternion(q.get_axis(), WRIST_MAX)
-	_forearm.quaternion = Quaternion.IDENTITY.slerp(q, k)
+	_forearm.quaternion = Quaternion.from_euler(_arm_follow).slerp(q, k)
 
 static func _ease(t: float) -> float:
 	return smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))

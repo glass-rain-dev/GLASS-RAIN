@@ -243,7 +243,8 @@ func _build_hands() -> void:
 			[-0.063, 0.0133, 0.009, [0.061, 0.039, 0.031]],
 			[-0.089, 0.0117, 0.017, [0.050, 0.033, 0.027]]]:
 		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, GRIP_C, GRIP_H, GRIP_K))
-	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42))
+	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42), true)
+	_main_arm = h.forearm
 	# the heel of the hand down the backstrap, from the web under the beavertail
 	# to the wrist, bridging the back of the hand and the thumb
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.014, 0.002, 0.046), Vector3(0.014, -0.03, 0.056),

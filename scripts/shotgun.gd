@@ -369,7 +369,8 @@ func _build_hands() -> void:
 		mcp.append(h.wrap_finger(wp, f[0], f[1], f[2], f[3], 1.0, WRIST_C, WRIST_H, WRIST_K))
 	var dors := Vector3(1.0, 0.0, -0.4).normalized()
 	var wrist := h.hand_body(wp, mcp, dors, Vector3(0.3, -1.0, 0.6), Vector3(0.0, -1.4, -0.6),
-		to_w.basis * Vector3(0.55, -0.62, 0.55))
+		to_w.basis * Vector3(0.55, -0.62, 0.55), true)
+	_main_arm = h.forearm
 	# the web over the top of the wrist, from the knuckles round to the thumb
 	h.loft(wp, h.m["fabric"], [to_w * Vector3(0.045, 0.05, 0.08), to_w * Vector3(0.028, 0.074, 0.098),
 		to_w * Vector3(0.002, 0.08, 0.108)],
@@ -389,8 +390,13 @@ func _build_hands() -> void:
 			[-0.016, 0.0134, -0.012, [0.074, 0.046, 0.036]],
 			[0.010, 0.0128, -0.01, [0.070, 0.044, 0.034]],
 			[0.034, 0.0112, -0.004, [0.058, 0.037, 0.029]]]:
-		smcp.append(h.wrap_finger(fp, f[0], f[1], f[2], f[3], 1.0, FORE_C, FORE_H, FORE_K))
-	h.hand_body(fp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), fp.transform.basis.inverse() * SUP_FORE)
+		var finger := h.jointed_finger(fp, f[0], f[1], f[2], f[3], 1.0, FORE_C, FORE_H, FORE_K)
+		_fingers.append(finger)
+		smcp.append(finger["knuckle"])
+	_ap0 = fp.transform
+	_fore_ap = (_ap0.basis.inverse() * SUP_FORE).normalized()
+	_wrist_ap = h.hand_body(fp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), _fore_ap, true)
+	_forearm = h.forearm
 	h.thumb(fp, [Vector3(0.05, 0.02, 0.03), Vector3(0.035, 0.0, 0.055), Vector3(0.01, -0.02, 0.066),
 		Vector3(-0.004, -0.055, 0.066), Vector3(-0.01, -0.08, 0.064)], 0.0136, Vector3(-0.5, 0.0, 0.85))
 	# the shells it brings back, cradled where the fore-end sits, one per barrel
@@ -442,6 +448,9 @@ func _pose_support(u: float) -> void:
 	if _hand_blend > 0.0:
 		t = _hand_from.interpolate_with(t, 1.0 - _hand_blend / HAND_BLEND)
 	_support.transform = t
+	var amount := _reach(u,R_LEAVE,R_AWAY) + _reach(u,R_IN,R_BACK) if loading else 0.0
+	_relax_hand(amount)
+	_aim_forearm(t,0.54*smoothstep(0.0,0.21,(t*FORE_O).distance_to(FORE_O)))
 	_held.visible = loading and u > R_AWAY - 0.03 and u < R_IN
 	_held.transform = t.affine_inverse() * Transform3D(rest.basis, t * FORE_O)
 

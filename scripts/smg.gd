@@ -91,6 +91,7 @@ var _released := false         # the bolt has gone home on this empty reload
 # AKIMBO's left gun: the right one's rig, copied and mirrored (see _build_left)
 var _lrig: Node3D
 var _lwrist: Node3D
+var _left_arm: Node3D
 var _lgun: Node3D
 var _lbolt: Node3D
 var _ltrigger: Node3D
@@ -344,7 +345,8 @@ func _build_hands() -> void:
 			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
 			[-0.086, 0.0117, 0.012, [0.049, 0.032, 0.026]]]:
 		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, GRIP_C, GRIP_H, GRIP_K))
-	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42))
+	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42), true)
+	_main_arm = h.forearm
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
 		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
@@ -362,8 +364,13 @@ func _build_hands() -> void:
 			[-0.013, 0.0134, -0.028, [0.058, 0.038, 0.029]],
 			[0.012, 0.0128, -0.026, [0.056, 0.036, 0.028]],
 			[0.035, 0.0112, -0.02, [0.048, 0.031, 0.024]]]:
-		smcp.append(h.wrap_finger(sp, f[0], f[1], f[2], f[3], 1.0, Vector2.ZERO, HG_H, HG_K))
-	h.hand_body(sp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), sp.transform.basis.inverse() * SUP_FORE)
+		var finger := h.jointed_finger(sp, f[0], f[1], f[2], f[3], 1.0, Vector2.ZERO, HG_H, HG_K)
+		_fingers.append(finger)
+		smcp.append(finger["knuckle"])
+	_ap0 = sp.transform
+	_fore_ap = (_ap0.basis.inverse() * SUP_FORE).normalized()
+	_wrist_ap = h.hand_body(sp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), _fore_ap, true)
+	_forearm = h.forearm
 	h.thumb(sp, [Vector3(0.037, 0.02, 0.024), Vector3(0.027, 0.0, 0.041), Vector3(0.01, -0.02, 0.046),
 		Vector3(-0.004, -0.048, 0.046), Vector3(-0.012, -0.066, 0.043)], 0.0136, Vector3(-0.5, 0.0, 0.85))
 
@@ -378,6 +385,7 @@ func _build_left() -> void:
 	_lrig = _rig.duplicate() as Node3D
 	mirror.add_child(_lrig)
 	_lwrist = _twin(_wrist)
+	_left_arm = _twin(_main_arm)
 	_lgun = _twin(_gun)
 	_lbolt = _twin(_bolt)
 	_ltrigger = _twin(_trigger)
@@ -619,6 +627,10 @@ func _animate(delta: float, held: bool) -> void:
 		var delay := sin(PI*clampf(_draw_t/_draw_time,0.,1.))
 		_lrig.position.y -= delay*delay*0.046
 		_lrig.rotation.z -= delay*delay*0.15
+		_left_arm.rotation = _main_arm.rotation + Vector3(0.04*delay,0.0,-0.04*sin(_bob_t)*_pace)
+	else:
+		_reach_between(RE if _reload_empty else RT)
+		_aim_forearm(hand,0.62*tilt)
 
 	# ---- the action: the bolt runs, locks back on empty; the trigger breaks ----
 	var locked := _mag == 0 and not _released

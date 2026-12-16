@@ -432,6 +432,16 @@ func _animate(delta: float, _held := false) -> void:
 	var load := Transform3D(tb, Vector3(-0.12, 0.07, 0.05) * tilt + PORT_C - tb * PORT_C)
 	_rig.transform = carry * load
 	_aim_forearm(hand, smoothstep(0.0, 0.08, hand.origin.length()))
+	var release := 0.0
+	if _reloading:
+		var u := _reload_t/_reload_time
+		release = _reach(u,0.0,R_DOWN) + _reach(u,R_SEAT,R_FWD0 if _reload_empty else 0.8)
+		if _reload_empty:
+			release += _reach(u,R_LOCK,1.0)
+	elif _rack_t >= 0.0:
+		var u := _rack_t/_rack_time
+		release = _reach(u,0.0,RK_GRAB) + _reach(u,RK_LOCK,1.0)
+	_relax_hand(release)
 	var trig := _since_shot < 0.08 or Input.is_action_pressed("fire") and _mag > 0 and not _reloading
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 

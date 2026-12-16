@@ -444,6 +444,7 @@ func _animate(delta: float, held: bool) -> void:
 	var load := Transform3D(tb, Vector3(-0.13, 0.11, 0.03) * tilt + MAGWELL - tb * MAGWELL)
 	_rig.transform = carry * load
 	_aim_forearm(hand, tilt)
+	_reach_between(RE if _reload_empty else RT)
 
 	# ---- the action: the carrier runs and locks back on empty; the dust cover
 	#      flies open on the first round; the trigger breaks ----
