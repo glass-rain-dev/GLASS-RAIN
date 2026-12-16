@@ -174,7 +174,7 @@ const POD_SITES := {
 	0: [[Vector3(-43.0, -4.5, 163.0), false], [Vector3(-133.0, -4.5, 130.0), false], [Vector3(122.0, -4.5, 163.0), false]],   # (on the field below the castle: FORT_CAMP_Y)
 	1: [[Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],        # the drowned yard
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
-	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(42.0, 0.51, -8.0), false], [Vector3(-32.0, 13.32, 60.0), false]],
+	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(20.0, 0.49, -6.0), false], [Vector3(-22.0, 13.32, 62.0), false]],
 	10: [[Vector3(-3.8, 0.35, 116.2), false], [Vector3(-4.7, 0.35, 130.3), false], [Vector3(-12.8, 0.35, 138.5), false]],   # (0.35 up, clear of the water: the north end of the way, s 318-341)
 	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false]],
 	6: [[Vector3(-14.5, 0.0, 14.2), true], [Vector3(36.0, 0.0, 18.5), true]],   # the lounge and the media room, in through the roof
@@ -13910,7 +13910,7 @@ func _build_beach_level() -> void:
 	_build_materials()
 	_beach_materials()
 	_build_beach_env()
-	_new_navregion(AABB(Vector3(-72.0, -4.0, -36.0), Vector3(144.0, 42.5, 110.0)))   # (up to the lighthouse's gallery)
+	_new_navregion(AABB(Vector3(-56.0, -4.0, -36.0), Vector3(112.0, 42.5, 110.0)))   # (up to the lighthouse's gallery)
 	# partitioned monotone: the default (watershed) can't triangulate a region
 	# that winds over itself, and dropped the lighthouse's stair from the
 	# navmesh, and with it everything joined to it inside; in layers, its pieces
@@ -14081,7 +14081,7 @@ func _beach_terrain() -> void:
 	# cliff and the tops of the walls, and walked off the map
 	_fk.collide_box(Vector3(150.0, 80.0, 4.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 62.0, 74.5)))
 	for sx: float in [-1.0, 1.0]:
-		_fk.collide_box(Vector3(4.0, 90.0, 116.0), Transform3D(Basis.IDENTITY, Vector3(sx * 71.0, 55.0, 22.0)))   # (its foot in the rock: from x 69 the walls stand 11 m or more)
+		_fk.collide_box(Vector3(4.0, 90.0, 116.0), Transform3D(Basis.IDENTITY, Vector3(sx * 55.0, 55.0, 22.0)))   # (its foot in the rock: from x 53 the walls stand 11 m or more)
 
 # One sea rock, merged into the batch; solid if `collide`.
 func _beach_crag(pos: Vector3, size: Vector3, rng: RandomNumberGenerator, collide: bool) -> void:
@@ -14105,16 +14105,16 @@ func _beach_crag(pos: Vector3, size: Vector3, rng: RandomNumberGenerator, collid
 func _beach_rocks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8080
-	var x := -62.0
-	while x < 62.0:
+	var x := -46.0
+	while x < 46.0:
 		var xx := x + rng.randf_range(-0.8, 0.8)
 		if ShoreKit.gully(xx, ShoreKit.GULLY1) < 0.15:
 			var z := ShoreKit.edge1(xx) + rng.randf_range(-1.0, 0.5)
 			var sz := Vector3(rng.randf_range(2.4, 4.2), rng.randf_range(1.8, 3.2), rng.randf_range(2.0, 3.2))
 			_beach_crag(_on_shore(xx, z, -sz.y * 0.3), sz, rng, true)
 		x += rng.randf_range(2.6, 4.2)
-	x = -64.0
-	while x < 64.0:
+	x = -48.0
+	while x < 48.0:
 		var xx := x + rng.randf_range(-0.8, 0.8)
 		if ShoreKit.gully(xx, ShoreKit.GULLY2) < 0.15:
 			var z := ShoreKit.edge2(xx) + rng.randf_range(-1.2, 0.6)
@@ -14126,23 +14126,23 @@ func _beach_rocks() -> void:
 		var z := -12.0
 		while z < 28.0:
 			var sz := Vector3(rng.randf_range(3.0, 4.4), rng.randf_range(3.0, 5.5), rng.randf_range(3.0, 4.6))
-			_beach_crag(_on_shore(sx * 57.0, z, -0.6), sz, rng, true)
+			_beach_crag(_on_shore(sx * 41.0, z, -0.6), sz, rng, true)
 			var ledge := ShoreKit.T1 + maxf(0.0, 30.0 - z) * 0.16
-			_beach_crag(Vector3(sx * 59.0, ledge * 0.55, z + 1.8), sz * Vector3(0.8, 0.8, 0.9), rng, true)
+			_beach_crag(Vector3(sx * 43.0, ledge * 0.55, z + 1.8), sz * Vector3(0.8, 0.8, 0.9), rng, true)
 			z += rng.randf_range(3.0, 4.5)
 		# the walls: great masses of it standing out of them, buttress over
 		# buttress, broken off at the top
 		z = -42.0
 		while z < 68.0:
-			var top := ShoreKit.h(sx * 70.0, z)
+			var top := ShoreKit.h(sx * 54.0, z)
 			var sz := Vector3(rng.randf_range(5.0, 8.0), rng.randf_range(7.0, 12.0), rng.randf_range(6.0, 10.0))
-			_beach_crag(Vector3(sx * rng.randf_range(67.5, 69.0), top * 0.3, z), sz, rng, true)
-			_beach_crag(Vector3(sx * rng.randf_range(68.5, 70.0), top * 0.68, z + rng.randf_range(1.0, 3.0)), sz * Vector3(0.85, 0.8, 0.9), rng, true)
+			_beach_crag(Vector3(sx * rng.randf_range(51.5, 53.0), top * 0.3, z), sz, rng, true)
+			_beach_crag(Vector3(sx * rng.randf_range(52.5, 54.0), top * 0.68, z + rng.randf_range(1.0, 3.0)), sz * Vector3(0.85, 0.8, 0.9), rng, true)
 			if rng.randf() < 0.5:
-				_beach_crag(Vector3(sx * 71.0, top - 1.0, z + 2.0), Vector3(sz.x, sz.y * 0.45, sz.z), rng, false)
+				_beach_crag(Vector3(sx * 55.0, top - 1.0, z + 2.0), Vector3(sz.x, sz.y * 0.45, sz.z), rng, false)
 			z += rng.randf_range(4.0, 6.0)
-	x = -66.0
-	while x < 66.0:
+	x = -50.0
+	while x < 50.0:
 		var top := ShoreKit.h(x, 76.0)
 		var sz := Vector3(rng.randf_range(7.0, 11.0), rng.randf_range(9.0, 14.0), rng.randf_range(5.0, 8.0))
 		_beach_crag(Vector3(x, 13.0, rng.randf_range(70.5, 72.0)), sz, rng, true)
@@ -14153,11 +14153,11 @@ func _beach_rocks() -> void:
 	# a lip of rock round each lookout's seaward end: the marksmen's cover
 	for sx: float in [-1.0, 1.0]:
 		for k in 3:
-			var p := Vector2(sx * (60.6 + float(k) * 1.8), -10.4 + float(k % 2) * 0.3)
+			var p := Vector2(sx * (44.6 + float(k) * 1.8), -10.4 + float(k % 2) * 0.3)
 			_beach_crag(_on_shore(p.x, p.y, 0.5), Vector3(2.5, 2.8, 2.0), rng, true)
 			_beach_crag(_on_shore(p.x + sx * 0.9, -11.6, 0.3), Vector3(2.4, 2.6, 2.0), rng, true)
 	# sea stacks, standing in the surf and the sand
-	for st: Vector2 in [Vector2(-48, -8), Vector2(12, -10), Vector2(48, -22), Vector2(-8, 2)]:
+	for st: Vector2 in [Vector2(-36, -8), Vector2(12, -10), Vector2(44, -24), Vector2(-8, 2)]:
 		# a broken column: blocks stacked off-true, narrowing, a fallen one at the foot
 		var w := rng.randf_range(3.4, 4.6)
 		var y := ShoreKit.h(st.x, st.y) - 0.8
@@ -14171,19 +14171,19 @@ func _beach_rocks() -> void:
 			off += Vector2(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.5, 0.5))
 		_beach_crag(_on_shore(st.x + 2.2, st.y - 1.4, 0.2), Vector3(2.2, 1.6, 1.8), rng, true)
 	# boulders on the sand, waist-high cover
-	for c: Vector2 in [Vector2(-14, 24), Vector2(16, 20), Vector2(-40, 16), Vector2(44, 26), Vector2(6, 30), Vector2(-28, 26), Vector2(26, -4)]:
+	for c: Vector2 in [Vector2(-14, 24), Vector2(16, 20), Vector2(-33, 14), Vector2(30, 25), Vector2(6, 30), Vector2(-28, 26), Vector2(26, -4)]:
 		var sz := Vector3(rng.randf_range(2.6, 3.4), rng.randf_range(2.0, 2.6), rng.randf_range(2.2, 3.0))
 		_beach_crag(_on_shore(c.x, c.y, 0.4), sz, rng, true)       # (a crag's top is cut at ~0.38 of its height)
 	# the reef, breaking the surface beyond the shallows, and the headland ends
-	x = -76.0
-	while x < 76.0:
+	x = -60.0
+	while x < 60.0:
 		var n := rng.randi_range(1, 3)
 		var rz := rng.randf_range(-46.0, -37.0)
 		for k in n:
 			var sz := Vector3(rng.randf_range(2.5, 7.0), rng.randf_range(1.8, 3.8), rng.randf_range(2.5, 5.0))
 			_beach_crag(Vector3(x + rng.randf_range(-2.5, 2.5), ShoreKit.SEA - sz.y * 0.5 + rng.randf_range(0.2, 1.1), rz + rng.randf_range(-2.5, 2.5)), sz, rng, false)
 		x += rng.randf_range(4.0, 12.0)
-	for e: Vector3 in [Vector3(-64, -2, -49), Vector3(-70, -2, -55), Vector3(66, -2, -50), Vector3(60, -2, -57)]:
+	for e: Vector3 in [Vector3(-48, -2, -49), Vector3(-54, -2, -55), Vector3(50, -2, -50), Vector3(44, -2, -57)]:
 		_beach_crag(e, Vector3(rng.randf_range(6.0, 9.0), rng.randf_range(9.0, 16.0), rng.randf_range(6.0, 9.0)), rng, false)
 
 # The set pieces: the stair up the bluff, the gun pits on the bench, the
@@ -14201,9 +14201,9 @@ func _beach_structures() -> void:
 		palms.append(ShoreKit.palm(8300 + k, 8.0 + float(k) * 0.9, _sm["trunk"], _sm["frond"]))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8390
-	for p: Vector2 in [Vector2(-52, 39), Vector2(-20, 42), Vector2(24, 43), Vector2(55, 40), Vector2(-60, 22), Vector2(60, 24),
-			Vector2(-6, 36), Vector2(40, 62), Vector2(-30, 65), Vector2(-4, 66), Vector2(-62, 50), Vector2(58, 58),
-			Vector2(-44, 30), Vector2(30, 30)]:
+	for p: Vector2 in [Vector2(-42, 38), Vector2(-20, 42), Vector2(24, 43), Vector2(42, 40), Vector2(-45, 22), Vector2(45, 24),
+			Vector2(-6, 36), Vector2(40, 62), Vector2(-28, 67), Vector2(-4, 66), Vector2(-44, 48), Vector2(43, 56),
+			Vector2(-29, 31), Vector2(30, 30)]:
 		var at := _on_shore(p.x, p.y, -0.3)
 		var m := MeshInstance3D.new()
 		m.mesh = palms[rng.randi() % palms.size()]
@@ -14304,7 +14304,7 @@ func _beach_battery(c: Vector3) -> void:
 # under it keeps 3 m. Angles are degrees round from +x toward +z, and the
 # stair climbs that way. Walked by a helical sheet (one concave collider,
 # solid both ways) through the middle of each tread; the treads are only seen.
-const LH_AT := Vector3(-48.0, 13.3, 60.5)   # the foot of its axis
+const LH_AT := Vector3(-36.0, 13.3, 60.5)   # the foot of its axis (x -48 until the beach was narrowed, 2026-12-15)
 const LH_SEG := 32            # the masonry's segments round (the doors are four, a window one)
 const LH_R0 := 5.2            # its outer radius at the foot
 const LH_R1 := 4.2            # ...at the roof
@@ -14723,8 +14723,8 @@ func _beach_dressing() -> void:
 	rng.seed = 8500
 	var short: Array = []
 	var tall: Array = []
-	var x := -66.0
-	while x < 66.0:
+	var x := -50.0
+	while x < 50.0:
 		var z := -14.0
 		while z < 70.0:
 			var px := x + rng.randf_range(-0.5, 0.5)
@@ -14750,7 +14750,7 @@ func _beach_dressing() -> void:
 	_mire_instances(FortKit.tuft_mesh(1.3, 1.15, _sm["marram"]), tall, false)
 	# driftwood, bleached, a root ball at one end
 	var wood: Material = _sm["wreck2"]
-	for d: Vector2 in [Vector2(-16, -6), Vector2(20, 4), Vector2(-38, 6), Vector2(8, 14), Vector2(-52, 0), Vector2(24, -9), Vector2(-4, 18), Vector2(44, 8)]:
+	for d: Vector2 in [Vector2(-16, -6), Vector2(20, 4), Vector2(-38, 6), Vector2(8, 14), Vector2(-33, -3), Vector2(24, -9), Vector2(-4, 18), Vector2(39, 5)]:
 		var yaw := rng.randf() * TAU
 		var len := rng.randf_range(3.0, 5.2)
 		var at := _on_shore(d.x, d.y, 0.16)
@@ -14774,7 +14774,7 @@ func _beach_dressing() -> void:
 			rm.transform = Transform3D(Basis(Vector3.UP, ra) * Basis(Vector3.RIGHT, rng.randf_range(0.9, 1.5)), root + Vector3(0.0, rng.randf_range(0.0, 0.25), 0.0))
 			add_child(rm)
 	# a sand fence along the bench, leaning and gap-toothed, half drifted over
-	for run: Vector2 in [Vector2(-31, -19), Vector2(-5, 5), Vector2(21, 31), Vector2(51, 59)]:
+	for run: Vector2 in [Vector2(-31, -19), Vector2(-5, 5), Vector2(21, 31)]:
 		var px := run.x
 		var prev := Vector3.ZERO
 		while px <= run.y:
@@ -14902,8 +14902,8 @@ func _shoreline_typhoon() -> void:
 	# the tideline: wreckage and weed where the surge leaves off
 	var planks: Array = []
 	var weed: Array = []
-	var x := -58.0
-	while x < 58.0:
+	var x := -42.0
+	while x < 42.0:
 		var z := -24.0
 		while z < 12.0 and ShoreKit.h(x, z) < SHORE_TY_SEA + 0.14:
 			z += 0.25
@@ -14934,7 +14934,7 @@ func _shoreline_typhoon() -> void:
 	# white water bursting off the reef, blown in on the gale
 	var puff := _puff(Color(0.7, 0.72, 0.74, 0.045), Vector2(5.0, 3.0))
 	var g := _gale_dir()
-	for rx: float in [-48.0, -24.0, 0.0, 24.0, 48.0]:
+	for rx: float in [-36.0, -12.0, 12.0, 36.0]:
 		var spray := CPUParticles3D.new()
 		Build.props(spray, {
 			mesh = puff, amount = 28, lifetime = 2.4, position = Vector3(rx, SHORE_TY_SEA + 0.2, -36.0), local_coords = false,
@@ -14966,26 +14966,26 @@ func _spawn_beach_bots() -> void:
 	var wreck_deck := _on_shore(-26.0, 8.0, -1.1) + Basis(Vector3.UP, 0.32) * Basis(Vector3(0.0, 0.0, 1.0), -0.2) * Vector3(0.0, 4.6, -6.6)
 	_pool("rifle", [
 		_on_shore(-34, 40, 1), _on_shore(34, 40, 1), _on_shore(-22, 38, 1), _on_shore(22, 38, 1),
-		_on_shore(-52, 37, 1), _on_shore(52, 37, 1), _on_shore(-14, 58, 1), _on_shore(26, 56, 1),
-		_on_shore(-22, 22, 1), _on_shore(22, 22, 1), _on_shore(-40, 18, 1), _on_shore(40, 18, 1),
+		_on_shore(-43, 37, 1), _on_shore(43, 37, 1), _on_shore(-14, 58, 1), _on_shore(26, 56, 1),
+		_on_shore(-22, 22, 1), _on_shore(22, 22, 1), _on_shore(-30, 16, 1), _on_shore(28, 15, 1),
 		wreck_deck,
 	])
 	_pool("runner", [
-		_on_shore(-16, 10, 1), _on_shore(16, 10, 1), _on_shore(0, 4, 1), _on_shore(-40, 0, 1), _on_shore(26, 2, 1),
+		_on_shore(-16, 10, 1), _on_shore(16, 10, 1), _on_shore(0, 4, 1), _on_shore(-31, 0, 1), _on_shore(26, 2, 1),
 		_on_shore(-8, 16, 1), _on_shore(10, 18, 1),
 	])
 	_pool("brute", [
-		_on_shore(-18, 6, 1), _on_shore(18, 6, 1), _on_shore(4, 38, 1), _on_shore(-46, 12, 1),
+		_on_shore(-18, 6, 1), _on_shore(18, 6, 1), _on_shore(4, 38, 1), _on_shore(-37, 8, 1),
 	])
 	_pool("sentry", [
-		_on_shore(-62, 8, 1), _on_shore(62, 8, 1), Vector3(-34, 10.6, 40.3), Vector3(34, 10.6, 40.3),
+		_on_shore(-46, 8, 1), _on_shore(46, 8, 1), Vector3(-34, 10.6, 40.3), Vector3(34, 10.6, 40.3),
 	])
 	_pool("gargoyle", [
-		Vector3(-24, 14, -14), Vector3(24, 14, -14), Vector3(0, 16, -20), Vector3(-44, 15, 0),
+		Vector3(-24, 14, -14), Vector3(24, 14, -14), Vector3(0, 16, -20), Vector3(-34, 15, 0),
 	])
 	_pool("warden", [_on_shore(-12, 20, 1), _on_shore(14, 20, 1)])
 	# marksmen on the headland lookouts, raking the whole beach
-	_pool("sniper", [_on_shore(-62, -8, 1), _on_shore(62, -8, 1)])
+	_pool("sniper", [_on_shore(-46, -8, 1), _on_shore(46, -8, 1)])
 	# and one on the lighthouse's gallery, over the whole beach
 	_pool("sniper", [LH_AT + _lh_dir(-105.0) * (_lh_r(LH_FLOOR + LH_UP) + LH_GALLERY * 0.5) + Vector3(0.0, LH_FLOOR + LH_UP + 1.0, 0.0)])
 	# the signallers on the bluff, behind the stair head
@@ -14993,9 +14993,9 @@ func _spawn_beach_bots() -> void:
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
-		Vector3(-64.3, 15.3, 66.4), Vector3(61.2, 14.8, 67.4), Vector3(-40.0, 14.8, 54.5),
-		Vector3(45.7, 14.8, 54.8), Vector3(-62.3, 14.8, 49.0), Vector3(-63.2, 8.2, 25.1), Vector3(47.1, 2.1, 3.3),
-		Vector3(61.7, 8.4, 23.9), Vector3(36.7, 14.8, 67.3), Vector3(64.2, 8.1, 45.9),
+		_on_shore(-44, 66, 1.4), _on_shore(44, 67, 1.4), _on_shore(-44, 55, 1.4),
+		_on_shore(40, 53, 1.4), _on_shore(-44, 44, 1.4), _on_shore(-45, 25, 1.4), _on_shore(38, 3, 1.4),
+		_on_shore(45, 24, 1.4), Vector3(36.7, 14.8, 67.3), _on_shore(44, 45, 1.4),
 	])
 	_muster()
 

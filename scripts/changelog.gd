@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["15 DEC 2026", "BALANCE", [
+		"Shoreline: the map is 32 m narrower along the shore. The headlands and their cliff paths moved in, the outer beach is gone, and the lighthouse stands nearer the middle.",
 		"RAVAGING STRIKES: every melee swing rushes you the full 5 m, on through the man you hit.",
 		"Breachsite: a second stairwell behind the east wall, from a mouth in the yard beside the headhouse down to the floor, with a door onto every level's south-east corner.",
 		"Fallback: the marksmen's ledges are spurs of rock up out of the cliff, not a slab on a boulder.",

@@ -16,18 +16,20 @@ extends RefCounted
 # blended by height and slope), the sea, sea rock, palms, and the wreck's hull.
 const Build = preload("res://scripts/build.gd")
 
-const X0 := -72.0
-const X1 := 72.0
+const X0 := -56.0
+const X1 := 56.0
+# (±72 until 2026-12-15, asked for: the beach made narrower along the shore; the
+# headlands and walls came in 16 m a side and the outer stretch of sand went)
 const Z0 := -48.0
 const Z1 := 80.0
 const SEA := -0.25          # the water's surface
 const T1 := 6.0             # the dune bench
 const T2 := 13.0            # the bluff
 # the ways up through each scarp: gullies [x, half-width]
-const GULLY1 := [[-46.0, 5.0], [-12.0, 5.5], [14.0, 5.5], [46.0, 5.0]]
+const GULLY1 := [[-38.0, 4.5], [-12.0, 5.5], [14.0, 5.5], [38.0, 4.5]]
 const GULLY2 := [[-28.0, 4.5], [0.0, 3.6], [30.0, 4.5]]
 # ground levelled for what stands on it [x, z, radius, height]
-const FLAT := [[-34.0, 40.0, 8.5, 6.3], [34.0, 40.0, 8.5, 6.3], [16.0, 60.0, 8.5, 13.3], [-48.0, 60.5, 9.0, 13.3]]
+const FLAT := [[-34.0, 40.0, 8.5, 6.3], [34.0, 40.0, 8.5, 6.3], [16.0, 60.0, 8.5, 13.3], [-36.0, 60.5, 9.0, 13.3], [-22.0, 62.0, 9.0, 13.3]]
 
 static var _n: FastNoiseLite
 static var _g: FastNoiseLite
@@ -94,11 +96,11 @@ static func h(x: float, z: float) -> float:
 	# a lookout, and the walls beyond it
 	var s := absf(x)
 	var ledge := T1 + maxf(0.0, 30.0 - z) * 0.16
-	var shelf := smoothstep(57.0, 60.5, s + n.get_noise_2d(z * 2.0, s) * 0.8) * smoothstep(-15.0, -10.5, z)
+	var shelf := smoothstep(41.0, 44.5, s + n.get_noise_2d(z * 2.0, s) * 0.8) * smoothstep(-15.0, -10.5, z)
 	y = lerpf(y, maxf(y, ledge), shelf)
 	var wall_h := lerpf(19.0, 29.0, smoothstep(-36.0, 10.0, z)) + n.get_noise_2d(z * 0.7, 11.0 * x) * 6.0
 	wall_h = lerpf(-4.0, wall_h, smoothstep(-47.0, -39.0, z))     # the headland's end, down into the sea
-	var wall := smoothstep(64.5, 68.5, s + n.get_noise_2d(z * 1.7, 50.0) * 1.5)
+	var wall := smoothstep(48.5, 52.5, s + n.get_noise_2d(z * 1.7, 50.0) * 1.5)
 	y = lerpf(y, maxf(y, wall_h), wall)
 	# and the back cliff
 	var back := smoothstep(68.0, 73.5, z + n.get_noise_2d(x * 1.5, 300.0) * 2.0)
