@@ -119,7 +119,7 @@ func _place(view: String) -> void:
 			c = mid + Vector3(0, 2.0 * float((_men[1] as Node3D).get("_scale")), 0)
 			off = -f * 2.4 + r * 0.6 + Vector3(0, 0.3, 0)
 		"far":
-			_cam.fov = 76.0
+			_cam.fov = preload("res://scripts/player.gd").FOV
 			off = f * 25.0 + Vector3(0, 0.4, 0)
 	_cam.global_position = c + off
 	_cam.look_at(c, Vector3.UP)

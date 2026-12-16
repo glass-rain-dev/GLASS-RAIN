@@ -154,7 +154,7 @@ func _view(name: String) -> void:
 	if name.begins_with("far"):
 		# as you would see him in play: the game's field of view (player.gd FOV), from
 		# eye height, FARnn metres off his front (far15, far25, far40)
-		_cam.fov = 76.0
+		_cam.fov = preload("res://scripts/player.gd").FOV
 		_cam.global_position = _b.global_position + f * float(name.substr(3)) + Vector3(0, 1.7, 0)
 		_cam.look_at(_b.global_position + Vector3(0, 1.0, 0), Vector3.UP)
 		return

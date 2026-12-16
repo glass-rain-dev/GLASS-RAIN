@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["16 DEC 2026", "FIELD OF VIEW", [
+		"Field of view narrowed to 90° across a 16:10 screen (95° on 16:9; it was 103° to 108°). The world is drawn 25% larger. Guns and hands look the same, and aiming zooms as much as before.",
+	]],
 	["15 DEC 2026", "BALANCE", [
 		"Daybreak wears black gloves and armoured sleeves. His fingers and wrists move independently during reloads and throws.",
 		"Shoreline: the map is 32 m narrower along the shore. The headlands and their cliff paths moved in, the outer beach is gone, and the lighthouse stands nearer the middle.",

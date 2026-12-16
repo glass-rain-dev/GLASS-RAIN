@@ -58,7 +58,7 @@ func _process(_d: float) -> bool:
 		return false
 	if _cam == null:
 		_cam = Camera3D.new()
-		_cam.fov = 76.0
+		_cam.fov = preload("res://scripts/player.gd").FOV
 		get_root().add_child(_cam)
 		_cam.make_current()
 	_cam.global_position = eye

@@ -103,6 +103,7 @@ var main: Node
 var rain: Node3D
 var _p: CharacterBody3D
 var _cam: Camera3D
+var _view: Node3D            # player.gd _view: what you hold, squashed to draw as at its MADE_FOV; the arm is aimed in its space
 var _st := "watch"
 var _t := 0.0
 var _path := PackedVector3Array()
@@ -150,6 +151,7 @@ func _ready() -> void:
 	add_to_group("ending")
 	_p = get_tree().get_first_node_in_group("player") as CharacterBody3D
 	_cam = _p.get("_cam")
+	_view = _p.get("_view")
 	_layer = CanvasLayer.new()
 	_layer.layer = 120
 	add_child(_layer)
@@ -397,7 +399,7 @@ func _eyes_on(p: Vector3, k: float) -> Vector3:
 # The arm held up at ARM_HOLD, the forearm (and the blade under it) laid on the
 # knot in his chest, the fist turned FIST_ROLL.
 func _aimed_hold() -> Transform3D:
-	var hc := _cam.global_transform.affine_inverse() * _heart()
+	var hc := _view.global_transform.affine_inverse() * _heart()
 	var b := Basis.looking_at((hc - ARM_HOLD).normalized(), Vector3.UP) * Basis(Vector3.FORWARD, FIST_ROLL)
 	return Transform3D(b, ARM_HOLD)
 
@@ -411,7 +413,7 @@ func _build_arm() -> void:
 	_arm = Node3D.new()
 	_arm.position = ARM_LOW
 	_arm.rotation = ARM_LOW_R
-	_cam.add_child(_arm)
+	_view.add_child(_arm)
 	# the grip's frame: its Y across the knuckles (index to little finger, right
 	# to left in the arm's space), the fingers closing round it from the back of
 	# the hand (its +X, up) over the front and under
@@ -509,7 +511,7 @@ static func _halo_mesh() -> ArrayMesh:
 # point of the blade a hand's breadth past it, from where the eye will be once
 # the step in (`shift`, in the world) is taken.
 func _stab_xf(shift := Vector3.ZERO) -> Transform3D:
-	var hc := _cam.global_transform.translated(shift).affine_inverse() * _heart()
+	var hc := _view.global_transform.translated(shift).affine_inverse() * _heart()
 	var dir := (hc - SHOULDER).normalized()
 	var reach := BLADE_LEN - SLIT - 0.03            # (the point, from the fist, with the blade out)
 	var at := hc - dir * (reach - 0.14)
@@ -528,7 +530,7 @@ func _strike() -> void:
 	Fx.blood(scene, heart, (heart - _cam.global_position).normalized(), 2.2, [], false)
 	_white.color.a = 0.22
 	create_tween().tween_property(_white, "color:a", 0.0, 0.35)
-	_in_world = _cam.global_transform * _stab
+	_in_world = _view.global_transform * _stab
 	_dig_dir = (_in_world.basis * Vector3.FORWARD).normalized()
 	_me_from = _p.global_position
 	_him_from = rain.global_position

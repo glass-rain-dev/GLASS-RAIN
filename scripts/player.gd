@@ -51,7 +51,13 @@ const CROUCH_LERP := 13.0
 const RADIUS := 0.4
 const LOOK_SENS := 0.0022
 const ADS_SENS_MULT := 0.45
-const FOV := 76.0
+# The view's height in degrees: 90 across a 16:10 screen, 95 across 16:9
+# (2026-12-15, asked for: at 76, 103 to 108 across, everything was drawn small
+# and a metre read short). What you hold was laid out at MADE_FOV; `_view`
+# squashes it across by VIEW_SQUASH so it is drawn as it was there.
+const FOV := 64.0108
+const MADE_FOV := 76.0
+static var VIEW_SQUASH := tan(deg_to_rad(FOV) * 0.5) / tan(deg_to_rad(MADE_FOV) * 0.5)
 const MAX_HP := 150.0       # keep in sync with PLAYER_MAX_HP in main.gd
 # (the medkit pouch holds Main.kit_cap(): 5, or 7 with MEDICAL EXPERT)
 # The pile-up limit: damage landing on top of other damage within a moment
@@ -73,6 +79,7 @@ const SLIDE_MIN := 8.0      # slide ends once you slow to this
 const SLIDE_FRICTION := 3.2
 
 var _cam: Camera3D
+var _view: Node3D            # under the camera: everything held, squashed to draw as at MADE_FOV
 var _shape: CollisionShape3D
 var _capsule: CapsuleShape3D
 var _pitch_limit := deg_to_rad(89.0)
@@ -215,8 +222,14 @@ func _ready() -> void:
 	_cam.position.y = STAND_EYE
 	_cam.fov = FOV
 	add_child(_cam)
+	# what you hold is squashed across and up in the camera's space by as much as
+	# the view narrowed, so it is drawn on the screen exactly as it was at MADE_FOV
+	# while the world is drawn larger
+	_view = Node3D.new()
+	_view.scale = Vector3(VIEW_SQUASH, VIEW_SQUASH, 1.0)
+	_cam.add_child(_view)
 	_hand = Node3D.new()   # everything held: the melee swing animates this
-	_cam.add_child(_hand)
+	_view.add_child(_hand)
 	get_tree().node_added.connect(_held_layer)
 	_build_torch()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -621,7 +634,7 @@ const C4_DIP_R := Vector3(-0.55, 0.35, 0.45)
 func _c4_build_vm() -> void:
 	_c4_vm = Node3D.new()
 	_c4_vm.visible = false
-	_cam.add_child(_c4_vm)
+	_view.add_child(_c4_vm)
 	# the grip's frame: Y along the brick, the palm on its -X face, the fingers
 	# round its -Z edge (hands.gd wrap_finger), set so the brick lies across the
 	# palm turned up, pointing a little right and up

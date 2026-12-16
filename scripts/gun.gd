@@ -141,6 +141,7 @@ var _was_floor := true
 var _just_landed := false      # _carry saw the feet touch down this frame
 var _ammo_label               # Hud.Ammo: reads the strings written to its text
 var _cam_base_fov := 76.0
+const MADE_FOV := 76.0        # player.gd MADE_FOV: the view ADS_FOV and the gun's pose were made in
 var _aim := 0.0
 var _crosshair: Control
 var active := true
@@ -179,7 +180,13 @@ func _ready() -> void:
 		cn = cn.get_parent()   # the player's hand sits between the gun and the camera
 	_cam = cn as Camera3D
 	if _cam != null:
-		_cam_base_fov = _cam.fov
+		var own = _cam.get_parent().get("FOV")   # the player's, not the camera's, which may be mid-aim
+		_cam_base_fov = float(own) if own != null else _cam.fov
+		# ADS_FOV is in the view the guns were laid out for (player.gd MADE_FOV):
+		# narrowed by as much as the view was, aiming zooms as much as it did and
+		# the gun, squashed to match, sits at the eye as it did
+		var k := tan(deg_to_rad(_cam_base_fov) * 0.5) / tan(deg_to_rad(MADE_FOV) * 0.5)
+		_ads_fov = rad_to_deg(2.0 * atan(k * tan(deg_to_rad(_ads_fov) * 0.5)))
 	position = _hip
 	var p := get_parent()
 	while p != null and not (p is CharacterBody3D):
