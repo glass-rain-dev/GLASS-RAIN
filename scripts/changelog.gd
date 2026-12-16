@@ -21,6 +21,7 @@ const NOTES := [
 		"Headshots on soldiers follow where the head actually is (crouched, lunging, bent over); brutes' heads now count up close.",
 		"Infected no longer bunch up under soldiers they cannot reach.",
 		"Ending: the text box grows upward with each repetition once it is full.",
+		"Catacombs: soldiers no longer spawn in, or get pushed into, the hollows behind the tunnel walls.",
 	]],
 	["13 DEC 2026", "ENVIRONMENT", [
 		"Footsteps, landings and impacts now sound different on nine surfaces.",

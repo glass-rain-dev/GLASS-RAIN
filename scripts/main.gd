@@ -1731,7 +1731,7 @@ func _settle_spawns() -> void:
 		var p: Vector3 = (b as Node3D).global_position
 		var q := NavigationServer3D.map_get_closest_point(map, p)
 		var off := Vector2(q.x - p.x, q.z - p.z).length()
-		if (off > 1.0 or absf(q.y - p.y) > 1.5) and q.distance_to(p) < 6.0:
+		if (off > 1.0 or absf(q.y - p.y) > 1.5) and q.distance_to(p) < 6.0 and _open_to(p, q):   # (never through a wall: _open_to)
 			if OS.has_environment("SETTLE_LOG"):
 				print("SETTLE %s from %s to %s" % [str(b.get("_kind")), str(p.snapped(Vector3.ONE * 0.1)), str(q.snapped(Vector3.ONE * 0.1))])
 			(b as Node3D).global_position = q + Vector3(0.0, 0.1, 0.0)
@@ -11093,16 +11093,20 @@ func _spawn_catacomb_bots() -> void:
 	# a signaller holds the rotunda and the great crypt
 	_pool("signaller", [Vector3(14.0, 1.0, 48.0), Vector3(-14.0, 1.0, -68.0)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
+	# for the infantry to spread over and any kind to spill onto (two taken out
+	# 2026-12-15: (-28.7, -263.8) in the hollow between the tunnels, (83.7,
+	# -244.3) in the collapsed gallery's sealed end: men set down there never got
+	# out, stood in the walls; inwall.gd SPOTS=1 HUB=-18,0.5,-80 finds such spots)
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
 		Vector3(-82.0, 1.5, -69.7), Vector3(-83.4, 1.5, -218.3), Vector3(82.3, 1.5, -73.7),
 		Vector3(52.4, 1.5, -185.9), Vector3(-50.9, 1.5, -188.2), Vector3(-88.5, 1.5, -29.6),
 		Vector3(-53.4, 1.5, 7.3), Vector3(84.8, 1.5, 5.1), Vector3(43.0, 1.5, -296.9), Vector3(53.0, 1.5, 0.4),
 		Vector3(-86.8, 1.5, -146.3), Vector3(-44.8, 1.5, -58.2), Vector3(-50.9, 1.5, -239.5),
-		Vector3(28.9, 1.5, -142.6), Vector3(-28.7, 1.5, -263.8), Vector3(-66.8, 1.5, -93.2),
+		Vector3(28.9, 1.5, -142.6), Vector3(-66.8, 1.5, -93.2),
 		Vector3(-29.7, 1.5, -143.2), Vector3(35.0, 1.5, -112.6), Vector3(-21.9, 1.5, -322.3),
 		Vector3(-27.1, 1.5, -230.3), Vector3(29.6, 1.5, -228.3), Vector3(-85.8, 1.5, 45.0),
-		Vector3(56.0, 1.5, -257.3), Vector3(83.7, 1.5, -244.3), Vector3(-85.0, 1.5, -5.7),
+		Vector3(56.0, 1.5, -257.3), Vector3(-85.0, 1.5, -5.7),
 		Vector3(72.2, 1.5, -169.3), Vector3(45.6, 1.5, -53.0), Vector3(74.2, 1.5, -195.6),
 		Vector3(-44.2, 1.5, -112.2), Vector3(-86.5, 1.5, -244.1), Vector3(-35.6, 1.5, -293.5),
 		Vector3(40.4, 1.5, -205.1), Vector3(24.2, 1.5, -284.8), Vector3(22.5, 1.5, -323.6),
@@ -15182,7 +15186,7 @@ func _free_spawn(pos: Vector3) -> Vector3:
 			if u.distance_to(p) < 1.6:
 				clash = true
 				break
-		if not clash and not _no_spawn_at(p) and (tries == 0 or not nav_up or _on_floor(map, p)):
+		if not clash and not _no_spawn_at(p) and (tries == 0 or ((not nav_up or _on_floor(map, p)) and _open_to(pos, p))):
 			found = true
 			break
 		var a := TAU * float(tries % 6) / 6.0
@@ -15193,6 +15197,22 @@ func _free_spawn(pos: Vector3) -> Vector3:
 		p = pos
 	_used_spawns.append(p)
 	return p
+
+# Nothing solid between a spawn and its nudge, at a knee and a chest: the
+# navmesh is baked in the hollows behind the Catacombs' tunnel walls too, so a
+# nudge through a wall landed on floor and the man stood in the wall for good
+# (2026-12-15, asked for). Men and drones don't count.
+func _open_to(a: Vector3, b: Vector3) -> bool:
+	if not is_inside_tree():
+		return true
+	var space := get_world_3d().direct_space_state
+	for h in [0.5, 1.4]:
+		var q := PhysicsRayQueryParameters3D.create(a + Vector3(0.0, h, 0.0), b + Vector3(0.0, h, 0.0), 1)
+		q.hit_back_faces = true
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and not (hit["collider"] is Node and (hit["collider"] as Node).is_in_group("bots")):
+			return false
+	return true
 
 # Is `p` in one of the map's no-spawn places (_no_spawn)? A nudge at the muster
 # is made before the navmesh is baked, so nothing else keeps it out of a room
