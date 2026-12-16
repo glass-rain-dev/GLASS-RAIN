@@ -11,6 +11,9 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["15 DEC 2026", "BALANCE", [
+		"RAVAGING STRIKES: every melee swing rushes you the full 5 m, on through the man you hit.",
+		"Breachsite: a second stairwell behind the east wall, from a mouth in the yard beside the headhouse down to the floor, with a door onto every level's south-east corner.",
+		"Fallback: the marksmen's ledges are spurs of rock up out of the cliff, not a slab on a boulder.",
 		"All damage you take is 9% lower, with or without perks.",
 		"ADRENALINE: using a medkit clears every stack.",
 		"ADRENALINE: stacks last 30 / 40 / 50 s by tier (was 30 / 45 / 90).",

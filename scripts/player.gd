@@ -894,12 +894,17 @@ func _melee_begin() -> void:
 		var tv = _lunge_to.get("velocity")
 		if tv is Vector3 and (tv as Vector3).dot(-go) > MELEE_COMING:
 			dist = 0.0
-	elif Main.tier("ravaging") >= 1:
-		# RAVAGING STRIKES: on RAV_DASH with the swing, in the air too; on the
-		# ground only as far as there is floor (half way and at the end)
-		go = -_cam.global_basis.z
-		go.y = 0.0
-		go = go.normalized()
+			go = Vector3.ZERO
+	if Main.tier("ravaging") >= 1 and (_lunge_to == null or go != Vector3.ZERO):
+		# RAVAGING STRIKES: every swing drives you RAV_DASH on, at the man if
+		# there is one (through where he stands: the blow knocks him clear) and
+		# else the way you look (2026-12-15, asked for: "a solid 5 meters"; at a
+		# man it stopped MELEE_STOP short, 0.7 m of charge at 2.5 m), in the air
+		# too; on the ground only as far as there is floor (half way and the end)
+		if go == Vector3.ZERO:
+			go = -_cam.global_basis.z
+			go.y = 0.0
+			go = go.normalized()
 		if go.length() > 0.5:
 			dist = RAV_DASH
 			if is_on_floor():
@@ -907,7 +912,7 @@ func _melee_begin() -> void:
 					dist -= 1.0
 				if dist <= 1.5:
 					dist = MELEE_STEP if _melee_floor(go * 1.3) else 0.0
-	elif is_on_floor():
+	elif _lunge_to == null and is_on_floor():
 		go = -_cam.global_basis.z
 		go.y = 0.0
 		go = go.normalized()
@@ -988,8 +993,8 @@ func _lunge_tick(delta: float) -> void:
 	if _lunge_to != null and is_instance_valid(_lunge_to):
 		var to := _lunge_to.global_position - global_position
 		to.y = 0.0
-		arrived = to.length() <= MELEE_STOP
-		if to.length() > 0.2:
+		arrived = to.length() <= MELEE_STOP and Main.tier("ravaging") < 1   # (RAVAGING STRIKES runs on through: the blow knocks him clear)
+		if to.length() > (MELEE_STOP if Main.tier("ravaging") >= 1 else 0.2):
 			_lunge_dir = to.normalized()      # (it follows him if he moves)
 	if _lunge_t <= 0.0 or arrived:
 		_lunge_t = 0.0
@@ -1018,7 +1023,9 @@ func _melee_land() -> void:
 		return
 	add_shake(0.1 if kind == 2 else 0.08)
 	_melee_punch(-1.8, 1.3)                                    # the shock of it
-	if _lunge_t > 0.0:
+	if _lunge_t > 0.0 and Main.tier("ravaging") >= 1:
+		_lunge_to = null                                       # RAVAGING STRIKES: on through, straight, the full RAV_DASH
+	elif _lunge_t > 0.0:
 		_lunge_t = 0.0                                         # you stop dead on him
 		velocity.x *= 0.15
 		velocity.z *= 0.15

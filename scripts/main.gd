@@ -554,7 +554,7 @@ const PERK_NAMES := {
 	"adrenaline": "ADRENALINE\nPER HIT TAKEN: +5.6% FIRE RATE & RELOAD, -1.7% DMG TAKEN\nUP TO 5 · 30 S · A MEDKIT CLEARS THEM",
 	"skyfall": "DEATH FROM ABOVE\n+25% DMG WHILE AIRBORNE",
 	"lastresort": "LAST RESORT\nA KILL: +1 HP, UP TO 50 HP",
-	"ravaging": "RAVAGING STRIKES\nMELEE: LONGER REACH AND CHARGE · 40% FASTER SWING",
+	"ravaging": "RAVAGING STRIKES\nMELEE: A 5 M RUSH, LONGER REACH · 40% FASTER SWING",
 	"skullcracker": "SKULLCRACKER\nA HEADSHOT STUNS FOR 1.5 S",
 	"medic": "MEDICAL EXPERT\nCARRY 7 MEDKITS",
 	"onedayarmy": "ONE DAY ARMY\nCARRY A THIRD GUN",
@@ -22042,6 +22042,10 @@ const BR_SS := Vector2(8.5, 11.5)      # its south landings: the floor and the l
 const BR_EDGE := 55.0         # the plateau, walled off unseen
 const BR_YARD := Rect2(-30.0, -30.0, 60.0, 64.0)   # the yard round the headhouse (x, z), hemmed in by crags; more of it south, where you come down
 const BR_FALLEN := [1, 3]     # the levels a gantry came down from, onto the next
+const BR_EX := Vector2(13.6, 33.6)       # the east stair's inside (x): its near landings by the shaft, its far ones 3 m in from the end
+const BR_EZ := Vector2(9.8, 16.4)        # ...and (z): from its doors onto the levels' south-east corners
+const BR_ELANE := Vector2(11.25, 14.85)  # its lanes (z): near up to far; far up to the next near
+const BR_EPIT := Rect2(19.5, 13.3, 8.0, 3.1)   # its last flight's mouth in the yard (x, z), railed
 # where each level's rail is gone (x spans along its south edge, z along its east)
 const BR_SOUTH_GAPS := {1: [Vector2(-4.0, -1.6)], 2: [Vector2(1.0, 3.2)], 3: [Vector2(-6.5, -4.4)], 4: [Vector2(3.5, 9.0)]}
 const BR_EAST_GAPS := {1: [Vector2(2.0, 3.8)], 2: [], 3: [Vector2(-3.4, -1.6)], 4: []}
@@ -22097,6 +22101,7 @@ func _build_breach_level() -> void:
 	_br_bottom()
 	_br_hall()
 	_br_egress()
+	_br_east_stair()
 	_br_headhouse()
 	_br_surface()
 	_br_lights()
@@ -22291,7 +22296,10 @@ func _br_shaft() -> void:
 	var y1 := BR_TOP - 0.6
 	_aud_slab(-w - t, w + t, -w - t, w + t, -1.0, 0.0, _br["floor"])
 	_aud_slab(-w - t, w + t, -w - t, -w, -1.0, y1, c)
-	_br_wall(true, w, 1.0, t, -w, w, -1.0, y1, [Rect2(0.5, 48.0, 6.0, 4.2), Rect2(0.5, 24.0, 6.0, 4.2)], c)
+	var east := [Rect2(0.5, 48.0, 6.0, 4.2), Rect2(0.5, 24.0, 6.0, 4.2)]
+	for k in 5:
+		east.append(Rect2(BR_EZ.x, BR_STEP * float(k), w - BR_EZ.x, 3.2))     # (the east stair's doors)
+	_br_wall(true, w, 1.0, t, -w, w, -1.0, y1, east, c)
 	_br_wall(false, w, 1.0, t, -w - t, w + t, -1.0, y1,
 		[Rect2(-4.5, 0.0, 9.0, 8.0), Rect2(-6.0, 36.0, 6.0, 4.2), Rect2(3.0, 12.0, 6.0, 4.2)], c)
 	var west := [Rect2(BR_SS.x + 0.3, 0.0, 2.4, 3.6)]
@@ -22561,7 +22569,7 @@ func _br_bottom() -> void:
 	_box_at(Vector3(3.6, 0.6, 0.76), Transform3D(lb, hinge + lb * Vector3(2.4, 3.0, 0.0)), _br["hazard"], false, false)
 	_box_at(Vector3(4.5, 8.0, 0.7), Transform3D(Basis(Vector3.UP, 0.12) * Basis(Vector3.RIGHT, -PI * 0.5 + 0.06), Vector3(-9.55, 0.45, -7.4)), s, true)
 	# what came down the shaft after it: slabs off the headhouse's roof, rubble by the door
-	_add_box3(Vector3(3.2, 0.6, 2.4), Vector3(10.4, 0.3, 10.4), Vector3(8.0, 25.0, -6.0), c)
+	_add_box3(Vector3(3.2, 0.6, 2.4), Vector3(8.4, 0.3, 11.0), Vector3(8.0, 25.0, -6.0), c)
 	for i in 7:
 		_add_box3(Vector3(_rng.randf_range(0.5, 1.2), _rng.randf_range(0.4, 0.9), _rng.randf_range(0.5, 1.1)),
 			Vector3(_rng.randf_range(-3.5, 3.5), 0.3, _rng.randf_range(9.0, 11.4)),
@@ -22653,6 +22661,49 @@ func _br_egress() -> void:
 	# (its first flight climbs off the floor: nothing walks in under it)
 	_stair_base(Vector3(-15.2, 0.0, BR_SS.x), Vector3(-15.2, 6.0, BR_SN.y), 2.8, c)
 
+# The east stair (2026-12-15, asked for: "a second stairwell ... going up the
+# other side, so its not just a one way conveyor belt of enemies"): a concrete
+# switchback behind the shaft's east wall, its flights running east and back.
+# Its near landings (x BR_EX.x..+3) are at the floor and the levels, each with a
+# door through the wall onto the level's south-east corner (B4 to B1, and the
+# floor); its far ones at the half levels. Its last flight comes up out of the
+# yard beside the headhouse, in a railed mouth (BR_EPIT). Every flight is 6 m
+# up; nothing is under one but the next lane's, 12 m down, but the first.
+func _br_east_stair() -> void:
+	var c: StandardMaterial3D = _br["concrete"]
+	var s: StandardMaterial3D = _br["steel"]
+	var t := BR_T
+	var x0 := BR_EX.x
+	var x1 := BR_EX.y
+	var z0 := BR_EZ.x
+	var z1 := BR_EZ.y
+	var near := x0 + 3.0
+	var far := x1 - 3.0
+	var tall := BR_TOP - 0.1
+	_aud_slab(x0, x1, z0, z1, -1.0, 0.0, c)                         # its foot
+	_aud_slab(x0 - t, x1 + t, z0 - t, z0, -1.0, tall, c)            # north
+	_aud_slab(x0 - t, x1 + t, z1, z1 + t, -1.0, tall, c)            # south
+	_aud_slab(x1, x1 + t, z0, z1, -1.0, tall, c)                    # east
+	_aud_slab(x0 - t, x0, BR_W + t, z1, -1.0, tall, c)              # west, past the shaft's corner
+	_aud_slab(near, far, 12.95, 13.05, 0.0, tall, c)                # the core between its lanes
+	for i in 10:
+		var y := 6.0 * float(i)
+		if i % 2 == 0:
+			if i > 0:
+				_aud_slab(x0, near, z0, z1, y - 0.3, y, c)
+				_aud_slab(BR_W, x0, z0, BR_W, y - 0.3, y, c)        # (the door's sill, through the wall)
+			_stair(Vector3(near, y, BR_ELANE.x), Vector3(far, y + 6.0, BR_ELANE.x), 2.8, c, s)
+		else:
+			_aud_slab(far, x1, z0, z1, y - 0.3, y, c)
+			var to := near if i < 9 else BR_EPIT.position.x
+			_stair(Vector3(far, y, BR_ELANE.y), Vector3(to, y + 6.0, BR_ELANE.y), 2.8, c, s)
+	_stair_base(Vector3(near, 0.0, BR_ELANE.x), Vector3(far, 6.0, BR_ELANE.x), 2.8, c)   # (its first flight climbs off its foot)
+	# its mouth in the yard: railed round, open toward the headhouse
+	var pit := BR_EPIT
+	_br_rails(true, pit.position.y, BR_TOP, pit.position.x, pit.end.x, [])
+	_br_rails(true, pit.end.y, BR_TOP, pit.position.x, pit.end.x, [])
+	_br_rails(false, pit.end.x, BR_TOP, pit.position.y, pit.end.y, [])
+
 # The headhouse: a squat concrete block over the shaft, its floor a ring round
 # the shaft's mouth with the service stair's top landing in it, its roof torn
 # open over the shaft from below. A steel stair up the outside of its north
@@ -22738,7 +22789,11 @@ func _br_surface() -> void:
 	_aud_slab(-e, e, -e, -o, y - 1.0, y, st)
 	_aud_slab(-e, e, o, e, y - 1.0, y, st)
 	_aud_slab(-e, -o, -o, o, y - 1.0, y, st)
-	_aud_slab(o, e, -o, o, y - 1.0, y, st)
+	var pit := BR_EPIT                  # (the east stair's mouth: the stone open over its last flight)
+	_aud_slab(o, e, -o, pit.position.y, y - 1.0, y, st)
+	_aud_slab(o, e, pit.end.y, o, y - 1.0, y, st)
+	_aud_slab(o, pit.position.x, pit.position.y, pit.end.y, y - 1.0, y, st)
+	_aud_slab(pit.end.x, e, pit.position.y, pit.end.y, y - 1.0, y, st)
 	for far: Rect2 in [Rect2(-260.0, -260.0, 520.0, 260.0 - e), Rect2(-260.0, e, 520.0, 260.0 - e), Rect2(-260.0, -e, 260.0 - e, e * 2.0), Rect2(e, -e, 260.0 - e, e * 2.0)]:
 		_aud_slab(far.position.x, far.end.x, far.position.y, far.end.y, y - 1.05, y - 0.05, st, false)   # (and on into the dark: only to be seen)
 	# the yard: hemmed in by crags of the black stone (asked for 2026-11-29: "a
@@ -22787,7 +22842,7 @@ func _br_surface() -> void:
 		var a := _rng.randf() * TAU
 		var dd := _rng.randf_range(20.0, 34.0)
 		var p := Vector3(cos(a) * dd, y, sin(a) * dd)
-		if p.distance_to(POD_ARRIVE[12][0]) < 9.0 or not BR_YARD.grow(-1.0).has_point(Vector2(p.x, p.z)) or POD_SITES[12].any(func(e: Array) -> bool: return (e[0] as Vector3).distance_to(p) < 8.0):
+		if p.distance_to(POD_ARRIVE[12][0]) < 9.0 or not BR_YARD.grow(-1.0).has_point(Vector2(p.x, p.z)) or BR_EPIT.grow(3.0).has_point(Vector2(p.x, p.z)) or POD_SITES[12].any(func(e: Array) -> bool: return (e[0] as Vector3).distance_to(p) < 8.0):
 			continue
 		var sz := _rng.randf_range(0.8, 2.2)
 		_add_box3(Vector3(sz * 1.6, sz * 0.4, sz), p + Vector3(0.0, sz * 0.18, 0.0),
@@ -22890,6 +22945,8 @@ func _br_lights() -> void:
 	for i in 10:
 		var z := (BR_SN.x + BR_SN.y) * 0.5 if i % 2 == 1 else (BR_SS.x + BR_SS.y) * 0.5
 		_br_lamp(Vector3(BR_SX.x + 0.3, 6.0 * float(i) + 2.8, z), Color(1.0, 0.7, 0.4), 8.0, 0.7, "amber", 1 if i == 4 else 0)
+	for i in 10:
+		_br_lamp(Vector3(BR_EX.x + 0.3 if i % 2 == 0 else BR_EX.y - 0.3, 6.0 * float(i) + 2.8, 13.0), Color(1.0, 0.7, 0.4), 8.0, 0.7, "amber", 1 if i == 5 else 0)   # (the east stair's)
 	_br_lamp(Vector3(0.0, BR_TOP + BR_HH_H - 0.2, 13.5), work, 18.0, 2.2, "white", 1)
 	_br_lamp(Vector3(0.0, BR_TOP + BR_HH_H - 0.2, -13.5), work, 18.0, 2.2, "white")
 	_br_lamp(Vector3(-11.6, 4.0, -3.0), work, 18.0, 2.2, "white", 1)
@@ -23671,10 +23728,46 @@ func _fb_canyon_cover() -> void:
 		var x := _fb_c(lz) + side * (_fb_hw(lz) + 2.5)
 		var top := _fb_h(_fb_c(lz) + side * (_fb_hw(lz) - 2.0), lz) + 8.5
 		var yaw := atan2(_fb_c(lz - 1.0) - _fb_c(lz + 1.0), -2.0)
-		_fk.box(Vector3(5.0, 1.2, 3.6), Transform3D(Basis(Vector3.UP, yaw), Vector3(x, top - 0.6, lz)), _fb["rock"], true, 0.3)
-		_fb_rock(_fk, Vector3(x + side * 0.5, top - 9.0, lz), Vector3(6.0, 11.5, 5.0), yaw, rng.randi(), false)     # (the crag it stands on)
-		_fb_rock(_fk, Vector3(x - side * 1.6, top - 0.2, lz + 1.1), Vector3(1.0, 0.8, 0.9), rng.randf_range(0.0, TAU), rng.randi(), true)
+		# a spur of the canyon's rock up out of the scree into the cliff, in three
+		# flat-topped steps, each narrower than the one under it: the shelf
+		# on top is its last (2026-12-15, asked for: a slab on a domed crag with
+		# a stone on it read as rocks balanced on rocks)
+		var b := Basis(Vector3.UP, yaw)
+		var at := func(d: float) -> Vector3:
+			return Vector3(_fb_c(lz) + side * (_fb_hw(lz) + d), 0.0, lz)
+		var floor_y := top - 8.5
+		for st: Array in [[3.0, floor_y + 4.6, Vector3(7.5, 13.0, 6.8)], [2.6, floor_y + 7.6, Vector3(6.5, 10.0, 6.0)], [2.2, top + 0.03, Vector3(6.6, 7.0, 5.2)]]:
+			var sz: Vector3 = st[2]
+			_fk.arrays(_fb_mesa(rng.randi()), Transform3D(b * Basis.from_scale(sz), at.call(float(st[0])) + Vector3(0.0, float(st[1]) - 0.2 * sz.y, 0.0)), _fb["rock"])
+		_fk.collide_box(Vector3(5.0, 1.2, 3.6), Transform3D(b, Vector3(x, top - 0.6, lz)))
+		# and a lip of it along the front, sunk in the shelf: the marksman's cover
+		_fb_rock(_fk, Vector3(x - side * 1.6, top - 0.45, lz + 1.1), Vector3(1.3, 1.6, 2.4), yaw, rng.randi(), true)
 		_fb_posts.append(Vector3(x - side * 0.4, top + 1.0, lz - 0.6))
+
+# A boulder flat on top as well as underneath, its bumps gentler than
+# FortKit.rock's: a step of the canyon's rock (the marksmen's ledges). Its top
+# is 0.2 of its height over its middle, its underside 0.2 under.
+var _fb_mesas: Array = []
+func _fb_mesa(k: int) -> Array:
+	if _fb_mesas.is_empty():
+		for i in 3:
+			var sm := SphereMesh.new()
+			Build.props(sm, {radius = 0.5, height = 1.0, radial_segments = 18, rings = 12})
+			var a := sm.get_mesh_arrays()
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var n := FastNoiseLite.new()
+			Build.props(n, {seed = 1430 + i, frequency = 1.6, fractal_octaves = 3})
+			for j in v.size():
+				var d := v[j].normalized() if v[j].length() > 0.0001 else Vector3.UP
+				var p := d * 0.5 * (1.0 + n.get_noise_3dv(d * 1.3) * 0.22)
+				p.y = clampf(p.y, -0.2, 0.2)
+				v[j] = p
+			a[Mesh.ARRAY_VERTEX] = v
+			var st := SurfaceTool.new()
+			st.create_from_arrays(a)
+			st.generate_normals()
+			_fb_mesas.append(st.commit().surface_get_arrays(0))
+	return _fb_mesas[absi(k) % _fb_mesas.size()]
 
 # The cave's cover, place by place along the line; and the hall's hanging rock,
 # the knot's crack of daylight, a little scree down the walls everywhere. All of

@@ -6,7 +6,7 @@ extends SceneTree
 # crawling blind (under 0.6 m/s over the last second, and not seeing you: a man who sees you stands and fights), the biggest clump (men within
 # 1.6 m of each other, chained) and where. At the end, each man who spent time
 # in the tower: how long, and how much of it crawling; and the men in the
-# tower who never left it.
+# tower who never left it, and how many used the east stair.
 var _t0 := 0
 var _p: Node3D = null
 var _last := {}           # man -> position a second ago
@@ -18,6 +18,7 @@ var _print := 0.0
 var _at := Vector3(0.0, 1.0, 4.0)
 var _done := false
 var _worst := 0
+var _east := {}           # man -> seconds in the east stair (2026-12-15)
 
 func _initialize() -> void:
 	var ms: Script = load("res://scripts/main.gd")
@@ -59,6 +60,8 @@ func _process(delta: float) -> bool:
 			if _last.has(b):
 				_speed[b] = pos.distance_to(_last[b]) / _tick
 			_last[b] = pos
+			if pos.x > 12.0 and pos.x < 35.2 and pos.z > 9.8 and pos.z < 16.4 and pos.y < 60.5:
+				_east[b] = float(_east.get(b, 0.0)) + _tick
 			if _in_tower(pos):
 				_in_t[b] = float(_in_t.get(b, 0.0)) + _tick
 				if float(_speed.get(b, 9.0)) < 0.6 and b.get("_can_see") != true:
@@ -103,6 +106,10 @@ func _process(delta: float) -> bool:
 			tot += float(_in_t[b])
 			crawl_tot += float(_crawl_t.get(b, 0.0))
 		print("FLOWEND %d men used the tower, %.0f man-seconds in it, %.0f of them crawling (%.0f%%); biggest clump %d" % [_in_t.size(), tot, crawl_tot, 100.0 * crawl_tot / maxf(tot, 1.0), _worst])
+		var et := 0.0
+		for b in _east:
+			et += float(_east[b])
+		print("FLOWEND %d men used the east stair, %.0f man-seconds in it" % [_east.size(), et])
 		var stuck: Array = []
 		for b in _in_t:
 			if is_instance_valid(b) and b.get("_dead") != true and _in_tower((b as Node3D).global_position) and float(_crawl_t.get(b, 0.0)) > 20.0:
