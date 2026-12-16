@@ -12,6 +12,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Shield = preload("res://scripts/shield.gd")
 const Main = preload("res://scripts/main.gd")
 const Build = preload("res://scripts/build.gd")
+const Projectile = preload("res://scripts/projectile.gd")   # (CALLED_*: a signalman's call)
 
 const GRAVITY := 19.0
 const RADIUS := 0.09
@@ -26,6 +27,9 @@ var _vel := Vector3.ZERO
 var _fuse := 3.0
 var _life := 3.0
 var _shooter: Node
+var _hurt := 1.0                # thrown under a signalman's call: Projectile.CALLED_DMG...
+var _lamp_col := LAMP           # ...and its lamp, glow and blast light red
+var _tint := Color(1.0, 0.55, 0.18)
 var _resting := false
 var _landed := false
 var _body: Node3D
@@ -76,6 +80,14 @@ func setup(from: Vector3, vel: Vector3, shooter: Node, flight: float) -> void:
 	_vel = vel
 	_shooter = shooter
 	_fuse = flight + GROUND_FUSE
+	if shooter != null and shooter.has_method("called_in") and shooter.called_in():
+		_hurt = Projectile.CALLED_DMG
+		_lamp_col = Projectile.CALLED_COL
+		_tint = Projectile.CALLED_COL
+		if _halo != null:
+			_halo.material_override = Fx.round_mats(_lamp_col)["halo"]
+			_light.light_color = _lamp_col
+			_lamp.albedo_color = _lamp_col
 	_life = _fuse
 	_spin = Vector3(randf_range(-9.0, 9.0), randf_range(-6.0, 6.0), randf_range(-9.0, 9.0))
 
@@ -146,7 +158,7 @@ func _physics_process(delta: float) -> void:
 	var urgency := clampf(1.0 - _fuse / _life, 0.0, 1.0)
 	_blink += delta * lerpf(6.0, 26.0, urgency * urgency)
 	var on := sin(_blink) > 0.0
-	_lamp.albedo_color = LAMP if on else Color(0.3, 0.05, 0.03)
+	_lamp.albedo_color = _lamp_col if on else Color(0.3, 0.05, 0.03)
 	_light.light_energy = 2.4 if on else 0.3
 	_halo.scale = Vector3.ONE * (0.6 if on else 0.3)
 	_chirp -= delta
@@ -199,7 +211,7 @@ func _burst() -> void:
 		Main._blast_at = outer_at
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and game.has_method("artillery_impact"):
-		game.artillery_impact(global_position, POWER, REACH)
+		game.artillery_impact(global_position, POWER, REACH, _tint, _hurt)
 	else:
 		Sfx.play_3d(self, global_position, "explosion", 0.0, 1.15)
 	queue_free()

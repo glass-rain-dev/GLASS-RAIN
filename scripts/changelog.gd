@@ -15,6 +15,12 @@ const NOTES := [
 		"Stronghold: the castle now stands on a hill. The ground falls about 28 m from the ditch to valleys on three sides, cut by gullies, and climbs into foothills toward the mountains. The road comes up a spur from the camp, which sits 3 m lower and 6 m further out. The two outer pod grounds are now in the south-west and south-east valleys, 23 to 25 m below the castle. The cream car is in the dry ditch.",
 		"The out-of-bounds floor is 30 m lower on every map (-60). Anything that falls off a map is now removed a moment later.",
 		"New enemy from wave 11, THE ERILIM: a large anti-air drone with four lift jets and two six-tube missile bays (1400 HP, 6.9 m across). It keeps 38 to 56 m away and 10 to 16 m above you, and backs off slowly when you close in. It needs a clear line of sight. On the ground it only has a light gun: 3 damage every 2 s or so, within 70 m. Off the ground, it locks on within about half a second (MISSILE LOCK under your sights, with a quickening tick) and fires 5 missiles at 64 m/s, up to 13 damage each, then takes 3.2 s to reload. Missiles home only while you stay airborne, and you can shoot them down (MISSILES INCOMING while any are in flight). Erilim appear on the Stronghold, Rooftops, Shoreline, Mire, City and Fallback: about 75% chance of one at wave 11, more each wave, up to four.",
+		"The signaller is now the signalman. His call no longer heals the soldiers around him or makes them fire faster. Instead their rounds, mortar shells, grenades and missiles do 30% more damage and glow light red, and they lock onto you twice as fast.",
+		"A soldier whose aim has locked onto you now shows a red gleam over his eyes. Standing still in his sight, it comes on after about 3 seconds. It never shows while you sprint.",
+		"THE BAD MAN: no enemy pointer during his fight. It comes back once he is dead and his last words are over.",
+		"THE BAD MAN: your flashlight flickers and cuts out through his fight, worse the nearer he is, and goes dead within 8 m of him.",
+		"THE BAD MAN: when he dies, his soldiers stop firing and run. Each one is gone after about 3 seconds out of your sight.",
+		"Once a boss wave is won, the enemy pointer leads to your pod, not to the soldiers left over.",
 	]],
 	["15 DEC 2026", "BALANCE", [
 		"Daybreak wears black gloves and armoured sleeves. His fingers and wrists move independently during reloads and throws.",

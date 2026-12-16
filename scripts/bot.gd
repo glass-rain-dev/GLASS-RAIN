@@ -63,7 +63,7 @@ const SEARCH_REACH := 2.5     # how close to a last-known spot counts as "arrive
 # hit does not shake him off you the way it does them. His kind is still
 # "rifle" (the carbine, the reload, the cover and the walking are a rifleman's).
 const ELITE_HP := 200.0
-const ELITE_SCALE := 1.1            # (2.64 m with BODY_SCALE: under the signaller, clear of every 2.9 m overhead)
+const ELITE_SCALE := 1.1            # (2.64 m with BODY_SCALE: under the signalman, clear of every 2.9 m overhead)
 const ELITE_HEADSHOT := 1.1         # what a round in his helm is worth (a rifleman's head: HEADSHOT)
 const ELITE_BURST := 3
 const ELITE_BURST_GAP := 0.11       # between the rounds of a burst
@@ -338,19 +338,19 @@ const SKULL_STUN := 1.5
 const SKULL_CHAIN := 10.0
 const SKULL_HALF := 0.5           # III's chained blow is this much of the first (2026-12-10, asked for: it was too strong)
 const SKULL_STUN_SLOW := 0.05      # how much of his slide he keeps, stunned (_shock_k)
-# --- Signaller: the support officer, who never fires. He hangs back with the
+# --- Signalman: the support officer, who never fires. He hangs back with the
 #     handset at his ear and a radio set on his back, its whip antenna over his
 #     head, calling the fight in: each call washes a buff aura over the
 #     garrison — buffed allies fire faster, slowly knit back together, and glow
 #     a war-fury red. Slow and beefy, so he is a high-priority target: silence
 #     the radio and the whole line goes quiet. (He was the war drummer until
 #     2026-11-06; only his look and voice changed.) ---
-const SIGNALLER_HP := 240.0
-const SIGNALLER_SCALE := 1.15
-const SIGNALLER_MOVE_SPEED := 3.4     # slow: hangs in the backline behind the fight
-const SIGNALLER_STOP := 30.0          # keeps this far off the player, out of the melee
-const SIGNALLER_AURA := 26.0          # buff radius — wide enough to cover the frontline
-const SIGNALLER_PULSE := 0.8          # seconds between calls (each one a buff wave)
+const SIGNALMAN_HP := 240.0
+const SIGNALMAN_SCALE := 1.15
+const SIGNALMAN_MOVE_SPEED := 3.4     # slow: hangs in the backline behind the fight
+const SIGNALMAN_STOP := 30.0          # keeps this far off the player, out of the melee
+const SIGNALMAN_AURA := 26.0          # buff radius — wide enough to cover the frontline
+const SIGNALMAN_PULSE := 0.8          # seconds between calls (each one a buff wave)
 # The handset at his right ear, in his head's own space: the earpiece against
 # the ear, the mouthpiece by the corner of his mouth.
 const HANDSET_EAR := Vector3(0.112, 0.095, 0.012)
@@ -361,8 +361,9 @@ const HANDSET_MOUTH := Vector3(0.066, 0.008, -0.082)
 # on a phone. (Gripped along the handle the wrist sat over the shoulder and the
 # elbow could only go up.)
 const HANDSET_GRIP := [Vector3(0.078, 0.012, -0.07), Vector3(0.0, -0.25, 1.0), Vector3(1.0, 0.0, 0.0)]
-const BUFF_REGEN := 0.03            # buffed allies heal 3% of max HP a second
-const BUFF_ROF := 0.62              # ...and fire cooldowns shrink ×0.62 (~1.6x faster)
+const DROWNED_ROF := 0.62           # THE RAIN's drowned fire on a cooldown ×0.62 (~1.6x faster); a signalman's call did too, until 2026-12-16
+const BUFF_LOCK := 2.0              # under a signalman's call, aim locks onto you twice as fast (`_track`, the Erilim's lock)
+                                    # ...and their rounds hit 30% harder, burning light red (projectile.gd CALLED_*)
 const BUFF_HOLD := 0.6              # the buff lingers this long after the last beat
 # --- Artillery: a siege gunner. It never engages directly — it plants at long
 #     range and lobs heavy shells on a high arc, painting the ground where each
@@ -409,6 +410,12 @@ const LOCK_SPRINT := 0.08      # at a sprint, a slide or in the air it still bui
 const LOCK_SPRINT_CAP := 0.32  # ...and no further than this (was 0.4 until 2026-11-10: running is a little better cover)
 const LOCK_SPRINT_EASE := 0.5  # a lock past that cap eases back down to it this fast
 const LOCK_CATCH := 0.7        # how far a locked-on crowd's pressure fire catches up, from where you were to where you are
+const LOCK_GLEAM := 0.65      # a lock past this shows as a red gleam over his eyes (_gleam_tick)...
+const LOCK_GLEAM_FULL := 0.95 # ...at full here
+const LOCK_GLEAM_SIZE := 0.026  # its size on screen (fixed_size: the marksman's glint is 0.06)
+const LOCK_GLEAM_COL := Color(2.6, 0.2, 0.14)   # over 1: it blooms
+const LOCK_GLEAM_UP := 0.1    # over the base of his skull, rig units: his eyes
+const LOCK_GLEAM_OUT := 0.22  # toward you, out past his helmet
 const MAX_TWIST := 1.0     # how far (rad) the torso can twist to hold aim off the body's facing
 const BODY_SCALE := 1.2     # the soldier body is built man-sized; the garrison stands taller than you
 # Shared ominous accent tying every enemy together: a cursed amber ember that
@@ -460,7 +467,7 @@ var is_minelayer := false         # set before add_child, with is_gargoyle: a dr
 var is_erilim := false            # set before add_child, with is_gargoyle: THE ERILIM, the anti-air drone (ERILIM_*)
 var is_warden := false            # set before add_child: armoured shield-bearer
 var is_sniper := false            # set before add_child: extreme-range marksman
-var is_signaller := false         # set before add_child: the buffing support officer (never fires)
+var is_signalman := false         # set before add_child: the buffing support officer (never fires)
 var is_artillery := false         # set before add_child: lobs arcing explosive shells
 var is_subop := false             # set before add_child: a SubOperative, one of Jubilee's old models (hypermobile, keeps his distance)
 var _so_goal := Vector3.INF       # a SubOperative: the place he means to fight from
@@ -532,10 +539,14 @@ var _glint: MeshInstance3D        # a marksman: the spark on his scope (_glint_t
 var _glint_mat: StandardMaterial3D
 var _glint_a := 0.0
 static var _glint_tex: ImageTexture
-var _buff_t := 0.0                # remaining time under a signaller's aura buff
-var _pulse_t := 0.0              # signaller: time until his next call
-var _lamp_glow := 0.0            # signaller: the antenna lamp, flaring on each call
-var _lamp_mat: StandardMaterial3D  # signaller: the antenna lamp's material
+var _gleam: MeshInstance3D        # his lock on you, high: a red gleam over his eyes (_gleam_tick)
+var _gleam_mat: StandardMaterial3D
+var _gleam_a := 0.0
+static var _gleam_tex: ImageTexture
+var _buff_t := 0.0                # remaining time under a signalman's aura buff
+var _pulse_t := 0.0              # signalman: time until his next call
+var _lamp_glow := 0.0            # signalman: the antenna lamp, flaring on each call
+var _lamp_mat: StandardMaterial3D  # signalman: the antenna lamp's material
 var _shield: StaticBody3D
 var _shield_up := true
 var _ward: Node3D               # warden: the man he is screening (or null)
@@ -806,9 +817,9 @@ func _ready() -> void:
 		_hp = ARTILLERY_HP
 		_scale = ARTILLERY_SCALE
 		_base_col = Color(0.20, 0.20, 0.17)   # drab siege-crew olive
-	elif is_signaller:
-		_hp = SIGNALLER_HP
-		_scale = SIGNALLER_SCALE
+	elif is_signalman:
+		_hp = SIGNALMAN_HP
+		_scale = SIGNALMAN_SCALE
 		_base_col = Color(0.13, 0.13, 0.14)   # an officer's charcoal serge
 	elif is_subop:
 		_hp = SUBOP_HP
@@ -822,7 +833,7 @@ func _ready() -> void:
 		_rounds = ELITE_MAG
 	if drowned:
 		# THE RAIN's own: drowned men, the kit black and blue with the wet, harder
-		# to put down and on the trigger as if a signaller were always calling
+		# to put down and on the trigger as if a signalman were always calling
 		_hp *= DROWNED_HP
 		_base_col = _base_col.lerp(Color(0.1, 0.15, 0.2), 0.65)
 		add_to_group("drowned")
@@ -839,7 +850,7 @@ func _ready() -> void:
 	_maul = infested and is_brute                      # (...and a brute with the Maul for a club)
 	_hp_max = _hp   # remembered for the EXECUTIONER threshold
 	# individuality: soldiers and runners vary slightly in height and colouring
-	if not (is_brute or is_gargoyle or is_warden or is_sniper or is_signaller or is_artillery or is_elite or is_subop):   # (the first rank stand all one height; the SubOperatives were made so)
+	if not (is_brute or is_gargoyle or is_warden or is_sniper or is_signalman or is_artillery or is_elite or is_subop):   # (the first rank stand all one height; the SubOperatives were made so)
 		_scale *= randf_range(0.96, 1.05)
 		var vshift := randf_range(-0.05, 0.06)
 		_base_col = _base_col.lightened(vshift) if vshift > 0.0 else _base_col.darkened(-vshift)
@@ -849,8 +860,8 @@ func _ready() -> void:
 	if infested:
 		_spd_var *= lerpf(1.0, INFESTED_SPEED, 0.5 if is_brute else 1.0)
 	_aggr = randf_range(0.75, 1.25)
-	if is_signaller:
-		_pulse_t = randf() * SIGNALLER_PULSE   # desync so two signallers never call in lockstep
+	if is_signalman:
+		_pulse_t = randf() * SIGNALMAN_PULSE   # desync so two signalmen never call in lockstep
 	_fire_t = SPAWN_GRACE
 	_vis_cd = randf() * 0.1   # stagger LOS re-checks so bots don't all raycast together
 	_repath_t = randf() * REPATH_TIME   # ...and the path queries, which all landed on one frame
@@ -1013,7 +1024,7 @@ func _build_visuals() -> void:
 
 	# ---- materials: baked textures, tinted through albedo_color ----
 	# The tint is doing double duty. It is the garment colour, and it is also how
-	# the body flashes on a hit, glows while burning, pulses under a signaller and
+	# the body flashes on a hit, glows while burning, pulses under a signalman and
 	# greys out as a corpse - all of which write _body_mat.albedo_color. So the
 	# textures are neutral and every colour lives here.
 	var skin_tone: Color = [Color(0.52, 0.41, 0.35), Color(0.43, 0.33, 0.27),
@@ -1039,7 +1050,7 @@ func _build_visuals() -> void:
 		mats["tape"] = _rig_mat("canvas", Color(0.69, 0.61, 0.43), 6.0, 0.94, 0.0, 0.48)
 	else:
 		var tape := Color("c29b62")
-		if is_signaller or is_warden:
+		if is_signalman or is_warden:
 			tape = Color("c04e24")
 		elif is_elite or is_subop:
 			tape = Color("a7afb6")
@@ -1200,7 +1211,7 @@ func _build_visuals() -> void:
 		if _plate_mat != null:
 			_plate_col = Color(0.0, 0.0, 0.0)   # (_tint flashes it from here)
 			_pitch(_plate_mat)
-	if is_signaller:
+	if is_signalman:
 		# the lamp at his antenna's tip and on the set: a dull red that flares
 		# hot on every call (_lamp_glow), so you can count him out across a map
 		_lamp_mat = Build.mat({
@@ -1295,7 +1306,7 @@ func _build_visuals() -> void:
 func _look_of(r: Dictionary) -> Dictionary:
 	var kit3: int = r["kit3"]
 	var kit4: int = r["kit4"]
-	var vary := not (is_brute or is_warden or is_sniper or is_artillery or is_signaller or is_elite or is_runner or is_subop)
+	var vary := not (is_brute or is_warden or is_sniper or is_artillery or is_signalman or is_elite or is_runner or is_subop)
 	var headgear := 0            # 0 covered helmet, 1 bare helmet, 2 no helmet
 	var masked := false
 	if vary:
@@ -1311,7 +1322,7 @@ func _look_of(r: Dictionary) -> Dictionary:
 		headgear = 3                 # the riot helmet, its visor down
 	elif is_sniper:
 		headgear = 9                 # the hood, a hollow for a face, one lit lens (soldier.gd _head, _marksman_kit)
-	elif is_signaller:
+	elif is_signalman:
 		headgear = 5                 # an officer's peaked cap (soldier.gd _head)
 	elif is_artillery:
 		headgear = 8                 # the gunner's brimmed helmet, ear defenders and goggles (soldier.gd _head)
@@ -1329,7 +1340,7 @@ func _look_of(r: Dictionary) -> Dictionary:
 	var lk := {"kind": _kind, "headgear": headgear, "masked": masked, "cap": r["cap"],
 		"goggles": headgear < 2 and r["goggles"], "ears": headgear < 2 and r["ears"],
 		"holster": _kind != "runner", "beard": r["beard"], "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
-	if is_signaller:
+	if is_signalman:
 		lk["cap"] = 0                # (his cap ignores the roll: two cached heads, with and without the wrap)
 	if is_artillery:
 		lk["cap"] = 0                # (one cached head: the wrap over his mouth always)
@@ -1384,7 +1395,7 @@ static func warm_jobs() -> Dictionary:
 	var seen := {}
 	for flags: Dictionary in [{}, {"is_elite": true}, {"is_runner": true}, {"is_brute": true},
 			{"is_brute": true, "is_elite": true}, {"is_warden": true}, {"is_sniper": true},
-			{"is_signaller": true}, {"is_artillery": true}, {"is_subop": true}]:
+			{"is_signalman": true}, {"is_artillery": true}, {"is_subop": true}]:
 		var man: Node = B.new()
 		for k: String in flags:
 			man.set(k, flags[k])
@@ -1409,7 +1420,7 @@ func _kind_name() -> String:
 	if is_warden: return "warden"
 	if is_sniper: return "sniper"
 	if is_artillery: return "artillery"
-	if is_signaller: return "signaller"
+	if is_signalman: return "signalman"
 	return "rifle"
 
 # Shouldered long guns (the rifleman's carbine, the marksman's rifle) are built
@@ -1419,12 +1430,12 @@ func _shouldered() -> bool:
 	return _kind == "rifle" or _kind == "sniper"
 
 func _gun_rest() -> Vector3:
-	return Soldier.RIFLE_REST if (is_sniper or not (is_brute or is_runner or is_warden or is_artillery or is_signaller)) else Vector3.ZERO
+	return Soldier.RIFLE_REST if (is_sniper or not (is_brute or is_runner or is_warden or is_artillery or is_signalman)) else Vector3.ZERO
 
 func _mag_rest() -> Vector3:
 	if is_sniper:
 		return Vector3(0.0, -0.02, -0.36)
-	return Soldier.RIFLE_MAG if not (is_brute or is_runner or is_warden or is_artillery or is_signaller) else Vector3.ZERO
+	return Soldier.RIFLE_MAG if not (is_brute or is_runner or is_warden or is_artillery or is_signalman) else Vector3.ZERO
 
 func _muzzle_at() -> Vector3:
 	match _kind:
@@ -1462,7 +1473,7 @@ func _grips_of() -> Array:
 		"artillery":
 			return [[Vector3(0.2, -0.13, -0.17), Vector3(0.0, 0.0, -1.0), Vector3(1.0, 0.0, 0.0)],
 				[Vector3(0.05, 0.08, -0.39), Vector3(0.0, 0.643, -0.766), Vector3(-1.0, 0.0, 0.0)]]
-		"signaller":
+		"signalman":
 			return [HANDSET_GRIP, null]   # (in his head's space: _handset_hold)
 	return [null, null]
 
@@ -1627,7 +1638,7 @@ func _build_weapon(b) -> void:
 			b.cyl("metal", 0.016, 0.016, 0.16, Vector3(0.2, -0.13, -0.17), Vector3(90, 0, 0), G, 8)   # baseplate handle
 			b.cyl("strap", 0.02, 0.02, 0.12, Vector3(0.05, 0.08, -0.39), Vector3(-50, 0, 0), G, 8)     # tube grip
 			# (the bombs on his back are his body's: soldier.gd _gunner_kit)
-		"signaller":
+		"signalman":
 			# a field radio set on a pack frame, high on his back over the vest's
 			# own pack: the set in its canvas harness, the battery box under it,
 			# dials and a lamp on its top, and a whip antenna off its corner,
@@ -1672,7 +1683,7 @@ func _build_weapon(b) -> void:
 			b.cyl("helm", 0.024, 0.024, 0.022, Vector3(-0.003, -0.068, 0.0), Vector3(0, 0, 90), HD, 12)                 # mouthpiece
 			b.body(Soldier.CHEST)
 
-# Tint the body: the hit flash, the burn, the signaller's pulse, the corpse's
+# Tint the body: the hit flash, the burn, the signalman's pulse, the corpse's
 # grey. A brute is mostly iron, so his plate takes the same change (brighter
 # leans it toward the cloth's tint, darker scales it alike), or most of him
 # would never flash when shot.
@@ -1904,7 +1915,7 @@ func _warden_post(ppos: Vector3, delta: float) -> Vector3:
 		return Vector3.INF
 	return w + to.normalized() * WARDEN_SCREEN
 
-# The nearest gun worth covering: a rifleman, a marksman, a gunner, a signaller
+# The nearest gun worth covering: a rifleman, a marksman, a gunner, a signalman
 # (not the brutes, the runners or another warden), on his own floor, and not
 # already covered by someone else.
 func _pick_ward() -> Node3D:
@@ -2290,15 +2301,22 @@ func _shock_miss(tgt: Vector3) -> Vector3:
 	var a := randf() * TAU
 	return tgt + Vector3(cos(a), 0.0, sin(a)) * randf_range(SHOCK_MISS.x, SHOCK_MISS.y)
 
-# A signaller's call washes over us: fire faster, and heal slowly, for a spell.
-# (Signallers don't buff themselves or each other — only real combatants.)
+# A signalman's call washes over us for a spell: our rounds hit harder and burn
+# light red, and we pin you twice as fast (BUFF_LOCK, projectile.gd CALLED_*).
+# (The hit points it knitted back and the faster fire were cut 2026-12-16,
+# asked for: "it sucks".)
+# (Signalmen don't buff themselves or each other — only real combatants.)
 func apply_buff(t: float) -> void:
-	if _dead or is_signaller:
+	if _dead or is_signalman:
 		return
 	_buff_t = maxf(_buff_t, t)
 
 func _rof_mul() -> float:
-	return BUFF_ROF if (_buff_t > 0.0 or (drowned and not is_subop)) else 1.0   # (a drowned SubOperative is tougher, not quicker on the trigger)
+	return DROWNED_ROF if (drowned and not is_subop) else 1.0   # (a drowned SubOperative is tougher, not quicker on the trigger)
+
+# Is he under a signalman's call? (projectile.gd asks, for every round he fires.)
+func called_in() -> bool:
+	return _buff_t > 0.0 and not _dead
 
 # Is a round landing here a headshot? (The pistol asks, for HEADHUNTER.)
 func is_head_point(point: Vector3) -> bool:
@@ -2430,6 +2448,8 @@ func _die() -> void:
 	if _glint != null:
 		_glint.visible = false   # ...and his glass goes dark
 		_glint = null
+	if _gleam != null:
+		_gleam.visible = false
 	if _visor_mat != null:
 		_visor_mat.emission_energy_multiplier = 0.12   # a SubOperative: the line in his helmet goes out
 	_so_air = false
@@ -2447,14 +2467,14 @@ func _die() -> void:
 		_fumble()                # killed with the pin out: it drops, live
 	if yours:   # (nor one the storm downed: egretend.gd, nor one the infected had)
 		get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY (not a man THE HOST killed, or one of his own: host.gd _hit_men)
-	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signaller, at II: his radio's batteries). (III
+	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signalman, at II: his radio's batteries). (III
 	# used to set off whatever a blast killed, in chains: far too strong. It is
 	# the Mangler's now: mangler.gd _nuke.)
 	if _last_src == "infected" and not infested and not is_gargoyle and not is_subop:
 		_rise_infected()             # (THE INFECTED: up again as one of them)
 	var fuse := Main.tier("fuse")
 	var chain := Main._blast_depth
-	if fuse >= 1 and (is_brute or (is_signaller and fuse >= 2)):
+	if fuse >= 1 and (is_brute or (is_signalman and fuse >= 2)):
 		_fuse_blast(chain + 1, 1.0)
 	var drop := global_position
 	if is_gargoyle:
@@ -2543,11 +2563,9 @@ func _physics_process(delta: float) -> void:
 		if u >= 1.0:
 			_reload_t = -1.0
 			_rounds = _mag_size()
-	# Signaller buff: a throbbing war-fury red while the aura holds us (and it settles
-	# back to base once the call fades — e.g. the moment the signaller dies)
+	# Signalman buff: a throbbing war-fury red while the aura holds us (and it settles
+	# back to base once the call fades — e.g. the moment the signalman dies)
 	_buff_t = maxf(0.0, _buff_t - delta)
-	if _buff_t > 0.0 and not _dead and _hp < _hp_max:
-		_hp = minf(_hp + _hp_max * BUFF_REGEN * delta, _hp_max)   # the call knits them back together
 	if _flash_hit <= 0.0 and _burn_t <= 0.0:
 		if _buff_t > 0.0:
 			_tint(_base_col.lerp(Color(0.95, 0.13, 0.08), 0.26 + 0.16 * sin(_breath_t * 9.0)))
@@ -2601,7 +2619,11 @@ func _physics_process(delta: float) -> void:
 		_amb_walk = false
 		_amb_sight = 0.0
 		_fire_t = maxf(_fire_t, randf_range(0.0, 0.5))   # not the whole garrison on the same frame
+	if routed:
+		_rout_tick(delta)                 # (the Bad Man is dead: he runs, and fires no more)
+		return
 	_track(delta)
+	_gleam_tick(delta)
 	if is_gargoyle:
 		_update_vision(delta)
 		_fly_engage(delta)
@@ -2653,7 +2675,7 @@ func _ambient(delta: float) -> void:
 		elif r < 0.5 and _shouldered() and not is_sniper:
 			_reload_t = 0.0
 			_reload_sfx = 0
-		elif r < 0.72 and not is_signaller:
+		elif r < 0.72 and not is_signalman:
 			_amb_sight = randf_range(1.4, 2.6)
 			var fwd := -global_transform.basis.z
 			_amb_look = global_position + Vector3(0.0, 1.3 * _scale, 0.0) + fwd.rotated(Vector3.UP, randf_range(-0.5, 0.5)) * 14.0 + Vector3(0.0, randf_range(-1.5, 1.0), 0.0)
@@ -2698,6 +2720,115 @@ func _ambient(delta: float) -> void:
 # once, so he goes the
 # same way at the same speed in fewer, longer steps. The phase is per-bot, as
 # the animation's is, so the crowd never all slides on the same frame.
+# ---- THE ROUT (2026-12-16, asked for: once the Bad Man is dead, "have enemies
+# retreat, stop firing, and despawn after a few seconds of breaking contact").
+# main `rout_garrison` calls `rout` on every man as he goes: he lowers his
+# weapon, fires no more, and runs along the navmesh for somewhere ROUT_FAR off
+# on the far side of him from you. Out of contact with you for ROUT_GONE he is
+# gone, as though he got away (no kill, no body): out of contact is no line
+# between his eyes and you, or, further off than ROUT_NEAR, off your screen.
+# Past ROUT_MAX in the rout (cornered, say), off your screen is enough.
+const ROUT_GONE := 3.0
+const ROUT_FAR := 36.0
+const ROUT_NEAR := 12.0
+const ROUT_MAX := 20.0
+const ROUT_PACE := 1.35          # a rifleman's or a brute's walk, hurried (a runner runs as ever)
+var routed := false
+var _rout_t := 0.0               # how long he has been out of contact
+var _rout_age := 0.0             # how long he has been running
+var _rout_goal := Vector3.INF
+var _rout_los := true
+var _rout_cd := 0.0
+
+func rout() -> void:
+	if _dead or routed or ambient:
+		return
+	routed = true
+	_burst_left = 0
+	_windup_t = 0.0
+	_lock = 0.0
+	_rout_goal = Vector3.INF
+	_repath_t = 0.0
+	if _gleam != null:
+		_gleam.visible = false
+	if _glint != null:
+		_glint.visible = false
+	if _aim_line != null and is_instance_valid(_aim_line):
+		_aim_line.visible = false
+
+func _rout_tick(delta: float) -> void:
+	_can_see = false                  # (his weapon stays down: _carry)
+	_rout_age += delta
+	_rout_cd -= delta
+	var ppos := _player.global_position
+	if _rout_cd <= 0.0:
+		_rout_cd = 0.2
+		_rout_los = global_position.distance_to(ppos) < minf(SIGHT_RANGE, Main._storm_sight) and _has_los_to_player()
+	var near := global_position.distance_squared_to(ppos) < ROUT_NEAR * ROUT_NEAR
+	var on_screen := _in_view()
+	var contact := _rout_los and (near or on_screen)
+	if _rout_age > ROUT_MAX and not on_screen:
+		contact = false
+	_rout_t = 0.0 if contact else _rout_t + delta
+	if _rout_t >= ROUT_GONE:
+		_rout_away()
+		return
+	var away := global_position - ppos
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.1 else -global_transform.basis.z
+	if is_gargoyle:
+		velocity = velocity.lerp(away * 9.0 + Vector3.UP * 2.5, 1.0 - exp(-2.0 * delta))
+		move_and_slide()
+		_animate_lod(delta)
+		return
+	if not is_on_floor():
+		velocity.y -= GRAVITY * delta
+	else:
+		velocity.y = 0.0
+	_repath_t -= delta
+	_path_age += delta
+	if _repath_t <= 0.0:
+		_repath_t = REPATH_TIME
+		if _rout_goal == Vector3.INF or global_position.distance_squared_to(_rout_goal) < 6.0:
+			_rout_goal = _rout_spot(away)
+		_resubmit(_rout_goal)
+	var go := _agent.get_next_path_position() - global_position
+	go.y = 0.0
+	var spd := (RUNNER_MOVE_SPEED if _rush else (BRUTE_MOVE_SPEED if is_brute else MOVE_SPEED) * ROUT_PACE) * _spd_var
+	var acc := 1.0 - exp(-6.0 * delta)
+	if go.length() > 0.3:
+		go = _unjam(go.normalized(), delta)
+		velocity.x = lerpf(velocity.x, go.x * spd, acc)
+		velocity.z = lerpf(velocity.z, go.z * spd, acc)
+		rotation.y = lerp_angle(rotation.y, atan2(-go.x, -go.z), 1.0 - exp(-8.0 * delta))
+	else:
+		velocity.x = lerpf(velocity.x, 0.0, acc)
+		velocity.z = lerpf(velocity.z, 0.0, acc)
+	_move_lod(delta)
+	_animate_lod(delta)
+
+# Where to run: of five points ROUT_FAR off, straight away from you and turned
+# up to 80 degrees either side, put on the navmesh, the one furthest from you.
+func _rout_spot(away: Vector3) -> Vector3:
+	var map := get_world_3d().navigation_map
+	var ppos := _player.global_position
+	var best := global_position
+	var bd := -1.0
+	for a: float in [0.0, 0.7, -0.7, 1.4, -1.4]:
+		var p := NavigationServer3D.map_get_closest_point(map, global_position + away.rotated(Vector3.UP, a) * ROUT_FAR)
+		var d := p.distance_to(ppos)
+		if d > bd:
+			bd = d
+			best = p
+	return best
+
+# Got away: gone, no kill and no body; the count goes down as a death's would.
+func _rout_away() -> void:
+	_dead = true
+	remove_from_group("bots")
+	get_tree().call_group("game", "on_bot_killed")
+	queue_free()
+
 # The LOD's steps, by squared distance from you, furthest first: [beyond, every
 # nth tick]. Animation: 22, 32, 55 and 80 m; movement: 18, 30 and 55 m (asked
 # for 2026-11-20, the Mire at wave 14 dipping under 60: its garrison stands 20
@@ -3400,7 +3531,7 @@ func _footstep(hs: float) -> void:
 		step = "step_wet"
 	elif is_brute or is_warden or is_elite:
 		step = "step_iron"
-	elif is_signaller or is_artillery:
+	elif is_signalman or is_artillery:
 		step = "step_pack"
 	elif is_runner or is_subop:
 		step = "step_rush"
@@ -3419,6 +3550,8 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 	var want_ready := (_amb_sight > 0.0 if ambient else (_can_see or dist < FIRE_RANGE * 1.2)) and _reload_t < 0.0
 	if _rush:
 		want_ready = _can_see and dist < RUNNER_MELEE_RANGE + 8.0
+	if routed:
+		want_ready = false                # (running: the weapon down)
 	_ready_amt = lerpf(_ready_amt, 1.0 if want_ready else 0.0, 1.0 - exp(-6.0 * delta))
 	if _rush and not want_ready and _can_see:
 		_ready_amt = maxf(_ready_amt, clampf(1.0 - (dist - RUNNER_MELEE_RANGE) / 8.0, 0.0, 1.0))
@@ -3473,7 +3606,7 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 	_gun_recoil = lerpf(_gun_recoil, 0.0, 1.0 - exp(-11.0 * delta))
 	if _rush:
 		_swing_t = maxf(0.0, _swing_t - delta)         # the blade itself is posed from his hand (_runner_hand)
-	elif is_signaller:
+	elif is_signalman:
 		_lamp_mat.emission_energy_multiplier = 0.6 + _lamp_glow * 9.0   # (his hold is the handset's: _handset_hold)
 	elif not _shouldered() and not is_brute:      # (the brute's Maul is laid from his hip: _brute_hold)
 		var aim_pitch := -0.1
@@ -3517,7 +3650,7 @@ func _pose(delta: float) -> void:
 	_role_motion()
 	var gn := gc * Transform3D(Basis.from_euler(_neck_rot), Soldier.OFFSET[Soldier.NECK])
 	var gh := gn * Transform3D(Basis.from_euler(_head_rot), Soldier.OFFSET[Soldier.HEAD])
-	if is_signaller:
+	if is_signalman:
 		_handset_hold(gh)
 	else:
 		_weapon_pose(gc, aim)
@@ -3553,9 +3686,9 @@ func _load_shift() -> void:
 		_spine_rot.x -= 0.075 * _gait_w
 		_chest_rot.y += 0.098 * swing
 		_chest_rot.z += 0.038 * swing
-	elif is_signaller or is_artillery:
+	elif is_signalman or is_artillery:
 		_spine_rot.x -= 0.066 + 0.016 * plant
-		_chest_rot.z += (0.049 if is_signaller else 0.031) * swing
+		_chest_rot.z += (0.049 if is_signalman else 0.031) * swing
 		_chest_rot.y += 0.023 * breath * free
 	elif is_brute or is_warden:
 		_chest_rot.z += 0.038 * swing
@@ -3586,7 +3719,7 @@ func _role_motion() -> void:
 		_neck_rot.x -= 0.057 * _gait_w
 		_head_rot.z -= 0.081 * turn
 		_head_rot.y += 0.115 * sin(t * 3.1) * free
-	elif is_signaller:
+	elif is_signalman:
 		_head_rot.z -= 0.123 + 0.069 * sin(t * 1.87)
 		_neck_rot.x += 0.066 * sin(t * 2.98) - 0.11 * _lamp_glow
 	elif is_brute or is_warden or is_artillery:
@@ -3694,7 +3827,7 @@ func _brute_hold(gc: Transform3D, aim: Vector3, grips: Array) -> void:
 	_hands[0] = _grip_xf(hold, grips[0], 1.0)
 	_hands[1] = _grip_xf(hold, gl, -1.0)
 
-# The signaller carries no weapon, only the handset at his ear: it rides his
+# The signalman carries no weapon, only the handset at his ear: it rides his
 # head (`gh`) as he looks about, his right hand rides it, the left hangs free.
 func _handset_hold(gh: Transform3D) -> void:
 	_mag_xf = Transform3D(Basis.IDENTITY, _mag_rest())
@@ -3751,7 +3884,7 @@ func _pump_hand(side: int, gc: Transform3D) -> Transform3D:
 # The runner's knife hand (redone 2026-11-21 with the knife: the machete's holds,
 # cocked over the shoulder and raised in the leap, read as a sword's high guard,
 # and from the front his fist at his ear with a dark blade over it was the
-# signaller's handset). Far off, flat out, the knife carried low and trailing,
+# signalman's handset). Far off, flat out, the knife carried low and trailing,
 # pumping a little with the stride; closing in, on guard: raised before his right
 # chest, the point toward you and up, weaving slowly, the empty hand up in a
 # guard before him; in the leap, the arm thrown out and the point leading; then
@@ -3858,7 +3991,7 @@ func _arm(side: int, gc: Transform3D) -> void:
 	var pole := Vector3(0.75 * s, -0.45, 0.5).lerp(Vector3(0.35 * s, -0.2, 1.0), _spr if (free or _rush) else 0.0)
 	if is_brute and not free and side == 0:
 		pole = Vector3(0.45, -0.4, 1.0)    # the gun elbow tucked back along his ribs
-	elif is_signaller and side == 0:
+	elif is_signalman and side == 0:
 		pole = Vector3(0.35, -0.85, -0.55)  # the handset elbow down before his chest
 	var ik := _two_bone(sh, hand.origin, _arm_len.x, _arm_len.y, gc.basis * pole, false)
 	var ub: Basis = ik[0]
@@ -4157,7 +4290,7 @@ func _death_step(delta: float) -> void:
 # The weapon on its own: thrown from his hands, tumbling, landing flat with a
 # clatter (one short bounce).
 func _drop_weapon(delta: float, gc: Transform3D) -> void:
-	if is_warden or is_signaller:
+	if is_warden or is_signalman:
 		_d_gun_rest = true        # (he carries no gun: nothing falls but the shield; the handset stays at his ear)
 	if not _d_gun_rest and _death_t > 0.05:
 		_d_gun_v.y -= 9.8 / _scale * delta
@@ -4200,8 +4333,8 @@ func _drop_floor() -> float:
 func _engage(delta: float) -> void:
 	var ppos := _player.global_position
 	var dist := global_position.distance_to(ppos)
-	if is_signaller and not infested:
-		_last_known = ppos          # a signaller always knows where the fight is
+	if is_signalman and not infested:
+		_last_known = ppos          # a signalman always knows where the fight is
 		_signal_pulse(delta)
 	# a rifleman's magazine: empty, or a lull with half of it gone, and he reloads
 	var rifleman := _kind == "rifle" and not _rush
@@ -4306,13 +4439,13 @@ func _engage(delta: float) -> void:
 	elif is_artillery:
 		spd = ARTILLERY_MOVE_SPEED
 		stop = ARTILLERY_STOP
-	elif is_signaller:
-		spd = SIGNALLER_MOVE_SPEED
-		stop = SIGNALLER_STOP        # keeps well back from the player, out of the melee
+	elif is_signalman:
+		spd = SIGNALMAN_MOVE_SPEED
+		stop = SIGNALMAN_STOP        # keeps well back from the player, out of the melee
 	_jump_cd = maxf(0.0, _jump_cd - delta)
 	_settle_t = maxf(0.0, _settle_t - delta)
 	var tdist := global_position.distance_to(target)
-	var basic := not (is_brute or _rush or is_warden or is_signaller or is_artillery)
+	var basic := not (is_brute or _rush or is_warden or is_signalman or is_artillery)
 	var stepping := _on_flight()             # (on a flight he never plants: he walks on to its landing first)
 	if basic and _can_see and dist < FIRE_RANGE * 1.05 and not stepping:
 		# basic riflemen in an open firefight jockey — strafing a preferred band
@@ -4431,7 +4564,7 @@ func _engage(delta: float) -> void:
 				_runner_swing()
 		elif is_warden:
 			_warden_attack(dist)
-		elif dist < FIRE_RANGE and not is_signaller and _windup_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0 and not (is_elite and _burst_left > 0):
+		elif dist < FIRE_RANGE and not is_signalman and _windup_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0 and not (is_elite and _burst_left > 0):
 			# begin the charge tell; the shot fires when the windup elapses
 			_windup_t = FIRE_WINDUP
 			if is_elite:
@@ -5357,7 +5490,7 @@ func _fuse_blast(depth := 0, k := 1.0) -> void:
 # (backing off it inside FOE_BACK), a brute puts his Maul's shells flat into it,
 # a runner goes in with the knife. Their rounds are aimed to hit it
 # (projectile.gd targets "host_foe", its hitbox; Main._src "garrison") and do it
-# half what they would do you (host.gd GARRISON_MULT). Signallers, gunners,
+# half what they would do you (host.gd GARRISON_MULT). Signalmen, gunners,
 # drones, SubOperatives and its own risen keep to you. He looks again every
 # FOE_LOOK, and holds to it FOE_HOLD after he last had it.
 const FOE_NEAR := 14.0
@@ -5392,7 +5525,7 @@ var _foe_no_t := 0.0
 const FOE_NO := 10.0
 
 func _fight_host(delta: float) -> bool:
-	if is_gargoyle or is_subop or ambient or rising > 0.0 or has_meta("host_taken") or (not infested and (is_signaller or is_artillery)):
+	if is_gargoyle or is_subop or ambient or rising > 0.0 or has_meta("host_taken") or (not infested and (is_signalman or is_artillery)):
 		return false
 	_foe_t -= delta
 	_foe_hold = maxf(0.0, _foe_hold - delta)
@@ -5613,6 +5746,8 @@ func lie_dead() -> void:
 	if _glint != null:
 		_glint.visible = false
 		_glint = null
+	if _gleam != null:
+		_gleam.visible = false
 	_hit_dir = Vector3(randf_range(-0.4, 0.4), 0.0, 0.6 if randf() < 0.5 else -0.6)
 	_death_t = 0.0
 	_death_begin()
@@ -6166,7 +6301,7 @@ func _er_tick(delta: float, dist: float) -> void:
 	var air: Variant = _player.get("_air_t")
 	var aloft := air is float and float(air) > ERILIM_AIR
 	if aloft and _can_see and dist < ERILIM_RANGE and _er_reload <= 0.0 and _shock_t <= 0.0:
-		_er_lock += delta / ERILIM_LOCK
+		_er_lock += delta / ERILIM_LOCK * (BUFF_LOCK if _buff_t > 0.0 else 1.0)
 		if _er_lock >= 1.0:
 			_er_lock = 0.0
 			_er_salvo = ERILIM_SALVO
@@ -6390,7 +6525,7 @@ func _sniper_cancel_aim() -> void:
 # gunner simply holds fire when there's genuinely no arc that fits, instead of
 # firing a shell into the roof above its own head.
 func _artillery_engage(delta: float, ppos: Vector3, dist: float) -> void:
-	_last_known = ppos          # a siege crew is spotted onto the target, like the signaller
+	_last_known = ppos          # a siege crew is spotted onto the target, like the signalman
 	var target := ppos                    # (he always knows where you are)
 	# face the target
 	var lk := target - global_position
@@ -6508,15 +6643,15 @@ func _sniper_fire() -> void:
 	Sfx.play_3d(self, origin, "sniper_shot", 0.0, randf_range(0.96, 1.04), SNIPER_REPORT)   # his own: a crack, then the map rolling it back
 	_fire_fx()
 
-# --- Signaller: call the fight in on a steady cadence. Each call washes a buff
-# aura over every ally within SIGNALLER_AURA (refreshing it so it holds while they
+# --- Signalman: call the fight in on a steady cadence. Each call washes a buff
+# aura over every ally within SIGNALMAN_AURA (refreshing it so it holds while they
 # stay in range and fades shortly after), crackles out of his set, flares the
 # antenna lamp, and rolls a red ring across the ground. ---
 func _signal_pulse(delta: float) -> void:
 	_lamp_glow = maxf(0.0, _lamp_glow - delta * 3.4)   # the lamp's flare fades between calls
 	_pulse_t -= delta
 	if _pulse_t <= 0.0:
-		_pulse_t = SIGNALLER_PULSE
+		_pulse_t = SIGNALMAN_PULSE
 		_signal_call()
 
 func _signal_call() -> void:
@@ -6524,13 +6659,13 @@ func _signal_call() -> void:
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b == self or not (b is Node3D) or not b.has_method("apply_buff"):
 			continue
-		if global_position.distance_to((b as Node3D).global_position) <= SIGNALLER_AURA:
-			b.apply_buff(SIGNALLER_PULSE + BUFF_HOLD)
+		if global_position.distance_to((b as Node3D).global_position) <= SIGNALMAN_AURA:
+			b.apply_buff(SIGNALMAN_PULSE + BUFF_HOLD)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 1.2, 0.0), "radio%d" % randi_range(0, 2), 1.0, randf_range(0.97, 1.03))   # a burst of chatter, one of three
 	_spawn_aura_ring()
 
 # A translucent red ring that expands out to the aura's edge and fades — a
-# visible shockwave so the player can read the signaller's reach and rhythm.
+# visible shockwave so the player can read the signalman's reach and rhythm.
 func _spawn_aura_ring() -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
@@ -6550,7 +6685,7 @@ func _spawn_aura_ring() -> void:
 	ring.global_position = global_position + Vector3(0.0, 0.12, 0.0)
 	var tw := ring.create_tween()
 	tw.set_parallel(true)
-	tw.tween_property(ring, "scale", Vector3(SIGNALLER_AURA, 1.0, SIGNALLER_AURA), 0.6)
+	tw.tween_property(ring, "scale", Vector3(SIGNALMAN_AURA, 1.0, SIGNALMAN_AURA), 0.6)
 	tw.tween_property(rmat, "albedo_color:a", 0.0, 0.6)
 	tw.chain().tween_callback(ring.queue_free)
 
@@ -6576,10 +6711,10 @@ func _has_los_to_player() -> bool:
 # ---- the director's side of it (see director.gd) ----
 
 # What a token costs this kind of enemy (0: it never takes one). Runners are
-# rationed by having to reach you, the signaller never fires, and the sniper's
+# rationed by having to reach you, the signalman never fires, and the sniper's
 # laser already tells you exactly which shot is coming.
 func token_cost() -> int:
-	if _rush or is_signaller or is_sniper:
+	if _rush or is_signalman or is_sniper:
 		return 0
 	if is_brute or is_artillery:
 		return 2
@@ -6610,22 +6745,77 @@ func _track(delta: float) -> void:
 	if not _token:
 		_token_wait += delta
 	if _can_see:
+		var gain := BUFF_LOCK if _buff_t > 0.0 else 1.0   # (a signalman's call: twice as fast)
 		var mobile := bool(_player.call("is_mobile")) if _player.has_method("is_mobile") else false
 		var hs := 0.0
 		if _player is CharacterBody3D:
 			var v := (_player as CharacterBody3D).velocity
 			hs = Vector2(v.x, v.z).length()
 		if Creep.player_on:
-			_lock += delta * LOCK_STILL          # in the Host's creep you are a man standing still, however you move
+			_lock += delta * LOCK_STILL * gain   # in the Host's creep you are a man standing still, however you move
 		elif mobile:
-			_lock = _lock + delta * LOCK_SPRINT if _lock < LOCK_SPRINT_CAP else maxf(_lock - delta * LOCK_SPRINT_EASE, LOCK_SPRINT_CAP)
+			_lock = _lock + delta * LOCK_SPRINT * gain if _lock < LOCK_SPRINT_CAP else maxf(_lock - delta * LOCK_SPRINT_EASE, LOCK_SPRINT_CAP)
 		else:
-			_lock += delta * (LOCK_WALK if hs > 1.5 else LOCK_STILL)
+			_lock += delta * (LOCK_WALK if hs > 1.5 else LOCK_STILL) * gain
 	else:
 		_lock -= delta * 2.0
 	_lock = clampf(_lock, 0.0, 1.0 if _on_screen else 0.4)
 	if _shock_t > 0.0:
 		_lock = 0.0                      # (SHELLSHOCK: he can't pin you)
+
+# The lock's gleam (2026-12-16, asked for: "a visual indicator for when someone
+# is highly locked on, maybe a slight gleam in their eyes or a red dot"): a red
+# point of light over his eyes once his lock on you passes LOCK_GLEAM, full by
+# LOCK_GLEAM_FULL, pulsing there. It is drawn the same size at any range
+# (fixed_size, as the marksman's glint), out in front of his face toward you so
+# his own helmet never hides it; walls still do. Only men whose rounds the lock
+# steers show it: not a runner, the infested, a signalman, a marksman (his glint
+# is his) or the Erilim (its optic and your HUD are its). Built the first time
+# a man's lock gets there.
+func _gleam_tick(delta: float) -> void:
+	var want := 0.0
+	if _can_see and not _dead and not (_rush or _maul or is_signalman or is_sniper or is_erilim):
+		want = smoothstep(LOCK_GLEAM, LOCK_GLEAM_FULL, _lock)
+	if _gleam == null:
+		if want <= 0.0:
+			return
+		_build_gleam()
+	_gleam_a = lerpf(_gleam_a, want, 1.0 - exp(-10.0 * delta))
+	_gleam.visible = _gleam_a > 0.02
+	if not _gleam.visible:
+		return
+	var cam := get_viewport().get_camera_3d()
+	var at := _eyes.global_position if is_gargoyle else _skull_base() + Vector3.UP * LOCK_GLEAM_UP * _scale
+	if cam != null:
+		at += (cam.global_position - at).normalized() * LOCK_GLEAM_OUT * _scale
+	_gleam.global_position = at
+	var pulse := 1.0 + 0.22 * sin(_breath_t * 11.0) * smoothstep(0.85, 1.0, _gleam_a)
+	_gleam_mat.albedo_color.a = clampf(_gleam_a, 0.0, 1.0)
+	_gleam.scale = Vector3.ONE * lerpf(0.6, 1.0, _gleam_a) * pulse
+
+func _build_gleam() -> void:
+	if _gleam_tex == null:
+		var n := 64
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var u := (float(x) + 0.5) / float(n) * 2.0 - 1.0
+				var v := (float(y) + 0.5) / float(n) * 2.0 - 1.0
+				var r2 := u * u + v * v
+				var a := exp(-r2 * 70.0) + 0.16 * exp(-r2 * 16.0) + 0.6 * exp(-absf(v) * 48.0) * exp(-absf(u) * 2.6)   # (a point, a faint halo, a thin flare across)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0) * clampf(1.0 - maxf(absf(u), absf(v)), 0.0, 1.0)))
+		_gleam_tex = ImageTexture.create_from_image(img)
+	_gleam_mat = Build.mat({
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_texture = _gleam_tex, albedo_color = Color(LOCK_GLEAM_COL, 0.0),
+		billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, fixed_size = true, cull_mode = BaseMaterial3D.CULL_DISABLED,
+	})
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE * LOCK_GLEAM_SIZE
+	qm.material = _gleam_mat
+	_gleam = MeshInstance3D.new()
+	Build.props(_gleam, {mesh = qm, top_level = true, visible = false, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(_gleam)
 
 # Where a shot goes. A token holder's is aimed: at you, led part of the way to
 # where you are going, tightening as it pins you (`tight` is its spread fully

@@ -737,7 +737,7 @@ static func _make_toll() -> AudioStreamWAV:
 		buf[i] = tanh((bell + rise + shimmer + snap) * 1.4) * 0.9
 	return _wav(buf)
 
-# The signaller's call, a burst over his set: the key-up click and the pip of
+# The signalman's call, a burst over his set: the key-up click and the pip of
 # the call tone, a few clipped syllables of a man's voice squeezed through a
 # telephone band (300 Hz to 3 kHz) and buried in hiss, gritted by the set, then
 # the squelch as he lets go of the key, cut dead. Three of them (`v`), so the

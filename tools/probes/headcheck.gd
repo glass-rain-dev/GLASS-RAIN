@@ -11,7 +11,7 @@ extends SceneTree
 const Soldier = preload("res://scripts/soldier.gd")
 const KINDS := [
 	["rifle", {}], ["elite", {"elite": true}], ["runner", {"runner": true}], ["brute", {"brute": true}],
-	["ebrute", {"brute": true, "elite": true}], ["warden", {"warden": true}], ["signaller", {"signaller": true}],
+	["ebrute", {"brute": true, "elite": true}], ["warden", {"warden": true}], ["signalman", {"signalman": true}],
 	["sniper", {"sniper": true}], ["artillery", {"artillery": true}], ["subop", {"subop": true}],
 	["infected", {"infested": true}], ["inf_brute", {"infested": true, "brute": true}],
 ]
@@ -59,7 +59,7 @@ func _process(_d: float) -> bool:
 			var at: Vector3 = _p.global_position + f.rotated(Vector3.UP, a) * away
 			var o: Dictionary = KINDS[i][1]
 			_m.call("_spawn_bot", at, o.get("brute", false), false, o.get("runner", false), false, o.get("warden", false),
-				o.get("sniper", false), o.get("signaller", false), o.get("artillery", false), false, o.get("infested", false),
+				o.get("sniper", false), o.get("signalman", false), o.get("artillery", false), false, o.get("infested", false),
 				o.get("elite", false), o.get("subop", false))
 		return false
 	_p.set("_hp", 99999.0)

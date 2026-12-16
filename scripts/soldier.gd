@@ -1925,7 +1925,7 @@ func _head(look: Dictionary) -> void:
 			rbox("strap", Vector3(0.21, 0.11, 0.025), Vector3(0.0, -0.13, 0.135), Vector3(16, 0, 0), 4.0, HD)       # the curtain
 			body(HEAD)
 		5:
-			# an officer's peaked cap (the signaller's): a stiff crown wider than
+			# an officer's peaked cap (the signalman's): a stiff crown wider than
 			# the head, raked up at the front, on a black band, a short black peak,
 			# the cord over it and the badge
 			var hf := Transform3D(Basis.from_euler(Vector3(0.12, 0.0, 0.0)), Vector3(0.0, 1.742, 0.004))

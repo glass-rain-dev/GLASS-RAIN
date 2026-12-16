@@ -83,7 +83,7 @@ func _process(_d: float) -> bool:
 	match _phase:
 		0:
 			for b in get_nodes_in_group("bots"):
-				if _bots.size() < 6 and not b.get("is_gargoyle") and not b.get("is_signaller") and not b.get("is_brute"):
+				if _bots.size() < 6 and not b.get("is_gargoyle") and not b.get("is_signalman") and not b.get("is_brute"):
 					b.set_physics_process(false)
 					b.set_process(false)
 					_bots.append(b)
@@ -225,7 +225,7 @@ func _process(_d: float) -> bool:
 					for b in line:
 						dead.append(bool((b as Node).get("_dead")))
 					print("TIER FUSE III: the brute dies; dead at 0 / 6 / 11.5 / 17 / 22.5 m: %s (II alone would stop at 6 m)" % [dead])
-					print("TIER FUSE III: the last soldier: hp %.1f of 30, scale %.2f, kind brute %s signaller %s shield %s" % [float((line[4] as Node).get("_hp")), float((line[4] as Node).get("_scale")), (line[4] as Node).get("is_brute"), (line[4] as Node).get("is_signaller"), (line[4] as Node).get("_shield") != null])
+					print("TIER FUSE III: the last soldier: hp %.1f of 30, scale %.2f, kind brute %s signalman %s shield %s" % [float((line[4] as Node).get("_hp")), float((line[4] as Node).get("_scale")), (line[4] as Node).get("is_brute"), (line[4] as Node).get("is_signalman"), (line[4] as Node).get("_shield") != null])
 			_phase = 4
 			_mark = _s()
 		4:

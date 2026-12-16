@@ -38,7 +38,7 @@ func _kind(b: Node) -> String:
 	var s := b.get_script() as Script
 	if s != null and s.resource_path.ends_with("mangler.gd"):
 		return "mangler"
-	for k in ["is_brute", "is_runner", "is_gargoyle", "is_warden", "is_sniper", "is_signaller", "is_artillery", "is_sentry"]:
+	for k in ["is_brute", "is_runner", "is_gargoyle", "is_warden", "is_sniper", "is_signalman", "is_artillery", "is_sentry"]:
 		if b.get(k) == true:
 			return k.substr(3)
 	return "rifle"

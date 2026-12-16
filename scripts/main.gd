@@ -575,7 +575,7 @@ const PERK_TIERS := {
 	"berserker": ["DEATH WISH II\nUP TO +90% DMG","DEATH WISH III\nTRIPLED WHILE YOU CARRY NO MEDKITS"],
 	"adrenaline": ["ADRENALINE II\n+8.4% FIRE RATE & RELOAD, -2.2% DMG TAKEN · UP TO 8 · 40 S", "ADRENALINE III\n+10% FIRE RATE & RELOAD, -3.2% DMG TAKEN · UP TO 10 · 50 S"],
 	"executioner": ["EXECUTIONER II\nFOES UNDER 55% HP, BOSSES UNDER 35%", "EXECUTIONER III\n3X DMG · A WOUNDED HEADSHOT KILLS"],
-	"fuse": ["DEAD MAN'S FUSE II\nSIGNALLERS TOO · 20% BIGGER BLASTS", "DEAD MAN'S FUSE III\nA MANGLER'S DEATH LEVELS EVERYTHING ROUND IT"],
+	"fuse": ["DEAD MAN'S FUSE II\nSIGNALMEN TOO · 20% BIGGER BLASTS", "DEAD MAN'S FUSE III\nA MANGLER'S DEATH LEVELS EVERYTHING ROUND IT"],
 	"lastresort": ["LAST RESORT II\nUP TO 80 HP", "LAST RESORT III\nA KILL: +2 HP, UP TO 100 HP"],
 	"ravaging": ["RAVAGING STRIKES II\nMELEE: DOUBLE DAMAGE", "RAVAGING STRIKES III\nA MELEE KILL: 40% LESS DAMAGE TAKEN FOR 5 S"],
 	"skullcracker": ["SKULLCRACKER II\nHEADSHOTS DO 35% MORE", "SKULLCRACKER III\nA HEADSHOT ALSO HEADSHOTS THE NEAREST FOE"],
@@ -618,6 +618,7 @@ var _ending := false
 var _cleared := false              # the map is won (the pod is on its way): no more adds, no second payout; dying still counts
 # last-enemies pointer (shows when <= POINTER_COUNT hostiles remain)
 const POINTER_COUNT := 5
+var _pointer_off := false        # the Bad Man's fight: no pointer at all until he is dead and his last words are over (2026-12-16, asked for)
 var _pointer: Polygon2D
 var _pointer_dist: Label
 # shop state
@@ -4233,6 +4234,7 @@ func _boss_stage_setup(sky: Vector3) -> bool:
 	if choice != "behemoth" and GROUND_BOSS_YAW.has(_level):
 		boss.rotation.y = float(GROUND_BOSS_YAW[_level])
 	add_child(boss)
+	_pointer_off = choice == "badman"
 	_boss_node = boss
 	_boss_home = boss.global_position
 	_boss_sky = sky
@@ -4289,6 +4291,7 @@ func boss_defeat_scene(which: String, delay: float) -> void:
 
 func _after_defeat() -> void:
 	_defeat_pending = false
+	_pointer_off = false
 	if _defeat_music:
 		_defeat_music = false
 		_fade_music(1.5)
@@ -4403,7 +4406,7 @@ func raise_infested(pos: Vector3, was: Node) -> void:
 	if _ending or _cleared:
 		return
 	_spawn_bot(pos, bool(was.get("is_brute")), false, bool(was.get("is_runner")), false, bool(was.get("is_warden")),
-		bool(was.get("is_sniper")), bool(was.get("is_signaller")), bool(was.get("is_artillery")), false, true, bool(was.get("is_elite")))
+		bool(was.get("is_sniper")), bool(was.get("is_signalman")), bool(was.get("is_artillery")), false, true, bool(was.get("is_elite")))
 	var risen: Node = get_child(get_child_count() - 1)
 	if risen != null and risen.get("infested") == true:
 		risen.set("rising", float(risen.get("RISE_TIME")))
@@ -4475,9 +4478,20 @@ func on_boss_killed() -> void:
 	if _storm < 4:
 		_storm += 1
 		_storm_rose = true               # (said under HOSTILES PACIFIED)
+	if not _defeat_pending:
+		_pointer_off = false             # (with a defeat scene to come, _after_defeat lifts it)
 	if _boss_bar_layer != null:
 		_boss_bar_layer.visible = false
 	_level_complete()   # the round payout (below) covers the boss too
+
+# The Bad Man is dead (2026-12-16, asked for: "have enemies retreat, stop
+# firing, and despawn after a few seconds of breaking contact once TBM dies"):
+# every man he brought breaks and runs, and one who gets away from you is gone
+# (bot.gd THE ROUT).
+func rout_garrison() -> void:
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b.has_method("rout"):
+			b.call("rout")
 
 # The full-width boss healthbar across the top of the screen.
 func boss_bar_init(bname: String, notches := 4) -> void:
@@ -4546,12 +4560,14 @@ func boss_tally(infested: int, living: int) -> void:
 
 # One artillery shell landing (the Behemoth's rain): AoE on the player and a
 # fireball. Lives on main so shells outlive their boss.
-func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.0, 0.55, 0.18)) -> void:
+# (`hurt`: a gunner's shell or a warden's grenade thrown under a signalman's
+# call hits projectile.gd CALLED_DMG harder, its blast no bigger.)
+func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.0, 0.55, 0.18), hurt := 1.0) -> void:
 	var pl := get_tree().get_first_node_in_group("player")
 	if pl is Node3D:
 		var d: float = pos.distance_to((pl as Node3D).global_position)
 		if d < reach and pl.has_method("take_damage"):
-			pl.take_damage(lerpf(49.5, 7.2, d / reach) * scale, pos)
+			pl.take_damage(lerpf(49.5, 7.2, d / reach) * scale * hurt, pos)
 		if pl.has_method("add_shake"):
 			pl.add_shake(clampf(1.0 - d / 30.0, 0.0, 1.0) * 0.16)
 	Sfx.play_3d(self, pos, "explosion", 2.0, randf_range(0.9, 1.1))
@@ -5507,7 +5523,7 @@ func _menu_backdrop() -> void:
 	amb.play()
 
 # The title's garrison: [where, which way he faces, kind] each, at ease.
-# Kinds: 0 a rifleman, 1 a brute, 2 a marksman, 3 a warden, 4 a signaller,
+# Kinds: 0 a rifleman, 1 a brute, 2 a marksman, 3 a warden, 4 a signalman,
 # 5 an elite, 6 a runner. With `watch`, each keeps his eyes on that point.
 func _menu_watch(men: Array, watch := Vector3.INF) -> void:
 	for g: Array in men:
@@ -5523,7 +5539,7 @@ func _menu_watch(men: Array, watch := Vector3.INF) -> void:
 			3:
 				bot.set("is_warden", true)
 			4:
-				bot.set("is_signaller", true)
+				bot.set("is_signalman", true)
 			5:
 				bot.set("is_elite", true)
 			6:
@@ -6900,7 +6916,7 @@ func _build_roof_level() -> void:
 # neon give each roof cover + a landmark.
 func _roof_arena(brick: StandardMaterial3D) -> void:
 	# iconic water towers (hard cover + skyline landmarks)
-	# (on legs tall enough for a signaller to walk under: on 2.4 m legs the men
+	# (on legs tall enough for a signalman to walk under: on 2.4 m legs the men
 	# the navmesh sent under them stood wedged, 2026-11-14)
 	_water_tower(Vector3(48.0, 14.0, -50.0), 3.0, 3.2)
 	_water_tower(Vector3(-48.0, 18.0, 4.0), 3.0, 3.0)
@@ -6975,7 +6991,7 @@ func _roof_shelters() -> void:
 		_roof_shelter(s[0], s[1], s[2], s[3], s[4], solar if int(s[4]) == 0 else _mat_metal, frame)
 	# E's upper cabin (x -1..21, z 9..17, its roof at 18): tin awnings on brackets
 	# out over the east walkway and the north one
-	# (high enough for a signaller to walk under, as the shelters are)
+	# (high enough for a signalman to walk under, as the shelters are)
 	for a in [[Vector3(22.75, 17.15, 13.0), Vector3(3.4, 0.07, 7.6), Vector3(0.0, 0.0, -5.0)],
 			[Vector3(10.0, 17.15, 18.35), Vector3(20.0, 0.07, 2.7), Vector3(5.0, 0.0, 0.0)]]:
 		_box_node(a[1], _euler_xf(a[2], a[0]), _mat_metal, true, self)
@@ -6999,7 +7015,7 @@ func _roof_shelters() -> void:
 func _roof_shelter(at: Vector3, w: float, d: float, yaw: float, kind: int, roof: StandardMaterial3D, frame: StandardMaterial3D) -> void:
 	var tilt := 5.0 if kind == 0 else 3.0          # (+z end down: _euler_xf)
 	var high := 3.2                                  # the deck's middle over the roof: its low edge clears
-	                                                 # the tallest of the garrison (a signaller, 2.76 m)
+	                                                 # the tallest of the garrison (a signalman, 2.76 m)
 	var yb := Basis(Vector3.UP, yaw)
 	var deck_xf := _euler_xf(Vector3(tilt, rad_to_deg(yaw), 0.0), at + Vector3(0.0, high, 0.0))
 	_box_node(Vector3(w, 0.08 if kind == 0 else 0.06, d), deck_xf, roof, true, self)
@@ -8210,10 +8226,10 @@ func _spawn_roof_bots() -> void:
 		Vector3(45.0, 18.0, 45.0), Vector3(30.0, 20.0, 32.0), Vector3(45.0, 20.0, -45.0),
 	])
 	_pool("warden", [Vector3(6.0, 15.0, -6.0), Vector3(-45.0, 15.0, -42.0)])
-	# signallers hold the big central and far roofs, calling the skyline garrison on
-	# (none on E's stair, x 8.5..11.5, z 1..9: a brute, a warden and a signaller
+	# signalmen hold the big central and far roofs, calling the skyline garrison on
+	# (none on E's stair, x 8.5..11.5, z 1..9: a brute, a warden and a signalman
 	# were set down in it until 2026-11-14, and stood wedged)
-	_pool("signaller", [Vector3(18.0, 15.0, 6.0), Vector3(45.0, 12.0, 45.0)])
+	_pool("signalman", [Vector3(18.0, 15.0, 6.0), Vector3(45.0, 12.0, 45.0)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
@@ -9670,7 +9686,7 @@ const EST_IN := {
 		Vector3(-30.0, 5.5, -13.4)],
 	"sniper": [Vector3(-63.6, 9.7, 12.5), Vector3(-63.6, 9.7, -12.5), Vector3(-45.0, 9.7, -13.0)],
 	"warden": [Vector3(-56.0, 1.3, 0.5), Vector3(-60.0, 5.5, -2.0)],
-	"signaller": [Vector3(-38.0, 1.3, 9.0)],
+	"signalman": [Vector3(-38.0, 1.3, 9.0)],
 	"runner": [Vector3(-27.0, 1.3, 0.0), Vector3(-44.0, 5.5, 2.0)],
 }
 const SNOW_POSTS := {
@@ -9680,7 +9696,7 @@ const SNOW_POSTS := {
 	"runner": [Vector3(8.0, 1.0, -14.0), Vector3(22.0, 1.0, 34.0), Vector3(40.0, 1.0, -46.0), Vector3(54.0, 1.0, 6.0),
 		Vector3(-40.0, 1.0, -34.0), Vector3(-4.0, 1.0, 12.0), Vector3(6.0, 1.0, 48.0), Vector3(26.0, 1.0, -62.0)],
 	"brute": [Vector3(-34.0, 1.0, 50.0), Vector3(-15.0, 1.0, 4.5), Vector3(50.0, 1.0, 52.0), Vector3(62.0, 1.0, -52.0)],
-	"signaller": [Vector3(46.0, 1.0, 26.0)],
+	"signalman": [Vector3(46.0, 1.0, 26.0)],
 	"sniper": [Vector3(84.0, 1.0, -62.0), Vector3(84.0, 1.0, 62.0), Vector3(-84.0, 1.0, -70.0)],
 	"gargoyle": [Vector3(30.0, 17.0, -30.0), Vector3(50.0, 20.0, 20.0), Vector3(20.0, 16.0, 50.0), Vector3(70.0, 19.0, -10.0),
 		Vector3(-20.0, 17.0, 0.0)],
@@ -11132,8 +11148,8 @@ func _spawn_catacomb_bots() -> void:
 	# sentries watch the long lanes (hypostyle + crypt corners)
 	_pool("sentry", [Vector3(63.0, 1.0, 30.0), Vector3(-24.0, 1.0, -96.0), Vector3(24.0, 1.0, -64.0)])
 	_pool("warden", [Vector3(-14.0, 1.0, 68.0), Vector3(14.0, 1.0, -68.0)])
-	# a signaller holds the rotunda and the great crypt
-	_pool("signaller", [Vector3(14.0, 1.0, 48.0), Vector3(-14.0, 1.0, -68.0)])
+	# a signalman holds the rotunda and the great crypt
+	_pool("signalman", [Vector3(14.0, 1.0, 48.0), Vector3(-14.0, 1.0, -68.0)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto (two taken out
 	# 2026-12-15: (-28.7, -263.8) in the hollow between the tunnels, (83.7,
@@ -13898,9 +13914,9 @@ func _spawn_penthouse_bots() -> void:
 		Vector3(-46, 1, 20), Vector3(46, 1, 20), Vector3(-46, 1, -24), Vector3(46, 1, -24),
 	])
 	_pool("warden", [Vector3(-14.0, 1.0, 6.0), Vector3(15.0, 1.0, 20.0)])
-	# signallers hold the deep interior rooms (no fliers under the low ceiling)
+	# signalmen hold the deep interior rooms (no fliers under the low ceiling)
 	_pool("artillery", [Vector3(-44, 1, 14), Vector3(44, 1, -16)])
-	_pool("signaller", [Vector3(12, 1, -24), Vector3(40, 1, 14)])
+	_pool("signalman", [Vector3(12, 1, -24), Vector3(40, 1, 14)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
@@ -15004,7 +15020,7 @@ func _spawn_beach_bots() -> void:
 	# along the bench, a back line on the bluff, more spread across the sand;
 	# runners charging the surf, brutes and wardens anchoring the beach,
 	# sentries on the gun-pit roofs and the headland paths, marksmen on the
-	# headland lookouts, gargoyles over the sea, the signallers on the bluff
+	# headland lookouts, gargoyles over the sea, the signalmen on the bluff
 	var wreck_deck := _on_shore(-26.0, 8.0, -1.1) + Basis(Vector3.UP, 0.32) * Basis(Vector3(0.0, 0.0, 1.0), -0.2) * Vector3(0.0, 4.6, -6.6)
 	_pool("rifle", [
 		_on_shore(-34, 40, 1), _on_shore(34, 40, 1), _on_shore(-22, 38, 1), _on_shore(22, 38, 1),
@@ -15030,8 +15046,8 @@ func _spawn_beach_bots() -> void:
 	_pool("sniper", [_on_shore(-46, -8, 1), _on_shore(46, -8, 1)])
 	# and one on the lighthouse's gallery, over the whole beach
 	_pool("sniper", [LH_AT + _lh_dir(-105.0) * (_lh_r(LH_FLOOR + LH_UP) + LH_GALLERY * 0.5) + Vector3(0.0, LH_FLOOR + LH_UP + 1.0, 0.0)])
-	# the signallers on the bluff, behind the stair head
-	_pool("signaller", [_on_shore(4, 60, 1), _on_shore(-20, 60, 1)])
+	# the signalmen on the bluff, behind the stair head
+	_pool("signalman", [_on_shore(4, 60, 1), _on_shore(-20, 60, 1)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
@@ -15103,9 +15119,11 @@ func _process(delta: float) -> void:
 func _update_pointer() -> void:
 	if _pointer == null:
 		return
-	var show := _level in FIGHT_MAPS and _bots_alive > 0 and _bots_alive <= POINTER_COUNT
+	# (in the Bad Man's fight never: _pointer_off. Once a stage is cleared it
+	# points only to the pod: the men left after a boss are not what you want)
+	var show := _level in FIGHT_MAPS and not _pointer_off and not _cleared and _bots_alive > 0 and _bots_alive <= POINTER_COUNT
 	var target: Node3D = _nearest_living_bot() if show else null
-	if target == null and _level in FIGHT_MAPS and _pod_node != null and is_instance_valid(_pod_node) and _pod_node.is_open():
+	if target == null and _level in FIGHT_MAPS and not _pointer_off and _pod_node != null and is_instance_valid(_pod_node) and _pod_node.is_open():
 		target = _pod_node                   # the map is clear: the way to the pod
 	var cam := get_viewport().get_camera_3d()
 	if target == null or cam == null:
@@ -15189,8 +15207,8 @@ func _spawn_bots() -> void:
 	_pool("warden", [Vector3(-18.0, 1.0, 77.0), Vector3(20.0, 1.0, 76.0)])
 	# marksmen posted across the outer bailey with clear lanes on the spawn
 	_pool("sniper", [Vector3(-52.0, 1.0, 80.0), Vector3(52.0, 1.0, 80.0)])
-	# signallers hold the deep middle bailey, calling the garrison on
-	_pool("signaller", [Vector3(0.0, 1.0, 48.0), Vector3(-40.0, 1.0, 50.0)])
+	# signalmen hold the deep middle bailey, calling the garrison on
+	_pool("signalman", [Vector3(0.0, 1.0, 48.0), Vector3(-40.0, 1.0, 50.0)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
@@ -15274,7 +15292,7 @@ func _on_floor(map: RID, p: Vector3) -> bool:
 	var q := NavigationServer3D.map_get_closest_point(map, p)
 	return Vector2(q.x - p.x, q.z - p.z).length() < 0.5 and absf(q.y - p.y) < 1.5
 
-func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signaller := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false, erilim := false) -> void:
+func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signalman := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false, erilim := false) -> void:
 	pos = _free_spawn(pos)
 	var bot := CharacterBody3D.new()
 	bot.set_script(load("res://scripts/bot.gd"))
@@ -15300,8 +15318,8 @@ func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gar
 		bot.set("is_warden", true)
 	if sniper:
 		bot.set("is_sniper", true)
-	if signaller:
-		bot.set("is_signaller", true)
+	if signalman:
+		bot.set("is_signalman", true)
 	if artillery:
 		bot.set("is_artillery", true)
 	if sentry:
@@ -15338,22 +15356,22 @@ func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gar
 # part of the map, or spreads across it, rolled per wave. On some waves part of
 # the budget is held back and comes in later, out of your sight (_reserve_tick).
 const MUSTER_COST := {"rifle": 1.0, "runner": 0.7, "brute": 3.0, "sentry": 1.2, "gargoyle": 1.0,
-	"warden": 2.2, "sniper": 1.6, "signaller": 2.0, "artillery": 2.4}
+	"warden": 2.2, "sniper": 1.6, "signalman": 2.0, "artillery": 2.4}
 const MUSTER_UNLOCK := {"rifle": 1, "runner": 1, "sentry": 1, "brute": 2, "warden": 3, "gargoyle": 3,
-	"sniper": 4, "signaller": 5, "artillery": 5}   # the wave each first comes in
-const MUSTER_CAP := {"signaller": 2, "artillery": 2}   # at most, whatever the theme (three radios and the whole garrison regenerates)
-const MUSTER_GROUND := ["rifle", "runner", "brute", "warden", "sniper", "signaller", "artillery"]   # open floor: any of these may stand at another's spot
-const MUSTER_MOBILE := ["rifle", "runner", "brute", "warden", "gargoyle"]   # who can come in later (not the posts: sentries, marksmen, signallers, guns)
+	"sniper": 4, "signalman": 5, "artillery": 5}   # the wave each first comes in
+const MUSTER_CAP := {"signalman": 2, "artillery": 2}   # at most, whatever the theme (three radios and the whole garrison regenerates)
+const MUSTER_GROUND := ["rifle", "runner", "brute", "warden", "sniper", "signalman", "artillery"]   # open floor: any of these may stand at another's spot
+const MUSTER_MOBILE := ["rifle", "runner", "brute", "warden", "gargoyle"]   # who can come in later (not the posts: sentries, marksmen, signalmen, guns)
 const MUSTER_CLEAR := 25.0   # nobody starts nearer you than this
 # [name, the wave it opens, how often it is rolled, what it does to each kind's odds]
 const MUSTER_THEMES := [
 	["classic", 1, 3.0, {}],
 	["rush", 3, 1.0, {"runner": 3.0, "gargoyle": 1.6, "brute": 0.5, "sentry": 0.5, "sniper": 0.3, "artillery": 0.3}],
-	["horde", 3, 1.0, {"rifle": 1.5, "runner": 1.8, "brute": 0.4, "warden": 0.4, "sentry": 0.6, "sniper": 0.4, "signaller": 0.5, "artillery": 0.4}],
+	["horde", 3, 1.0, {"rifle": 1.5, "runner": 1.8, "brute": 0.4, "warden": 0.4, "sentry": 0.6, "sniper": 0.4, "signalman": 0.5, "artillery": 0.4}],
 	["ironclad", 4, 1.0, {"brute": 2.6, "warden": 2.6, "runner": 0.4, "gargoyle": 0.5}],
 	["skyborne", 4, 0.8, {"gargoyle": 3.5, "sentry": 0.6, "sniper": 0.6}],
 	["marksmen", 5, 1.0, {"sniper": 3.0, "sentry": 2.2, "runner": 0.5, "brute": 0.6}],
-	["siege", 6, 1.0, {"artillery": 4.0, "signaller": 3.0, "sentry": 1.5, "sniper": 1.5, "runner": 0.6}],
+	["siege", 6, 1.0, {"artillery": 4.0, "signalman": 3.0, "sentry": 1.5, "sniper": 1.5, "runner": 0.6}],
 ]
 const RESERVE_FROM := 6          # the first wave that may hold men back (4 until 2026-11-29)
 const RESERVE_CHANCE := 0.8      # ...and how often one does: most (0.35 until 2026-11-29)
@@ -15416,7 +15434,7 @@ func _spawn_kind(kind: String, pos: Vector3) -> void:
 			_spawn_bot(pos, false, false, false, false, true)
 		"sniper":
 			_spawn_bot(pos, false, false, false, false, false, true)
-		"signaller":
+		"signalman":
 			_spawn_bot(pos, false, false, false, false, false, false, true)
 		"artillery":
 			_spawn_bot(pos, false, false, false, false, false, false, false, true)
@@ -15606,7 +15624,7 @@ func _muster() -> void:
 	# the scarce kinds first, so each gets the spots the map made for it
 	var taken := {}
 	var made := 0
-	for k: String in ["signaller", "artillery", "sniper", "warden", "brute", "sentry", "gargoyle", "runner", "rifle"]:
+	for k: String in ["signalman", "artillery", "sniper", "warden", "brute", "sentry", "gargoyle", "runner", "rifle"]:
 		var n: int = count.get(k, 0)
 		if n <= 0:
 			continue
@@ -18342,7 +18360,7 @@ func _spawn_cathedral_bots() -> void:
 	_pool("sentry", [Vector3(-23.2, up, -30.0), Vector3(23.2, up, 30.0)])
 	_pool("sniper", [Vector3(0.0, up, -66.9), Vector3(-23.2, up, 8.0), Vector3(23.2, up, -12.0)])
 	_pool("rifle", [Vector3(-23.2, up, -56.0), Vector3(23.2, up, -56.0), Vector3(-19.0, up, 46.2), Vector3(19.0, up, 46.2)])
-	_pool("signaller", _cath_at([Vector3(0, 1.5, 44), Vector3(-16, 6.6, 8)]))
+	_pool("signalman", _cath_at([Vector3(0, 1.5, 44), Vector3(-16, 6.6, 8)]))
 	# the church offices: clerks with rifles
 	_pool("rifle", [Vector3(38.0, 1.0, -37.0), Vector3(40.0, 1.0, -28.0), Vector3(38.6, 1.0, -14.0)])
 	_pool("runner", [Vector3(33.0, 1.0, -30.0), Vector3(42.0, 1.0, -19.5)])
@@ -19928,7 +19946,7 @@ func _spawn_mire_bots() -> void:
 	_pool("warden", P.call([[96, -7.5, up], [190, 10, up], [160, 0, up]]))
 	_pool("sniper", P.call([[220, 5.5, up], [262, 11, up]]))
 	_pool("artillery", P.call([[252, -2, up], [160, 13, up]]))
-	_pool("signaller", P.call([[74, -3, up], [118, -6, up]]))
+	_pool("signalman", P.call([[74, -3, up], [118, -6, up]]))
 	# the field: the open water the whole way up, both sides, for the infantry
 	# to spread over and any kind to spill onto
 	var field: Array = []
@@ -20864,7 +20882,7 @@ func _city_stub(a: Vector3, b: Vector3, floors: int, mat: Material, sd: int) -> 
 		for i in bays:
 			var cx := lo + (float(i) + 0.5) * bay
 			var y0 := float(k) * CITY_STOREY + (0.15 if k == 0 else 0.95)
-			var y1 := float(k) * CITY_STOREY + (3.05 if k == 0 else 2.7)   # (the ground floor's over the tallest man, the signaller, 2.76)
+			var y1 := float(k) * CITY_STOREY + (3.05 if k == 0 else 2.7)   # (the ground floor's over the tallest man, the signalman, 2.76)
 			var hw := bay * (0.36 if k == 0 else 0.25)
 			holes.append(Rect2(cx - hw, y0, hw * 2.0, y1 - y0))
 	_br_wall(on_x, face - 0.25, 1.0, 0.5, lo, hi, 0.0, h, holes, mat)
@@ -22091,7 +22109,7 @@ func _spawn_city_bots() -> void:
 		Vector3(10.0, 1.0, 50.0), Vector3(46.0, 1.0, -4.0)]))
 	_pool("brute", _clear_floor([Vector3(0.0, 1.0, -36.0), Vector3(-30.0, 1.0, 0.0), Vector3(56.0, 1.0, 10.0)]))
 	_pool("warden", _clear_floor([Vector3(-4.0, 1.0, 18.0), Vector3(4.0, 1.0, -26.0), Vector3(-56.0, 1.0, 40.0)]))
-	_pool("signaller", _clear_floor([Vector3(-33.0, 1.0, -24.0), Vector3(26.0, 4.4, 24.0)]))
+	_pool("signalman", _clear_floor([Vector3(-33.0, 1.0, -24.0), Vector3(26.0, 4.4, 24.0)]))
 	_pool("artillery", _clear_floor([Vector3(-46.0, 1.0, -27.0), Vector3(40.0, 1.0, 40.0)]))
 	# six sentry posts (the marksmen's roofs are picked below, against the field)
 	var posts: Array = _city_sentries.duplicate()
@@ -23244,7 +23262,7 @@ func _spawn_breach_bots() -> void:
 	_pool("artillery", _clear_floor([Vector3(-24.0, top, -24.0), Vector3(24.0, top, -23.0)]))
 	# the headhouse's floor
 	_pool("rifle", _clear_floor([Vector3(-14.0, top, 0.0), Vector3(14.0, top, -2.0), Vector3(-6.0, top, -14.0), Vector3(8.0, top, 14.0)]))
-	_pool("signaller", _clear_floor([Vector3(-14.0, top, -10.0)]))
+	_pool("signalman", _clear_floor([Vector3(-14.0, top, -10.0)]))
 	# the levels, their rooms
 	for k in range(1, 5):
 		var y := BR_TOP - BR_STEP * float(k) + 1.0
@@ -23255,7 +23273,7 @@ func _spawn_breach_bots() -> void:
 		if k >= 2:
 			_pool("brute", _clear_floor([Vector3(10.5, y, 10.5)]))
 		if k == 3:
-			_pool("signaller", _clear_floor([room + Vector3(0.0, 0.0, 2.5)]))
+			_pool("signalman", _clear_floor([room + Vector3(0.0, 0.0, 2.5)]))
 	# the half levels: a post at each stair landing, marksmen on two
 	for k in 5:
 		var h := BR_TOP - BR_STEP * float(k) - BR_STEP * 0.5 + 1.0
@@ -24503,7 +24521,7 @@ func _spawn_fallback_bots() -> void:
 	_pool("runner", _clear_floor(put.call([[-12, -66], [10, -76], [-2, -88], [18, -94], [-16, -102], [6, -110], [-8, -150]])))
 	_pool("brute", _clear_floor(put.call([[-4, -110], [14, -134], [-12, -140], [4, -148]])))
 	_pool("warden", _clear_floor(put.call([[10, -100], [-10, -130], [0, -142]])))
-	_pool("signaller", _clear_floor(put.call([[-2, -122], [10, -144]])))
+	_pool("signalman", _clear_floor(put.call([[-2, -122], [10, -144]])))
 	_pool("artillery", _clear_floor(put.call([[-6, -154], [14, -158]])))
 	_pool("sentry", _clear_floor(put.call([[-10, -77], [14, -80], [-18, -119], [10, -120]])))
 	_pool("sniper", _fb_posts.duplicate())

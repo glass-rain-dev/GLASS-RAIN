@@ -14,6 +14,8 @@ const Surfaces = preload("res://scripts/surfaces.gd")
 const SPEED := 45.0
 const LIFETIME := 4.0
 const DAMAGE := 7.2
+const CALLED_DMG := 1.3                       # a round fired under a signalman's call (2026-12-16)
+const CALLED_COL := Color(1.0, 0.42, 0.44)    # ...and its light red
 
 var _vel := Vector3.ZERO
 var _shooter: Node
@@ -41,6 +43,11 @@ func setup(from: Vector3, dir: Vector3, shooter: Node, dmg := DAMAGE, spd := SPE
 	global_position = from
 	_from = from
 	_dmg = dmg
+	# A soldier under a signalman's call (bot.gd called_in, BUFF_*): his rounds
+	# hit CALLED_DMG harder and burn light red, so you can see who has it.
+	if shooter != null and shooter.has_method("called_in") and shooter.called_in():
+		_dmg = dmg * CALLED_DMG
+		color = CALLED_COL
 	_speed = spd
 	_targets = targets
 	_burn = burn

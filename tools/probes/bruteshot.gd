@@ -7,7 +7,7 @@ extends SceneTree
 # farNN: from his front NN metres off at the game's own field of view, e.g. far25).
 # KIND=rifle photographs a plain rifleman (the mainline soldier) as the subject.
 # AWAY sets how far out from the player they stand (default 30 m); INFESTED=1
-# spawns them as THE HOST's raised dead; KIND=signaller (elite, artillery, sniper, subop with DROWNED=1 the drowned one, runner: POSES also run, charge, swing, cut, lunge) stands him in
+# spawns them as THE HOST's raised dead; KIND=signalman (elite, artillery, sniper, subop with DROWNED=1 the drowned one, runner: POSES also run, charge, swing, cut, lunge) stands him in
 # the brute's place; KIND=brute ELITE=1 the elite brute, a plain brute beside him. Env TAG
 # names the set. Files: tools/probes/out/brute_<tag>_<pose>_<view>.png.
 const OUT := "res://tools/probes/out/"
@@ -61,7 +61,7 @@ func _setup() -> void:
 	var inf := OS.get_environment("INFESTED") != ""     # THE HOST's raised dead
 	var kind := OS.get_environment("KIND") if OS.get_environment("KIND") != "" else "brute"
 	var eb := kind == "brute" and OS.get_environment("ELITE") == "1"      # the elite brute
-	_m.call("_spawn_bot", _base, kind == "brute", false, kind == "runner", false, false, kind == "sniper", kind == "signaller", kind == "artillery",
+	_m.call("_spawn_bot", _base, kind == "brute", false, kind == "runner", false, false, kind == "sniper", kind == "signalman", kind == "artillery",
 		OS.get_environment("DROWNED") == "1", inf, kind == "elite" or eb, kind == "subop")
 	_m.call("_spawn_bot", _base - side * (5.5 if eb else 4.0), eb, false, false, false, false, false, false, false, false, inf)   # (beside the elite brute, a plain one)
 
@@ -77,7 +77,7 @@ func _grab() -> void:
 				_b = b
 			else:
 				_r = b
-		elif b.get("is_brute") or b.get("is_signaller") or b.get("is_elite") or b.get("is_artillery") or b.get("is_sniper") or b.get("is_runner") or b.get("is_subop"):
+		elif b.get("is_brute") or b.get("is_signalman") or b.get("is_elite") or b.get("is_artillery") or b.get("is_sniper") or b.get("is_runner") or b.get("is_subop"):
 			_b = b
 		else:
 			_r = b

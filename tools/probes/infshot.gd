@@ -51,7 +51,7 @@ func _process(_d: float) -> bool:
 		var side := Vector3(fwd.z, 0.0, -fwd.x)
 		var away := _f("AWAY", 14.0)
 		var before := get_nodes_in_group("bots").size()
-		# (pos, brute, -, runner, gargoyle, warden, sniper, signaller, artillery, drowned, infested, elite)
+		# (pos, brute, -, runner, gargoyle, warden, sniper, signalman, artillery, drowned, infested, elite)
 		g.call("_spawn_bot", p.global_position + fwd * away + Vector3.UP * 0.5, false, false, false, false, false, false, false, false, false, true, false)
 		g.call("_spawn_bot", p.global_position + fwd * away + side * 3.0 + Vector3.UP * 0.5, OS.get_environment("BRUTE") == "1", false, false, false, false, OS.get_environment("BRUTE") != "1", false, false, false, true, false)
 		g.call("_spawn_bot", p.global_position + fwd * away - side * 3.0 + Vector3.UP * 0.5, false, false, false, false, false, false, false, false, false, true, true)

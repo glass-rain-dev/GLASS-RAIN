@@ -453,6 +453,8 @@ func _physics_process(delta: float) -> void:
 		return
 	var ppos := _player.global_position
 	var dist := global_position.distance_to(ppos)
+	if _player.has_method("haunt_torch"):
+		_player.call("haunt_torch", dist)     # (your flashlight fails near him: player.gd)
 	_update_face(delta)
 	_deepen(delta)
 	_mask_t -= delta
@@ -1104,6 +1106,7 @@ func _die() -> void:
 	get_tree().call_group("game", "boss_music_end")   # the music box stops (in the story it plays on into his last words)
 	get_tree().call_group("game", "boss_defeat_scene", "badman", 1.6)   # (the story: his last words, once he is under; before the kill is reported, so the cleared card waits for it)
 	get_tree().call_group("game", "on_boss_killed")
+	get_tree().call_group("game", "rout_garrison")    # (the men he brought break and run: bot.gd THE ROUT)
 	_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
 	_smoke_burst(global_position + Vector3(0.0, 0.6, 0.0))
 	Sfx.play_2d(self, "scream", 3.0, 0.6)   # dragged down: his death

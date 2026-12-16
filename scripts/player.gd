@@ -1588,6 +1588,7 @@ func _physics_process(delta: float) -> void:
 		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))
 	if Input.is_action_just_pressed("torch"):
 		_torch_toggle()
+	_torch_tick(delta)
 	var want_crouch := Input.is_action_pressed("crouch") and not Main._noclip   # (flying, CROUCH is down)
 	_crouch_t = move_toward(_crouch_t, 1.0 if want_crouch else 0.0, CROUCH_LERP * delta)
 	var h := lerpf(STAND_HEIGHT, CROUCH_HEIGHT, _crouch_t)
@@ -1980,3 +1981,67 @@ func _torch_toggle() -> void:
 	_torch.visible = not _torch.visible
 	Main._torch_lit = _torch.visible
 	Sfx.play_2d(self, "torch", -4.0, 1.12 if _torch.visible else 0.9)
+
+# In the Bad Man's fight (2026-12-16, asked for: "make your flashlight flicker
+# heavily during the fight and stop working entirely when close to him"):
+# badman.gd hands `haunt_torch` how far off he is, every tick of his fight. Out
+# past DREAD_NEAR the light browns, stutters and drops out in fits; nearer, the
+# drop-outs come oftener and last longer and the light is weaker; inside
+# DREAD_DEAD it is dead. Once he stops calling (he is dead) it lapses, and the
+# light is itself again.
+const DREAD_DEAD := 8.0
+const DREAD_NEAR := 22.0
+var _dread := 99.0
+var _dread_t := 0.0             # ...his last call holds this long
+var _fl_mode := 0               # the fit it is in: 0 lit and browning, 1 stuttering, 2 out
+var _fl_t := 0.0                # ...and how long that has left
+var _fl_k := 1.0                # the light's share of itself
+var _fl_dead := false
+
+func haunt_torch(dist: float) -> void:
+	_dread = dist
+	_dread_t = 0.2
+
+func _torch_tick(delta: float) -> void:
+	if _torch == null:
+		return
+	if _dread_t <= 0.0:
+		if _fl_k != 1.0 or _fl_dead:
+			_fl_k = 1.0
+			_fl_dead = false
+			_torch.light_energy = TORCH_ENERGY
+		return
+	_dread_t -= delta
+	if _dread < DREAD_DEAD:
+		if not _fl_dead and _torch.visible:
+			Sfx.play_2d(self, "torch", -10.0, 0.62)     # the bulb going
+		_fl_dead = true
+		_fl_k = 0.0
+		_torch.light_energy = 0.0
+		return
+	if _fl_dead:
+		_fl_dead = false
+		_fl_mode = 1                                    # it comes back in a stutter
+		_fl_t = randf_range(0.3, 0.7)
+	var near := clampf((DREAD_NEAR - _dread) / (DREAD_NEAR - DREAD_DEAD), 0.0, 1.0)
+	_fl_t -= delta
+	if _fl_t <= 0.0:
+		var r := randf()
+		var out := lerpf(0.22, 0.5, near)
+		if r < out:
+			_fl_mode = 2
+			_fl_t = randf_range(0.06, lerpf(0.6, 1.5, near))
+		elif r < out + 0.4:
+			_fl_mode = 1
+			_fl_t = randf_range(0.12, 0.6)
+		else:
+			_fl_mode = 0
+			_fl_t = randf_range(lerpf(0.3, 0.12, near), lerpf(1.4, 0.5, near))
+	match _fl_mode:
+		0:
+			_fl_k = lerpf(_fl_k, randf_range(0.5, 1.0), 0.3)                 # browning: never quite steady
+		1:
+			_fl_k = 1.0 if randf() < 0.45 else randf_range(0.0, 0.12)       # stuttering, tick by tick
+		_:
+			_fl_k = randf_range(0.0, 0.03)                                    # out, the filament barely glowing
+	_torch.light_energy = TORCH_ENERGY * _fl_k * lerpf(1.0, 0.5, near)

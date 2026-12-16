@@ -36,7 +36,7 @@ static func dress(b, look: Dictionary) -> void:
 		"runner": _courier(b, C)
 		"sniper": _scrim(b, C, false)
 		"artillery": _apron(b, C)
-		"signaller": _radio(b, C)
+		"signalman": _radio(b, C)
 		"warden": _watch(b, C)
 
 static func _courier(b, C: Dictionary) -> void:

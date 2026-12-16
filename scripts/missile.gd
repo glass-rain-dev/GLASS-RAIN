@@ -18,6 +18,7 @@ const Build = preload("res://scripts/build.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Main = preload("res://scripts/main.gd")
+const Projectile = preload("res://scripts/projectile.gd")   # (CALLED_*: a signalman's call)
 
 const HIT_LAYER := 1 << 9
 const EJECT := 16.0
@@ -44,6 +45,8 @@ var _q: PhysicsRayQueryParameters3D
 var _flame: MeshInstance3D
 var _trail: CPUParticles3D
 var _snd: AudioStreamPlayer3D
+var _hurt := 1.0       # fired under a signalman's call: CALLED_DMG, its flame light red
+var _called := false
 
 static var _body_mesh: Mesh
 static var _mats: Array = []
@@ -51,6 +54,9 @@ static var _mats: Array = []
 func launch(from: Vector3, dir: Vector3, by: Node, at: Node3D) -> void:
 	shooter = by
 	target = at
+	_called = by != null and by.has_method("called_in") and by.called_in()
+	if _called:
+		_hurt = Projectile.CALLED_DMG
 	_dir = dir.normalized()
 	global_position = from
 	_face()
@@ -83,14 +89,17 @@ func _build() -> void:
 			Build.mat({albedo_color = Color(0.5, 0.38, 0.12), roughness = 0.75, metallic = 0.1}),
 			Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 				blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
-				albedo_texture = Fx._glow_tex(), albedo_color = FLAME})]
+				albedo_texture = Fx._glow_tex(), albedo_color = FLAME}),
+			Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+				blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
+				albedo_texture = Fx._glow_tex(), albedo_color = Projectile.CALLED_COL})]
 	Drone._mi(self, _body_mesh, _mats[0])
 	var nose := Drone._mi(self, (Erilim._meshes() as Dictionary)["nose"], _mats[1])
 	nose.scale = Vector3.ONE * 0.85
 	_flame = MeshInstance3D.new()
 	var q := QuadMesh.new()
 	q.size = Vector2(0.9, 0.9)
-	q.material = _mats[2]
+	q.material = _mats[3] if _called else _mats[2]
 	Build.props(_flame, {mesh = q, position = Vector3(0.0, 0.0, 0.78), visible = false,
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	add_child(_flame)
@@ -179,7 +188,7 @@ func _burst(at: Vector3) -> void:
 			q.exclude = _q.exclude
 			var wall := get_world_3d().direct_space_state.intersect_ray(q)
 			if wall.is_empty() or wall.collider == target:
-				target.take_damage(lerpf(DMG, DMG_EDGE, d / REACH), at, shooter)
+				target.take_damage(lerpf(DMG, DMG_EDGE, d / REACH) * _hurt, at, shooter)
 		if d < 9.0 and target.has_method("add_shake"):
 			target.add_shake(0.35 * (1.0 - d / 9.0))
 	_end()

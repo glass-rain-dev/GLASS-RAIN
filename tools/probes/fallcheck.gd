@@ -24,7 +24,7 @@ func _init() -> void:
 	_t0 = Time.get_ticks_msec()
 
 func _kind(b: Node) -> String:
-	for k in ["is_brute", "is_runner", "is_warden", "is_signaller", "is_artillery", "is_gargoyle", "is_sentry", "is_sniper", "is_elite"]:
+	for k in ["is_brute", "is_runner", "is_warden", "is_signalman", "is_artillery", "is_gargoyle", "is_sentry", "is_sniper", "is_elite"]:
 		if b.get(k) == true:
 			return k.substr(3)
 	return "rifle"

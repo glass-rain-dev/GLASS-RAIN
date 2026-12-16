@@ -22,7 +22,7 @@ func _init() -> void:
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()
 func _kind(b: Node) -> String:
-	for k in ["is_brute", "is_runner", "is_warden", "is_signaller", "is_artillery", "is_gargoyle", "is_sentry", "is_sniper"]:
+	for k in ["is_brute", "is_runner", "is_warden", "is_signalman", "is_artillery", "is_gargoyle", "is_sentry", "is_sniper"]:
 		if b.get(k):
 			return k.substr(3)
 	return "rifle"

@@ -10,6 +10,7 @@ extends Node3D
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
+const Projectile = preload("res://scripts/projectile.gd")   # (CALLED_*: a signalman's call)
 
 const GRAVITY := 26.0
 const MAX_SPEED := 64.0        # past this the shot is refused, not fired flat as a railgun
@@ -19,6 +20,10 @@ const RADIUS := 0.42
 var _vel := Vector3.ZERO
 var _life := LIFETIME
 var _shooter: Node
+var _hurt := 1.0                  # fired under a signalman's call: Projectile.CALLED_DMG...
+var _tint := Color(1.0, 0.55, 0.18) # ...and light red, its glow and its blast
+var _glow: MeshInstance3D
+var _glow_l: OmniLight3D
 var _mark: MeshInstance3D
 var _body: Node3D             # the bomb, turned nose-first along its flight
 var _trail: CPUParticles3D
@@ -74,6 +79,12 @@ func setup(from: Vector3, vel: Vector3, shooter: Node, impact: Vector3) -> void:
 	_arm = 0.3 if vel.y > 20.0 else 0.0     # (only a high arc: a low one, under a roof, collides from the tube)
 	_shooter = shooter
 	_impact_at = impact
+	if shooter != null and shooter.has_method("called_in") and shooter.called_in():
+		_hurt = Projectile.CALLED_DMG
+		_tint = Projectile.CALLED_COL
+		if _glow != null:
+			_glow.material_override = Fx.round_mats(_tint)["halo"]
+			_glow_l.light_color = _tint
 	_ground_marker(impact)
 
 func _ready() -> void:
@@ -111,12 +122,14 @@ func _ready() -> void:
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 	})
 	_body.add_child(halo)
+	_glow = halo
 	var l := OmniLight3D.new()
 	Build.props(l, {
 		light_color = Color(1.0, 0.5, 0.2), omni_range = 7.0, light_energy = 2.0,
 		position = Vector3(0.0, 0.0, 0.42),
 	})
 	_body.add_child(l)
+	_glow_l = l
 	# a thick trail so the arc is readable and you can run from where it points
 	_trail = CPUParticles3D.new()
 	Build.props(_trail, {
@@ -224,7 +237,7 @@ func _physics_process(delta: float) -> void:
 func _burst(pos: Vector3) -> void:
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and game.has_method("artillery_impact"):
-		game.artillery_impact(pos, 0.78)   # a common gunner hits softer than the Behemoth
+		game.artillery_impact(pos, 0.78, 5.2, _tint, _hurt)   # a common gunner hits softer than the Behemoth
 	else:
 		Sfx.play_3d(self, pos, "explosion", 2.0, 1.0)
 	if _mark != null and is_instance_valid(_mark):
