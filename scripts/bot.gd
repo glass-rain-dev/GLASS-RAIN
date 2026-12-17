@@ -412,8 +412,10 @@ const LOCK_SPRINT_EASE := 0.5  # a lock past that cap eases back down to it this
 const LOCK_CATCH := 0.7        # how far a locked-on crowd's pressure fire catches up, from where you were to where you are
 const LOCK_GLEAM := 0.65      # a lock past this shows as a red gleam over his eyes (_gleam_tick)...
 const LOCK_GLEAM_FULL := 0.95 # ...at full here
-const LOCK_GLEAM_SIZE := 0.026  # its size on screen (fixed_size: the marksman's glint is 0.06)
-const LOCK_GLEAM_COL := Color(2.6, 0.2, 0.14)   # over 1: it blooms
+const LOCK_GLEAM_SIZE := 0.06   # its quad on screen (fixed_size: the marksman's glint is 0.06); the hot point is a tenth of it, the rest its glow
+const LOCK_GLEAM_COL := Color(1.0, 0.09, 0.05)   # the glow's red...
+const LOCK_GLEAM_HOT := Color(1.0, 0.8, 0.72)    # ...and the point's white heat
+const LOCK_GLEAM_GAIN := 2.6  # over 1: it blooms
 const LOCK_GLEAM_UP := 0.1    # over the base of his skull, rig units: his eyes
 const LOCK_GLEAM_OUT := 0.22  # toward you, out past his helmet
 const MAX_TWIST := 1.0     # how far (rad) the torso can twist to hold aim off the body's facing
@@ -542,6 +544,8 @@ static var _glint_tex: ImageTexture
 var _gleam: MeshInstance3D        # his lock on you, high: a red gleam over his eyes (_gleam_tick)
 var _gleam_mat: StandardMaterial3D
 var _gleam_a := 0.0
+var _gleam_flare := 0.0           # a flash as the lock first comes full
+var _gleam_full := false
 static var _gleam_tex: ImageTexture
 var _buff_t := 0.0                # remaining time under a signalman's aura buff
 var _pulse_t := 0.0              # signalman: time until his next call
@@ -6766,12 +6770,16 @@ func _track(delta: float) -> void:
 # The lock's gleam (2026-12-16, asked for: "a visual indicator for when someone
 # is highly locked on, maybe a slight gleam in their eyes or a red dot"): a red
 # point of light over his eyes once his lock on you passes LOCK_GLEAM, full by
-# LOCK_GLEAM_FULL, pulsing there. It is drawn the same size at any range
-# (fixed_size, as the marksman's glint), out in front of his face toward you so
-# his own helmet never hides it; walls still do. Only men whose rounds the lock
-# steers show it: not a runner, the infested, a signalman, a marksman (his glint
-# is his) or the Erilim (its optic and your HUD are its). Built the first time
-# a man's lock gets there.
+# LOCK_GLEAM_FULL, throbbing there. It is light, not a picture of it (asked for
+# the same day: it read as "a red jpeg"): added to what is behind it, a point of
+# white heat in a red glow that falls off as light does, a faint four-point
+# star through it, shimmering, and a flash as the lock first comes full. It is
+# drawn the same size at any range (fixed_size, as the marksman's glint), out in
+# front of his face toward you so his own helmet never hides it; walls still
+# do; fog doesn't dim it. Only men whose rounds the lock steers show it: not a
+# runner, the infested, a signalman, a marksman (his glint is his) or the
+# Erilim (its optic and your HUD are its). Built the first time a man's lock
+# gets there.
 func _gleam_tick(delta: float) -> void:
 	var want := 0.0
 	if _can_see and not _dead and not (_rush or _maul or is_signalman or is_sniper or is_erilim):
@@ -6781,6 +6789,12 @@ func _gleam_tick(delta: float) -> void:
 			return
 		_build_gleam()
 	_gleam_a = lerpf(_gleam_a, want, 1.0 - exp(-10.0 * delta))
+	if want >= 1.0 and not _gleam_full:
+		_gleam_full = true
+		_gleam_flare = 1.0               # (it catches the light as he settles on you)
+	elif want < 0.5:
+		_gleam_full = false
+	_gleam_flare = maxf(_gleam_flare - delta * 3.0, 0.0)
 	_gleam.visible = _gleam_a > 0.02
 	if not _gleam.visible:
 		return
@@ -6789,25 +6803,37 @@ func _gleam_tick(delta: float) -> void:
 	if cam != null:
 		at += (cam.global_position - at).normalized() * LOCK_GLEAM_OUT * _scale
 	_gleam.global_position = at
-	var pulse := 1.0 + 0.22 * sin(_breath_t * 11.0) * smoothstep(0.85, 1.0, _gleam_a)
-	_gleam_mat.albedo_color.a = clampf(_gleam_a, 0.0, 1.0)
-	_gleam.scale = Vector3.ONE * lerpf(0.6, 1.0, _gleam_a) * pulse
+	var full := smoothstep(0.85, 1.0, _gleam_a)
+	var throb := (0.5 + 0.5 * sin(_breath_t * 9.0)) * full
+	var shimmer := 1.0 + 0.12 * sin(_breath_t * 37.0) * sin(_breath_t * 23.0 + 1.3)
+	var f := _gleam_flare * _gleam_flare
+	var gain := LOCK_GLEAM_GAIN * (0.8 + 0.35 * throb) * shimmer * (1.0 + 1.6 * f)
+	_gleam_mat.albedo_color = Color(gain, gain, gain, clampf(_gleam_a, 0.0, 1.0))
+	_gleam.scale = Vector3.ONE * lerpf(0.6, 1.0, _gleam_a) * (1.0 + 0.12 * throb) * (1.0 + 0.9 * f)
 
 func _build_gleam() -> void:
 	if _gleam_tex == null:
-		var n := 64
+		var n := 128
 		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 		for y in n:
 			for x in n:
 				var u := (float(x) + 0.5) / float(n) * 2.0 - 1.0
 				var v := (float(y) + 0.5) / float(n) * 2.0 - 1.0
 				var r2 := u * u + v * v
-				var a := exp(-r2 * 70.0) + 0.16 * exp(-r2 * 16.0) + 0.6 * exp(-absf(v) * 48.0) * exp(-absf(u) * 2.6)   # (a point, a faint halo, a thin flare across)
-				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(a, 0.0, 1.0) * clampf(1.0 - maxf(absf(u), absf(v)), 0.0, 1.0)))
+				var fade := clampf(1.0 - r2, 0.0, 1.0)
+				fade *= fade                     # (round, and nothing left at the quad's edge)
+				var hot := exp(-r2 * 160.0)      # the point
+				var glow := 0.3 / (1.0 + r2 * 420.0)   # the light round it, with a long tail
+				var rays := 0.42 * exp(-absf(v) * 30.0) * pow(1.0 - absf(u), 2.0) + 0.22 * exp(-absf(u) * 30.0) * pow(1.0 - absf(v), 2.0)   # (a pixel wide on screen)
+				var a := (hot + glow + rays) * fade
+				var c := LOCK_GLEAM_COL.lerp(LOCK_GLEAM_HOT, clampf(hot * 1.2 / maxf(hot + glow + rays, 0.001), 0.0, 1.0))
+				img.set_pixel(x, y, Color(c.r, c.g, c.b, clampf(a, 0.0, 1.0)))
+		img.generate_mipmaps()
 		_gleam_tex = ImageTexture.create_from_image(img)
 	_gleam_mat = Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_texture = _gleam_tex, albedo_color = Color(LOCK_GLEAM_COL, 0.0),
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, disable_fog = true,
+		albedo_texture = _gleam_tex, albedo_color = Color(LOCK_GLEAM_GAIN, LOCK_GLEAM_GAIN, LOCK_GLEAM_GAIN, 0.0),
 		billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, fixed_size = true, cull_mode = BaseMaterial3D.CULL_DISABLED,
 	})
 	var qm := QuadMesh.new()
