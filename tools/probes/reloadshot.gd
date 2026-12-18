@@ -21,6 +21,7 @@ var _gun: Node
 var _us: Array[float] = []
 var _i := 0
 var _wait := 0
+var _live_at := 0.0      # LIVE: when the reload began (the map can be slow to load)
 var _sheet: Image
 var _crop := Rect2i(232, 180, 920, 540)
 const TILE := Vector2i(430, 250)
@@ -70,6 +71,7 @@ func _process(_d: float) -> bool:
 					_gun.set("_draw_t", 10.0)                              # (drawn: a reload is refused mid-draw)
 					_gun.call("_start_reload")
 					print("RELOADSHOT live: reloading %s, hot %s, %.1f s" % [str(_gun.get("_reloading")), str(_gun.get("_reload_hot")), float(_gun.get("_reload_time"))])
+					_live_at = s
 					_step = 3
 					return false
 				_gun.set("_draw_t", _gun.get("_draw_time"))   # (drawn, however slow the first frames were)
@@ -150,7 +152,7 @@ func _process(_d: float) -> bool:
 					quit()
 					return true
 		3:
-			if s > 10.5 + float(_gun.get("_reload_time")) + 1.0:
+			if s > _live_at + float(_gun.get("_reload_time")) + 1.5:
 				var sup: Node3D = _gun.get("_support")
 				print("RELOADSHOT live: done. reloading %s, mag %s, hand off its grip by %.4f m, cover %.3f, handle %.3f" % [str(_gun.get("_reloading")), str(_gun.get("_mag")),
 					(sup.transform.origin if sup != null else Vector3.ZERO).length(), float((_gun.get("_cover") as Node3D).rotation.x) if _gun.get("_cover") != null else 0.0,

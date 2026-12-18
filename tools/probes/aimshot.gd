@@ -1,7 +1,8 @@
 extends SceneTree
 # A gun aimed down its sights, photographed (windowed; env GUN key, default
 # atrifle, LVL default 4, HIP=1 from the hip instead): its sight picture against
-# the screen's centre, out/aim_<gun>.png (a red cross marks the true centre).
+# the screen's centre, out/aim_<gun>.png (a red cross marks the true centre). UPG=key,...
+# holds those mods (wu_smg_dual: AKIMBO).
 var _t0 := 0
 var _step := 0
 var _f := 0
@@ -17,6 +18,8 @@ func _init() -> void:
 	ms.set("_dbg_boss", "none")
 	ms.set("_debug_run", true)
 	ms.set("_owned", {"pistol": true, "smg": true, "rifle": true, "shotgun": true, "lmg": true, "launcher": true, "atrifle": true})
+	for k in OS.get_environment("UPG").split(",", false):
+		(ms.get("_upgrades") as Dictionary)[k] = true
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
 	_t0 = Time.get_ticks_msec()

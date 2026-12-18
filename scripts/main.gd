@@ -7085,8 +7085,10 @@ func _roof_arena(brick: StandardMaterial3D) -> void:
 	_rooftop_hut(Vector3(1.5, 11.0, 52.0), 5.5, 5.0, 3.0, brick)
 	_rooftop_hut(Vector3(3.0, 14.0, -39.0), 5.0, 4.5, 3.0, brick)
 	# billboards facing inward — light, cover and navigation landmarks
-	_billboard(Vector3(45.0, 14.0, -33.0), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
-	_billboard(Vector3(-45.0, 18.0, 24.0), 9.0, 4.5, PI * 0.5, Color(0.3, 0.7, 1.0))
+	_billboard(Vector3(45.0, 14.0, -33.4), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
+	# (D's along its south edge, facing the spawn: turned to face east it ran out
+	# over the edge, half of it and a post on nothing, 2026-12-18)
+	_billboard(Vector3(-43.5, 18.0, 23.4), 9.0, 4.5, 0.0, Color(0.3, 0.7, 1.0))
 	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4), "torn")   # (the typhoon: torn off its posts)
 	# antenna masts with red aircraft-warning lights on the tall roofs
 	_antenna(Vector3(-42.0, 18.0, 16.0), 8.0)

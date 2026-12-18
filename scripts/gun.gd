@@ -516,8 +516,9 @@ func _rifle_grip_hand(h: Hands) -> void:
 		to_grip * Vector3(-0.042, -0.013, 0.112), to_grip * Vector3(-0.048, -0.009, 0.085),
 		to_grip * Vector3(-0.042, -0.004, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 
-# Let the fingers and the sleeve move independently of the palm.
-func _afg_hand(h: Hands, parent: Node3D) -> void:
+# Let the fingers and the sleeve move independently of the palm. `lean` tips
+# the wrist off square (hands.gd hand_body).
+func _afg_hand(h: Hands, parent: Node3D, lean := Vector3(0.12, 0.0, 0.0)) -> void:
 	_support = Node3D.new()
 	parent.add_child(_support)
 	var ap := Node3D.new()
@@ -535,13 +536,14 @@ func _afg_hand(h: Hands, parent: Node3D) -> void:
 		smcp.append(finger["knuckle"])
 		sk += smcp[smcp.size() - 1] / 4.0
 	_fore_ap = (to_afg.basis * _sup_fore).normalized()
-	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _fore_ap, true)
+	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, lean, _fore_ap, true)
 	_forearm = h.forearm
 	_wrist_ap = swrist
 	_ap0 = ap.transform if parent == _gun else parent.transform * ap.transform
-	h.thumb(ap, [sk.lerp(swrist, 0.5) + Vector3(0.008, 0.03, 0.0), to_afg * Vector3(-0.04, 0.05, -0.335),
-		to_afg * Vector3(-0.046, 0.068, -0.355), to_afg * Vector3(-0.048, 0.078, -0.39),
-		to_afg * Vector3(-0.046, 0.083, -0.415)], 0.0136, _afg.transform.basis.inverse() * Vector3(-0.8, 0.6, 0.0))
+	var o := _afg.position                # (the thumb, up the handguard's flank over the grip)
+	h.thumb(ap, [sk.lerp(swrist, 0.5) + Vector3(0.008, 0.03, 0.0), to_afg * (o + Vector3(-0.04, -0.004, 0.01)),
+		to_afg * (o + Vector3(-0.046, 0.014, -0.01)), to_afg * (o + Vector3(-0.048, 0.024, -0.045)),
+		to_afg * (o + Vector3(-0.046, 0.029, -0.07))], 0.0136, _afg.transform.basis.inverse() * Vector3(-0.8, 0.6, 0.0))
 
 # ------------------------------------------------------------------- tick ----
 

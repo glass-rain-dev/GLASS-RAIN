@@ -17,6 +17,8 @@ const NOTES := [
 		"Causeway: blue dusk light with mist on the water. You arrive on the deck at the south end. The pod leaves from the last span or from the marsh beside it at the north end.",
 		"Causeway typhoon: the water is higher, both sags are torn through at the bottom, water pours off the deck's broken ends, and tyres and branches float in the marsh.",
 		"Maps renamed: Breachsite is now THE BREACHSITE, Fallback is now THE FALLBACK.",
+		"SMG: a new hold. The left hand grips a short angled foregrip under the handguard with a straight wrist, and the right forearm runs straight back from the hand. Reloads match it.",
+		"Rooftops: the TIDE billboard no longer hangs off the edge of its roof. It stands along the roof's south edge, facing where you start.",
 	]],
 	["17 DEC 2026", "RUN HISTORY", [
 		"New on the title screen, RUN HISTORY: every run from now on, with its date, how it ended (died, cleared or quit), the wave and map, and the time played. For each run: damage dealt by weapon, damage taken by source, kills by enemy and by weapon, headshots, medkits gained and used and the health they gave back, a wave-by-wave table, what killed you, and your guns and perks at the end. Runs cut off by a crash show as ABANDONED. The last 60 are kept.",

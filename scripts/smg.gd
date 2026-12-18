@@ -8,7 +8,7 @@ extends "res://scripts/gun.gd"
 #
 # The gun: a stippled polymer lower under a chamfered steel upper with stamped
 # ribs down its flanks, a squared polymer handguard (a rail on top, slots down
-# its flanks, a hand stop at its front) with the barrel out of it to a clamped
+# its flanks, a short angled foregrip under it) with the barrel out of it to a clamped
 # sight block and a slotted compensator, a hooded front post with a fibre dot
 # and a notch rear sight between protective ears, a curved polymer magazine, a
 # stippled grip with finger swells, and no stock: the end cap carries a buffer
@@ -25,7 +25,7 @@ extends "res://scripts/gun.gd"
 # kick. With rounds left the support hand strips the magazine, brings a fresh
 # one up the well and slaps it home; run dry, the bolt locks back with a dead
 # click, the empty drops free as the hand goes for a fresh one, and after it is
-# home the hand racks the charging handle before going back to the handguard. Brass spills
+# home the hand racks the charging handle before going back to the foregrip. Brass spills
 # out of the port to the right and rattles off the floor, and a burst ends in a
 # curl of smoke from the muzzle.
 #
@@ -221,12 +221,11 @@ func _build_viewmodel() -> void:
 
 	# ===== the handguard, the barrel out of it, the compensator =====
 	# A polymer forend off the receiver's front, squared with chamfered corners
-	# (the outline the support hand closes on: HG_H), a low rail on top, slots
-	# down its flanks and a hand stop at its front.
+	# (HG_H), a low rail on top and slots down its flanks.
 	_gcyl(barrelm, 0.014, 0.24, Vector3(0.0, 0.035, -0.42), Vector3(90, 0, 0))
 	var hl := HG_BACK - HG_FRONT
 	var hz := (HG_BACK + HG_FRONT) * 0.5
-	var hc := SHROUD_O.y
+	var hc := HG_Y
 	var hg := _tmat("poly", Color(0.17, 0.165, 0.15), 30.0, 0.7, 0.05, 0.8)
 	_gpart(hg, Vector3(HG_H.y * 2.0, HG_H.x * 2.0 - 0.016, hl), Vector3(0.0, hc, hz))
 	_gpart(hg, Vector3(HG_H.y * 2.0 - 0.016, HG_H.x * 2.0, hl), Vector3(0.0, hc, hz))
@@ -239,7 +238,14 @@ func _build_viewmodel() -> void:
 	_gpart(black, Vector3(0.018, 0.005, hl - 0.01), Vector3(0.0, hc + HG_H.x + 0.0025, hz))
 	for k in 5:
 		_gpart(steel, Vector3(0.02, 0.003, 0.008), Vector3(0.0, hc + HG_H.x + 0.005, HG_BACK - 0.015 - float(k) * 0.028))
-	_gpart(hg, Vector3(0.04, 0.022, 0.012), Vector3(0.0, hc - HG_H.x - 0.006, HG_FRONT + 0.008), Vector3(-12, 0, 0))   # the hand stop
+	# the short angled foregrip under it, on its own frame (Y up its length)
+	_afg = Node3D.new()
+	_afg.position = Vector3(0.0, hc - HG_H.x, AFG_Z)
+	_afg.rotation.x = deg_to_rad(22.0)
+	_gun.add_child(_afg)
+	_part_on(_afg, hg, Vector3(0.03, 0.085, 0.036), Vector3(0.0, -0.042, 0.0))
+	_part_on(_afg, grip, Vector3(0.032, 0.06, 0.004), Vector3(0.0, -0.045, -0.0185))     # its gripping face
+	_part_on(_afg, hg, Vector3(0.034, 0.012, 0.05), Vector3(0.0, -0.004, 0.012))         # its shelf
 	_gpart(black, Vector3(0.05, 0.05, 0.004), Vector3(0.0, hc, HG_FRONT + 0.001))                                    # its front face, dark round the bore
 	_gcyl(steel, 0.018, 0.008, Vector3(0.0, 0.035, HG_FRONT - 0.004), Vector3(90, 0, 0), 20)                        # the barrel nut
 	_gcyl(steel, 0.019, 0.024, Vector3(0.0, 0.035, -0.49), Vector3(90, 0, 0), 20)                                  # the sight block's clamp
@@ -308,29 +314,41 @@ func _build_viewmodel() -> void:
 
 # ------------------------------------------------------------------ hands ----
 # The shared gloved hands (hands.gd): the firing hand round the grip with its
-# finger on the trigger and its thumb on the selector, the support hand palm-up
-# under the shroud. The support hand leaves for the reload.
+# finger on the trigger and its thumb on the selector, the support hand closed on
+# the angled foregrip (the rifle's: gun.gd _afg_hand), so the hand runs straight
+# on from its forearm. (Until 2026-12-18, asked for, it lay palm-up across the
+# underside of the handguard with the forearm coming up from behind: the wrist
+# was folded sixty degrees, "like you broke your wrist".) The support hand
+# leaves for the reload.
 
 # The grip's outline in grip space (x, z)...
 const GRIP_C := Vector2(0.0, 0.0)
 const GRIP_H := Vector2(0.0235, 0.026)
 const GRIP_K := 0.007
-# ...and the handguard's, in a pivot whose X is down, Y back along it, Z left:
-# where the hand closes on it (behind the hand stop), its half-size (deep,
-# across) and corner; the handguard runs from HG_BACK to HG_FRONT.
-const SHROUD_O := Vector3(0.0, 0.03, -0.385)
+# ...the handguard's middle, its half-size (deep, across) and its ends...
+const HG_Y := 0.03
 const HG_H := Vector2(0.03, 0.029)
-const HG_K := 0.011
 const HG_BACK := -0.305
 const HG_FRONT := -0.455
-const SUP_FORE := Vector3(-0.45, -0.5, 0.72)       # the support forearm at rest
-# where the support hand goes to work: closed on the magazine (its grip running
-# down the mag, out of the well), and on the charging handle
+# ...where the foregrip hangs from it, and the support hand's grip there (gun.gd
+# _grip_at): the middle of its closed fingers and the way the grip runs.
+const AFG_Z := -0.37
+const CUP_O := Vector3(0.0, -0.0417, -0.387)
+const CUP_AXIS := Vector3(0.0, 0.927, 0.375)
+const SUP_FORE := Vector3(-0.5, -0.42, 0.75)       # its forearm, back to the elbow
+const SUP_LEAN := Vector3(-0.12, -0.08, 0.0)       # ...and the wrist let out toward it, so the hand runs on from the arm
+# The firing forearm, in the grip's space: back to the elbow and a little down.
+# (At the long guns' (0.14, -0.9, 0.42) it fell away from the hand at the wrist;
+# theirs is off the bottom of the screen, this one is in it.)
+const MAIN_FORE := Vector3(0.14, -0.5, 0.85)
+# where the support hand goes to work: closed on the magazine (MAG_AXIS is the
+# way out of the well), and on the charging handle
 const MAG_CUP := Vector3(0.0, -0.14, -0.168)
 const MAG_AXIS := Vector3(0.0, -0.97, -0.24)
 const MAG_FORE := Vector3(-0.5, -0.65, 0.55)
 const CHARGE_CUP := Vector3(-0.074, 0.046, -0.112)
-const CHARGE_FORE := Vector3(-0.6, -0.7, 0.3)
+const CHARGE_AXIS := Vector3(0.0, 0.72, 0.69)      # the fist tipped back, in line with the arm
+const CHARGE_FORE := Vector3(-0.55, -0.6, 0.58)
 
 func _build_hands() -> void:
 	var h := Hands.new("smg")
@@ -345,34 +363,15 @@ func _build_hands() -> void:
 			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
 			[-0.086, 0.0117, 0.012, [0.049, 0.032, 0.026]]]:
 		mcp.append(h.wrap_finger(_grip_piv, f[0], f[1], f[2], f[3], 1.0, GRIP_C, GRIP_H, GRIP_K))
-	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), Vector3(0.14, -0.9, 0.42), true)
+	var wrist := h.hand_body(_grip_piv, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.15, 0.0, 0.0), MAIN_FORE, true)
 	_main_arm = h.forearm
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
 		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
-	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
+	h.thumb(_grip_piv, [Vector3(0.018, -0.04, 0.058), Vector3(-0.018, -0.014, 0.026),   # (its root inside the hand: proud of it, it lay on it like a sausage)
 		to_grip * Vector3(-0.036, -0.006, 0.0), to_grip * Vector3(-0.04, -0.002, -0.038),
 		to_grip * Vector3(-0.041, 0.0, -0.062)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
-	# ---- the support hand, under the handguard ----
-	_support = Node3D.new()
-	_gun.add_child(_support)
-	var sp := Node3D.new()
-	sp.transform = Transform3D(Basis(Vector3(0, -1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)), SHROUD_O)
-	_support.add_child(sp)
-	var smcp: Array = []
-	for f in [[-0.038, 0.0128, -0.026, [0.056, 0.036, 0.028]],
-			[-0.013, 0.0134, -0.028, [0.058, 0.038, 0.029]],
-			[0.012, 0.0128, -0.026, [0.056, 0.036, 0.028]],
-			[0.035, 0.0112, -0.02, [0.048, 0.031, 0.024]]]:
-		var finger := h.jointed_finger(sp, f[0], f[1], f[2], f[3], 1.0, Vector2.ZERO, HG_H, HG_K)
-		_fingers.append(finger)
-		smcp.append(finger["knuckle"])
-	_ap0 = sp.transform
-	_fore_ap = (_ap0.basis.inverse() * SUP_FORE).normalized()
-	_wrist_ap = h.hand_body(sp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), _fore_ap, true)
-	_forearm = h.forearm
-	h.thumb(sp, [Vector3(0.037, 0.02, 0.024), Vector3(0.027, 0.0, 0.041), Vector3(0.01, -0.02, 0.046),
-		Vector3(-0.004, -0.048, 0.046), Vector3(-0.012, -0.066, 0.043)], 0.0136, Vector3(-0.5, 0.0, 0.85))
+	_afg_hand(h, _gun, SUP_LEAN)
 
 # AKIMBO: the left gun is the right one, hand and all, mirrored across your view
 # (a mirrored right hand is a left hand), and built by copying the finished
@@ -396,7 +395,7 @@ func _build_left() -> void:
 		_ltongues.append(_twin(tq) as MeshInstance3D)
 	_lflash_light = _twin(_flash_light) as OmniLight3D
 	_lsmoke = _twin(_smoke) as GPUParticles3D
-	# both hands are on grips: nothing is left to cup a shroud
+	# both hands are on grips: nothing is left to hold a foregrip
 	_support.visible = false
 	(_twin(_support) as Node3D).visible = false
 	_show_flash(_lflash_star, _ltongues, _lflash_light, false)
@@ -418,20 +417,6 @@ func _twin(n: Node) -> Node3D:
 # twice over with AKIMBO.
 func _full(empty := false) -> int:
 	return (Main.mag_cap(MAG_SIZE) + (0 if empty else 1)) * (2 if _dual else 1)
-
-# The support hand closed on something other than the shroud: its palm (where
-# the shroud sits) at `at`, the hand turned so its grip runs along `axis`, and
-# rolled about that so the forearm hangs as near `fore` as it can.
-func _grip_at(at: Vector3, axis: Vector3, fore: Vector3) -> Transform3D:
-	var ax := axis.normalized()
-	var r1 := Basis.IDENTITY
-	if ax.dot(Vector3.BACK) < 0.999:
-		r1 = Basis(Quaternion(Vector3.BACK, ax))
-	var f0 := r1 * SUP_FORE
-	var fa := (f0 - ax * f0.dot(ax)).normalized()
-	var fb := (fore - ax * fore.dot(ax)).normalized()
-	var b := Basis(ax, fa.signed_angle_to(fb, ax)) * r1
-	return Transform3D(b, at - b * SHROUD_O)
 
 # ------------------------------------------------------------------ effects --
 
@@ -675,13 +660,13 @@ func _reload_pose() -> Array:
 	# swung up at the camera)
 	var home: float = bp["let"] if _reload_empty else seat
 	var tilt := smoothstep(0.0, grab + 0.04, u) * (1.0 - smoothstep(home, back + 0.06, u))
-	var g_seat := _grip_at(MAG_CUP, MAG_AXIS, MAG_FORE)
-	var g_pull := _grip_at(MAG_CUP + MAG_AXIS * 0.13, MAG_AXIS, MAG_FORE)
+	var g_seat := _grip_at(MAG_CUP, -MAG_AXIS, MAG_FORE)
+	var g_pull := _grip_at(MAG_CUP + MAG_AXIS * 0.13, -MAG_AXIS, MAG_FORE)
 	# down out of sight with a magazine: the palm well under the well and to the
 	# left, the hand turned off the line of it
 	var b_down := Basis(Vector3.FORWARD, -0.6) * g_pull.basis
-	var g_down := Transform3D(b_down, MAG_CUP + MAG_AXIS * 0.34 + DOWN_AT - b_down * SHROUD_O)
-	var g_under := _grip_at(MAG_CUP + MAG_AXIS * 0.07, MAG_AXIS, MAG_FORE)
+	var g_down := Transform3D(b_down, MAG_CUP + MAG_AXIS * 0.34 + DOWN_AT - b_down * CUP_O)
+	var g_under := _grip_at(MAG_CUP + MAG_AXIS * 0.07, -MAG_AXIS, MAG_FORE)
 	var rest := Transform3D.IDENTITY
 	var hand := rest
 	var rack_cant := 0.0
@@ -706,7 +691,7 @@ func _reload_pose() -> Array:
 		var hd: float = bp["hand"]
 		var rk: float = bp["rack"]
 		var lt: float = bp["let"]
-		var g_charge := _grip_at(CHARGE_CUP, Vector3.BACK, CHARGE_FORE)
+		var g_charge := _grip_at(CHARGE_CUP, CHARGE_AXIS, CHARGE_FORE)
 		var g_racked := Transform3D(g_charge.basis, g_charge.origin + Vector3(0.0, 0.0, RACK_TRAVEL))
 		rack_cant = smoothstep(seat, hd, u) * (1.0 - smoothstep(lt, back, u))
 		if u < hd:
@@ -737,16 +722,16 @@ const BOW_AWAY := Vector3(-0.08, -0.04, 0.0)
 const BOW_LEFT := Vector3(-0.09, 0.0, 0.0)
 const BOW_HOME := Vector3(-0.07, -0.05, 0.0)
 
-# The support hand from hold `a` to hold `b` by `k`: its palm (SHROUD_O, the
+# The support hand from hold `a` to hold `b` by `k`: its palm (CUP_O, the
 # point it closes round) along a curve bowed by `bow`, the hand turning about it.
 func _hmix(a: Transform3D, b: Transform3D, k: float, bow := Vector3.ZERO) -> Transform3D:
-	var pa := a * SHROUD_O
-	var pb := b * SHROUD_O
+	var pa := a * CUP_O
+	var pb := b * CUP_O
 	var c := (pa + pb) * 0.5 + bow
 	var p := pa.lerp(c, k).lerp(c.lerp(pb, k), k)
 	var q := a.basis.get_rotation_quaternion().slerp(b.basis.get_rotation_quaternion(), k)
 	var bs := Basis(q)
-	return Transform3D(bs, p - bs * SHROUD_O)
+	return Transform3D(bs, p - bs * CUP_O)
 
 # The empty magazine `t` seconds after it was let go: out of the well along it,
 # falling faster, and tipping over once it is clear.
