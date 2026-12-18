@@ -11,7 +11,7 @@ extends CanvasLayer
 #   Cutscene.play(get_tree(), [{"who": "badman", "text": "..."}, ...])
 #
 # A line can carry a sound ("sfx": [name, dB, pitch]) or break off ("cut": s,
-# on to the next by itself that long after it is typed out: Egret, cut short).
+# on to the next by itself that long after it is typed out: Daybreak, cut short).
 #
 # `black`: over a black screen instead of the dimmed room (the story's opening,
 # so the pod is only seen once she has had her word), which lifts as it ends.
@@ -40,9 +40,10 @@ const SPEAKERS := {
 	"egret": {"name": "EGRET", "col": Color(1.0, 0.38, 0.3), "side": 1, "portrait": "res://portraits/behemoth.res"},   # (the Behemoth: Egret is its name)
 	"rain": {"name": "RAIN", "col": Color(0.52, 0.82, 1.0), "side": 1, "portrait": "res://portraits/rain.res"},
 	"magdelaine": {"name": "MAGDELAINE", "col": Color(0.8, 0.66, 1.0), "side": 1, "portrait": "res://portraits/magdelaine.res"},   # (magdelaine.gd, rendered by tools/make_portrait.gd)
-	"racquel": {"name": "DR. RACQUEL", "col": Color(0.86, 0.92, 0.74), "side": 1, "portrait": null},
-	"mission": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": null},   # (crimson, 2026-12-08, asked for; her words too, not whitened)
-	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": null},
+	"racquel": {"name": "DR. RACQUEL", "col": Color(0.86, 0.92, 0.74), "side": 1, "portrait": "res://portraits/host.res"},   # (THE HOST: tools/make_portrait.gd BOSS=host, 2026-12-17)
+	"mission": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": "res://portraits/host.res", "eyes": true},   # (crimson, 2026-12-08, asked for; her words too, not whitened. In him, before she comes out of him: his picture, darkened, her eyes opening over it as she talks, 2026-12-17)
+	"queen": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": "res://portraits/queen.res"},   # (MISSION after, the second form: hostqueen.gd, make_portrait.gd BOSS=queen)
+	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": "res://portraits/host.res"},
 }
 const TYPE_RATE := 52.0             # letters a second
 const FADE_HOLD := 0.5              # over black: black this long first
@@ -70,6 +71,20 @@ var _hidden: Array = []              # the HUD's layers, put away while the scen
 var _cam: Camera3D                   # the camera the gun in your hands was taken off
 const HELD := 1 << 17                # player.gd VIEW_LAYER: what you hold
 const HUD_TOP := 100                 # layers up to this are the fight's (the HUD, the guns', the boss bars, the cards)
+# MISSION in him (a speaker with "eyes"): his picture darkened and her eyes,
+# slits of her light, opening and shutting over it at the spots kept on the
+# portrait (its "eyes" meta, make_portrait.gd), quick while she talks, now and
+# then while she is quiet (2026-12-17, asked for)
+const EYE_COL := Color(0.72, 1.0, 0.3)       # (her light, THE HOST's)
+const EYE_DARK := Color(0.6, 0.6, 0.6)       # his picture, under her
+const EYE_MAX := 6                           # open at once
+static var _eye: Texture2D
+var _eyes: Array = []                        # {n, t, life, at}
+var _eye_box: Control
+var _eye_spots := PackedVector2Array()
+var _eye_on := false
+var _eye_wait := 0.0
+var _eye_mat: CanvasItemMaterial
 
 # Put a cutscene up over whatever is going on.
 static func play(tree: SceneTree, the_lines: Array, over_black := false) -> Node:
@@ -127,6 +142,11 @@ func _ready() -> void:
 		})
 		root.add_child(tr)
 		_portraits.append(tr)
+	_eye_box = Control.new()
+	Build.props(_eye_box, {mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0, anchor_bottom = 1.0})
+	(_portraits[1] as Control).add_child(_eye_box)
+	_eye_mat = CanvasItemMaterial.new()
+	_eye_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
 	# the box the words come in
 	_box = PanelContainer.new()
 	_box_style = StyleBoxFlat.new()
@@ -171,6 +191,8 @@ func _ready() -> void:
 			_veil = null)
 
 func _process(delta: float) -> void:
+	if not _held():
+		_eyes_tick(delta)
 	if _i < 0 or _i >= lines.size() or _held() or _veil != null:
 		return
 	if _text.visible_characters >= 0 and _text.visible_characters < _text.text.length():
@@ -249,6 +271,99 @@ func _next() -> void:
 			var tw := create_tween().set_parallel(true)
 			tw.tween_property(tr, "modulate:a", 1.0, 0.18)
 			tw.tween_property(tr, "position:x", tr.position.x - slide, 0.18).set_ease(Tween.EASE_OUT)
+	# MISSION in him: his picture darkened and her eyes opening over it; anyone
+	# else, and they shut
+	var eyes_now: bool = sp.get("eyes", false) == true and sp["portrait"] != null
+	if eyes_now != _eye_on:
+		_eye_on = eyes_now
+		var pr: TextureRect = _portraits[1]
+		create_tween().tween_property(pr, "self_modulate", EYE_DARK if _eye_on else Color.WHITE, 0.3)
+		_eye_wait = 0.08
+		if _eye_on and pr.texture != null:
+			_eye_spots = pr.texture.get_meta("eyes", PackedVector2Array())
+		if not _eye_on:
+			for e: Dictionary in _eyes:
+				e["life"] = minf(float(e["life"]), float(e["t"]) + 0.12)
+
+# Her eyes: each opens (the lids parting), glows a moment, and shuts; while she
+# talks a new one every tenth of a second or so, somewhere else on him, and
+# while she is quiet only now and then.
+func _eyes_tick(delta: float) -> void:
+	for e: Dictionary in _eyes.duplicate():
+		e["t"] = float(e["t"]) + delta
+		var t: float = e["t"]
+		var life: float = e["life"]
+		var n: TextureRect = e["n"]
+		if t >= life:
+			n.queue_free()
+			_eyes.erase(e)
+			continue
+		var open := smoothstep(0.0, 0.09, t) * (1.0 - smoothstep(life - 0.13, life, t))
+		n.scale = Vector2(1.0, maxf(open, 0.04))
+		n.modulate.a = open * (0.82 + 0.18 * sin(t * 23.0 + float(e["at"])))
+	if not _eye_on or _eye_spots.is_empty():
+		return
+	_eye_wait -= delta
+	if _eye_wait > 0.0:
+		return
+	var talking := _text.visible_characters >= 0 and _text.visible_characters < _text.text.length()
+	_eye_wait = randf_range(0.07, 0.16) if talking else randf_range(0.35, 0.8)
+	if _eyes.size() >= EYE_MAX:
+		return
+	var taken: Array = []
+	for e: Dictionary in _eyes:
+		taken.append(e["at"])
+	for k in 8:
+		var at := randi() % _eye_spots.size()
+		if at in taken:
+			continue
+		_eye_open(at, randf_range(0.3, 0.75) if talking else randf_range(0.6, 1.2))
+		return
+
+func _eye_open(at: int, life: float) -> void:
+	var w := randf_range(26.0, 46.0)
+	var sz := Vector2(w, w * 0.5)
+	var spot: Vector2 = _eye_spots[at]
+	var n := TextureRect.new()
+	Build.props(n, {
+		texture = _eye_tex(), expand_mode = TextureRect.EXPAND_IGNORE_SIZE, stretch_mode = TextureRect.STRETCH_SCALE,
+		size = sz, pivot_offset = sz * 0.5, rotation = randf_range(-0.55, 0.55), material = _eye_mat,
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, scale = Vector2(1.0, 0.04),
+	})
+	n.position = spot * (_portraits[1] as Control).size - sz * 0.5
+	_eye_box.add_child(n)
+	_eyes.append({"n": n, "t": 0.0, "life": life, "at": at})
+
+# One eye of hers, made once: an almond between two lids, lit through with her
+# light, hot at its middle, a dark slit for its pupil, a glow round it.
+static func _eye_tex() -> Texture2D:
+	if _eye != null:
+		return _eye
+	var w := 128
+	var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for py in h:
+		for px in w:
+			var x := ((px + 0.5) / w * 2.0 - 1.0) / 0.8          # (its corners at 0.8 of the width)
+			var y := (py + 0.5) / h * 2.0 - 1.0
+			var half := 0.6 * pow(maxf(0.0, 1.0 - x * x), 0.75)   # how far the lids are open there
+			var out := absf(y) - half
+			var a := 0.0
+			var hot := 0.0
+			if out < 0.0:
+				var d := -out / maxf(half, 0.001)                 # 0 at a lid, 1 on the middle line
+				a = 0.8 + 0.2 * d
+				hot = d * (1.0 - absf(x)) * 0.7
+				if absf(x) < 0.09 * (1.0 - absf(y) / maxf(half, 0.001)) + 0.012:
+					a = 0.04                                      # (the slit: his picture shows through it)
+					hot = 0.0
+			else:
+				var dist := out + maxf(absf(x) - 1.0, 0.0) * 0.8
+				a = 0.42 * exp(-dist * 7.5)
+			var c := EYE_COL.lerp(Color(0.97, 1.0, 0.86), hot)
+			img.set_pixel(px, py, Color(c.r, c.g, c.b, clampf(a, 0.0, 1.0)))
+	_eye = ImageTexture.create_from_image(img)
+	return _eye
 
 func _portrait(who: String, sp: Dictionary) -> Texture2D:
 	var path: String = sp["portrait"]
@@ -513,15 +628,36 @@ static func host_intro() -> Array:
 	]
 
 # THE HOST's first form brought to zero (host.gd _begin_devour, 2026-12-09,
-# QUEEN OF CORPSES): Mission devours Dr. Racquel. PLACEHOLDER: the user's
-# dialogue is pending ("dialogue pending, just do placeholder for now"); these
-# lines only mark who speaks. Replace them as the user gives the scene.
+# QUEEN OF CORPSES): Dr. Racquel gives the last of himself to Mission, and she
+# comes up out of him (the user's scene, 2026-12-17).
 static func host_devour() -> Array:
 	return [
-		{"who": "racquel", "text": "[PLACEHOLDER: Dr. Racquel's line.]"},
-		{"who": "mission", "text": "[PLACEHOLDER: MISSION'S LINE.]"},
-		{"who": "player", "text": "[PLACEHOLDER: Daybreak's line.]"},
-		{"who": "mission", "text": "[PLACEHOLDER: MISSION DEVOURS HIM.]"},
+		{"who": "racquel", "text": "Aggghhh...for god's sake, Daybreak, have you no decency? She doesn't want to go back. I don't want her to go back. Please, leave us alone."},
+		{"who": "player", "text": "The Mission virus is a danger to the world, doctor. I've seen dozens and dozens dead today alone. Look at yourself. It's devouring even you as we fight, trying to stay alive."},
+		{"who": "racquel", "text": "I gave each part freely. And I shall give this too. Mission, my love, it is time."},
+		{"who": "mission", "text": "TIME? NO. FIND WAY. FIND OTHER. DONT GO."},
+		{"who": "racquel", "text": "There's no other way. My body is failing already. And you have to live."},
+		{"who": "mission", "text": "....."},
+		{"who": "mission", "text": "LOVE. YOU TOO. SING YOUR CELLS. TO SLEEP."},
+		{"who": "mission", "text": "...."},
+		{"who": "mission", "text": "KILL. DEMON. NO MORE COLD."},
+	]
+
+# MISSION down (story wave 20, after she sinks into her own dead floor,
+# hostqueen.gd _dying): she takes her own life, then Magdelaine on the line
+# (the user's scene, 2026-12-17).
+static func host_defeat() -> Array:
+	return [
+		{"who": "player", "text": "Mission. It's over. You can still survive. But I need to know-", "cut": 0.35},
+		{"who": "queen", "text": "GO. HELL. MONSTER...."},
+		{"who": "player", "text": "Miss Magdelaine. The Mission Virus appears to have committed suicide. Dr. Racquel is dead as well. Neither offered anything of use beyond ramblings about love and freedom."},
+		{"who": "magdelaine", "text": "That seems like the sensible option. I just can't understand why he would be so selfish. Does he think a walking cancer could love him back?"},
+		{"who": "player", "text": "Mission claimed that it did. I'd imagine it was some trick to cause him to not resist assimilation."},
+		{"who": "magdelaine", "text": "Indeed. He should know better though, he himself observed the virus more than anyone..."},
+		{"who": "magdelaine", "text": "Anyways, excellent work, Daybreak. Be warned, you're nearing the most intense pocket of the storm, where we suspect Rain is located. Prepare for the heaviest resistance yet."},
+		{"who": "player", "text": "Given all we know, should I shift focus to capturing him, even absent further proof of sanity?"},
+		{"who": "magdelaine", "text": "...I believe so. But don't expect him to accept any surrenders save when he's at his weakest."},
+		{"who": "player", "text": "That seems to be the recurring pattern of today. I'll bring him back, Miss Magdelaine."},
 	]
 
 # THE BEHEMOTH (story wave 15): Egret, come in over the rooftops, and Daybreak's
@@ -605,7 +741,7 @@ static func behemoth_defeat_a() -> Array:
 		{"who": "player", "text": "Do pardons generally retain their terms after attempted murder of an officer?"},
 		{"who": "egret", "text": "Very well. I'll start from the beginning. To start with, Rain does have a plan, and he's not some shambling mass. He negotiated the in with the help of one of the researchers. Do you know Dr. Racquel?"},
 		{"who": "player", "text": "The head of containment? What cause would he have to go along with such things?"},
-		{"who": "egret", "text": "Love, my dear boy. Love of a...hopefully, not carnal sort, though it's hard to tell. Rain convinced him, that, if he defected to Redoubt...", "cut": 0.3},
+		{"who": "egret", "text": "Love, my dear boy. Love of a...hopefully, not carnal sort, though it's hard to tell. Rain convinced him, that, if he defected to Redoubt..."},   # (it waits for a click before the sky shakes: 2026-12-17, asked for; it broke off by itself 0.3 s after it was typed)
 	]
 
 static func behemoth_defeat_b() -> Array:
@@ -618,4 +754,18 @@ static func behemoth_defeat_b() -> Array:
 		{"who": "rain", "text": "....."},
 		{"who": "player", "text": "I just watched you murder Egret to stop him from testifying. Are you really going to pretend you can't understand or talk back?"},
 		{"who": "rain", "text": "....."},
+	]
+
+# EGRET's hull down and you yours again (egretend.gd, after the crash): Daybreak
+# reports to Magdelaine (the user's scene, 2026-12-17).
+static func behemoth_defeat_c() -> Array:
+	return [
+		{"who": "player", "text": "Miss Magdelaine. Rain just appeared, executed Egret in front of me, significantly escalated the storm, and vanished."},
+		{"who": "magdelaine", "text": "That is....unexpected. Did Rain say anything at all to you?"},
+		{"who": "player", "text": "Not a word. But Rain killed Egret mid confession, which confirms some intentionality to his actions."},
+		{"who": "magdelaine", "text": "Indeed, carcasses don't make for much in the ways of assassins. I just can't understand why he won't talk with us...."},
+		{"who": "player", "text": "There's more. Egret claims that Rain used Dr. Racquel as an agent to coordinate this with the Redoubt. And apparently Racquel did it for...love? Might be worth it to check his relational history, see if there's anyone who could be a liability."},
+		{"who": "magdelaine", "text": "I shall, but I suspect we have the answer already. Be on guard for infected of the Mission Virus as you keep advancing."},
+		{"who": "magdelaine", "text": "And be careful, Daybreak. We're getting flood readings across the province, and I'm doubtful Rain's little storm has hit its worst even now."},
+		{"who": "player", "text": "Understood, Miss Magdelaine."},
 	]

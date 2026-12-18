@@ -11,11 +11,12 @@ extends Node
 # nothing). He raises his hands, the lightning comes down and the storm is a
 # step worse there and then (main storm_up_live), he screams, and in another
 # flash he is gone. The hull falls with that (behemoth.gd fall) and goes up
-# where it hits; then you are given back to yourself, the gun drawn, and the
+# where it hits; Daybreak reports to Magdelaine (Cutscene.behemoth_defeat_c,
+# 2026-12-17); then you are given back to yourself, the gun drawn, and the
 # wave ends as it would have (main egret_done: the card, the pod).
 #
 # By state (_st): take -> talk_a -> shake -> appear (the icicles form) ->
-# volley -> lance -> after -> talk_b -> raise -> scream -> fall -> give.
+# volley -> lance -> after -> talk_b -> raise -> scream -> fall -> call -> give.
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
@@ -208,7 +209,7 @@ func _talk(lines: Array, then: String) -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	if not is_instance_valid(hull) and _st != "fall" and _st != "give":
+	if not is_instance_valid(hull) and _st != "fall" and _st != "call" and _st != "give":
 		_go("fall")                     # (it went some other way: hand back)
 	match _st:
 		"take":
@@ -515,7 +516,7 @@ func _raise_tick(delta: float) -> void:
 func _ground_drones() -> void:
 	Main._src = "storm"
 	for b in get_tree().get_nodes_in_group("bots"):
-		if bool(b.get("is_gargoyle")) and not bool(b.get("_dead")) and b.has_method("take_damage"):
+		if b.get("is_gargoyle") == true and b.get("_dead") != true and b.has_method("take_damage"):   # (== true: a Mangler or the hull has no is_gargoyle, and bool(null) stopped the loop)
 			b.call("take_damage", 1.0e6, (b as Node3D).global_position)
 	Main._src = ""
 
@@ -544,5 +545,10 @@ func _fall_tick(delta: float) -> void:
 		_down_t = 0.0
 	_down_t += delta
 	if _down_t >= GIVE:
-		_go("give")
-		_give()
+		# Magdelaine on the line first (Cutscene.behemoth_defeat_c, 2026-12-17), then yours again
+		_go("call")
+		var c: Node = Cutscene.play(get_tree(), Cutscene.behemoth_defeat_c())
+		c.connect("finished", func() -> void:
+			if is_inside_tree():
+				_go("give")
+				_give())

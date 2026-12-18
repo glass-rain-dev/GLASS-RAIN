@@ -94,6 +94,10 @@ const INFESTED_MAX := 36
 const DESPERATE_AT := 0.5
 const DESPERATE_TIME := 2.8
 const MANGLERS := 3
+# her death: in the story her scene (Cutscene.host_defeat) comes up this long
+# after the kill is reported (2.2 s into her sinking): her light out, most of
+# her under (2026-12-17)
+const DEFEAT_SCENE := 2.0
 const HITBOX_LAYER := 1 << 9
 
 var _dead := false
@@ -1182,7 +1186,8 @@ func _dying(delta: float) -> void:
 	_place_arms(delta)
 	if not _did and _st >= 2.2:
 		_did = true
-		get_tree().call_group("game", "stop_music")
+		get_tree().call_group("game", "boss_music_end")   # (in the story her music plays on into her scene)
+		get_tree().call_group("game", "boss_defeat_scene", "mission", DEFEAT_SCENE)   # (the story: her last words, once she is under; before the kill is reported, so the cleared card waits for it; 2026-12-17)
 		get_tree().call_group("game", "on_boss_killed")
 	if _st > 7.0:
 		set_physics_process(false)

@@ -15,6 +15,10 @@ const NOTES := [
 		"Flashlight: narrower beam (half cone 19°, was 28°) that fades from the middle out, so the edges of the screen stay dark. Range and brightness are unchanged.",
 		"Catacombs: the pod now lands you in the drowned yard.",
 		"Pods no longer warp out under a roof. A pod that comes down through a roof breaks a hole on the way in, with rubble around it, and lifts out through that hole (the Penthouse foyer, the Cathedral's crossing).",
+		"Story: three new scenes. Magdelaine's call after Egret's hull goes down (wave 15), Dr. Racquel and MISSION as THE HOST's first form falls (wave 20, replacing the placeholder), and MISSION's end with Magdelaine's call after (wave 20).",
+		"Story: Egret's last line now waits for a click before Rain strikes.",
+		"Story: Dr. Racquel and MISSION have pictures in their scenes. While MISSION speaks from inside THE HOST, her eyes open across his body; after she comes out of him, her second form is shown.",
+		"Fixed: the drones still flying in the Egret fight could survive Rain's storm.",
 	]],
 	["16 DEC 2026", "FIELD OF VIEW", [
 		"Field of view narrowed to 90° across a 16:10 screen (95° on 16:9; it was 103° to 108°). The world is drawn 25% larger. Guns and hands look the same, and aiming zooms as much as before.",

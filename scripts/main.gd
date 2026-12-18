@@ -4319,9 +4319,10 @@ func spawn_add(pos: Vector3, kind: String, drowned := false) -> void:
 	_update_enemy_label()
 
 # A boss's defeat, in the story (asked for 2026-11-29: the Bad Man's and
-# Wynard's, "once they reach 0 hp, after their ending animation"): the boss
-# hands it here as he goes, and main puts it up `delay` s on, unless you have
-# died. (The Bad Man is freed a second after he goes: the scene is main's.)
+# Wynard's, "once they reach 0 hp, after their ending animation"; MISSION's since
+# 2026-12-17): the boss hands it here as he goes, and main puts it up `delay` s
+# on, unless you have died. (The Bad Man is freed a second after he goes: the
+# scene is main's.)
 var _defeat_pending := false     # a boss's defeat scene is coming: the cleared card and the pod wait for it
 var _defeat_music := false       # ...and his music plays on into it (boss_music_end), faded once it is over
 
@@ -4332,7 +4333,14 @@ func boss_defeat_scene(which: String, delay: float) -> void:
 	get_tree().create_timer(delay, false).timeout.connect(func() -> void:
 		if not is_inside_tree() or _ending:
 			return
-		var lines: Array = Cutscene.badman_defeat() if which == "badman" else Cutscene.wynard_defeat()
+		var lines: Array
+		match which:
+			"badman":
+				lines = Cutscene.badman_defeat()
+			"mission":
+				lines = Cutscene.host_defeat()      # (MISSION, THE HOST's second form: 2026-12-17)
+			_:
+				lines = Cutscene.wynard_defeat()
 		var c: Node = Cutscene.play(get_tree(), lines)
 		c.connect("finished", _after_defeat))
 

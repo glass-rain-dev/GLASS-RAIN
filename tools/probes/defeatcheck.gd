@@ -1,7 +1,7 @@
 extends SceneTree
-# A boss's defeat scene in the story (headless; env BOSS badman or wynard,
-# default badman). Boots his story wave on his own map (the Penthouse, the
-# Auditorium), wakes him, skips his intro, then KILLAT (default 3) s after it
+# A boss's defeat scene in the story (headless; env BOSS badman, wynard or
+# mission, default badman). Boots his story wave on his own map (the Penthouse,
+# the Auditorium, the Plant), wakes him, skips his intro, then KILLAT (default 3) s after it
 # kills him through his own _die; reports how long after his death the defeat
 # scene comes up (its lines, first and last, the game held), skips it with F
 # and reports the game going on (the cleared card and your pod after it).
@@ -9,6 +9,10 @@ extends SceneTree
 # out/defeat_<boss>.png. It prints the music playing (every music.gd node, its
 # track and loudness) as he dies, as the scene comes up, and after it: his own
 # track should play on into the scene and fade after it (2026-12-08).
+# BOSS=mission (2026-12-17): THE HOST's intro skipped, its first form brought to
+# nothing (host.gd _begin_devour), the merge scene (Cutscene.host_devour)
+# printed line by line and skipped, then MISSION, the second form, killed 6 s
+# after she is up, and her defeat scene (Cutscene.host_defeat) as above.
 var _boss := "badman"
 var _t0 := 0
 var _intro_skipped := -1.0
@@ -16,14 +20,18 @@ var _died := -1.0
 var _seen := false
 var _skip := -1.0
 var _line_at := -1.0
+var _file := ""            # the script of the one killed (mission: hostqueen.gd)
+var _host_phase := 0       # mission: 0 its first form up, 1 devoured, 2 the queen to kill
+var _queen_at := -1.0
 
 func _init() -> void:
 	if OS.get_environment("BOSS") != "":
 		_boss = OS.get_environment("BOSS")
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", 6 if _boss == "badman" else 5)
+	_file = "hostqueen.gd" if _boss == "mission" else _boss + ".gd"
+	ms.set("_level", {"badman": 6, "wynard": 5, "mission": 15}.get(_boss, 6))
 	ms.set("_story", true)
-	ms.set("_stage", 4 if _boss == "badman" else 9)
+	ms.set("_stage", {"badman": 4, "wynard": 9, "mission": 19}.get(_boss, 4))
 	ms.set("_dbg_boss", "auto")
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
@@ -46,12 +54,9 @@ func _process(_d: float) -> bool:
 		_t0 = Time.get_ticks_msec()
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
 	p.set("_hp", 99999.0)
-	var b: Node = null
-	for n in get_root().find_children("*", "", true, false):
-		var sc: Script = n.get_script()
-		if sc != null and sc.resource_path.ends_with(_boss + ".gd"):
-			b = n
-			break
+	if _boss == "mission" and _host_phase < 2:
+		return _host_first(t)
+	var b: Node = _find(_file)
 	var c := _scene()
 	if _died < 0.0:
 		if b == null:
@@ -126,3 +131,51 @@ func _music() -> String:
 			var pl = n.get("_player")
 			out.append("track %s at %.0f dB" % [str(n.get("track")), (pl as AudioStreamPlayer).volume_db if pl is AudioStreamPlayer else -99.0])
 	return "none" if out.is_empty() else ", ".join(out)
+
+func _find(file: String) -> Node:
+	for n in get_root().find_children("*", "", true, false):
+		var sc: Script = n.get_script()
+		if sc != null and sc.resource_path.ends_with("/" + file) and not n.is_queued_for_deletion():
+			return n
+	return null
+
+# BOSS=mission: THE HOST's first form, its intro skipped and brought to
+# nothing; the merge scene printed and skipped; the queen up, then handed on.
+func _host_first(t: float) -> bool:
+	var c := _scene()
+	if _host_phase == 0:
+		var h := _find("host.gd")
+		if h == null:
+			if t > 15.0:
+				print("DEFEAT no host after 15 s")
+				quit()
+			return false
+		if c != null and _intro_skipped < 0.0:
+			print("DEFEAT t %.1f: its intro is up (%d lines): skipped" % [t, (c.get("lines") as Array).size()])
+			_press_f()
+			_intro_skipped = t
+			return false
+		if c == null and t > 4.0 and t - maxf(_intro_skipped, 0.0) > 2.0:
+			h.call("_begin_devour")
+			_host_phase = 1
+			print("DEFEAT t %.1f: THE HOST's first form brought down (_begin_devour); music %s" % [t, _music()])
+		return false
+	if c != null and not has_meta("devour_seen"):
+		set_meta("devour_seen", true)
+		var ls: Array = c.get("lines")
+		print("DEFEAT t %.1f: the merge scene is up: %d lines, paused %s" % [t, ls.size(), str(paused)])
+		for l: Dictionary in ls:
+			print("DEFEAT   %s: \"%s\"" % [str(l["who"]), str(l["text"]).substr(0, 70)])
+		_press_f()
+		return false
+	var q := _find("hostqueen.gd")
+	if q != null:
+		if _queen_at < 0.0:
+			_queen_at = t
+			print("DEFEAT t %.1f: MISSION is up" % t)
+		if t > _queen_at + 6.0:
+			_host_phase = 2
+	elif t > 60.0:
+		print("DEFEAT no queen by 60 s")
+		quit()
+	return false

@@ -2,7 +2,8 @@ extends SceneTree
 # A story scene photographed at a line (windowed: --resolution 1280x720): boots
 # map LVL (default 2) with its garrison held, plays cutscene.gd's SCENE (a
 # script function's name, default wynard_intro), steps on to line LINE (from 0)
-# and saves it, typed out, to out/sceneshot_<SCENE>_<LINE>.png.
+# and saves it, typed out, to out/sceneshot_<SCENE>_<LINE>.png (AT=s: that long
+# after the line comes up, default 1.6; under a second, still typing).
 var _t0 := 0
 var _c: Node
 var _steps := 0
@@ -43,7 +44,7 @@ func _process(_d: float) -> bool:
 		_steps += 1
 		_wait = t + 0.25
 		return false
-	if t < _wait + 1.6:
+	if t < _wait + (float(OS.get_environment("AT")) if OS.get_environment("AT") != "" else 1.6):
 		return false
 	var out := "res://tools/probes/out/sceneshot_%s_%d.png" % [scene, line]
 	get_root().get_texture().get_image().save_png(out)
