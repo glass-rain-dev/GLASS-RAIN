@@ -873,6 +873,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		amount *= CORE                     # the man in it: what it is built round
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, _hp_max, false, head)
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	_hit_flash = 0.1
 	if point != Vector3.ZERO and randf() < 0.35:
@@ -894,6 +895,7 @@ func _burn(delta: float) -> void:
 	_burn_tick -= delta
 	if _burn_tick <= 0.0:
 		_burn_tick = 0.5
+		Main.dealt(5.0 * Main.mark_mult(self), _hp, "burning")
 		_hp -= 5.0 * Main.mark_mult(self)   # (and SUNDER's mark)
 		if _hp <= 0.0:
 			_die()
@@ -912,6 +914,7 @@ func _die() -> void:
 		cs.set_deferred("disabled", true)
 	get_tree().call_group("game", "on_bot_killed")
 	get_tree().call_group("game", "flash_hitmarker", true)
+	Main.killed(self, _last_src)       # (RUN HISTORY)
 	get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY
 	Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_death", 6.0, 1.0)
 	# WILDFIRE: burning, it passes the fire on like a man would

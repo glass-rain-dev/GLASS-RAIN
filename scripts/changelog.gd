@@ -10,6 +10,12 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["17 DEC 2026", "RUN HISTORY", [
+		"New on the title screen, RUN HISTORY: every run from now on, with its date, how it ended (died, cleared or quit), the wave and map, and the time played. For each run: damage dealt by weapon, damage taken by source, kills by enemy and by weapon, headshots, medkits gained and used and the health they gave back, a wave-by-wave table, what killed you, and your guns and perks at the end. Runs cut off by a crash show as ABANDONED. The last 60 are kept.",
+		"Flashlight: narrower beam (half cone 19°, was 28°) that fades from the middle out, so the edges of the screen stay dark. Range and brightness are unchanged.",
+		"Catacombs: the pod now lands you in the drowned yard.",
+		"Pods no longer warp out under a roof. A pod that comes down through a roof breaks a hole on the way in, with rubble around it, and lifts out through that hole (the Penthouse foyer, the Cathedral's crossing).",
+	]],
 	["16 DEC 2026", "FIELD OF VIEW", [
 		"Field of view narrowed to 90° across a 16:10 screen (95° on 16:9; it was 103° to 108°). The world is drawn 25% larger. Guns and hands look the same, and aiming zooms as much as before.",
 		"Stronghold: the castle now stands on a hill. The ground falls about 28 m from the ditch to valleys on three sides, cut by gullies, and climbs into foothills toward the mountains. The road comes up a spur from the camp, which sits 3 m lower and 6 m further out. The two outer pod grounds are now in the south-west and south-east valleys, 23 to 25 m below the castle. The cream car is in the dry ditch.",

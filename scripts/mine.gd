@@ -221,7 +221,9 @@ func _explode() -> void:
 		var mid := pl.global_position + Vector3(0.0, 0.9, 0.0)
 		var d := minf(mid.distance_to(pos), pl.global_position.distance_to(pos))
 		if d < REACH and _clear(space, pos, mid, pl):
+			Main._hurt_by = "MINE"   # (RUN HISTORY)
 			pl.take_damage(lerpf(DMG, DMG_EDGE, d / REACH), pos)
+			Main._hurt_by = ""
 	# the garrison (the dead thrown away from it)
 	var outer_at := Main._blast_at
 	Main._blast_at = pos

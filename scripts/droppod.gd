@@ -9,7 +9,7 @@ extends Node3D
 # it falls again: the lights cut through re-entry while the next map loads
 # round it, come back as it touches down, and the hatch opens onto the next
 # fight. Step out and it seals and leaves: up into the sky on its thrusters,
-# or, with a roof overhead, gone in a warp.
+# through the hole it broke in the roof if it came down under one.
 #
 # Local frame: the floor's middle at the origin, the hatch in the -Z face.
 # main.gd drives it: build(), then drop() / orbit() / arrive(); it calls back
@@ -38,7 +38,7 @@ enum { IDLE, FALLING, LANDED, SEALING, ORBIT, DESCENDING, ARRIVED, DEPARTING }
 var state := IDLE
 var main: Node
 var site := Transform3D.IDENTITY     # where it comes to rest
-var roofed := false                  # a ceiling over the site: it leaves by warp, came in through the roof
+var roofed := false                  # a ceiling over the site: it came in through the roof, and leaves through the hole
 var _t := 0.0                        # time in the current state
 var _door := 0.0                     # 0 shut .. 1 open
 var _door_to := 0.0
@@ -529,6 +529,8 @@ func _process(delta: float) -> void:
 			if not _faced and _t > 0.15 and main != null:
 				_faced = true
 				_face_clear()                          # ...and, still in the dark, the hatch turned to clear ground
+				if roofed:
+					main.call("_open_hole", site)     # ...and the roof it came in through is broken open over it
 			if _t > 0.25 and _t - delta <= 0.25:
 				if not quiet_landing:
 					Sfx.play_2d(self, "pod_impact", -9.0, 1.15)     # the touchdown, through the hull
@@ -634,22 +636,8 @@ func _leave() -> void:
 func _depart(delta: float) -> void:
 	if _t < 1.3:
 		return
-	if roofed:
-		# no sky over it: it jumps away, drawn in on itself in a flash
-		if _t - delta < 1.3:
-			Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "pod_warp", 4.0, 1.0)
-			var fl := OmniLight3D.new()
-			Build.props(fl, {
-				light_color = Color(0.6, 0.8, 1.0), omni_range = 18.0, light_energy = 0.0,
-				position = Vector3(0.0, 2.0, 0.0),
-			})
-			add_child(fl)
-			var tw := create_tween()
-			tw.tween_property(fl, "light_energy", 10.0, 0.7)
-			tw.tween_property(self, "scale", Vector3(1.2, 0.02, 1.2), 0.12)
-			tw.tween_callback(_gone)
-		return
-	# up on its motors, slowly, then away into the sky
+	# up on its motors, slowly, then away into the sky (under a roof, up
+	# through the hole it came in by: it warped out until 2026-12-17)
 	if _flame == null:
 		_flame = _thrust()
 		_uncollide(self)      # (it lifts through whatever is over it: a drone over the hull rode it 420 m up)

@@ -11,6 +11,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
 const Projectile = preload("res://scripts/projectile.gd")   # (CALLED_*: a signalman's call)
+const Main = preload("res://scripts/main.gd")
 
 const GRAVITY := 26.0
 const MAX_SPEED := 64.0        # past this the shot is refused, not fired flat as a railgun
@@ -237,7 +238,9 @@ func _physics_process(delta: float) -> void:
 func _burst(pos: Vector3) -> void:
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and game.has_method("artillery_impact"):
+		Main._hurt_by = Main.foe_name(_shooter)   # (RUN HISTORY: whose shell)
 		game.artillery_impact(pos, 0.78, 5.2, _tint, _hurt)   # a common gunner hits softer than the Behemoth
+		Main._hurt_by = ""
 	else:
 		Sfx.play_3d(self, pos, "explosion", 2.0, 1.0)
 	if _mark != null and is_instance_valid(_mark):

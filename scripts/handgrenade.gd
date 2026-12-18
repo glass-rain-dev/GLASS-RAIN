@@ -211,7 +211,9 @@ func _burst() -> void:
 		Main._blast_at = outer_at
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and game.has_method("artillery_impact"):
+		Main._hurt_by = Main.foe_name(_shooter)   # (RUN HISTORY: whose grenade)
 		game.artillery_impact(global_position, POWER, REACH, _tint, _hurt)
+		Main._hurt_by = ""
 	else:
 		Sfx.play_3d(self, global_position, "explosion", 0.0, 1.15)
 	queue_free()

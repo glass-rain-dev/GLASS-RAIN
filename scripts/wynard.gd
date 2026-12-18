@@ -1702,6 +1702,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
 	if not _rallied and _hp <= MAX_HP * 0.5:

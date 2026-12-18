@@ -1117,6 +1117,7 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		garrison_taken += amount
 	else:
 		amount = Main.execute(amount, _hp, MAX_HP, true, heart)   # EXECUTIONER
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	_hit_flash = 0.06
 	if point != Vector3.ZERO and _rng.randf() < 0.3:

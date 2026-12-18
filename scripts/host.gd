@@ -1203,6 +1203,7 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		amount = _hp - MAX_HP * float(BURST_AT[_ring_i])   # (it cannot be driven past a desperation)
 		if not _burst_due and _state != "burst":
 			_burst_due = true
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	_hit_flash = 0.08
 	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))

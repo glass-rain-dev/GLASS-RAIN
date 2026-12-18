@@ -169,7 +169,9 @@ func _burst(at: Vector3) -> void:
 	if pl != null:
 		var dd := origin.distance_to(pl.global_position + Vector3(0.0, 0.9, 0.0))
 		if dd < REACH and pl.has_method("take_damage") and _clear(space, origin, pl.global_position + Vector3(0.0, 0.9, 0.0), (pl as CollisionObject3D).get_rid()):
+			Main._hurt_by = "SHELLING"   # (RUN HISTORY)
 			pl.take_damage(lerpf(DMG, 6.0, dd / REACH), at)
+			Main._hurt_by = ""
 			if _log:
 				print("SHELL burst %.1f m from you: %.0f to you" % [dd, lerpf(DMG, 6.0, dd / REACH)])
 		if pl.has_method("add_shake"):

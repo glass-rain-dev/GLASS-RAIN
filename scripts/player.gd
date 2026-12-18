@@ -588,6 +588,7 @@ func on_kill(src := "") -> void:
 func add_medkit() -> bool:
 	if _medkits >= Main.kit_cap():
 		return false
+	Main.RunStats.kit_found()   # (RUN HISTORY)
 	_medkits += 1
 	Main._saved_kits = _medkits   # persist now, so pickups after HOSTILES PACIFIED aren't lost
 	_update_kits()
@@ -758,6 +759,7 @@ func _c4_anim_update(delta: float) -> void:
 func void_fall() -> void:
 	if Main._noclip:
 		return                 # (flying: below the roofs is where you meant to be)
+	Main.taken(null, minf(VOID_FALL_DMG, _hp - 1.0), "THE FALL")   # (RUN HISTORY)
 	_hp = maxf(1.0, _hp - VOID_FALL_DMG)
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
@@ -1198,6 +1200,8 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		amount = maxf(_hp - 1.0, 0.0)
 		_pr_saved = true
 		saved = true
+	if not _dying:
+		Main.taken(attacker, minf(amount, maxf(_hp, 0.0)))   # (RUN HISTORY: by whoever struck)
 	_pile += amount
 	_hp -= amount
 	if pr > 0:
@@ -1537,6 +1541,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			and (event as InputEventKey).physical_keycode == KEY_K:
 		var now := Time.get_ticks_msec()
 		if now - _k_tap_ms <= 1000 and not _dying:
+			Main.RunStats.cause("YOUR OWN HAND")   # (RUN HISTORY: what ended it)
 			_hp = 0.0
 			_update_hp()
 			_die()
@@ -1581,7 +1586,9 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("heal") and _medkits > 0 and _hp < _hp_max - 0.1:
 		_medkits -= 1
 		Main._saved_kits = _medkits   # keep the run state authoritative at all times
+		var was := _hp
 		add_health(_hp_max * 0.25)
+		Main.RunStats.kit_used(_hp - was)   # (RUN HISTORY: what it healed)
 		_adren_n = 0         # ADRENALINE: a medkit spends every stack (2026-12-15, asked for)
 		_adren_t = 0.0
 		_update_kits()
@@ -1954,9 +1961,10 @@ func rearm() -> void:
 # (2026-12-09, asked for: "MUCH more powerful and go MUCH farther"; it was 34 m,
 # 25 degrees, 2.2 and a falloff of 0.4: 0.9 at 9 m, 0.6 at 25)
 const TORCH_RANGE := 90.0
-const TORCH_ANGLE := 28.0                    # (half the cone, degrees)
+const TORCH_ANGLE := 19.0                    # (half the cone, degrees: 28 until 2026-12-17, asked for, when it lit the whole screen)
 const TORCH_ENERGY := 4.5
 const TORCH_COL := Color(0.93, 0.96, 1.0)
+const TORCH_EDGE := 0.6                     # how its light gives out toward the cone's edge (spot_angle_attenuation: under 1 it fades from the middle out, a beam; 0.9 until 2026-12-17)
 const TORCH_FALL := 0.2                     # its falloff with distance, 1/d^0.2: 4.5 a metre off, 2.9 at 9 m, 2.4 at 25, 2.0 at 60 (inverse square, 2.0, lit a wall a metre off white and nothing at 15 m)
 const TORCH_AT := Vector3(0.2, -0.16, 0.0)   # from the eye
 const VIEW_LAYER := 1 << 17                  # render layer 18: what you hold
@@ -1964,7 +1972,7 @@ var _torch: SpotLight3D = null
 
 func _build_torch() -> void:
 	_torch = SpotLight3D.new()
-	Build.props(_torch, {position = TORCH_AT, spot_range = TORCH_RANGE, spot_angle = TORCH_ANGLE, spot_angle_attenuation = 0.9, spot_attenuation = TORCH_FALL,
+	Build.props(_torch, {position = TORCH_AT, spot_range = TORCH_RANGE, spot_angle = TORCH_ANGLE, spot_angle_attenuation = TORCH_EDGE, spot_attenuation = TORCH_FALL,
 		light_energy = TORCH_ENERGY, light_color = TORCH_COL, light_specular = 0.35, shadow_enabled = true, shadow_blur = 1.5,
 		shadow_caster_mask = 0xFFFFF & ~VIEW_LAYER, light_cull_mask = 0xFFFFF & ~VIEW_LAYER, light_volumetric_fog_energy = 0.35,
 		visible = Main._torch_lit and Main._level != Main.LEVEL_VOID})

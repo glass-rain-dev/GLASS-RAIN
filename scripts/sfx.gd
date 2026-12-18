@@ -32,7 +32,7 @@ const WARM := [
 	"step_iron", "step_pack", "step_rush", "step_scrim", "step_wet", "step_drag",
 	"whistle", "en_step", "en_fall", "impact", "impact2", "impact3", "hit", "reload", "pickup", "pickup_ammo", "pickup_med", "kill", "heal", "sniper_bolt", "c4_plant", "c4_clacker", "swing", "so_jump", "so_land", "so_dash", "melee_hit",
 	"shotgun", "marker", "aegis", "step", "pc_step0", "pc_step1", "pc_step2", "pc_step3", "pc_land", "pc_wet", "launch", "laugh", "heartbeat", "pod_door", "pod_rumble", "pod_hiss",
-	"pod_fall", "pod_impact", "pod_launch", "pod_warp", "rain", "surf",
+	"pod_fall", "pod_impact", "pod_launch", "rain", "surf",
 	"swamp", "wyn_step", "wyn_whoosh", "wyn_clang", "wyn_slam", "wyn_roar", "wyn_stim", "wyn_quake",
 	"wyn_charge", "wyn_braam", "fortress_drone", "fortress_horn", "fortress_beam", "mangler_groan", "mangler_screech", "mangler_step", "mangler_death",
 	"shield_ping", "shield_bash", "nade_pin", "nade_bounce", "nade_tick",
@@ -257,7 +257,6 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"pod_impact": s = _make_pod_impact()
 		"pod_door": s = _make_pod_door()
 		"pod_launch": s = _make_pod_launch()
-		"pod_warp": s = _make_pod_warp()
 		"pod_rumble": s = _make_pod_rumble()
 		"pod_hiss": s = _make_pod_hiss()
 		"wyn_step": s = _make_wyn_step()
@@ -2234,35 +2233,6 @@ static func _make_pod_launch() -> AudioStreamWAV:
 		if _rng.randf() < 0.006 * env:
 			s += _rng.randf_range(-1.0, 1.0) * 0.5
 		buf[i] = s * minf((dur - t) * 10.0, 1.0)
-	_norm(buf, 0.85)
-	return _wav(buf)
-
-# The pod jumping away where it has no sky to climb into: a rushing swell
-# drawn in, then a hollow thump and a bright shimmer as it goes.
-static func _make_pod_warp() -> AudioStreamWAV:
-	var dur := 1.3
-	var n := int(RATE * dur)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var st := PackedFloat32Array([0.0, 0.0])
-	var ph := 0.0
-	var ph2 := 0.0
-	var go := 0.7
-	for i in n:
-		var t := float(i) / RATE
-		var x := _rng.randf_range(-1.0, 1.0)
-		var s := 0.0
-		if t < go:
-			var u := t / go
-			s += _bp(x, lerpf(300.0, 2600.0, u * u), 0.93, st) * 1.6 * u * u
-			ph += TAU * lerpf(220.0, 880.0, u * u) / RATE
-			s += sin(ph) * 0.15 * u
-		else:
-			var lt := t - go
-			ph2 += TAU * (50.0 + 90.0 * exp(-lt * 20.0)) / RATE
-			s += sin(ph2) * exp(-lt * 7.0) * 1.0
-			s += (sin(TAU * 1760.0 * lt) + sin(TAU * 2637.0 * lt) * 0.6 + x * 0.4) * exp(-lt * 9.0) * 0.18
-		buf[i] = s * minf((dur - t) * 20.0, 1.0)
 	_norm(buf, 0.85)
 	return _wav(buf)
 

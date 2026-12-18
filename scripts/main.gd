@@ -20,6 +20,7 @@ const PauseMenu = preload("res://scripts/pausemenu.gd")  # ESC: everything stops
 const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
 const Acoustics = preload("res://scripts/acoustics.gd")
+const RunStats = preload("res://scripts/runstats.gd")   # RUN HISTORY: each run recorded, and the title's panel of them
 const HIT_TIME := 0.18             # hitmarker flash duration
 
 # Scene ids: statics survive scene reloads, so we get a clean tree per transition.
@@ -189,10 +190,11 @@ const POD_SITES := {
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
-# leaves by warp, not on its motors)].
+# came in through the roof: the hole over it, _hole_begin, is open as you land,
+# and it lifts out through it)].
 const POD_ARRIVE := {
 	0: [Vector3(-5.0, -7.5, 162.0), 0.0, false],              # (the camp's terrace, FORT_CAMP_Y)
-	1: [Vector3(-2.0, 0.0, 106.0), PI * 0.125, true],         # the antechamber, under its vault, hatch to the open passage
+	1: [Vector3(-17.0, 0.0, -196.0), -1.04, false],          # the drowned yard (its first POD_SITES ground), hatch to the cross (2026-12-17, asked for; until then the antechamber, under its vault)
 	4: [Vector3(-24.0, 0.0, 34.0), 0.0, false],                   # the forecourt, hatch to the house
 	8: [Vector3(0.0, 0.2, -14.0), PI, false],
 	10: [Vector3(4.7, 0.35, -141.2), -2.66, false],               # (the south end of the way, s 10, facing up it; set down 0.35 up: its deck clears the swamp water, 0.45, which leaked through its floor)
@@ -289,6 +291,47 @@ static func execute(amount: float, hp: float, hp_max: float, boss: bool, head: b
 	if t >= 3 and head and hp <= hp_max * (0.25 if boss else 0.4):
 		amount = maxf(amount, hp + 1.0)
 	return amount
+
+# RUN HISTORY (runstats.gd): what a blow of yours took off an enemy, after every
+# multiplier and no more than it had left (hp). Called where each enemy's health
+# goes down, before it does; src "" is whatever Main._src says struck (anything
+# not one of your weapons is not counted).
+static var _dealt_src := ""         # the weapon of the last blow of yours (a boss dies after its blow: on_boss_killed)
+static func dealt(amount: float, hp: float, src := "") -> void:
+	src = src if src != "" else _src
+	if RunStats.YOURS.has(src):
+		_dealt_src = src
+	RunStats.dealt(src, minf(amount, maxf(hp, 0.0)))
+
+# ...and what a blow on you took, by whoever struck (an enemy's stat_name, a
+# boss by its script), or what set _hurt_by round a blow that names no one (the
+# shelling, a mine, a shell's or a grenade's blast: set before its take_damage
+# and cleared after), or `by`.
+static var _hurt_by := ""
+const FOE_NAMES := {
+	"mangler": "MANGLER", "badman": "THE BAD MAN", "wynard": "WYNARD", "behemoth": "THE BEHEMOTH", "rain": "THE RAIN",
+	"host": "THE HOST", "hostqueen": "MISSION", "drone": "DRONE",
+}
+static func taken(attacker: Variant, amount: float, by := "") -> void:
+	if by == "":
+		by = foe_name(attacker) if attacker != null and is_instance_valid(attacker) else _hurt_by
+	RunStats.taken(by, amount)
+
+static func foe_name(who: Variant) -> String:
+	if not is_instance_valid(who) or not (who is Object):
+		return ""
+	if who.has_method("stat_name"):
+		return str(who.call("stat_name"))
+	var s: Script = who.get_script()
+	var base := s.resource_path.get_file().get_basename() if s != null else ""
+	var n := str(FOE_NAMES.get(base, base.to_upper()))
+	return ("INFESTED " + n) if n != "" and who.get("infested") == true else n
+
+# A kill of yours for RUN HISTORY (bot.gd and mangler.gd as they die; src the
+# weapon that last struck: a kill by anything else is not yours to count).
+static func killed(who: Variant, src: String) -> void:
+	if RunStats.YOURS.has(src):
+		RunStats.kill(foe_name(who), src)
 
 # SUNDER (the anti-tank rifle's second mod): whatever its round hits takes
 # AT_MARK times the damage from everything else for AT_MARK_TIME. A second round
@@ -725,6 +768,7 @@ func _ready() -> void:
 			_build_menu()
 	if _level in FIGHT_MAPS:
 		_runlog("wave %d (stage %d) on map %d: story %s, boss setting %s, a boss wave %s" % [_stage + 1, _stage, _level, str(_story), _dbg_boss, str(_is_boss_stage())])
+		RunStats.wave_begin(_stage + 1, _map_title())
 	if _level != -1:
 		_add_kill_floor()
 		add_child(load("res://scripts/console.gd").new())   # the debug console (~)
@@ -4082,6 +4126,7 @@ func _begin_run() -> void:
 	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
+	RunStats.begin(false)      # RUN HISTORY: this run recorded from here
 	_upgrades = {}
 	_last_map = -1
 	_enter_shop()    # start in the shop, then out to a random map through the portal
@@ -4089,6 +4134,7 @@ func _begin_run() -> void:
 # Debug entry (BOSS_FORCE env, and the probes that use it): drop straight into a
 # boss arena with every weapon and a full medkit pouch.
 func _begin_boss_run(which: String) -> void:
+	RunStats.run = {}          # (a probe's boss fight: not a run to keep)
 	_dbg_boss = which
 	_debug_run = true
 	_story = false
@@ -4152,6 +4198,7 @@ func _story_boss() -> String:
 	return str(STORY_BOSSES.get(_stage, ""))
 
 func _return_to_menu() -> void:
+	_stat_end("quit")          # (RUN HISTORY: a run still going was left; one that ended is already written)
 	_level = -1
 	get_tree().reload_current_scene.call_deferred()
 
@@ -4475,6 +4522,7 @@ func on_boss_killed() -> void:
 	if not _boss_alive:
 		return
 	_boss_alive = false
+	RunStats.kill(foe_name(_boss_node) if is_instance_valid(_boss_node) else "BOSS", _src if _src != "" else _dealt_src)   # (RUN HISTORY)
 	if _storm < 4:
 		_storm += 1
 		_storm_rose = true               # (said under HOSTILES PACIFIED)
@@ -4567,7 +4615,11 @@ func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.
 	if pl is Node3D:
 		var d: float = pos.distance_to((pl as Node3D).global_position)
 		if d < reach and pl.has_method("take_damage"):
+			var was := _hurt_by       # (RUN HISTORY: a gunner's or a warden's set it; else the boss's, or a blast's)
+			if was == "":
+				_hurt_by = foe_name(_boss_node) if is_instance_valid(_boss_node) else "EXPLOSION"
 			pl.take_damage(lerpf(49.5, 7.2, d / reach) * scale * hurt, pos)
+			_hurt_by = was
 		if pl.has_method("add_shake"):
 			pl.add_shake(clampf(1.0 - d / 30.0, 0.0, 1.0) * 0.16)
 	Sfx.play_3d(self, pos, "explosion", 2.0, randf_range(0.9, 1.1))
@@ -4578,6 +4630,7 @@ func on_player_died() -> void:
 		return
 	_ending = true
 	_record_score()
+	_stat_end("died")
 	_death_screen()
 
 # The death fade: a red wash lingers ~1s, then deepens to fully opaque as the
@@ -4609,6 +4662,8 @@ func _level_complete() -> void:
 	_cleared = true
 	_update_run_labels()
 	get_tree().call_group("mine", "disarm")    # (the minelayers' mines go dark: mine.gd)
+	var lo := _stat_loadout()
+	RunStats.wave_end(lo[0], lo[1])   # (RUN HISTORY: the wave closed and the run written)
 	# bank the player's hp/ammo, then call the pod down
 	get_tree().call_group("player", "save_run_state")
 	if _story and _stage + 1 >= STORY_WAVES:
@@ -4632,6 +4687,7 @@ func _story_complete() -> void:
 	_ending = true            # nothing can end it now, and no pod is coming
 	hold_enemies(600000)
 	_record_score(true)
+	_stat_end("won")
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	add_child(layer)
@@ -4701,6 +4757,8 @@ func rain_felled(rain: Node3D) -> void:
 	_boss_alive = false
 	hold_enemies(600000)
 	_record_score(true)
+	RunStats.kill("THE RAIN", _dealt_src)   # (RUN HISTORY: he is never killed, only felled)
+	_stat_end("won")
 	_ending_node = load("res://scripts/ending.gd").new()
 	_ending_node.set("main", self)
 	_ending_node.set("rain", rain)
@@ -4984,6 +5042,48 @@ func _break_hole(at: Vector3) -> void:
 			Fx.rubble(self, p, randf_range(1.2, 2.0), Color(0.55, 0.53, 0.5))
 		Sfx.play_3d(self, c, "explosion", 4.0, 0.55)
 
+# A pod has come down round you under a roof, in the dark: the roof over it is
+# open as you step out (it came in through it, and lifts out through it), and
+# pieces of it lie round the pod's foot, none in front of its hatch.
+func _open_hole(site: Transform3D) -> void:
+	var at := site.origin
+	for h in _holes:
+		var rect: Rect2 = h["rect"]
+		if not rect.has_point(Vector2(at.x, at.z)) or bool(h.get("gone", false)) or not is_instance_valid(h["node"]):
+			continue
+		var mat: Material = null                   # (the pieces are of what the roof was made of)
+		for mi: Node in (h["node"] as Node).find_children("*", "MeshInstance3D", true, false):
+			var m := (mi as MeshInstance3D).mesh
+			if m != null and m.get_surface_count() > 0:
+				mat = m.surface_get_material(0)
+				break
+		(h["node"] as Node).queue_free()
+		if mat == null:
+			mat = Build.mat({albedo_color = Color(0.5, 0.48, 0.45), roughness = 0.9})
+		var hatch := -site.basis.z
+		var space := get_world_3d().direct_space_state
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(at.x * 31.0 + at.z * 17.0)
+		var reach := minf(rect.size.x, rect.size.y) * 0.5 + 0.4
+		for k in 14:
+			var a := rng.randf() * TAU
+			var dir := Vector3(cos(a), 0.0, sin(a))
+			if dir.dot(hatch) > 0.7:
+				continue                           # (the ramp comes down there)
+			var r := rng.randf_range(4.4, reach)
+			var p := at + dir * r
+			var q := PhysicsRayQueryParameters3D.create(at + dir * 4.1 + Vector3(0.0, 0.4, 0.0), p + dir * 0.7 + Vector3(0.0, 0.4, 0.0))
+			if not space.intersect_ray(q).is_empty():
+				continue                           # (not through a wall)
+			var size := Vector3(rng.randf_range(0.3, 1.3), rng.randf_range(0.07, 0.26), rng.randf_range(0.25, 0.9))
+			var mi := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = size
+			Build.props(mi, {mesh = bm, material_override = mat,
+				transform = Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.35, 0.35))), p + Vector3(0.0, size.y * 0.35, 0.0))})
+			add_child(mi)
+		return
+
 # Whatever small stands where the pod comes to rest is crushed under it: loose
 # things (a crate, a vent, a chair) are freed. Never a roof, a wall, or anything
 # merged into the map's geometry (those bodies hold many shapes).
@@ -5084,6 +5184,37 @@ func _record_score(won := false) -> void:
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(entries))
+
+# RUN HISTORY (runstats.gd): the run ended, how (died, won, quit), with what you
+# carried at the end; nothing if no run is being recorded or it already ended.
+func _stat_end(outcome: String) -> void:
+	if not RunStats.live():
+		return
+	var lo := _stat_loadout()
+	RunStats.finish(outcome, lo[0], lo[1])
+
+# The guns and perks held, by name: [guns, perks] (a perk once, at its tier).
+func _stat_loadout() -> Array:
+	var guns := []
+	for k: String in _owned:
+		if bool(_owned[k]):
+			guns.append(str(WEAPON_NAMES.get(k, k.to_upper())))
+	var perks := []
+	for k: String in PERK_NAMES:
+		var t := tier(k)
+		if t > 0:
+			perks.append(str(PERK_NAMES[k]).split("\n")[0] + ["", "", " II", " III"][t])
+	for table: Dictionary in [WEAPON_UPGRADE, WEAPON_UPGRADE_2]:
+		for w: String in table:
+			if _upgrades.get(table[w]["key"], false):
+				perks.append(str(table[w]["name"]).split("\n")[0])
+	return [guns, perks]
+
+# The window shut mid-run: the run was quit (if the game is killed instead, it
+# reads as abandoned the next time the history is read).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_stat_end("quit")
 
 # A card that holds a few seconds and fades; a new one takes the old one's place.
 var _center_layer: CanvasLayer = null
@@ -5285,6 +5416,15 @@ func _build_menu() -> void:
 	var nb := _menu_item("PATCH NOTES", 21, title_font)
 	nb.pressed.connect(func() -> void: notes.visible = not notes.visible)
 	vb.add_child(nb)
+	# the runs played so far (runstats.gd), over the right as the notes are
+	var hist: Control = RunStats.panel()
+	layer.add_child(hist)
+	var hb := _menu_item("RUN HISTORY", 21, title_font)
+	hb.pressed.connect(func() -> void:
+		notes.visible = false
+		hist.visible = not hist.visible)
+	vb.add_child(hb)
+	nb.pressed.connect(func() -> void: hist.visible = false)
 	# and out of the game
 	var qb := _menu_item("QUIT", 21, title_font)
 	qb.pressed.connect(func() -> void: get_tree().quit())
@@ -5294,7 +5434,7 @@ func _build_menu() -> void:
 		var lb_title := Label.new()
 		Build.props(lb_title, {
 			text = "BEST RUNS",
-			anchor_top = 0.7,     # (clear of QUIT, with ACT II and GRAPHICS over it)
+			anchor_top = 0.73,    # (clear of QUIT, with ACT II, GRAPHICS and RUN HISTORY over it)
 			offset_left = 74.0 + 320.0 * float(col),
 		})
 		lb_title.add_theme_font_override("font", Hud.caption(6))
@@ -5314,7 +5454,7 @@ func _build_menu() -> void:
 					how = "CLEARED  %s" % clock_text(float(e.get("time", 0)))
 				lines.append("%02d    %s    %s" % [i + 1, how, str(e.get("date", ""))])
 			lb.text = "\n".join(lines)
-		lb.anchor_top = 0.74
+		lb.anchor_top = 0.77
 		lb.offset_left = 74.0 + 320.0 * float(col)
 		Hud.style(lb, 15, Color(0.74, 0.77, 0.82), Hud.caption(2))
 		lb.add_theme_constant_override("line_spacing", 4)
@@ -6299,6 +6439,7 @@ func _debug_deploy() -> void:
 	_run_time = 0.0
 	_boss_log = []
 	_dbg_boss = boss
+	RunStats.begin(true)       # (RUN HISTORY: kept, marked a debug deploy)
 	_stage = round_n - 1
 	_intro_shop = false
 	_shop_picked = false
@@ -11689,6 +11830,7 @@ func _build_penthouse_level() -> void:
 	var finishes := _suite.prepare(_pm, _typhoon, PENT_TY_BROKEN)
 	_hole_begin(Rect2(-20.1, 8.6, 11.2, 11.2), 4.4)   # the roofs the drop pod comes in through (POD_SITES): the lounge,
 	_hole_begin(Rect2(30.4, 12.9, 11.2, 11.2), 4.4)   # ...and the media room
+	_hole_begin(Rect2(-49.0, 25.5, 9.0, 9.0), 4.4)    # ...and over the foyer's corner, where you arrive (POD_ARRIVE: it came in through it, and lifts out through it; inside the glass)
 	_penthouse_shell()
 	_penthouse_walls()
 	_penthouse_interior()
@@ -15067,6 +15209,7 @@ func _process(delta: float) -> void:
 	_trail_tick(delta)
 	if _level != -1 and not _ending:
 		_run_time += minf(delta, 0.1)      # capped: a frame held up by a build is not play
+		RunStats.tick(minf(delta, 0.1), _level in FIGHT_MAPS)
 	_void_cd = maxf(0.0, _void_cd - delta)
 	_oob_t -= delta
 	if _oob_t <= 0.0:
@@ -16497,6 +16640,8 @@ func on_bot_killed() -> void:
 # hitmarker, so that marker comes up gold), with a bright tink over the hit.
 func note_headshot() -> void:
 	_head_t = 0.1
+	if RunStats.YOURS.has(_src):
+		RunStats.headshot()   # (RUN HISTORY: yours only)
 	Sfx.play_2d(self, "marker", -5.0, 1.7)
 
 func flash_hitmarker(killed := false) -> void:

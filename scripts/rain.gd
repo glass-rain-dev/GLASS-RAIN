@@ -469,6 +469,7 @@ func take_damage(amount: float, point: Vector3, _attacker: Node = null) -> void:
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, PHASE_HP, true, head)      # EXECUTIONER, on each bar
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	_hit_flash = 0.09
 	get_tree().call_group("game", "boss_hp", clampf(_hp / PHASE_HP, 0.0, 1.0))

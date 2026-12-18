@@ -2385,6 +2385,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		amount *= INF_TAKEN              # (THE INFECTED: the garrison's blows tell on them)
 	# EXECUTIONER: the wounded die faster (Main.execute has the tiers)
 	amount = Main.execute(amount, _hp, _hp_max, is_subop, head)   # (a SubOperative is a miniboss: a boss's lines)
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	_flash_hit = 0.12
 	_gun_recoil = maxf(_gun_recoil, 0.22)   # whole-body flinch (feeds the torso lean)
@@ -2417,6 +2418,35 @@ func _set_alerted() -> void:
 	_has_target = true
 	if _player != null:
 		_last_known = _player.global_position
+
+# What RUN HISTORY calls him (runstats.gd: the kills by enemy, and who struck you).
+func stat_name() -> String:
+	var n := "RIFLEMAN"
+	if is_subop:
+		n = "SUBOPERATIVE"
+	elif is_erilim:
+		n = "ERILIM"
+	elif is_minelayer:
+		n = "MINELAYER"
+	elif is_gargoyle:
+		n = "DRONE"
+	elif is_brute:
+		n = "ELITE BRUTE" if is_elite else "BRUTE"
+	elif is_runner:
+		n = "RUNNER"
+	elif is_sniper:
+		n = "MARKSMAN"
+	elif is_artillery:
+		n = "ARTILLERY MAN"
+	elif is_warden:
+		n = "WARDEN"
+	elif is_signalman:
+		n = "SIGNALMAN"
+	elif is_elite:
+		n = "ELITE"
+	if infested:
+		return "INFESTED " + n
+	return ("DROWNED " + n) if drowned else n
 
 func _die() -> void:
 	_dead = true
@@ -2470,6 +2500,7 @@ func _die() -> void:
 	if is_warden and _throw_t >= 0.0 and _throw_stage == 1:
 		_fumble()                # killed with the pin out: it drops, live
 	if yours:   # (nor one the storm downed: egretend.gd, nor one the infected had)
+		Main.killed(self, _last_src)       # (RUN HISTORY)
 		get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY (not a man THE HOST killed, or one of his own: host.gd _hit_men)
 	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signalman, at II: his radio's batteries). (III
 	# used to set off whatever a blast killed, in chains: far too strong. It is
@@ -2585,6 +2616,7 @@ func _physics_process(delta: float) -> void:
 		_tinted = true
 		if _burn_tick <= 0.0:
 			_burn_tick = 0.5
+			Main.dealt(5.0 * Main.mark_mult(self), _hp, "burning")
 			_hp -= 5.0 * Main.mark_mult(self)   # DRAGON'S BREATH: a little stronger (and SUNDER's mark)
 			_flash_hit = maxf(_flash_hit, 0.06)
 			if _hp <= 0.0:

@@ -1344,6 +1344,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 		if _spark_t <= 0.0:
 			_spark_t = 0.05
 			Fx.impact(get_tree().current_scene, point, (_player.global_position - point).normalized() if _player != null else Vector3.UP, Color(1.0, 0.7, 0.35), 1.2, false, false)
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	get_tree().call_group("game", "boss_hp", clampf(_hp / float(LIFE_HP[_stage]), 0.0, 1.0))
 	if _hp <= 0.0:

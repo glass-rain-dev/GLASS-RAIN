@@ -1086,6 +1086,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 
 # The damage itself, after every multiplier; true if it killed him.
 func _hurt(amount: float) -> bool:
+	Main.dealt(amount, _hp)
 	_hp -= amount
 	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
 	if not _phase2 and _hp > 0.0 and _hp <= MAX_HP * PHASE2_AT:
