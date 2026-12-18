@@ -400,6 +400,12 @@ func missile_warn(k: float) -> void:
 	_lock_k = maxf(_lock_k, clampf(k, 0.0, 1.0))
 	_lock_hold = 0.12
 
+# The siege gun about to go off with you above ground and in front of it
+# (siegegun.gd, every tick till you are under cover or it has).
+var _cover_hold := 0.0
+func cover_warn() -> void:
+	_cover_hold = 0.15
+
 func _update_lock(delta: float) -> void:
 	if _lock_ui == null:
 		return
@@ -410,6 +416,13 @@ func _update_lock(delta: float) -> void:
 	for m in get_tree().get_nodes_in_group("er_missile"):
 		if m.get("target") == self:
 			incoming += 1
+	_cover_hold -= delta
+	if _lock_k <= 0.0 and incoming == 0 and _cover_hold > 0.0:
+		_lock_pulse = fposmod(_lock_pulse - delta * 2.6, 1.0)
+		_lock_ui.text = "TAKE COVER"
+		_lock_ui.modulate.a = 0.45 + 0.55 * _lock_pulse
+		_lock_ui.visible = true
+		return
 	if _lock_k <= 0.0 and incoming == 0:
 		if _lock_ui.visible:
 			_lock_ui.visible = false

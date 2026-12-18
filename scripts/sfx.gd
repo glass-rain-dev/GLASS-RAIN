@@ -39,7 +39,7 @@ const WARM := [
 	"rain_up", "rain_dart", "rain_twitch", "rain_solid", "rain_tell_slam", "rain_slam", "rain_tell_spear", "rain_spear",
 	"rain_tell_barrage", "rain_shell", "rain_tell_summon", "rain_summon", "rain_tell_bolts", "rain_bolt", "rain_fall", "rain_scream",
 	"rain_hail_form", "rain_hail", "rain_death", "blade_out", "blade_hum", "stab", "end_swell", "sunder", "wind", "snow", "thunder",
-	"rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click", "cradle", "clock_tick",
+	"em_horn", "em_shot", "em_breech", "em_ram", "em_far", "rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click", "cradle", "clock_tick",
 	"host_hum", "host_shriek", "host_burst", "host_death", "host_whip", "host_hiss", "host_spine", "host_squelch",
 	"host_cut", "host_burrow", "host_erupt", "host_spit", "host_step", "host_crouch", "host_wings",
 ]
@@ -202,6 +202,11 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"er_pop": s = _make_er_pop()
 		"rt_snap": s = _make_rt_snap()
 		"rt_groan": s = _make_rt_groan()
+		"em_horn": s = _make_em_horn()
+		"em_shot": s = _make_em_shot()
+		"em_breech": s = _make_em_breech()
+		"em_ram": s = _make_em_ram()
+		"em_far": s = _make_em_far()
 		"rt_short": s = _make_rt_short()
 		"torch": s = _make_torch()
 		"bm_tag": s = _make_bm_tag()
@@ -330,7 +335,7 @@ const LEVEL := {
 	"pickup_ammo": -13.0, "pickup_med": -13.0, "pickup": -13.0, "heal": -14.0, "marker": -16.0,
 	"aegis": -15.0, "heartbeat": -15.0, "nade_tick": -16.0, "sniper_bolt": -13.0, "sunder": -14.0,
 	"so_jump": -15.0, "so_land": -14.0, "so_dash": -15.0, "melee_hit": -9.0,
-	"er_lock": -15.0, "er_pop": -11.0,
+	"er_lock": -15.0, "er_pop": -11.0, "em_breech": -11.0, "em_ram": -14.0,
 }
 
 # The RMS of a buffer's loudest 100 ms, in dB under full scale.
@@ -5321,3 +5326,123 @@ static func _make_er_pop() -> AudioStreamWAV:
 	_knock(buf, 0, 1300.0, 0.5, 45.0, 0.55, 5)
 	_knock(buf, _at(0.002), 2900.0, 0.25, 80.0, 0.5, 4)
 	return _soft(buf)
+
+# ---- the siege gun (siegegun.gd) ----
+
+# Its horn: compressed air through two big trumpets a fifth apart, two blasts of
+# it, a rasp in the throat as the valve opens, the hill giving it back.
+static func _make_em_horn() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(3.6))
+	var ph := [0.1, 0.4, 0.7, 0.2]
+	var fs := [98.0, 98.6, 146.8, 147.5]
+	var lo := 0.0
+	var l1 := 0.0
+	var l2 := 0.0
+	for i in _at(2.7):
+		var t := float(i) / RATE
+		var e := 0.0
+		for b: Vector2 in [Vector2(0.0, 0.85), Vector2(1.15, 1.45)]:
+			e = maxf(e, smoothstep(0.0, 0.07, t - b.x) * (1.0 - smoothstep(b.y - 0.12, b.y, t - b.x)))
+		var s := 0.0
+		for k in 4:
+			ph[k] = fposmod(float(ph[k]) + float(fs[k]) * (0.94 + 0.06 * e) / RATE, 1.0)
+			s += 2.0 * float(ph[k]) - 1.0
+		lo += 0.12 * (_rng.randf_range(-1.0, 1.0) - lo)
+		var a := 1.0 - exp(-TAU * (300.0 + 1500.0 * e) / RATE)
+		l1 += a * (s * 0.34 * (1.0 + lo * 1.4) - l1)
+		l2 += a * (l1 - l2)
+		buf[i] = (tanh(l2 * 2.2) * 0.8 + lo * 0.35) * e
+	for tap: Vector2 in [Vector2(0.31, 0.22), Vector2(0.57, 0.14), Vector2(0.88, 0.08)]:
+		for i in range(buf.size() - 1, _at(tap.x), -1):
+			buf[i] += buf[i - _at(tap.x)] * tap.y
+	_norm(buf, 0.9)
+	return _wav(buf)
+
+# The gun itself: a crack like the air torn, the charge under it down to where
+# it is felt and not heard, the mount slammed back on its stops, and the report
+# rolling off the hills for four seconds.
+static func _make_em_shot() -> AudioStreamWAV:
+	var dur := 5.2
+	var buf := PackedFloat32Array()
+	buf.resize(_at(dur))
+	var ph := 0.0
+	var lo := 0.0
+	var mid := 0.0
+	var deep := 0.0
+	var roll := 0.0
+	var next := 0.0
+	var surge := 0.0
+	for i in buf.size():
+		var t := float(i) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		ph += TAU * (24.0 + 62.0 * exp(-t * 5.0)) / RATE
+		lo += 0.05 * (x - lo)
+		mid += 0.32 * (x - mid)
+		deep += 0.012 * (x - deep)
+		var s := x * exp(-t * 60.0) * 1.1 + mid * exp(-t * 13.0) * 1.5          # the crack, the blast off the muzzle
+		s += sin(ph) * exp(-t * 1.5) * 1.5 + lo * 4.4 * exp(-t * 3.4)           # the charge
+		if t > next:                                                            # the hills, one after another
+			next = t + _rng.randf_range(0.16, 0.42)
+			surge = _rng.randf_range(0.5, 1.0)
+		surge *= 1.0 - 2.6 / RATE
+		roll += 0.0012 * (surge - roll)
+		s += deep * 26.0 * roll * smoothstep(0.1, 0.5, t) * exp(-t * 0.62)
+		buf[i] = s * minf((dur - t) * 2.0, 1.0)
+	_knock(buf, _at(0.16), 58.0, 1.0, 5.5, 0.7, 6)           # the mount on its stops
+	_knock(buf, _at(0.19), 190.0, 0.5, 9.0, 0.6, 5)
+	for k in 9:                                              # what was loose on it
+		_knock(buf, _at(_rng.randf_range(0.25, 1.1)), _rng.randf_range(500.0, 1500.0), _rng.randf_range(0.05, 0.16), 34.0, 0.5, 4)
+	for i in buf.size():
+		buf[i] = tanh(buf[i] * 1.15)
+	_norm(buf, 0.97)
+	return _wav(buf)
+
+# Its breech: the screw let off, tons of door swung on a dry hinge and fetched
+# up against its stop.
+static func _make_em_breech() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(2.4))
+	for k in 7:
+		_knock(buf, _at(0.07 * float(k)), 620.0 + 30.0 * float(k), 0.22, 60.0, 0.5, 4)
+	_knock(buf, _at(0.55), 150.0, 0.6, 16.0, 0.6, 6)
+	_slide(buf, _at(0.6), 1.0, 0.32, 190.0)
+	_slide(buf, _at(0.75), 0.8, 0.16, 520.0)
+	_knock(buf, _at(1.62), 66.0, 1.0, 7.0, 0.75, 6)
+	_knock(buf, _at(1.64), 240.0, 0.45, 12.0, 0.6, 6)
+	_puff(buf, _at(1.7), 0.6, 0.2, 0.4)
+	return _soft(buf)
+
+# A shell run up the rail: a winch taking the weight, its chain link by link,
+# the shell groaning on the rollers, home.
+static func _make_em_ram() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(5.6))
+	_puff(buf, 0, 0.4, 0.25, 0.5)
+	_slide(buf, _at(0.15), 4.7, 0.2, 130.0)
+	_slide(buf, _at(0.3), 4.4, 0.1, 340.0)
+	var t := 0.2
+	while t < 4.8:
+		_knock(buf, _at(t), _rng.randf_range(330.0, 420.0), _rng.randf_range(0.16, 0.26), 42.0, 0.55, 5)
+		t += 0.105
+	_knock(buf, _at(4.95), 60.0, 1.0, 7.0, 0.7, 6)
+	_knock(buf, _at(4.97), 210.0, 0.4, 14.0, 0.6, 5)
+	return _soft(buf)
+
+# Its shell coming down in the city, miles off: a thump through the ground and
+# a long soft roll after it.
+static func _make_em_far() -> AudioStreamWAV:
+	var dur := 4.0
+	var buf := PackedFloat32Array()
+	buf.resize(_at(dur))
+	var lo := 0.0
+	var l2 := 0.0
+	var ph := 0.0
+	for i in buf.size():
+		var t := float(i) / RATE
+		lo += 0.02 * (_rng.randf_range(-1.0, 1.0) - lo)
+		l2 += 0.04 * (lo - l2)
+		ph += TAU * (31.0 + 22.0 * exp(-t * 6.0)) / RATE
+		buf[i] = (sin(ph) * exp(-t * 3.4) * 0.8 + l2 * 11.0 * exp(-t * 1.2) * (1.0 + 0.5 * sin(t * 9.0 + sin(t * 4.1)))) * minf(t * 24.0, 1.0) * minf((dur - t) * 2.0, 1.0)
+	_norm(buf, 0.85)
+	return _wav(buf)

@@ -40,14 +40,14 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
 
 # Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
 # asked for: what would be warmed in play warmed there instead). One at a time
 # they take about a minute on this laptop; spread over the worker pool, about
 # as long as the slowest (the Cathedral's, 7 s). Each is composed on a
 # detached instance of its own, so no two share an _rng; the slowest first.
-const SLOWEST := [9, 1, 20, 19, 16, 22, 24, 17, 15, 6, 13, 4]
+const SLOWEST := [9, 1, 26, 20, 19, 16, 22, 24, 17, 15, 6, 13, 4]
 static var _batch_task := -1
 static var _batch_ids: Array = []
 static var _batch_with: Array = []   # the instance composing each
@@ -257,6 +257,7 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		22: return _compose_city()
 		24: return _compose_fallback()
 		25: return _compose_host_frantic()
+		26: return _compose_emplacement()
 		_: return _compose_fort()
 
 func _vol_for(id: int) -> float:
@@ -266,6 +267,7 @@ func _vol_for(id: int) -> float:
 		9: return -8.5
 		11, 23: return -10.5     # thin pulse waves read loud; this sits under the scream
 		22: return -12.5     # (the march is 3 dB hotter than the other maps' themes)
+		26: return -11.5     # (2 dB hotter, as the Homestead's)
 		4: return -11.5      # (the remix of 2026-11-29 runs 2 dB hotter than the other maps' themes)
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)
@@ -2301,6 +2303,201 @@ func _compose_fallback() -> AudioStreamWAV:
 		buf[k] *= float(k) / float(ease)
 		buf[n - 1 - k] *= float(k) / float(ease)
 	return _finish(buf, 1.25, 0.34, 0.24)
+
+# ------------------------------------------------------- 26 · THE GREAT GUN
+# The Emplacement's (main.gd level 16, 2026-12-18): a machine's march in G minor,
+# in slow twelve-eight at 76, a chord a bar over i-i-VI-iv, i-VII-VI-V (the last
+# a major D, so it leans back into the start). What it is made of is what is out
+# there: steel struck on steel, low strings grinding round in threes like a
+# breech being wound, timpani, men's voices held low; then the brass, and drums
+# under it. The gun itself on each section's downbeat, and its echo off the city.
+#
+#   bars 0-7    the drone, the timpani, the steel; the strings from bar 4
+#   bars 8-15   the strings, the voices
+#   bars 16-23  the brass and the drums over all of it
+func _em_string(f: float, hard: float) -> PackedFloat32Array:
+	var n := int(0.42 * RATE)
+	var b := PackedFloat32Array()
+	b.resize(n)
+	var p0 := 0.0
+	var p1 := 0.37
+	var p2 := 0.71
+	var l1 := 0.0
+	var l2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		p0 = fposmod(p0 + f / RATE, 1.0)
+		p1 = fposmod(p1 + f * 1.006 / RATE, 1.0)
+		p2 = fposmod(p2 + f * 0.5 / RATE, 1.0)
+		var x := _saw(p0) + _saw(p1) * 0.8 + _saw(p2) * 0.5
+		var a := 0.04 + (0.1 + 0.22 * hard) * exp(-t * 13.0)      # (the bow's bite, then the string)
+		l1 += a * (x - l1)
+		l2 += a * 1.6 * (l1 - l2)
+		b[i] = tanh(l2 * 1.5) * minf(t * 130.0, 1.0) * exp(-t * 6.5) * (1.0 - smoothstep(0.34, 0.42, t))
+	return b
+
+# Men's voices on one note, three to a part, none quite together.
+func _em_men(f: float, secs: float) -> PackedFloat32Array:
+	var tab := _choir_table(f, [[420.0, 110.0, 1.0], [760.0, 120.0, 0.5], [2500.0, 260.0, 0.1]])
+	var n := int((secs + 0.9) * RATE)
+	var b := PackedFloat32Array()
+	b.resize(n)
+	var ph := [0.0, 0.33, 0.7]
+	var det := [0.9965, 1.0, 1.0042]
+	var rate := [4.6, 5.1, 4.2]
+	for i in n:
+		var t := float(i) / RATE
+		var x := 0.0
+		for k in 3:
+			ph[k] = fposmod(float(ph[k]) + f * float(det[k]) * (1.0 + 0.0045 * sin(TAU * float(rate[k]) * t + float(k) * 2.0)) / RATE, 1.0)
+			x += _tabp(tab, float(ph[k]))
+		b[i] = x * 0.33 * smoothstep(0.0, 0.5, t) * (1.0 - smoothstep(secs - 0.1, secs + 0.88, t))
+	return b
+
+func _compose_emplacement() -> AudioStreamWAV:
+	var beat := 60.0 / 76.0                             # (a dotted crotchet: three quavers)
+	var q := beat / 3.0
+	var bar := beat * 4.0
+	var bars := 24
+	var n := int(RATE * bar * float(bars))
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	var wet := PackedFloat32Array()
+	left.resize(n)
+	right.resize(n)
+	wet.resize(n)
+	const G1 := 48.999
+	var hz := func(semi: int) -> float: return G1 * pow(2.0, float(semi) / 12.0)
+	var roots := [0, 0, 8, 5, 0, 10, 8, 7]              # G G Eb C, G F Eb D (over G1)
+	var thirds := [3, 3, 4, 3, 3, 4, 4, 4]
+	# the strings' bar: semitones over the root, the last three turning toward the next
+	var figure := [0, 0, 3, 0, 0, 2, 0, 0, 3, 7, 3, 2]
+	# the drone: G and D far down, breathing over four bars
+	var d1 := 0.0
+	var dl := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var x := _saw(G1 * t) + _saw(G1 * 1.4983 * t) * 0.5 + _saw(G1 * 1.003 * t) * 0.8
+		dl += 0.02 * (x - dl)
+		d1 = dl * (0.075 + 0.03 * sin(TAU * t / (bar * 4.0)))
+		left[i] += d1 + sin(TAU * G1 * t) * 0.05
+		right[i] += d1 + sin(TAU * G1 * t) * 0.05
+	# the steel: three bars of it, each struck its own way
+	var steel: Array = []
+	for e: Array in [[318.0, 1.5], [402.0, 1.1], [247.0, 2.1]]:
+		var b := PackedFloat32Array()
+		b.resize(int(float(e[1]) * RATE))
+		var f: float = e[0]
+		for i in b.size():
+			var t := float(i) / RATE
+			var v := 0.0
+			for p: Array in [[1.0, 0.6, 3.2], [2.32, 1.0, 4.6], [3.87, 0.8, 6.5], [5.41, 0.55, 10.0], [7.93, 0.35, 17.0]]:
+				v += sin(TAU * f * float(p[0]) * t) * float(p[1]) * exp(-t * float(p[2]) * 1.6 / float(e[1]))
+			b[i] = (v * 0.3 + _rng.randf_range(-1.0, 1.0) * exp(-t * 190.0) * 0.8) * minf(t * 1500.0, 1.0)
+		steel.append(b)
+	var timp := {}
+	var bow := {}
+	var men := {}
+	var skin := _drum(1.0)
+	for bi in bars:
+		var c := bi % 8
+		var sec := bi / 8
+		var root: int = roots[c]
+		var at := float(bi) * bar
+		# the timpani: the one, and a pickup of three into it; a roll up at each section's end
+		var troot := root if root < 6 else root - 12
+		if not timp.has(troot):
+			var b := PackedFloat32Array()
+			b.resize(int(1.7 * RATE))
+			var f: float = hz.call(troot + 12)
+			var lp := 0.0
+			for i in b.size():
+				var t := float(i) / RATE
+				lp += 0.2 * (_rng.randf_range(-1.0, 1.0) - lp)
+				b[i] = (sin(TAU * f * (1.0 + 0.04 * exp(-t * 30.0)) * t) * exp(-t * 2.6) + sin(TAU * f * 1.5 * t) * 0.45 * exp(-t * 4.0) + sin(TAU * f * 1.98 * t) * 0.25 * exp(-t * 6.0) + lp * exp(-t * 34.0)) * minf(t * 700.0, 1.0)
+			timp[troot] = b
+		_lay(left, right, wet, timp[troot], int(at * RATE), 0.3, -0.15, 0.5)
+		for k in 3:
+			_lay(left, right, wet, timp[troot], int((at + beat * 3.0 + q * float(k)) * RATE), 0.1 + 0.05 * float(k), -0.15, 0.5)
+		if c == 7:
+			for k in 12:
+				_lay(left, right, wet, timp[troot], int((at + beat * 2.0 + q * 0.5 * float(k)) * RATE), 0.03 + 0.017 * float(k), 0.1, 0.5)
+		# the steel: off the beat and unhurried, then driven
+		var blows := [[6, 0, 0.5], [9, 1, 0.3]] if sec == 0 else [[3, 0, 0.42], [8, 2, 0.2], [9, 1, 0.4]]
+		if sec == 2:
+			blows = [[3, 0, 0.5], [5, 2, 0.22], [8, 2, 0.26], [9, 1, 0.5], [11, 2, 0.2]]
+		if bi % 2 == 1:
+			blows.append([10, 2, 0.16])
+		for b: Array in blows:
+			_lay(left, right, wet, steel[b[1]], int((at + q * float(b[0])) * RATE), float(b[2]) * 0.3 * _rng.randf_range(0.85, 1.1), [0.5, -0.45, 0.2][b[1]], 0.7)
+		# the strings, round and round in threes
+		if bi >= 4:
+			for k in 12:
+				var up: int = figure[k]
+				if up == 3:
+					up = thirds[c]
+				var note := root + 12 + up
+				if note > 22:
+					note -= 12
+				var hard := 1.0 if k % 3 == 0 else 0.35
+				var key := note * 2 + int(hard)
+				if not bow.has(key):
+					bow[key] = _em_string(hz.call(note), hard)
+				var g := (0.22 + 0.06 * float(sec)) * (1.0 if k % 3 == 0 else 0.66) * (0.6 if bi < 6 else 1.0)
+				_lay(left, right, wet, bow[key], int((at + q * float(k)) * RATE), g, -0.3, 0.2)
+				if sec == 2:                                        # (and the violas over them)
+					var hi := note + 12
+					if not bow.has(hi * 2 + int(hard)):
+						bow[hi * 2 + int(hard)] = _em_string(hz.call(hi), hard)
+					_lay(left, right, wet, bow[hi * 2 + int(hard)], int((at + q * float(k)) * RATE), g * 0.45, 0.35, 0.3)
+		# the men: root, fifth, and the third over them
+		if sec >= 1:
+			var parts := [[root + 12 if root < 8 else root, 0.0], [(root + 7) % 12 + 12, -0.5], [(root + int(thirds[c])) % 12 + 24, 0.45]]
+			for p: Array in parts:
+				if not men.has(p[0]):
+					men[p[0]] = _em_men(hz.call(p[0]), bar)
+				_lay(left, right, wet, men[p[0]], int((at - 0.2) * RATE), (0.17 if sec == 1 else 0.2), p[1], 0.8)
+		# the drums under the last of it
+		if sec == 2:
+			for k in [0, 3, 6, 8, 9, 11]:
+				_lay(left, right, wet, skin, int((at + q * float(k)) * RATE), 0.34 if k % 6 == 0 else 0.19, 0.0, 0.35)
+	# the brass: the tune, low, in eight bars (semitones over G1, from which quaver, how many)
+	var tune := [[24, 0, 9], [27, 9, 3], [26, 12, 9], [22, 21, 3], [20, 24, 6], [24, 30, 6], [27, 36, 9], [29, 45, 3],
+			[31, 48, 9], [29, 57, 3], [29, 60, 6], [26, 66, 6], [27, 72, 6], [24, 78, 3], [22, 81, 3], [26, 84, 12]]
+	for e: Array in tune:
+		var secs := float(e[2]) * q - 0.12
+		var a := _wyn_horn(hz.call(e[0]), secs)
+		var low := _wyn_horn(hz.call(int(e[0]) - 12), secs)
+		var i0 := int((bar * 16.0 + float(e[1]) * q) * RATE)
+		_lay(left, right, wet, a, i0, 0.27, 0.25, 0.6)
+		_lay(left, right, wet, low, i0, 0.24, -0.1, 0.45)
+	# the gun, a section each, and what comes back off the city
+	for e: Array in [[0.0, 0.5], [8.0, 0.42], [16.0, 0.62], [3.06, 0.1], [11.06, 0.08], [19.06, 0.12]]:
+		var b := PackedFloat32Array()
+		b.resize(int(3.2 * RATE))
+		var lp := 0.0
+		for i in b.size():
+			var t := float(i) / RATE
+			lp += 0.03 * (_rng.randf_range(-1.0, 1.0) - lp)
+			b[i] = (sin(TAU * (31.0 * t + 4.5 * (1.0 - exp(-t * 9.0)))) * exp(-t * 1.7) + lp * 5.0 * exp(-t * 1.5)) * minf(t * 250.0, 1.0)
+		_lay(left, right, wet, b, int(float(e[0]) * bar * RATE), e[1], 0.0, 0.5)
+	var room := _reverb(wet, 2.8, 0.35)
+	var peak := 0.001
+	var shift := int(0.013 * RATE)
+	for i in n:
+		left[i] = tanh((left[i] + room[i] * 0.16) * 1.15)
+		right[i] = tanh((right[i] + room[(i - shift + n) % n] * 0.16) * 1.15)
+		peak = maxf(peak, maxf(absf(left[i]), absf(right[i])))
+	var ease := int(0.02 * RATE)                         # (the drone's phases don't meet across the seam)
+	for i in n:
+		var g := 0.9 / peak
+		if i < ease:
+			g *= float(i) / float(ease)
+		elif i > n - ease:
+			g *= float(n - i) / float(ease)
+		left[i] *= g
+		right[i] *= g
+	return _wav_loop_stereo(left, right)
 
 # ------------------------------------------------------------ 22 · AIR RAID
 # The city's (main.gd level 13): a war march in D minor at 128 over i-VI-III-VII

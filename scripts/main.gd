@@ -27,13 +27,13 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 # -1 = menu, 0 = the Stronghold, 1 = the Catacombs, 2 = the Rooftops, 3 = shop.
 static var _level := -1
 static var _input_done := false
-const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
+const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
-const SKY_MAPS := [0, 2, 4, 8, 10]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
+const SKY_MAPS := [0, 2, 4, 8, 10, 16]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -109,11 +109,11 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # its own typhoon function (`_cathedral_typhoon`, `_catacombs_typhoon`,
 # `_rooftops_typhoon`, `_stronghold_typhoon`, `_homestead_typhoon`,
 # `_mire_typhoon`, `_city_typhoon`, `_breach_typhoon`, `_pent_typhoon`,
-# `_shoreline_typhoon`), so
+# `_shoreline_typhoon`, `_fallback_typhoon`, `_emplacement_typhoon`), so
 # whatever is done to the map is done to both.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
-const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14]
+const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16]
 static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
@@ -139,7 +139,8 @@ static func water_height(p: Vector3) -> float:
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const SNOW_MAPS := [4, 16]       # (where the storm is snow: the Homestead, the Emplacement)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -166,7 +167,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE CAUSEWAY", 5: "THE AUDITORIUM",
-	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT",
+	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
@@ -187,6 +188,8 @@ const POD_SITES := {
 		[Vector3(0.0, 0.0, 12.0), false]],   # the cross street either side of the boulevard, the boulevard's north end and its middle, the east street (the narrower streets have heaps in them)
 	14: [[Vector3(0.0, 0.0, -16.0), false], [Vector3(-13.0, 0.04, -28.0), false], [Vector3(14.0, 0.2, -36.0), false]],   # the apron before the cave
 	15: [[Vector3(18.0, 0.0, 14.6), false], [Vector3(-19.0, 0.0, 14.6), false], [Vector3(0.0, 0.0, 14.4), false]],   # the plant's yard, clear of the lid over its apron (PL_LID_Z)
+	16: [[Vector3(0.0, 0.0, 33.0), false], [Vector3(33.0, 0.0, 32.0), false], [Vector3(-33.0, 0.0, 33.0), false], [Vector3(-33.0, 0.0, -34.0), false],
+		[Vector3(33.0, 0.0, -34.0), false]],   # inside the wire: the south side, the four corners
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -206,6 +209,7 @@ const POD_ARRIVE := {
 	13: [Vector3(0.0, 0.0, 56.0), 0.0, false],                  # the boulevard's south end, hatch up it
 	14: [Vector3(0.0, 0.0, -12.0), 0.0, false],                 # the apron before the cave, hatch down the canyon
 	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
+	16: [Vector3(0.0, 0.0, 33.0), 0.0, false],                  # inside the wire on the south side, hatch to the gun
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -758,6 +762,8 @@ func _ready() -> void:
 			_build_city_level()
 		14:
 			_build_fallback_level()
+		16:
+			_build_emplacement_level()
 		LEVEL_PLANT:
 			_build_plant_level()
 		MAP_SHOP:
@@ -796,7 +802,7 @@ func _add_storm() -> void:
 	w.set_script(load("res://scripts/weather.gd"))
 	w.set("state", st)
 	w.set("base", int(STORM_MAPS[_level]))
-	w.set("snow", _level == 4)
+	w.set("snow", _level in SNOW_MAPS)
 	w.set("yard", (_level == 1 or _level == 9) and not _typhoon)   # (a typhoon is breached: the storm is in it, as on an open map)
 	w.set("warren", _level == 1 and _typhoon)                    # (...but the Catacombs' is a warren with four holes in it: weather.gd keeps the rest of the storm out)
 	if _level == 9 and not _typhoon:
@@ -1240,7 +1246,7 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 		if _ct_pit_at(pos):
 			return                                   # (the Catacombs' typhoon: under a sinkhole's heap)
 		cold = _ty_hash(pos) < CT_DARK               # (...or put out: the bowl and its legs, no fire)
-	elif _typhoon and (_level == 0 or _level == 4):
+	elif _typhoon and _level in [0, 4, 16]:
 		cold = _ty_hash(pos) < GALE_COLD             # (the Stronghold's and the Homestead's typhoons: the gale has put them out)
 	if _ember_mat == null:
 		var sh := Shader.new()
@@ -1400,6 +1406,7 @@ const GRADE := {
 	13: [Color(0.95, 0.99, 1.06), Color(1.0, 1.0, 1.03), 1.07, 1.12],   # the city: blue shade, a cold light, its colours kept
 	14: [Color(0.95, 0.99, 1.05), Color(1.02, 1.0, 0.97), 1.07, 0.96],   # Fallback: a grey day, the cave's dark
 	15: [Color(0.94, 0.98, 1.06), Color(1.06, 1.0, 0.92), 1.05, 1.02],   # the Plant: the storm's grey outside, the heaters' amber in
+	16: [Color(0.92, 0.98, 1.1), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Emplacement: last light on snow, the trenches' red lamps
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -5744,13 +5751,18 @@ func _menu_homestead() -> void:
 	_snow_materials()
 	_build_snow_env()
 	_fk = FortKit.new(_navregion)
+	_estate_art = HomesteadArt.new(_fk, 27931)     # (the map's own dressing: without it the windows and furniture failed)
+	_estate_art.setup(_typhoon, _mat_snow)
 	_estate()
+	_estate_art.front()
+	_estate_art.interior()
 	_build_snow_forest()
 	_snow_floor()
 	_snowfall()
 	_aurora()
 	_snow_hills()
-	_fk.commit(self)
+	_fk.commit(self, _estate_finishes())
+	_estate_art = null
 	_fk = null
 	_bake_nav()
 	_menu_eye = Vector3(-38.6, 6.2, 9.8)
@@ -5769,12 +5781,19 @@ func _menu_auditorium() -> void:
 	_aud_env()
 	_new_navregion(AABB(Vector3(-AUD_W - 1.0, -1.0, AUD_N - 1.0), Vector3(AUD_W * 2.0 + 2.0, 7.4, AUD_S - AUD_N + 2.0)))
 	_fk = FortKit.new(_navregion)
+	_aud_art = AuditoriumArt.new(_fk, 4332)        # (the map's own dressing: without it the seats failed)
+	var finishes := _aud_art.prepare(m)
 	_aud_shell(m)
 	_aud_roof(m)
 	_aud_stage(m)
 	_aud_house(m)
 	_aud_balcony(m)
-	_fk.commit(self)
+	_aud_art.proscenium()
+	_aud_art.boxes()
+	_aud_art.fallen()
+	_aud_art.ceiling(AUD_HOLES)
+	_fk.commit(self, finishes)
+	_aud_art = null
 	_fk = null
 	_aud_lights(m)
 	_bake_nav()
@@ -8431,16 +8450,7 @@ func _build_snow_level() -> void:
 	_snow_hills()
 	if _typhoon:
 		_homestead_typhoon()
-	var plaster := HomesteadArt.coat(0, _typhoon)
-	var tile := HomesteadArt.coat(1, _typhoon)
-	_fk.commit(self, {
-		_cab["wall0"]: plaster, _cab["wall1"]: plaster, _cab["wall2"]: plaster,
-		_cab["floor0"]: tile, _cab["floor1"]: tile, _cab["floor2"]: tile,
-		_cab["open_floor"]: HomesteadArt.coat(2, _typhoon),
-		_mat_snow: HomesteadArt.coat(3, _typhoon),
-		_cab["open_rust"]: HomesteadArt.coat(5, _typhoon),
-		_cab["char"]: HomesteadArt.coat(6, _typhoon)
-	})
+	_fk.commit(self, _estate_finishes())
 	_estate_art = null
 	_fk = null
 	_bake_nav()
@@ -8448,6 +8458,19 @@ func _build_snow_level() -> void:
 	_spawn_snow_bots()
 	_build_hud()
 	_start_music()
+
+# What the estate's plain materials are drawn with (the map's and the title's).
+func _estate_finishes() -> Dictionary:
+	var plaster := HomesteadArt.coat(0, _typhoon)
+	var tile := HomesteadArt.coat(1, _typhoon)
+	return {
+		_cab["wall0"]: plaster, _cab["wall1"]: plaster, _cab["wall2"]: plaster,
+		_cab["floor0"]: tile, _cab["floor1"]: tile, _cab["floor2"]: tile,
+		_cab["open_floor"]: HomesteadArt.coat(2, _typhoon),
+		_mat_snow: HomesteadArt.coat(3, _typhoon),
+		_cab["open_rust"]: HomesteadArt.coat(5, _typhoon),
+		_cab["char"]: HomesteadArt.coat(6, _typhoon)
+	}
 
 func _build_snow_env() -> void:
 	# cold winter pre-dawn: pale low sun, blue shadow fill, milky fog
@@ -15916,7 +15939,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 104}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -16364,6 +16387,8 @@ func _reserve_pods(pl: Node3D, ground: Array) -> bool:
 		loads.append([])
 	for i in walkers.size():
 		(loads[i % sites.size()] as Array).append(walkers[i])
+	# (on the Emplacement it is its own gun that throws them up: they come down as it does)
+	var lead: float = _em_gun.lob(sites.size()) if _em_gun != null else 0.0
 	for i in sites.size():
 		var at: Vector3 = sites[i][0]
 		var axis: Vector3 = sites[i][1]
@@ -16380,7 +16405,9 @@ func _reserve_pods(pl: Node3D, ground: Array) -> bool:
 			var me := get_tree().get_first_node_in_group("player") as Node3D
 			var d := (me.global_position - at) if me != null else Vector3.FORWARD
 			shell.drop(at, d, axis)
-		if i == 0:
+		if lead > 0.0:
+			get_tree().create_timer(lead + _em_gun.LOB_GAP * float(i), false).timeout.connect(fire)
+		elif i == 0:
 			fire.call()
 		else:
 			get_tree().create_timer(randf_range(0.8, 2.2) * float(i), false).timeout.connect(fire)
@@ -16713,7 +16740,7 @@ const ERILIM_ROLLS := [   # [the wave it opens, its chance there, gained each wa
 	[17, 0.2, 0.04, 0.6],
 	[21, 0.15, 0.03, 0.45],
 ]
-const ERILIM_MAPS := [0, 2, 8, 10, 13, 14]
+const ERILIM_MAPS := [0, 2, 8, 10, 13, 14, 16]
 const ERILIM_FAR := Vector2(45.0, 110.0)
 const ERILIM_LIFT := 12.0
 
@@ -26729,3 +26756,492 @@ func _tick(parent: Control, col: Color, x: float, y: float, w: float, h: float) 
 			offset_bottom = y + h + e,
 		})
 		parent.add_child(r)
+
+
+# ============================ LEVEL 16: THE EMPLACEMENT ===========================
+# The Redoubt's siege gun (2026-12-18, asked for: "based around a huge Redoubt
+# artillery gun that fires the canisters which spawn more enemies in other
+# levels ... an open sky, but where action takes place a sort of trenchlike
+# network around gun coupled with the actual gun's parts ... use the winter,
+# show the city of rooftops in the distance, and be fenced in so that the whole
+# thing stays close quarters"; last light, floodlit, and a gun that fires and is
+# dangerous, the user's choices). No lore past that, no signs.
+#   The gun (siegegun.gd) stands at the origin in a pit EM_DEEP deep, pointed
+# north over the wire at the city (EmplacementArt.city). Round it a ring of
+# trenches (EM_TRENCH) with four ways in to the pit (EM_COMMS), ramps up out of
+# them (EM_RAMPS), three dugouts (EM_DUGOUTS) and the magazine its shells come up
+# through, between the pit and the south trench. They are cut in the ground by
+# trenchkit.gd, so the ground, the floors and the walls meet everywhere. Over
+# them the gun's decks: the gallery, the towers' tops, the barrel itself. A fence
+# at EM_X and EM_Z, walled unseen; past it only a hill of pines, falling away
+# north to the plain.
+#   When the gun fires, anyone above ground and in sight of it is hurt and
+# thrown; below the lip nobody is (siegegun.gd `_blast`). The map's reserve comes
+# out of it: `_reserve_pods` has it stand up and lob their shells (`lob`).
+const EmplacementArt = preload("res://scripts/emplacement_art.gd")
+const TrenchKit = preload("res://scripts/trenchkit.gd")
+const EM_DEEP := 2.8              # the trenches', the pit's and the dugouts' floor, under the ground
+const EM_HALF := 1.7              # a trench, either side of its line
+const EM_PIT := 13.0              # the gun's pit, its radius
+const EM_X := 39.0                # the fence
+const EM_Z := 41.0
+const EM_LIP := 0.45              # the spoil thrown up along a trench's edge
+const EM_GROUND := Rect2(-46.137, -47.9, 93.0, 96.0)      # the ground cut by trenchkit.gd (its cells' edges kept off the trenches'); the hill's own mesh past it
+const EM_TRENCH := [
+	[Vector2(-29, -24), Vector2(-26, -24), Vector2(-24, -28), Vector2(-16, -28), Vector2(-14, -23), Vector2(-5, -23), Vector2(-3, -28), Vector2(6, -28), Vector2(8, -23),
+		Vector2(16, -23), Vector2(18, -28), Vector2(26, -28), Vector2(28, -23), Vector2(30, -23)],
+	[Vector2(-29, -24), Vector2(-29, -14), Vector2(-25, -11), Vector2(-25, -2), Vector2(-30, 1), Vector2(-30, 9), Vector2(-26, 12), Vector2(-26, 22)],
+	[Vector2(30, -23), Vector2(26, -16), Vector2(26, -8), Vector2(31, -5), Vector2(31, 6), Vector2(27, 9), Vector2(27, 20)],
+	[Vector2(-26, 22), Vector2(-17, 22), Vector2(-14, 25), Vector2(-9, 25), Vector2(-7, 21), Vector2(7, 21), Vector2(9, 25), Vector2(15, 25), Vector2(18, 20), Vector2(27, 20)],
+]
+const EM_COMMS := [               # from the pit out to the ring
+	[Vector2(-10, -7), Vector2(-13, -12), Vector2(-13, -23)],
+	[Vector2(10, -7), Vector2(13, -13), Vector2(12, -23)],
+	[Vector2(-10, 2), Vector2(-17, 4), Vector2(-20, 8), Vector2(-30, 8)],
+	[Vector2(10, 3), Vector2(18, 3), Vector2(21, 0), Vector2(31, 0)],
+]
+const EM_CORNERS := [Vector2(-29, -24), Vector2(30, -23), Vector2(27, 20), Vector2(-26, 22)]     # where two of the ring's lines meet end to end
+const EM_RUN := 7.0               # a ramp's length over the ground
+const EM_RAMPS := [               # [its foot's middle, at a trench's edge; the way up]
+	[Vector2(1.5, -26.3), Vector2(0, 1)], [Vector2(-20, -29.7), Vector2(0, -1)], [Vector2(22, -29.7), Vector2(0, -1)], [Vector2(-19, -26.3), Vector2(0, 1)],
+	[Vector2(-26.7, -7), Vector2(-1, 0)], [Vector2(-24.3, 16), Vector2(1, 0)], [Vector2(24.3, -12), Vector2(-1, 0)], [Vector2(28.7, 14), Vector2(1, 0)],
+	[Vector2(-11.5, 26.7), Vector2(0, 1)], [Vector2(12, 26.7), Vector2(0, 1)], [Vector2(22, 18.3), Vector2(0, -1)],
+]
+const EM_UNDER := 0.3             # a dugout's ceiling
+const EM_DUGOUTS := [             # [the room, the way to its far wall, its doors' middles along the trench, the trench's edge there]
+	[Rect2(28.6, -16.8, 6.4, 7.2), Vector2(1, 0), [-15.0, -11.4], 27.7],
+	[Rect2(-3.4, -36.4, 9.8, 5.7), Vector2(0, -1), [-1.4, 4.4], -29.7],
+	[Rect2(-35.0, 11.4, 6.3, 7.6), Vector2(-1, 0), [13.2, 17.2], -27.7],
+]
+const EM_DOOR := 2.4
+const EM_MAG := Rect2(-7.0, 10.9, 14.0, 8.9)             # the magazine's floor
+const EM_MAG_ROOF := Rect2(-7.6, 12.4, 15.2, 7.2)
+const EM_MAG_TOP := 1.1
+const EM_CROSSINGS := [           # over the trenches: [the middle, the way you walk it, how wide]
+	[Vector2(-30, 3.5), Vector2(1, 0), 3.5], [Vector2(-9, -23), Vector2(0, 1), 4.0], [Vector2(31, 3.8), Vector2(1, 0), 3.4], [Vector2(-21, 22), Vector2(0, 1), 4.0],
+	[Vector2(-13, -17), Vector2(1, 0), 4.0], [Vector2(12.5, -18), Vector2(1, 0), 4.0], [Vector2(15.5, 3), Vector2(0, 1), 3.5], [Vector2(-25.5, 8), Vector2(0, 1), 3.5],
+]
+const EM_STEPS := [               # fire steps: [the trench's edge there, the way into the trench]
+	[Vector2(22, -26.3), 1], [Vector2(11.5, -24.7), 0], [Vector2(-10, -24.7), 0], [Vector2(-30.7, -19), 2], [Vector2(-31.7, 5.5), 2], [Vector2(32.7, -2.5), 3],
+	[Vector2(32.7, 4.5), 3], [Vector2(-21.5, 23.7), 1], [Vector2(22.5, 21.7), 1], [Vector2(0.0, 22.7), 1],
+]
+var _em_gun: Node3D               # siegegun.gd
+var _em_art: RefCounted
+var _em_cut: RefCounted           # trenchkit.gd: the trenches as cut
+var _em_tab := PackedFloat32Array()        # the ground's height, every half metre over EM_GROUND
+var _em_tab_n := Vector2i.ZERO
+var _em_noise: FastNoiseLite
+
+func _build_emplacement_level() -> void:
+	_setup_input()
+	_build_materials()
+	_em_env()
+	_new_navregion(AABB(Vector3(-EM_X + 0.6, -4.0, -EM_Z + 0.6), Vector3(2.0 * EM_X - 1.2, 14.0, 2.0 * EM_Z - 1.2)))
+	_fk = FortKit.new(_navregion)
+	_em_gun = load("res://scripts/siegegun.gd").new()
+	_em_gun.main = self
+	_em_gun.deep = EM_DEEP
+	add_child(_em_gun)
+	_em_art = EmplacementArt.new(_fk, 1600)
+	_em_art.setup(self, _em_gun, _typhoon)
+	_em_heights()
+	_em_dig()
+	_em_hill()
+	_em_gun.build_carriage(_fk)
+	_em_gun.build_gun()
+	_em_gun.build_fx()
+	_em_trenches()
+	_em_rooms()
+	_em_top()
+	_em_art.fence(EM_X, EM_Z, _em_h, func(p: Vector2) -> bool: return _typhoon and (_ty_hash(Vector3(p.x, 2.0, p.y)) < 0.24 or (p.x < -EM_X + 1.0 and p.y > -13.0 and p.y < -4.0)))
+	_em_art.wood(_em_h, EM_X, EM_Z)
+	_em_art.city(Vector3(0.0, 8.0, -400.0))
+	for s: float in [-1.0, 1.0]:
+		_add_barrier(Vector3(1.0, 70.0, 2.0 * EM_Z + 2.0), Vector3(s * (EM_X + 0.6), 30.0, 0.0))
+		_add_barrier(Vector3(2.0 * EM_X + 2.0, 70.0, 1.0), Vector3(0.0, 30.0, s * (EM_Z + 0.6)))
+	if _typhoon:
+		_emplacement_typhoon()
+	_fk.commit(self)
+	_fk = null
+	if not _typhoon:
+		_em_snowfall()
+	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
+	_play_rect = Rect2(-EM_X, -EM_Z, 2.0 * EM_X, 2.0 * EM_Z)
+	_bake_nav()
+	_spawn_player(Vector3(0.0, 1.2, 33.0))
+	_spawn_emplacement_bots()
+	_build_hud()
+	_start_music()
+
+# Last light: the sky deep blue overhead with a pale strip left along the
+# horizon behind the city, the snow gone blue, and what the floodlights and the
+# trenches' red lamps light.
+func _em_env() -> void:
+	var sun := DirectionalLight3D.new()
+	Build.props(sun, {
+		rotation = Vector3(deg_to_rad(-13.0), deg_to_rad(-164.0), 0.0), light_color = Color(0.62, 0.74, 1.0),
+		light_energy = 0.7, shadow_enabled = true, directional_shadow_max_distance = 130.0, light_angular_distance = 3.0, light_volumetric_fog_energy = 0.6,
+		sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY,
+	})
+	add_child(sun)
+	# where the sun went down, for the sky alone: under the horizon behind the city
+	var gone := DirectionalLight3D.new()
+	Build.props(gone, {rotation = Vector3(deg_to_rad(1.5), deg_to_rad(-168.0), 0.0), light_energy = 0.01, sky_mode = DirectionalLight3D.SKY_MODE_SKY_ONLY})
+	add_child(gone)
+	var sky_mat := FortKit.sky_material()
+	for e: Array in [["zenith", Color(0.028, 0.05, 0.115)], ["horizon", Color(0.5, 0.61, 0.72)], ["glow", Color(0.86, 0.74, 0.62)], ["ground", Color(0.1, 0.13, 0.19)],
+			["cloud_lit", Color(0.32, 0.36, 0.46)], ["cloud_dark", Color(0.045, 0.07, 0.125)], ["coverage", 0.5], ["sun_amt", 0.9]]:
+		sky_mat.set_shader_parameter(e[0], e[1])
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color(0.34, 0.45, 0.68), ambient_light_energy = 0.62,
+		reflected_light_source = Environment.REFLECTION_SOURCE_SKY, tonemap_mode = Environment.TONE_MAPPER_ACES,
+		tonemap_exposure = 1.25, ssao_enabled = true, ssao_radius = 1.8, ssao_intensity = 2.0, glow_enabled = true,
+		glow_intensity = 0.65, glow_bloom = 0.05, glow_hdr_threshold = 1.1, fog_enabled = true, fog_density = 0.0008,
+		fog_light_color = Color(0.2, 0.28, 0.42), fog_light_energy = 0.55, fog_sky_affect = 0.0,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.0075, volumetric_fog_albedo = Color(0.6, 0.72, 0.95),
+		volumetric_fog_length = 80.0, volumetric_fog_ambient_inject = 0.12, volumetric_fog_sky_affect = 0.35,
+		adjustment_enabled = true, adjustment_saturation = 0.95, adjustment_contrast = 1.04,
+	})
+	_add_env(env)
+
+# ---- the ground ----
+
+# The hill past the fence: pines' ground rising to the south and the sides, and
+# away down to the plain the city stands on to the north.
+func _em_out(x: float, z: float) -> float:
+	var r := Vector2(x, z).length()
+	var south := smoothstep(-0.55, 0.3, z / maxf(r, 1.0))
+	var up := smoothstep(55.0, 190.0, r) * (13.0 + 7.0 * _em_noise.get_noise_2d(x * 0.25, z * 0.25)) + smoothstep(170.0, 420.0, r) * 34.0
+	var down := smoothstep(46.0, 230.0, r) * 46.0
+	return lerpf(-down, up, south) + _em_noise.get_noise_2d(x * 0.9, z * 0.9) * 1.4 * smoothstep(44.0, 80.0, r)
+
+# The table of the ground inside: a little roll to it, spoil along the trenches'
+# edges, banked up over the dugouts' and the magazine's roofs, drifted against
+# the fence.
+func _em_heights() -> void:
+	_em_noise = FastNoiseLite.new()
+	Build.props(_em_noise, {seed = 1616, frequency = 0.08, fractal_octaves = 3})
+	_em_tab_n = Vector2i(int(EM_GROUND.size.x * 2.0) + 1, int(EM_GROUND.size.y * 2.0) + 1)
+	var near := PackedFloat32Array()
+	near.resize(_em_tab_n.x * _em_tab_n.y)
+	near.fill(9.0)
+	for line: Array in EM_TRENCH + EM_COMMS:
+		for i in line.size() - 1:
+			var a: Vector2 = line[i]
+			var b: Vector2 = line[i + 1]
+			var lo := ((a.min(b) - Vector2.ONE * 6.0 - EM_GROUND.position) * 2.0).floor()
+			var hi := ((a.max(b) + Vector2.ONE * 6.0 - EM_GROUND.position) * 2.0).ceil()
+			for j in range(maxi(0, int(lo.y)), mini(_em_tab_n.y, int(hi.y) + 1)):
+				for k in range(maxi(0, int(lo.x)), mini(_em_tab_n.x, int(hi.x) + 1)):
+					var p := EM_GROUND.position + Vector2(k, j) * 0.5
+					var n := j * _em_tab_n.x + k
+					near[n] = minf(near[n], p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)) - EM_HALF)
+	var roofs: Array = [[EM_MAG_ROOF, EM_MAG_TOP, 3.2]]
+	for d: Array in EM_DUGOUTS:
+		roofs.append([_em_roof(d), 0.8, 2.4])
+	_em_tab.resize(near.size())
+	for j in _em_tab_n.y:
+		for k in _em_tab_n.x:
+			var p := EM_GROUND.position + Vector2(k, j) * 0.5
+			var n := j * _em_tab_n.x + k
+			var inside := smoothstep(6.0, 0.0, maxf(absf(p.x) - EM_X, absf(p.y) - EM_Z))
+			var pit := smoothstep(0.5, 4.5, p.length() - EM_PIT)
+			var h := _em_noise.get_noise_2dv(p * 1.3) * 0.3 * pit * inside + EM_LIP * (1.0 - smoothstep(0.6, 3.2, near[n])) * pit
+			for r: Array in roofs:
+				var rr: Rect2 = r[0]
+				var off := Vector2(maxf(maxf(rr.position.x - p.x, p.x - rr.end.x), 0.0), maxf(maxf(rr.position.y - p.y, p.y - rr.end.y), 0.0)).length()
+				h = maxf(h, (float(r[1]) - 0.05) * (1.0 - smoothstep(0.0, float(r[2]), off)))
+			# (the snow banked against the wire)
+			var wire := absf(maxf(absf(p.x) - EM_X, absf(p.y) - EM_Z))
+			h += 0.55 * smoothstep(2.4, 0.2, wire) * (0.7 + 0.6 * _em_noise.get_noise_2dv(p * 2.1))
+			_em_tab[n] = h + _em_out(p.x, p.y) * (1.0 - inside)
+
+func _em_h(x: float, z: float) -> float:
+	var u := (x - EM_GROUND.position.x) * 2.0
+	var v := (z - EM_GROUND.position.y) * 2.0
+	if u < 0.0 or v < 0.0 or u > float(_em_tab_n.x - 1) or v > float(_em_tab_n.y - 1):
+		return _em_out(x, z)
+	var i := mini(int(u), _em_tab_n.x - 2)
+	var j := mini(int(v), _em_tab_n.y - 2)
+	var n := j * _em_tab_n.x + i
+	u -= float(i)
+	v -= float(j)
+	return lerpf(lerpf(_em_tab[n], _em_tab[n + 1], u), lerpf(_em_tab[n + _em_tab_n.x], _em_tab[n + _em_tab_n.x + 1], u), v)
+
+func _em_floor(_x: float, _z: float) -> float:
+	return -EM_DEEP
+
+# A dugout's roof: over the room, its walls' tops, and out over its doorways to
+# the trench.
+func _em_roof(d: Array) -> Rect2:
+	var r: Rect2 = (d[0] as Rect2).grow(0.45)
+	var edge: float = d[3]
+	if absf((d[1] as Vector2).x) > 0.5:
+		var far := r.end.x if edge < r.get_center().x else r.position.x
+		return Rect2(minf(edge, far), r.position.y, absf(far - edge), r.size.y)
+	var far := r.end.y if edge < r.get_center().y else r.position.y
+	return Rect2(r.position.x, minf(edge, far), r.size.x, absf(far - edge))
+
+# The trenches cut in it (trenchkit.gd: what is first wins where they overlap).
+func _em_dig() -> void:
+	var kit := TrenchKit.new()
+	_em_cut = kit
+	kit.ground = _em_h
+	var circle := func(c: Vector2, r: float, n: int) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for i in n:
+			out.append(c + Vector2.from_angle(TAU * (float(i) + 0.5) / float(n)) * r)
+		return out
+	kit.add(circle.call(Vector2.ZERO, EM_PIT, 56), _em_floor, "pit")
+	for line: Array in EM_TRENCH + EM_COMMS:
+		kit.add_line(line, EM_HALF, _em_floor, "trench")
+	for c: Vector2 in EM_CORNERS:
+		kit.add(circle.call(c, EM_HALF * 1.03, 14), _em_floor, "trench")
+	kit.add_rect(EM_MAG, _em_floor, "room")
+	for d: Array in EM_DUGOUTS:
+		var r: Rect2 = d[0]
+		kit.add_rect(r, _em_floor, "room")
+		for at: float in d[2]:
+			var edge: float = d[3]
+			if absf((d[1] as Vector2).x) > 0.5:
+				var near := r.position.x if edge < r.get_center().x else r.end.x
+				kit.add_rect(Rect2(minf(edge, near) - 0.4, at - EM_DOOR * 0.5, absf(near - edge) + 0.8, EM_DOOR), _em_floor, "door")
+			else:
+				var near := r.position.y if edge < r.get_center().y else r.end.y
+				kit.add_rect(Rect2(at - EM_DOOR * 0.5, minf(edge, near) - 0.4, EM_DOOR, absf(near - edge) + 0.8), _em_floor, "door")
+	for e: Array in EM_RAMPS:
+		var a: Vector2 = e[0]
+		var d: Vector2 = e[1]
+		var s := Vector2(-d.y, d.x) * EM_HALF
+		kit.add(PackedVector2Array([a - d * 0.3 - s, a + d * EM_RUN - s, a + d * EM_RUN + s, a - d * 0.3 + s]), func(x: float, z: float) -> float:
+			return lerpf(-EM_DEEP, _em_h(x, z), clampf((Vector2(x, z) - a).dot(d) / EM_RUN, 0.0, 1.0)), "ramp")
+		var top := a + d * EM_RUN
+		flights.append([Vector3(a.x, -EM_DEEP, a.y), Vector3(top.x, _em_h(top.x, top.y), top.y), EM_HALF * 2.0, "ramp"])
+	# trodden to mud along the trenches, at the ramps' heads and round the pit
+	kit.wear = func(x: float, z: float) -> float:
+		var p := Vector2(x, z)
+		if maxf(absf(x) - EM_X, absf(z) - EM_Z) > -1.0:
+			return 0.0
+		var w := 1.0 - smoothstep(0.3, 4.2, kit.away(p, ["trench", "ramp"], 4.4))
+		w = maxf(w, 1.0 - smoothstep(EM_PIT + 1.0, EM_PIT + 8.0, p.length()))
+		for e: Array in EM_RAMPS:
+			w = maxf(w, 1.0 - smoothstep(1.0, 5.5, p.distance_to((e[0] as Vector2) + (e[1] as Vector2) * (EM_RUN + 1.5))))
+		return w * (0.4 if _typhoon else 0.85) + 0.3 * _em_noise.get_noise_2d(x * 1.7, z * 1.7)
+	kit.lay(EM_GROUND, 1.5)
+	var m: Dictionary = _em_art.m
+	var earth := [m["earth"], "earth"]
+	var mud := [m["mud"], "mud"]
+	kit.draw(self, _navregion, {"ground": [m["snow"], "snow"], "floor:pit": mud, "floor:trench": mud, "floor:room": [_em_art.dry["mud"], "mud"], "floor:door": mud, "floor:ramp": mud,
+		"wall:pit": [m["conc"], "stone"], "wall:trench": earth, "wall:room": [m["conc"], "stone"], "wall:door": earth, "wall:ramp": earth})
+
+# The hill past it: rings out from the cut ground's own edge, so they meet.
+func _em_hill() -> void:
+	var edge: Array = []
+	var nx := int(round(EM_GROUND.size.x / 1.5))
+	var nz := int(round(EM_GROUND.size.y / 1.5))
+	for i in nx:
+		edge.append(EM_GROUND.position + Vector2(float(i) * 1.5, 0.0))
+	for j in nz:
+		edge.append(Vector2(EM_GROUND.end.x, EM_GROUND.position.y + float(j) * 1.5))
+	for i in nx:
+		edge.append(Vector2(EM_GROUND.end.x - float(i) * 1.5, EM_GROUND.end.y))
+	for j in nz:
+		edge.append(Vector2(EM_GROUND.position.x, EM_GROUND.end.y - float(j) * 1.5))
+	var out := [1.0, 1.05, 1.12, 1.2, 1.3, 1.42, 1.57, 1.75, 2.0, 2.3, 2.7, 3.2, 3.9, 4.8, 6.0, 8.0, 11.0, 16.0]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_color(Color.BLACK)
+	for k in out.size():
+		for p: Vector2 in edge:
+			var q: Vector2 = p * float(out[k])
+			st.set_normal(Vector3(_em_h(q.x - 1.0, q.y) - _em_h(q.x + 1.0, q.y), 2.0, _em_h(q.x, q.y - 1.0) - _em_h(q.x, q.y + 1.0)).normalized())
+			st.add_vertex(Vector3(q.x, _em_h(q.x, q.y), q.y))
+	var n := edge.size()
+	for k in out.size() - 1:
+		for i in n:
+			var a := k * n + i
+			var b := k * n + (i + 1) % n
+			for v: int in [a, a + n, b, b, a + n, b + n]:
+				st.add_index(v)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = _em_art.m["snow"]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+# ---- what is in it ----
+
+func _em_trenches() -> void:
+	var art := _em_art
+	art.revet(_em_cut.walls("trench"), _em_h, -EM_DEEP)
+	art.boards(EM_TRENCH + EM_COMMS, -EM_DEEP, func(p: Vector2) -> bool: return p.length() < EM_PIT + 0.4)
+	for e: Array in EM_CROSSINGS:
+		var p: Vector2 = e[0]
+		var d: Vector2 = e[1]
+		var s := d * (EM_HALF + 0.15)
+		art.crossing(p, d, EM_HALF * 2.0 + 0.9, e[2], maxf(_em_h(p.x - s.x, p.y - s.y), _em_h(p.x + s.x, p.y + s.y)) + 0.05)
+	for e: Array in EM_STEPS:
+		art.fire_step(e[0], [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0)][int(e[1])], 3.6, -EM_DEEP)
+	var n := 0
+	for e: Array in _em_cut.walls("pit", 0.4):                 # the pit's coping, and lamps round its wall
+		n += 1
+		if n % 6 == 2:
+			art.lamp(art.v3(((e[0] as Vector2) + (e[1] as Vector2)) * 0.5 + (e[2] as Vector2) * 0.06, -0.75), art.v3(e[2], 0.0), 9.0, 1.7)
+		var a: Vector2 = e[0]
+		var b: Vector2 = e[1]
+		var o: Vector2 = (e[2] as Vector2) * -0.16
+		var y := maxf(_em_h(a.x, a.y), _em_h(b.x, b.y))
+		art.block(art.v3((a + b) * 0.5 + o, y + 0.02), Vector3(a.distance_to(b) + 0.06, 0.24, 0.5), art.m["conc"], 0.03, art.facing(e[2]))
+
+func _em_rooms() -> void:
+	var art := _em_art
+	for d: Array in EM_DUGOUTS:
+		art.slab(_em_roof(d), EM_UNDER, 0.8)
+		art.dugout(d[0], d[1], -EM_DEEP, EM_UNDER)
+		for at: float in d[2]:
+			var edge: float = d[3]
+			var flat := absf((d[1] as Vector2).x) > 0.5
+			art.door_frame(Vector2(edge, at) if flat else Vector2(at, edge), -(d[1] as Vector2), EM_DOOR, -EM_DEEP, EM_UNDER)
+	art.slab(EM_MAG_ROOF, 0.6, EM_MAG_TOP)
+	art.magazine(-EM_DEEP, 0.6)
+	# off the gun's rear deck onto the magazine's roof, and off that over the trench to the open ground
+	_em_gun.prism(_fk, art, Vector3(0.0, 2.2, 12.45), Vector3(0.0, EM_MAG_TOP - 0.02, 15.2), 6.0, 0.8, _em_gun.mat("plate"))
+	var a := Vector3(0.0, EM_MAG_TOP, 19.5)
+	var b := Vector3(0.0, _em_h(0.0, 23.6) - 0.02, 23.6)
+	art.solid(Vector3(5.0, 0.28, a.distance_to(b)), Transform3D(Basis.looking_at(b - a, Vector3.UP), (a + b) * 0.5 - Vector3(0.0, 0.14, 0.0)), art.m["conc"], 0.03)
+
+func _em_put(x: float, z: float) -> Vector3:
+	return Vector3(x, _em_h(x, z), z)
+
+func _em_top() -> void:
+	var art := _em_art
+	var on := Vector3(0.0, 4.5, 0.0)
+	art.mast(_em_put(19.0, 17.0), on, _typhoon, true)
+	art.mast(_em_put(-13.5, 18.0), on, false, false)
+	art.mast(_em_put(19.0, -17.0), on, false, false)
+	art.mast(_em_put(-22.5, -17.5), on, _typhoon, true)
+	art.stack(_em_put(-19.0, -7.0), 0.0, 2, true)
+	art.stack(_em_put(18.4, -6.2), PI * 0.5, 1, false)
+	art.crane(_em_put(15.6, 11.5), 0.85, _typhoon)
+	art.railway(8.0, EM_X + 14.0, 37.6, 21.0, _em_h)
+	art.watchtower(_em_put(-36.0, -16.5), 0.0, 5.6)
+	art.watchtower(_em_put(36.0, 25.0), 0.0, 5.6)
+	for e: Array in [[-17.0, 11.5, 1.6, 1.1, 1.0, 0.2], [-15.2, 11.2, 1.0, 1.0, 1.0, -0.3], [-16.8, 13.2, 1.4, 0.8, 0.9, 1.4], [8.0, 30.5, 1.8, 1.2, 1.1, 0.4], [9.8, 31.0, 1.0, 0.9, 0.9, -0.2],
+			[-25.8, -31.0, 1.7, 1.2, 1.1, 0.5], [-24.6, -32.6, 1.0, 1.0, 1.0, 0.1], [34.5, -26.6, 1.6, 1.1, 1.1, 1.1], [-10.0, -34.0, 1.7, 1.2, 1.0, -0.4], [12.0, -33.5, 1.6, 1.2, 1.1, 0.3],
+			[-34.0, 26.0, 1.7, 1.1, 1.0, 0.9], [-20.0, 34.0, 1.7, 1.2, 1.1, 0.2]]:
+		art.crate(_em_put(e[0], e[1]), Vector3(e[2], e[3], e[4]), e[5])
+	for q: Vector2 in [Vector2(-18.8, 12.4), Vector2(-19.4, 11.8), Vector2(-18.9, 11.4), Vector2(20.6, 8.4), Vector2(21.2, 8.0), Vector2(36.4, -26.2), Vector2(36.8, -26.9), Vector2(-8.4, -35.0),
+			Vector2(-35.4, 24.4), Vector2(26.0, 31.4), Vector2(26.6, 31.9)]:
+		art.drum(_em_put(q.x, q.y))
+	# breastworks on the open ground: what there is to get behind up there
+	var bags: Array = []
+	for e: Array in [[-7.5, 29.5, 0.2, 4.4], [5.0, 28.5, -0.3, 4.0], [-27.0, 29.0, 1.0, 4.2], [23.5, 28.0, -0.9, 4.2], [33.5, 10.0, 1.5, 4.0], [-34.5, -24.0, 1.4, 4.2], [-34.5, 4.5, 1.6, 4.0],
+			[-9.0, -18.5, 0.3, 3.8], [8.0, -19.0, -0.25, 3.6], [-24.2, -35.6, 0.4, 4.2], [13.5, -36.0, 0.1, 4.2], [25.2, -35.4, -0.5, 4.2], [-20.0, 0.8, 0.1, 3.6], [21.0, 6.8, 0.05, 2.6]]:
+		art.breastwork(_em_put(e[0], e[1]), e[2], e[3], bags)
+	art.lay_bags(bags)
+
+# A light snow on the whole of it (the plain map's; the storm's own from the first state up).
+func _em_snowfall() -> void:
+	_snowfall()
+
+# ---- the garrison ----
+
+func _em_clear(p: Vector2, by: float) -> bool:
+	return absf(p.x) < EM_X - 2.2 and absf(p.y) < EM_Z - 2.2 and _em_cut.away(p, ["pit", "trench", "room", "door", "ramp"], by + 0.1) > by
+
+func _spawn_emplacement_bots() -> void:
+	if _boss_stage_setup(Vector3(0.0, 40.0, -70.0)):
+		return
+	var below := func(list: Array) -> Array:
+		return list.map(func(q: Vector2) -> Vector3: return Vector3(q.x, 1.0 - EM_DEEP, q.y))
+	var above := func(list: Array) -> Array:
+		return list.map(func(q: Vector2) -> Vector3: return _em_put(q.x, q.y) + Vector3(0.0, 1.0, 0.0))
+	_pool("rifle", _clear_floor(below.call([Vector2(-20, -27.4), Vector2(11, -22.6), Vector2(-25, -6), Vector2(26, -12), Vector2(31, 3), Vector2(-30, 5), Vector2(22, 20), Vector2(-20, 22),
+		Vector2(0, -33), Vector2(31.5, -13), Vector2(-31.5, 15), Vector2(-13, -15), Vector2(13, -16), Vector2(0, 8)])
+		+ above.call([Vector2(-16, -3), Vector2(16, -12), Vector2(-6, -18), Vector2(18, 8.5), Vector2(-21, 30), Vector2(-33, -12), Vector2(33.5, 5)])
+		+ [Vector3(6.9, 3.2, 4.0), Vector3(-6.9, 3.2, -3.0)]))
+	_pool("runner", _clear_floor(below.call([Vector2(-2, -27), Vector2(22, -28), Vector2(-28, -20), Vector2(27, 14), Vector2(-12, 25), Vector2(18, 3), Vector2(-17, 4), Vector2(3, 18)])))
+	_pool("brute", _clear_floor(below.call([Vector2(0, -4), Vector2(-9.5, 5), Vector2(-4, -28)]) + above.call([Vector2(-21, -33), Vector2(24, -33), Vector2(-17, 16)])))
+	_pool("warden", _clear_floor(below.call([Vector2(-13, -20), Vector2(24, 0), Vector2(-26, 18)]) + above.call([Vector2(0, -17.5)])))
+	_pool("signalman", _clear_floor(below.call([Vector2(2, -34), Vector2(32, -12), Vector2(-32, 14)]) + above.call([Vector2(-23, 11)])))
+	_pool("artillery", _clear_floor(above.call([Vector2(-14, -35), Vector2(18, -35), Vector2(-34, -4), Vector2(33, 20)])))
+	_pool("sentry", _clear_floor([Vector3(-7.4, 3.2, -9.6), Vector3(7.4, 3.2, 9.0), Vector3(-7.0, 3.2, 11.0), Vector3(4.6, 2.1, 18.0)] + below.call([Vector2(-24, -29), Vector2(27.2, -6.6)])))
+	_pool("sniper", _clear_floor([Vector3(-5.2, 9.2, -1.6), Vector3(5.2, 9.2, 1.4), _em_put(-36.0, -16.5) + Vector3(0.0, 6.6, 0.0), _em_put(36.0, 25.0) + Vector3(0.0, 6.6, 0.0)]))
+	_pool("gargoyle", [Vector3(-16.0, 12.0, -16.0), Vector3(17.0, 13.0, -20.0), Vector3(-22.0, 11.0, 12.0), Vector3(22.0, 14.0, 4.0), Vector3(0.0, 17.0, -32.0)])
+	var field: Array = []
+	for line: Array in EM_TRENCH + EM_COMMS:
+		for i in line.size() - 1:
+			var a: Vector2 = line[i]
+			var b: Vector2 = line[i + 1]
+			var n := maxi(1, int(a.distance_to(b) / 5.5))
+			for k in n:
+				field.append_array(below.call([a.lerp(b, (float(k) + 0.5) / float(n))]))
+	var x := -36.0
+	while x <= 36.0:
+		var z := -38.0
+		while z <= 30.0:
+			var p := Vector2(x, z)
+			if _em_clear(p, 1.2) and p.length() > EM_PIT + 5.0:
+				field.append_array(above.call([p]))
+			z += 6.5
+		x += 6.5
+	_pool("field", _clear_floor(field))
+	_muster()
+
+# ============================ THE EMPLACEMENT'S TYPHOON ===========================
+# The whiteout over it (weather.gd's snow, as the Homestead's, kept blue). What
+# it has done is mostly in the builders, which ask `_typhoon` as they build: half
+# the lamps dead, two masts snapped off, the crane on its face, panels of the
+# fence down. Here: the snow banked up in the lee of whatever stands and blown
+# in along the trenches' windward feet, ice along the gun's decks, what was torn
+# loose, and a pine down over the fence. The gun still fires.
+func _emplacement_typhoon() -> void:
+	var art := _em_art
+	var w := _gale_dir()
+	var lee := Vector2(w.x, w.z)
+	# banked against what stands (solid: cover), and over the open ground
+	for e: Array in [[-19.0, -1.6, 5.0, 1.15, 2.6], [18.4, -3.2, 5.6, 1.0, 2.2], [-16.4, 15.2, 3.6, 0.95, 2.0], [11.0, 33.6, 3.8, 0.9, 2.2], [-34.0, 24.0, 3.6, 1.0, 2.2],
+			[34.0, -23.0, 3.4, 0.9, 2.4], [-35.0, -20.4, 4.2, 1.1, 2.4], [35.6, 12.6, 4.6, 1.1, 2.4], [-10.0, 36.6, 5.4, 1.0, 2.2], [19.0, -35.5, 4.4, 1.0, 2.0]]:
+		var p := Vector2(e[0], e[1])
+		if _em_clear(p, 1.0):
+			art.drift(_em_put(p.x, p.y), Vector3(e[2], e[3], e[4]), _ty_hash(Vector3(p.x, 1.0, p.y)) * 0.7 - 0.35, true)
+	# blown in down the trenches: seen only, snow he wades
+	for line: Array in EM_TRENCH + EM_COMMS:
+		for i in line.size() - 1:
+			var a: Vector2 = line[i]
+			var b: Vector2 = line[i + 1]
+			var d := (b - a).normalized()
+			var side := Vector2(-d.y, d.x)
+			if side.dot(lee) > 0.0:
+				side = -side                           # (the wall the wind comes over)
+			var n := int(a.distance_to(b) / 3.2)
+			for k in n:
+				var q := a.lerp(b, (float(k) + 0.5) / float(n)) + side * 0.95
+				var h := _ty_hash(Vector3(q.x, 3.0, q.y))
+				if h < 0.75:
+					art.drift(Vector3(q.x, -EM_DEEP, q.y), Vector3(1.7, 0.3 + 0.4 * h, 3.6), atan2(d.x, d.y) + (h - 0.4) * 0.3, false)
+	var ice: Array = []
+	for s: float in [-1.0, 1.0]:
+		art.icicles(Vector3(8.2 * s, 1.92, -10.8), Vector3(8.2 * s, 1.92, 12.4), 0.95, ice)
+		art.icicles(Vector3(7.2 * s, 7.94, -2.7), Vector3(3.2 * s, 7.94, -2.7), 1.1, ice)
+		art.icicles(Vector3(9.8 * s, 7.94, 0.0), Vector3(9.8 * s, 7.94, 2.7), 1.1, ice)
+	art.icicles(Vector3(-5.6, 1.92, -8.4), Vector3(5.6, 1.92, -8.4), 0.8, ice)
+	art.icicles(Vector3(-5.6, 1.92, -10.9), Vector3(5.6, 1.92, -10.9), 0.8, ice)
+	art.hang(ice)
+	var loose: Array = []
+	for i in 60:
+		var q := Vector2(_ty_hash(Vector3(float(i), 5.0, 1.0)) * 72.0 - 36.0, _ty_hash(Vector3(float(i), 7.0, 2.0)) * 76.0 - 38.0)
+		if loose.size() < 22 and _em_clear(q, 0.9):
+			loose.append(_em_put(q.x, q.y))
+	art.torn(loose)
+	# a pine in over the west fence, where its panels are down
+	var bark: Material = art.m["timber"]
+	var fell := Vector3(-45.5, _em_h(-45.5, -13.5) - 0.1, -13.5)
+	var along := Vector3(cos(0.72), 0.0, sin(0.72))
+	var tip := fell + along * 11.0
+	along.y = (_em_h(tip.x, tip.z) - fell.y) / 11.0
+	_lay_fallen([[fell, 0, 1.0, along.normalized()]], [FortKit.pine(1641, 14.0, bark, _snowy("pine", Color(0.035, 0.085, 0.07), Color(0.08, 0.14, 0.11), 0.62, 0.9), 0.16)], [14.0], _navregion, art.m["earth"])

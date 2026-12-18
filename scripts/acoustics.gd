@@ -18,6 +18,7 @@ const ROOMS := {
 	12: ["draft", "works", 0.62, 0.38, 0.21, 18.0],
 	13: ["draft", "vault", 0.58, 0.52, 0.18, 18.0],
 	14: ["trees", "hollow", 0.74, 0.39, 0.33, 23.0],
+	16: ["trees", "hollow", 0.46, 0.55, 0.2, 14.0],
 	15: ["works", "works", 0.76, 0.35, 0.24, 27.0],
 }
 var _level: int
@@ -90,7 +91,7 @@ func _physics_process(delta: float) -> void:
 	_cover = lerpf(_cover, _target, 1.0 - exp(-3.8 * delta))
 	_fade = minf(1.0, _fade + delta * 1.4)
 	_verb.wet = lerpf(0.027, float(_room[4]), _cover)
-	var db := -16.0 if _level in [8, 14, 15] else -19.0
+	var db := -16.0 if _level in [8, 14, 15, 16] else -19.0
 	var gain := db_to_linear(db - (4.0 if _storm else 0.0)) * _fade
 	var angle := _cover * PI * 0.5
 	var exterior := 1.0 if _inner == null else lerpf(0.065, 1.0, cos(angle))

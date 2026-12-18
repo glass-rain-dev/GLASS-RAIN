@@ -669,29 +669,42 @@ func _apply_snow_sky() -> void:
 	var w: Dictionary = W[state]
 	var light := float(w["light"])
 	var white := float(w["white"])
+	# (on the Emplacement the day is all but gone: its white is a dark blue one,
+	# and it keeps most of its colour, or the red lamps in its trenches go out of it)
+	var dusk := Main._level == 16
+	var pale := Color(0.25, 0.36, 0.56) if dusk else Color(0.8, 0.84, 0.9)
+	var sat := lerpf(1.0, float(w["sat"]), 0.2 if dusk else 1.0)
 	if _env != null:
-		var air := _env.fog_light_color.lerp(Color(0.8, 0.84, 0.9), white) * lerpf(1.0, light, 0.5)
+		var air := _env.fog_light_color.lerp(pale, white) * lerpf(1.0, light, 0.5)
 		_sat_in = _env.adjustment_saturation if _env.adjustment_enabled else 1.0
-		_sat_out = _sat_in * float(w["sat"])
+		_sat_out = _sat_in * sat
 		Build.props(_env, {
 			fog_enabled = true, fog_light_color = air, fog_density = maxf(_env.fog_density, float(w["fog"])),
 			fog_sky_affect = lerpf(_env.fog_sky_affect, 1.0, white),
 			fog_aerial_perspective = lerpf(_env.fog_aerial_perspective, 0.15, white),
 			ambient_light_energy = _env.ambient_light_energy * lerpf(1.0, light, 0.5) * (1.0 + 0.3 * (1.0 - float(w["sun"]))),
 			background_energy_multiplier = _env.background_energy_multiplier * light,
-			adjustment_enabled = true, adjustment_saturation = _env.adjustment_saturation * float(w["sat"]),
+			adjustment_enabled = true, adjustment_saturation = _env.adjustment_saturation * sat,
 		})
 		if _env.volumetric_fog_enabled:
 			_env.volumetric_fog_density *= float([1.0, 1.1, 1.25, 1.5, 3.4][state])    # (with the fog's own: the treeline ghosts at SNOWSTORM, gone at WHITEOUT)
-			_env.volumetric_fog_albedo = _env.volumetric_fog_albedo.lerp(Color(0.88, 0.91, 0.96), white)
+			_env.volumetric_fog_albedo = _env.volumetric_fog_albedo.lerp(Color(0.62, 0.75, 0.97) if dusk else Color(0.88, 0.91, 0.96), white)
 		if _env.sky != null and _env.sky.sky_material is ProceduralSkyMaterial:
 			var sm := _env.sky.sky_material as ProceduralSkyMaterial
 			for key in ["sky_top_color", "sky_horizon_color", "ground_bottom_color", "ground_horizon_color"]:
 				sm.set(key, (sm.get(key) as Color).lerp(air, white))
+		elif _env.sky != null and _env.sky.sky_material is ShaderMaterial:             # (a sky drawn by the maps' cloud shader: the Emplacement's)
+			var cm := _env.sky.sky_material as ShaderMaterial
+			for key in ["zenith", "horizon", "glow", "ground", "cloud_lit", "cloud_dark"]:
+				var was = cm.get_shader_parameter(key)
+				if was is Color:
+					cm.set_shader_parameter(key, (was as Color).lerp(air * (0.8 if key == "cloud_dark" else 1.0), white))
+			if cm.get_shader_parameter("sun_amt") != null:
+				cm.set_shader_parameter("sun_amt", float(cm.get_shader_parameter("sun_amt")) * float(w["sun"]))
 		_fog0 = _env.fog_density
 	if _sun != null:
 		_sun.light_energy *= light * float(w["sun"])
-		_sun.light_color = _sun.light_color.lerp(Color(0.86, 0.89, 0.94), white * 0.8)
+		_sun.light_color = _sun.light_color.lerp(Color(0.62, 0.74, 1.0) if dusk else Color(0.86, 0.89, 0.94), white * 0.8)
 		_sun.shadow_blur = maxf(_sun.shadow_blur, 1.0 + 3.0 * white)
 	for f in _fills:
 		(f[0] as DirectionalLight3D).light_energy = float(f[1]) * lerpf(1.0, light, 0.5)

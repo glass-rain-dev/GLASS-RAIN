@@ -49,7 +49,7 @@ static func _sprite(name: String, tex: String, additive: bool, lit := false) -> 
 	if _m.has(name):
 		return _m[name]
 	var m := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL if lit else BaseMaterial3D.SHADING_MODE_UNSHADED,
+		shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX if lit else BaseMaterial3D.SHADING_MODE_UNSHADED,   # (at its corners: by the pixel, a puff over the whole screen paid for every lamp near it)
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 	})
 	if additive:
@@ -298,6 +298,25 @@ static func _sparks(scene: Node, pos: Vector3, normal: Vector3, col: Color, powe
 
 # ------------------------------------------------------------- explosions --
 
+# How much of its own smoke a blast throws up here: all of it into clear air,
+# less the more is still hanging within SMOKE_NEAR of it (SMOKE_MOST puffs and
+# over: a quarter). Shell after shell into one place stood 170 puffs round your
+# eye, each over the whole screen, and a frame took 20 to 60 ms of the GPU.
+const SMOKE_MOST := 70.0
+const SMOKE_NEAR := 9.0
+static var _smoke_up: Array = []        # [where, how many puffs, gone by (ms)]
+
+static func _smoke_share(pos: Vector3, puffs: int) -> float:
+	var now := Time.get_ticks_msec()
+	_smoke_up = _smoke_up.filter(func(e: Array) -> bool: return int(e[2]) > now)
+	var up := 0.0
+	for e: Array in _smoke_up:
+		if pos.distance_to(e[0]) < SMOKE_NEAR:
+			up += float(e[1])
+	var k := clampf(1.0 - up / SMOKE_MOST, 0.25, 1.0)
+	_smoke_up.append([pos, float(puffs) * k, now + 3000])
+	return k
+
 # A blast `power` strong (1.0: a 40 mm grenade). `tint` warms or cools the fire;
 # `normal` is the face it went off against, when there was one (a scorch goes
 # there as well as on the ground). `edge`: what it does at the rim of `radius`,
@@ -361,7 +380,8 @@ static func explosion(scene: Node, pos: Vector3, power := 1.0, tint := Color(1.0
 	fb.color_ramp = _ramp([[0.0, Color(1.6, 1.45, 1.15, 1.0)], [0.16, Color(tint.r * 1.6, tint.g * 1.5, tint.b * 1.3, 0.95)],
 		[0.42, Color(tint.r * 0.9, tint.g * 0.45, tint.b * 0.25, 0.7)], [0.75, Color(0.24, 0.08, 0.03, 0.35)], [1.0, Color(0.05, 0.03, 0.02, 0.0)]])
 	# the smoke: a dark column that hangs and drifts up long after
-	var sm := _emitter(scene, pos + Vector3(0.0, 0.3 * sp, 0.0), _sprite("smoke", "smoke", false, true), int(14.0 * p) + 5, 3.4)
+	var share := _smoke_share(pos, int(14.0 * p) + 5)
+	var sm := _emitter(scene, pos + Vector3(0.0, 0.3 * sp, 0.0), _sprite("smoke", "smoke", false, true), maxi(3, int(float(int(14.0 * p) + 5) * share)), 3.4)
 	sm.explosiveness = 0.75
 	sm.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	sm.emission_sphere_radius = 0.5 * sp
@@ -415,7 +435,7 @@ static func explosion(scene: Node, pos: Vector3, power := 1.0, tint := Color(1.0
 	if not g.is_empty():
 		var gp: Vector3 = g.position
 		var gn: Vector3 = g.normal
-		var dk :=_emitter(scene, gp + gn * 0.25, _sprite("dust", "smoke", false, true), int(16.0 * p) + 6, 1.4)
+		var dk :=_emitter(scene, gp + gn * 0.25, _sprite("dust", "smoke", false, true), maxi(5, int(float(int(16.0 * p) + 6) * share)), 1.4)
 		dk.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
 		dk.emission_ring_axis = gn
 		dk.emission_ring_radius = 0.7 * sp

@@ -10,7 +10,12 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["18 DEC 2026", "THE CAUSEWAY", [
+	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [
+		"New map, THE EMPLACEMENT: a fenced, snowbound gun site at last light, 78 m by 82 m, with the Rooftops' city on the horizon. Trenches 2.8 m deep run round a siege gun in a pit, with ramps out, plank crossings, three dugouts and a magazine. You can climb the gun's decks and walk out along its barrel.",
+		"Emplacement: the gun fires every 70 to 105 seconds. A horn sounds 5 seconds before. Anyone above ground within 26 m and in sight of it is hurt and thrown, you and the garrison alike. You are safe in a trench, in the pit or behind a wall. TAKE COVER shows while you stand where it would hit you.",
+		"Emplacement: reserves come out of the gun. It raises its barrel and lobs their canisters down round you.",
+		"Emplacement typhoon: a whiteout. Half the lamps are dead, floodlight masts are snapped, the crane is down, the fence is broken in places, and snow drifts give new cover. The gun still fires.",
+		"Emplacement: its own music, THE GREAT GUN.",
 		"The Mire is now THE CAUSEWAY: a broken elevated highway, 8 m up and 14 m wide, running the length of a marsh between two mountains. The shacks, plank walkway, stone ruins and wisps are gone.",
 		"Causeway: the highway sags down into the water twice and breaks off twice. At each you can walk down into the marsh and back up onto the deck. One span lies in pieces in a 30 m gap.",
 		"Causeway: up on the deck you see further but stand in the open. Down in the marsh, the piers, fallen slabs, wrecked cars, mud mounds and dead cypress give cover. Cars, a jackknifed truck (burning) and a fallen sign gantry stand on the deck. Three cars lie in the marsh.",
@@ -18,6 +23,8 @@ const NOTES := [
 		"Causeway typhoon: the water is higher, both sags are torn through at the bottom, water pours off the deck's broken ends, and tyres and branches float in the marsh.",
 		"Maps renamed: Breachsite is now THE BREACHSITE, Fallback is now THE FALLBACK.",
 		"SMG: a new hold. The left hand grips a short angled foregrip under the handguard with a straight wrist, and the right forearm runs straight back from the hand. Reloads match it.",
+		"Performance: smoke from several explosions close to you costs far less. It thins out as more goes off in the same spot, so late waves under shellfire no longer drop to a few frames a second.",
+		"Title screen: the Auditorium and Homestead scenes show their full rooms again, and PATCH NOTES no longer runs off the right of the screen.",
 		"Rooftops: the TIDE billboard no longer hangs off the edge of its roof. It stands along the roof's south edge, facing where you start.",
 	]],
 	["17 DEC 2026", "RUN HISTORY", [
@@ -484,6 +491,7 @@ static func panel() -> PanelContainer:
 	scroll.add_child(col)
 	for n: Array in NOTES:
 		var head := Hud.label("%s    %s" % [n[0], n[1]], 15, GOLD, Hud.caption(5))
+		Build.props(head, {autowrap_mode = TextServer.AUTOWRAP_WORD_SMART, size_flags_horizontal = Control.SIZE_EXPAND_FILL})   # (one long heading pushed the whole panel off the screen)
 		col.add_child(head)
 		col.add_child(Hud.rule(380.0, Color(GOLD, 0.25)))
 		for line: String in n[2]:

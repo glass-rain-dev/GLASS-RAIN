@@ -99,7 +99,9 @@ func arrays(a: Array, xf: Transform3D, mat: Material, shadow := true) -> void:
 	var t := _tool(mat, xf.origin, shadow)
 	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
-	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var idx := PackedInt32Array()
+	if a[Mesh.ARRAY_INDEX] != null:
+		idx = a[Mesh.ARRAY_INDEX]
 	var nb := xf.basis.inverse().transposed()
 	if idx.is_empty():
 		for k in v.size():
