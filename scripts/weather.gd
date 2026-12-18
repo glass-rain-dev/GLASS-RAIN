@@ -251,6 +251,11 @@ func _yard_sky() -> void:
 		var rest: float = float(g.get("_grave_moon_rest")) * lerpf(1.0, light, 0.85)
 		g.set("_grave_moon_rest", rest)
 		(moon as Light3D).light_energy = rest
+	var oc = g.get("_oculus_moon")                 # (the rotunda's oculus, main _cata_oculus: the same sky)
+	if oc is Light3D:
+		var orest: float = float(g.get("_oculus_rest")) * lerpf(1.0, light, 0.85)
+		g.set("_oculus_rest", orest)
+		(oc as Light3D).light_energy = orest
 	if _env != null and _env.sky != null and _env.sky.sky_material is ShaderMaterial:
 		var sm := _env.sky.sky_material as ShaderMaterial
 		for key in ["sky_col", "cloud_col"]:

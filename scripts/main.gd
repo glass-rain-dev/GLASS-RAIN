@@ -173,7 +173,7 @@ const MAP_NAMES := {
 # that is not right on top of you, and turns its hatch to you.
 const POD_SITES := {
 	0: [[Vector3(-43.0, -7.5, 169.0), false], [Vector3(-151.0, -23.4, 170.0), false], [Vector3(153.0, -25.2, 166.0), false]],   # (the camp, FORT_CAMP_Y; the grounds in the valleys, FORT_FLATS)
-	1: [[Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],        # the drowned yard
+	1: [[Vector3(0.0, 0.95, 58.0), false], [Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],   # the rotunda's dais, down its oculus (_cata_oculus); the drowned yard
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
 	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(20.0, 0.49, -6.0), false], [Vector3(-22.0, 13.32, 62.0), false]],
 	10: [[Vector3(-3.8, 0.35, 116.2), false], [Vector3(-4.7, 0.35, 130.3), false], [Vector3(-12.8, 0.35, 138.5), false]],   # (0.35 up, clear of the water: the north end of the way, s 318-341)
@@ -194,7 +194,7 @@ const POD_SITES := {
 # and it lifts out through it)].
 const POD_ARRIVE := {
 	0: [Vector3(-5.0, -7.5, 162.0), 0.0, false],              # (the camp's terrace, FORT_CAMP_Y)
-	1: [Vector3(-17.0, 0.0, -196.0), -1.04, false],          # the drowned yard (its first POD_SITES ground), hatch to the cross (2026-12-17, asked for; until then the antechamber, under its vault)
+	1: [Vector3(0.0, 0.95, 58.0), 0.0, false],                 # the rotunda's dais, down its oculus, hatch on into the warren (2026-12-17, asked for: _cata_oculus; that day the drowned yard first, and the antechamber under its vault before)
 	4: [Vector3(-24.0, 0.0, 34.0), 0.0, false],                   # the forecourt, hatch to the house
 	8: [Vector3(0.0, 0.2, -14.0), PI, false],
 	10: [Vector3(4.7, 0.35, -141.2), -2.66, false],               # (the south end of the way, s 10, facing up it; set down 0.35 up: its deck clears the swamp water, 0.45, which leaked through its floor)
@@ -9902,6 +9902,7 @@ func _build_catacombs_level() -> void:
 	_build_catacomb_env()
 	# every block of the warren is merged by material into a few meshes, as the fort's are
 	_fk = FortKit.new(_navregion)
+	_hole_begin(CATA_OCULUS_CUT, CATA_OCULUS_Y - 0.1, true)   # (the rotunda's oculus, through its vault and the roof cap: _cata_oculus)
 	if _typhoon:
 		for pit: Array in CT_PITS:
 			_hole_begin(pit[0], float(pit[1]) - 0.1, true)   # (the typhoon: the ground come down through the vault, _catacombs_typhoon)
@@ -9926,9 +9927,10 @@ func _build_catacombs_level() -> void:
 	_cata_crypt()
 	_cata_tunnels()
 	_cata_deep()
+	_hole_end()
 	if _typhoon:
-		_hole_end()
 		_catacombs_typhoon()
+	_cata_oculus()
 	_fk.commit(self)
 	_fk = null
 	_place_ornaments.call_deferred()
@@ -10254,16 +10256,195 @@ func _cata_rotunda() -> void:
 		var va := c + Vector2(cos(a0), sin(a0)) * 24.0
 		var vb := c + Vector2(cos(a1), sin(a1)) * 24.0
 		_loculi_diag(va, vb, 0.5, 3)
-	# central stepped dais + grand tomb
-	_static_cyl(9.0, 0.5, Vector3(0.0, 0.25, 58.0), _cm_stone)
-	_static_cyl(6.5, 0.5, Vector3(0.0, 0.7, 58.0), _cm_stone)
-	_sarcophagus(Vector3(0.0, 0.95, 58.0), 90.0, 1.6)
-	# dome ribs crossing overhead + a hanging censer glow
+	# the stepped dais under the oculus (_cata_oculus: the drop pod comes down onto
+	# it, 2026-12-17; the grand tomb that stood on it is two tombs on its middle
+	# step). Three risers of 0.32: two of 0.5, at the navmesh's climb, left its
+	# top an island no soldier could reach.
+	_static_cyl(9.2, 0.32, Vector3(0.0, 0.16, 58.0), _cm_stone)
+	_static_cyl(8.0, 0.32, Vector3(0.0, 0.48, 58.0), _cm_stone)
+	_static_cyl(6.5, 0.31, Vector3(0.0, 0.795, 58.0), _cm_stone)
+	_sarcophagus(Vector3(-7.25, 0.64, 58.0), 0.0)
+	_sarcophagus(Vector3(7.25, 0.64, 58.0), 0.0)
+	# dome ribs crossing overhead (the censer that hung where they cross went
+	# with the oculus: the sky is in its place)
 	_rib_arch(0.0, 58.0, 44.0, 11.5, 4.0, true, _cm_stone)
 	_rib_arch(0.0, 58.0, 44.0, 11.5, 4.0, false, _cm_stone)
-	_deco_cyl(0.05, 4.0, Vector3(0.0, 12.0, 58.0), _cm_dark)
-	_deco(Vector3(1.0, 1.2, 1.0), Vector3(0.0, 9.6, 58.0), _pent_glow(Color(1.0, 0.55, 0.2), 1.4))
-	_omni(Vector3(0.0, 9.0, 58.0), Color(1.0, 0.6, 0.3), 26.0, 3.0)
+
+# ---- THE OCULUS (2026-12-17, asked for: "have catacombs spawn into one of the
+# chamber rooms of catacombs itself instead? ideally the big room right in front
+# of the original spawn. put a seemingly planned aperture in the top so that the
+# pod enters and leaves"). The rotunda's vault is open to the sky over its dais:
+# a round shaft up through the earth over the warren, lined in ashlar, a moulded
+# collar stepping out under the vault with ribs run out from it, a bronze ring
+# at its lip and a stone curb round its mouth on the ground. Your pod comes down
+# it onto the dais and lifts out up it (POD_ARRIVE, POD_SITES). The sky's cold
+# light falls down it and flares with the lightning; in the plain map the rain
+# falls down it too (the storm rains only in the drowned yard there, weather.gd's
+# yard mode); in the typhoon the storm's own rain comes down it.
+const CATA_OCULUS_AT := Vector3(0.0, 0.0, 58.0)
+const CATA_OCULUS_R := 6.6       # the shaft's clear radius (the bronze ring 6.5): the pod's foot pads reach 6.1 from its middle
+const CATA_OCULUS_Y := 14.0      # the vault's underside
+const CATA_OCULUS_CUT := Rect2(-6.9, 51.1, 13.8, 13.8)   # the square cut through the vault and the roof cap, hidden behind the shaft and its collar
+var _oculus_moon: SpotLight3D = null
+var _oculus_rest := 14.0         # its light between strikes (the storm sets it, weather.gd _yard_sky)
+
+func _cata_oculus() -> void:
+	var c := CATA_OCULUS_AT
+	var r := CATA_OCULUS_R
+	var bronze := _surf(Color(0.2, 0.15, 0.09), 0.42, 0.85, 0.5)
+	# the collar, three steps of dark marble down from the vault to its lip; the
+	# shaft in ashlar, the curb round its mouth on the ground and an apron under
+	# that over the cut's corners
+	_oculus_part(_lathe(PackedVector2Array([Vector2(10.6, 14.06), Vector2(10.6, 13.58), Vector2(9.4, 13.58), Vector2(9.4, 13.28),
+		Vector2(8.1, 13.28), Vector2(8.1, 12.98), Vector2(r, 12.98), Vector2(r, 14.06)]), 64), c, _cm_trim, true)
+	_oculus_part(_lathe(PackedVector2Array([Vector2(r, 14.06), Vector2(r, 23.3), Vector2(r + 0.15, 23.5), Vector2(7.6, 23.5),
+		Vector2(7.75, 23.35), Vector2(7.75, 22.62), Vector2(10.6, 22.62), Vector2(10.6, 22.44), Vector2(7.5, 22.44),
+		Vector2(7.5, 14.06)]), 64), c, _cm_stone if not _typhoon else _cm_wet, true)
+	# the bronze ring at the lip, and one let into the dais under it
+	_oculus_part(_lathe(PackedVector2Array([Vector2(6.5, 12.84), Vector2(7.2, 12.84), Vector2(7.2, 12.98), Vector2(6.5, 12.98)]), 64), c, bronze, false)
+	_oculus_part(_lathe(PackedVector2Array([Vector2(5.3, 0.948), Vector2(5.6, 0.948), Vector2(5.6, 0.958), Vector2(5.3, 0.958)]), 64), c, bronze, false)
+	_deco_cyl(0.7, 0.02, c + Vector3(0.0, 0.958, 0.0), bronze)        # the drain at its middle
+	_deco_cyl(0.52, 0.024, c + Vector3(0.0, 0.958, 0.0), _cm_dark)
+	# eight ribs out from the collar across the vault to over the colonnade
+	for k in 8:
+		var a := TAU * float(k) / 8.0
+		var mid := c + Vector3(cos(a), 0.0, sin(a)) * (10.4 + 16.4) * 0.5
+		_deco(Vector3(16.4 - 10.4, 0.42, 0.7), Vector3(mid.x, CATA_OCULUS_Y - 0.21, mid.z), _cm_trim, Vector3(0.0, -rad_to_deg(a), 0.0))
+	# the sky's light down it: cold, from high over its mouth and a little to one
+	# side, so it falls on the dais before the pod's hatch (the shaft's stone
+	# throws the shadow round it: the vault and the roof cap throw none)
+	var moon := SpotLight3D.new()
+	var mp := c + Vector3(5.0, 62.0, 5.0)
+	Build.props(moon, {
+		transform = Transform3D(Basis.looking_at(c + Vector3(-1.0, 1.0, -4.5) - mp, Vector3(0.0, 0.0, -1.0)), mp),
+		light_color = Color(0.58, 0.66, 0.9), light_energy = _oculus_rest, spot_range = 100.0, spot_angle = 11.5,
+		spot_attenuation = 0.5, shadow_enabled = true, light_volumetric_fog_energy = 1.0,
+	})
+	add_child(moon)
+	if _typhoon:
+		_ty_shafts.append([moon, _oculus_rest])      # (flared by the storm with the sinkholes' lights, _ty_tick)
+		return
+	_oculus_moon = moon                                # (flared with the yard's, _grave_lightning)
+	_oculus_rain(c, storm_state(1))
+
+# One piece of the oculus, drawn as the rest of the map is and, if `solid`,
+# collided (under main, not the navmesh's region: nothing walks up there).
+func _oculus_part(mesh: ArrayMesh, at: Vector3, mat: Material, solid: bool) -> void:
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = mesh, material_override = mat, position = at})
+	add_child(mi)
+	if not solid:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return
+	var body := StaticBody3D.new()
+	body.position = at
+	Surfaces.tag(body, Surfaces.finish(mat))
+	var cs := CollisionShape3D.new()
+	cs.shape = mesh.create_trimesh_shape()
+	body.add_child(cs)
+	add_child(body)
+
+# A closed section (r, y) turned round the vertical axis, faced outward.
+func _lathe(prof: PackedVector2Array, seg: int) -> ArrayMesh:
+	var area := 0.0
+	for i in prof.size():
+		var p := prof[i]
+		var q := prof[(i + 1) % prof.size()]
+		area += p.x * q.y - q.x * p.y
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in prof.size():
+		var p := prof[i]
+		var q := prof[(i + 1) % prof.size()]
+		var e := q - p
+		var n2 := Vector2(e.y, -e.x).normalized() * (1.0 if area > 0.0 else -1.0)   # (out of the section)
+		for j in seg:
+			var a0 := TAU * float(j) / float(seg)
+			var a1 := TAU * float(j + 1) / float(seg)
+			var d0 := Vector3(cos(a0), 0.0, sin(a0))
+			var d1 := Vector3(cos(a1), 0.0, sin(a1))
+			var n0 := (d0 * n2.x + Vector3.UP * n2.y).normalized()
+			var n1 := (d1 * n2.x + Vector3.UP * n2.y).normalized()
+			var vs := [[d0 * p.x + Vector3.UP * p.y, n0], [d0 * q.x + Vector3.UP * q.y, n0],
+				[d1 * q.x + Vector3.UP * q.y, n1], [d1 * p.x + Vector3.UP * p.y, n1]]
+			for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+				var a: Array = vs[tri[0]]
+				var b: Array = vs[tri[1]]
+				var cc: Array = vs[tri[2]]
+				var nf: Vector3 = (a[1] as Vector3) + (b[1] as Vector3) + (cc[1] as Vector3)
+				if ((b[0] as Vector3) - (a[0] as Vector3)).cross((cc[0] as Vector3) - (a[0] as Vector3)).dot(nf) > 0.0:
+					var t := b
+					b = cc
+					cc = t                                   # (Godot's front faces are clockwise)
+				for v: Array in [a, b, cc]:
+					st.set_normal(v[1])
+					st.add_vertex(v[0])
+	return st.commit()
+
+# The rain down the oculus in the plain map, by the storm's state (weather.gd's
+# S): drops for the shaft's share of the sky, splashes on the dais, its sound.
+func _oculus_rain(c: Vector3, st: int) -> void:
+	var s: Dictionary = (load("res://scripts/weather.gd") as Script).get_script_constant_map()["S"][st]
+	if int(s["drops"]) <= 0:
+		return
+	var rr := CATA_OCULUS_R - 0.4
+	var n := maxi(60, int(float(s["drops"]) * PI * rr * rr / 3600.0))
+	var mat := StandardMaterial3D.new()
+	Build.props(mat, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.62, 0.7, 0.84, 0.3), billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y,
+		distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA, distance_fade_min_distance = 0.6, distance_fade_max_distance = 2.4,
+	})
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.03, float(s["len"]))
+	qm.material = mat
+	var pm := ParticleProcessMaterial.new()
+	Build.props(pm, {
+		emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING, emission_ring_axis = Vector3.UP,
+		emission_ring_radius = rr, emission_ring_inner_radius = 0.0, emission_ring_height = 0.5,
+		direction = Vector3(0.0, -1.0, 0.0), spread = 1.5, initial_velocity_min = 24.0, initial_velocity_max = 27.0,
+		collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT, gravity = Vector3.ZERO,
+	})
+	var p := GPUParticles3D.new()
+	Build.props(p, {
+		amount = n, lifetime = 1.0, preprocess = 1.0, process_material = pm, draw_pass_1 = qm,
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, position = c + Vector3(0.0, 23.0, 0.0),
+		visibility_aabb = AABB(Vector3(-rr - 2.0, -24.0, -rr - 2.0), Vector3(rr * 2.0 + 4.0, 26.0, rr * 2.0 + 4.0)),
+	})
+	add_child(p)
+	var stop := GPUParticlesCollisionBox3D.new()      # (the dais stops them: they hide on it)
+	Build.props(stop, {size = Vector3(13.0, 1.0, 13.0), position = c + Vector3(0.0, 0.45, 0.0)})
+	add_child(stop)
+	var sm := StandardMaterial3D.new()
+	Build.props(sm, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		albedo_color = Color(0.72, 0.78, 0.88, 0.32), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
+	})
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.05, 0.05)
+	dq.material = sm
+	var spm := ParticleProcessMaterial.new()
+	Build.props(spm, {
+		emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING, emission_ring_axis = Vector3.UP,
+		emission_ring_radius = rr, emission_ring_inner_radius = 0.0, emission_ring_height = 0.02,
+		direction = Vector3(0.0, 1.0, 0.0), spread = 40.0, initial_velocity_min = 0.7, initial_velocity_max = 1.8,
+		gravity = Vector3(0.0, -9.0, 0.0), scale_min = 0.6, scale_max = 1.4,
+	})
+	var sp := GPUParticles3D.new()
+	Build.props(sp, {
+		amount = maxi(30, n / 4), lifetime = 0.3, process_material = spm, draw_pass_1 = dq,
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, position = c + Vector3(0.0, 1.0, 0.0),
+		visibility_aabb = AABB(Vector3(-rr - 1.0, -1.0, -rr - 1.0), Vector3(rr * 2.0 + 2.0, 3.0, rr * 2.0 + 2.0)),
+	})
+	add_child(sp)
+	var amb := AudioStreamPlayer3D.new()
+	Build.props(amb, {
+		stream = Sfx._stream("rain"), volume_db = -4.0, unit_size = 9.0, max_distance = 70.0,
+		position = c + Vector3(0.0, 3.0, 0.0),
+	})
+	amb.add_to_group("weather")   # (the storm sets it by its state, weather.gd, as the yard's)
+	add_child(amb)
+	amb.play()
 
 # C: the ossuary — an L-shaped bone-vault, walls stacked floor-to-ceiling with
 # skulls and long-bones. One archway in from the rotunda, one out toward the crypt.
@@ -10938,6 +11119,10 @@ func _grave_lightning() -> void:
 	tw.tween_property(_grave_moon, "light_energy", 9.0, 0.09)
 	tw.tween_property(_grave_moon, "light_energy", 20.0, 0.05)
 	tw.tween_property(_grave_moon, "light_energy", _grave_moon_rest, 0.4)
+	if _oculus_moon != null:            # (the rotunda's oculus flares with it, _cata_oculus)
+		var to := create_tween()
+		for kv: Vector2 in [Vector2(4.0, 0.04), Vector2(1.4, 0.09), Vector2(3.0, 0.05), Vector2(1.0, 0.4)]:
+			to.tween_property(_oculus_moon, "light_energy", _oculus_rest * kv.x, kv.y)
 	var tf := create_tween()
 	tf.tween_method(_pent_flash, 0.0, 1.0, 0.04)
 	tf.tween_method(_pent_flash, 1.0, 0.25, 0.09)
@@ -11031,7 +11216,7 @@ func _build_catacomb_env() -> void:
 # light too), a dead trunk fallen across its mouth; the flood, and the coffin
 # boards, bones and skulls it carries.
 const CT_PITS := [
-	[Rect2(2.0, 61.0, 10.0, 10.0), 14.0],      # the rotunda (rect in x, z; the underside of the chamber's vault)
+	[Rect2(8.2, 66.2, 6.5, 6.5), 14.0],       # the rotunda (rect in x, z; the underside of the chamber's vault; off to one side of its oculus since 2026-12-17)
 	[Rect2(45.0, 36.0, 11.0, 10.0), 11.0],     # the hypostyle (two of its pillars went down with it)
 	[Rect2(-18.0, -99.0, 12.0, 12.0), 16.0],   # the great crypt
 ]

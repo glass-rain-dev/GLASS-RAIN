@@ -13,7 +13,7 @@ const NOTES := [
 	["17 DEC 2026", "RUN HISTORY", [
 		"New on the title screen, RUN HISTORY: every run from now on, with its date, how it ended (died, cleared or quit), the wave and map, and the time played. For each run: damage dealt by weapon, damage taken by source, kills by enemy and by weapon, headshots, medkits gained and used and the health they gave back, a wave-by-wave table, what killed you, and your guns and perks at the end. Runs cut off by a crash show as ABANDONED. The last 60 are kept.",
 		"Flashlight: narrower beam (half cone 19°, was 28°) that fades from the middle out, so the edges of the screen stay dark. Range and brightness are unchanged.",
-		"Catacombs: the pod now lands you in the drowned yard.",
+		"Catacombs: the pod now lands you on the rotunda's dais, down a round shaft cut through its dome, and leaves the same way. Rain and moonlight come down the shaft. The dais has three low steps and soldiers can climb it. Its great tomb is now two tombs on the middle step.",
 		"Pods no longer warp out under a roof. A pod that comes down through a roof breaks a hole on the way in, with rubble around it, and lifts out through that hole (the Penthouse foyer, the Cathedral's crossing).",
 		"Story: three new scenes. Magdelaine's call after Egret's hull goes down (wave 15), Dr. Racquel and MISSION as THE HOST's first form falls (wave 20, replacing the placeholder), and MISSION's end with Magdelaine's call after (wave 20).",
 		"Story: Egret's last line now waits for a click before Rain strikes.",
