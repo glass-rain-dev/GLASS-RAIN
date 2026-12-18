@@ -1393,7 +1393,7 @@ const GRADE := {
 	4: [Color(0.95, 0.99, 1.06), Color(1.02, 1.0, 0.97), 1.04, 0.98],    # the Homestead: blue snow, the burnt house
 	5: [Color(0.95, 0.98, 1.06), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Auditorium: moon and fires
 	6: [Color(0.97, 1.0, 1.0), Color(1.03, 1.0, 0.95), 1.05, 1.0],       # the Penthouse: lamplight
-	8: [Color(0.96, 1.0, 1.03), Color(1.03, 1.0, 0.95), 1.05, 1.04, 1.2],     # the Shoreline: sun and sea
+	8: [Color(0.93, 0.98, 1.07), Color(0.99, 1.0, 1.02), 1.07, 0.9],     # the Shoreline: a cold storm coast (sun and sea, warm, until 2026-12-17)
 	9: [Color(0.99, 0.97, 1.03), Color(1.03, 1.0, 0.97), 1.05, 1.0],     # the Cathedral: rose light, violet shade
 	10: [Color(0.96, 1.02, 0.98), Color(1.03, 1.02, 0.94), 1.06, 0.98],  # the Mire: green murk, sallow light
 	12: [Color(0.95, 0.98, 1.06), Color(1.0, 1.0, 1.0), 1.06, 0.98],     # Breachsite: cold, the lamps red
@@ -14315,6 +14315,7 @@ func _build_beach_level() -> void:
 	_beach_terrain()
 	_beach_rocks()
 	_beach_structures()
+	_beach_landing()
 	_shore_art.strand()
 	_fk.commit(self, finishes)
 	_shore_art = null
@@ -14341,9 +14342,11 @@ func _on_shore(x: float, z: float, lift := 0.0) -> Vector3:
 	return Vector3(x, ShoreKit.h(x, z) + lift, z)
 
 func _beach_materials() -> void:
-	var sand_t := Tex.sand(801, Color(0.86, 0.75, 0.56))
-	var rock_t := Tex.strata(802, Color(0.5, 0.46, 0.4), Color(0.64, 0.58, 0.5))
-	var grass_t := Tex.turf(803, Color(0.44, 0.47, 0.23), Color(0.74, 0.65, 0.47), 0.72)
+	# (a cold coast since 2026-12-17: grey sand and shingle, dark rock, pale dune
+	# grass; it was gold sand under sandstone)
+	var sand_t := Tex.sand(801, Color(0.32, 0.31, 0.29))
+	var rock_t := Tex.strata(802, Color(0.25, 0.26, 0.27), Color(0.4, 0.41, 0.42))
+	var grass_t := Tex.turf(803, Color(0.31, 0.35, 0.26), Color(0.55, 0.54, 0.45), 0.72)
 	var rock_lo := _tex_surf(rock_t, 1.0, 0.0, 1.4)
 	rock_lo.uv1_scale = Vector3(0.26, 0.3, 0.26)
 	rock_lo.albedo_color = Color(1.06, 0.98, 0.9)
@@ -14377,51 +14380,63 @@ func _beach_materials() -> void:
 	})
 	var marram := StandardMaterial3D.new()
 	Build.props(marram, {
-		albedo_texture = Tex.blades(812, Color(0.38, 0.43, 0.21), Color(0.84, 0.78, 0.52)),
+		albedo_texture = Tex.blades(812, Color(0.29, 0.32, 0.24), Color(0.5, 0.49, 0.39)),
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, alpha_scissor_threshold = 0.45,
 		roughness = 0.95, texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
-		backlight_enabled = true, backlight = Color(0.32, 0.3, 0.16),
+		backlight_enabled = true, backlight = Color(0.2, 0.21, 0.16),
 	})
 	var sandbag := _tex_surf(Tex.cloth(813), 1.1, 0.0, 0.8)
-	sandbag.albedo_color = Color(0.66, 0.58, 0.42)
+	sandbag.albedo_color = Color(0.55, 0.51, 0.42)
+	# the landing's steel (_beach_landing): the Redoubt's landing craft in their drab, the
+	# old beach obstacles rusted through, the crates and drums of the beachhead
+	var steel := _tex_surf(Tex.plate(907), 0.35, 0.45, 1.0)     # (the drop shells' plate: the Redoubt's hardware)
+	steel.albedo_color = Color(0.3, 0.31, 0.27)
+	var burnt := _tex_surf(Tex.rusted(821, Color(0.2, 0.17, 0.14), 0.8), 1.2, 0.3, 1.0)
+	var obstacle := _tex_surf(Tex.rusted(822, Color(0.3, 0.24, 0.19), 0.85), 0.7, 0.5, 1.0)
+	var crate := _tex_surf(bz, 0.9, 0.0, 0.9)
+	crate.albedo_color = Color(0.5, 0.55, 0.4)
 	_sm = {"ground": ShoreKit.ground_material(sand_t, rock_t, grass_t), "rock_lo": rock_lo, "rock_hi": rock_hi,
 		"sand": sand, "deck_x": deck_x, "deck_z": deck_z, "wreck": wreck, "wreck2": wreck2, "pile": pile,
 		"concrete": concrete, "plaster": plaster, "red": red, "trunk": trunk, "frond": frond, "marram": marram,
 		"sandbag": sandbag, "iron": _surf(Color(0.1, 0.1, 0.1), 0.5, 0.7, 0.3),
 		"rust": _surf(Color(0.33, 0.2, 0.13), 0.85, 0.4, 0.4), "rope": _surf(Color(0.5, 0.43, 0.3), 0.95, 0.0, 0.3),
-		"lamp": _pent_glow(Color(1.0, 0.82, 0.52), 4.0), "dark": _surf(Color(0.06, 0.05, 0.05), 0.8, 0.0, 0.3)}
+		"lamp": _pent_glow(Color(1.0, 0.82, 0.52), 4.0), "dark": _surf(Color(0.06, 0.05, 0.05), 0.8, 0.0, 0.3),
+		"steel": steel, "burnt": burnt, "obstacle": obstacle, "crate": crate, "drum": _surf(Color(0.17, 0.2, 0.16), 0.55, 0.5, 0.4),
+		"bark": _tex_surf(Tex.bark(831, Color(0.19, 0.17, 0.15), 7), 1.1),
+		"needles": _tex_surf(Tex.needles(830, Color(0.08, 0.13, 0.1), 0.0), 0.55)}
 
-# Golden hour over the sea: the sun low off the water on the left, a warm sky
-# with cloud lit from beneath, a sea haze, and soft contact shadow in the rock.
+# A cold storm coast (2026-12-17, asked for; it was golden hour until then):
+# low cloud over the whole sky, a weak sun through it off the sea on the left,
+# grey haze off the water. The weather only greys it further.
 func _build_beach_env() -> void:
 	var sun := DirectionalLight3D.new()
 	Build.props(sun, {
-		rotation = Vector3(deg_to_rad(-18.0), deg_to_rad(-125.0), 0.0), light_color = Color(1.0, 0.8, 0.54),
-		light_energy = 1.35, shadow_enabled = true, directional_shadow_max_distance = 200.0, light_angular_distance = 1.0,
+		rotation = Vector3(deg_to_rad(-30.0), deg_to_rad(-140.0), 0.0), light_color = Color(0.8, 0.86, 0.94),
+		light_energy = 0.85, shadow_enabled = true, directional_shadow_max_distance = 200.0, light_angular_distance = 4.0,
 	})
 	add_child(sun)
 	var sky_mat := ShorelineArt.surface(preload("res://scripts/shoreline_sky.gdshader"), {
-		cloud_noise = Tex.masonry_grain(), sun_amt = 1.0,
+		cloud_noise = Tex.masonry_grain(), sun_amt = 0.18,
 	})
-	sky_mat.set_shader_parameter("zenith", Color(0.156, 0.353, 0.61))
-	sky_mat.set_shader_parameter("horizon", Color(0.98, 0.74, 0.5))
-	sky_mat.set_shader_parameter("glow", Color(1.0, 0.64, 0.32))
-	sky_mat.set_shader_parameter("ground", Color(0.24, 0.32, 0.38))
-	sky_mat.set_shader_parameter("cloud_lit", Color(1.0, 0.8, 0.6))
-	sky_mat.set_shader_parameter("cloud_dark", Color(0.52, 0.47, 0.55))
-	sky_mat.set_shader_parameter("coverage", 0.419)
+	sky_mat.set_shader_parameter("zenith", Color(0.27, 0.31, 0.36))
+	sky_mat.set_shader_parameter("horizon", Color(0.6, 0.64, 0.67))
+	sky_mat.set_shader_parameter("glow", Color(0.62, 0.65, 0.68))
+	sky_mat.set_shader_parameter("ground", Color(0.17, 0.2, 0.22))
+	sky_mat.set_shader_parameter("cloud_lit", Color(0.68, 0.71, 0.74))
+	sky_mat.set_shader_parameter("cloud_dark", Color(0.28, 0.3, 0.34))
+	sky_mat.set_shader_parameter("coverage", 0.8)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
 	Build.props(env, {
 		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_SKY,
-		ambient_light_energy = 0.8, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		ambient_light_energy = 1.05, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
 		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.02, ssao_enabled = true,
-		ssao_radius = 1.2, ssao_intensity = 1.3, glow_enabled = true, glow_intensity = 0.6, glow_bloom = 0.06,
-		glow_hdr_threshold = 1.2, fog_enabled = true, fog_density = 0.0018,
-		fog_light_color = Color(0.888, 0.747, 0.607), fog_sky_affect = 0.23,
-		fog_sun_scatter = 0.35, fog_aerial_perspective = 0.35, adjustment_enabled = true,
-		adjustment_saturation = 1.06, adjustment_contrast = 1.04,
+		ssao_radius = 1.2, ssao_intensity = 1.3, glow_enabled = true, glow_intensity = 0.5, glow_bloom = 0.04,
+		glow_hdr_threshold = 1.2, fog_enabled = true, fog_density = 0.0042,
+		fog_light_color = Color(0.56, 0.61, 0.65), fog_sky_affect = 0.45,
+		fog_sun_scatter = 0.04, fog_aerial_perspective = 0.5, adjustment_enabled = true,
+		adjustment_saturation = 0.92, adjustment_contrast = 1.04,
 	})
 	_add_env(env)
 
@@ -14442,6 +14457,10 @@ func _beach_terrain() -> void:
 	var sea := ShoreKit.sea_material()
 	var sea_y := ShoreKit.SEA
 	var near_d := 60.0
+	# (a cold sea since 2026-12-17: grey-green over the sand, near black off the
+	# reef; it was clear and turquoise)
+	for kv: Array in [["shallow", Color(0.17, 0.25, 0.25)], ["deep", Color(0.025, 0.055, 0.075)], ["foam_col", Color(0.84, 0.87, 0.88)]]:
+		sea.set_shader_parameter(kv[0], kv[1])
 	if _typhoon:
 		# (the typhoon: the storm surge, the sea up the beach and running high,
 		# whitecapped and grey; the near sheet reaches on up the sand under it)
@@ -14589,9 +14608,11 @@ func _beach_structures() -> void:
 	_beach_lighthouse()
 	_beach_jetty()
 	_beach_wreck()
+	# wind-bent pines where the palms stood (2026-12-17: a cold coast), leaning
+	# inland off the sea, bare low down
 	var palms: Array = []
 	for k in 4:
-		palms.append(ShoreKit.palm(8300 + k, 8.0 + float(k) * 0.9, _sm["trunk"], _sm["frond"]))
+		palms.append(FortKit.pine(8300 + k, 7.5 + float(k) * 1.1, _sm["bark"], _sm["needles"], 0.4))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8390
 	for p: Vector2 in [Vector2(-42, 38), Vector2(-20, 42), Vector2(24, 43), Vector2(42, 40), Vector2(-45, 22), Vector2(45, 24),
@@ -14600,7 +14621,7 @@ func _beach_structures() -> void:
 		var at := _on_shore(p.x, p.y, -0.3)
 		var m := MeshInstance3D.new()
 		m.mesh = palms[rng.randi() % palms.size()]
-		var bow := Basis.IDENTITY
+		var bow := Basis(Vector3.RIGHT, rng.randf_range(0.08, 0.2))   # (leaning inland, +z)
 		if _typhoon:
 			bow = Basis(Vector3.UP.cross(_gale_dir()).normalized(), SHORE_TY_BOW * (0.6 + 0.4 * _ty_hash(at)))   # (the typhoon: bowed down the gale)
 		m.transform = Transform3D(bow * Basis(Vector3.UP, PI * 0.5 + rng.randf_range(-0.8, 0.8)), at)
@@ -14957,7 +14978,14 @@ func _beach_lighthouse() -> void:
 		albedo_color = Color(0.78, 0.86, 0.9, 0.2), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		roughness = 0.04, metallic = 0.5, cull_mode = BaseMaterial3D.CULL_DISABLED,
 	})
-	_fk.cyl(2.45, 2.45, 2.8, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.3, 0.0)), glass, true, 12, false)
+	# (its glass blown out in the landing, 2026-12-17: a few panes left in their
+	# frames, the rest gone; still solid all round, as it was)
+	_fk.collide_cyl(2.45, 2.8, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.3, 0.0)))
+	for k in [0, 3, 4, 8, 10]:
+		var ga := deg_to_rad(30.0 * float(k))
+		var gd := Vector3(cos(ga), 0.0, sin(ga))
+		var hgt := 2.8 if k % 4 == 0 else 1.1 + 0.4 * float(k % 3)
+		_fk.box(Vector3(1.22, hgt, 0.03), Transform3D(Basis(Vector3.UP, -ga - PI * 0.5), b + gd * 2.37 + Vector3(0.0, lb + 0.9 + hgt * 0.5, 0.0)), glass, false, 0.0, false)
 	for k in 12:
 		var d := _lh_dir(15.0 + 30.0 * float(k))
 		_fk.box(Vector3(0.09, 2.8, 0.09), Transform3D(Basis(Vector3.UP, -deg_to_rad(15.0 + 30.0 * float(k))), b + d * 2.43 + Vector3(0.0, lb + 2.3, 0.0)), iron, false, 0.0, false)
@@ -14970,9 +14998,7 @@ func _beach_lighthouse() -> void:
 		var d := _lh_dir(7.5 + 15.0 * float(k))
 		_fk.cyl(0.025, 0.025, 0.85, Transform3D(Basis.IDENTITY, b + d * (LH_R1 + 0.3) + Vector3(0.0, lb + 0.42, 0.0)), iron, false, 5, false)
 	_fk.cyl(LH_R1 + 0.3, LH_R1 + 0.3, 0.05, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 0.85, 0.0)), iron, false, LH_SEG, false)
-	_fk.cyl(1.05, 1.05, 1.7, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.35, 0.0)), _sm["dark"] if _typhoon else _sm["lamp"], false, 16, false)   # (the typhoon: out)
-	if not _typhoon:
-		_omni(b + Vector3(0.0, lb + 2.35, 0.0), Color(1.0, 0.8, 0.5), 26.0, 2.4)
+	_fk.cyl(1.05, 1.05, 1.7, Transform3D(Basis.IDENTITY, b + Vector3(0.0, lb + 2.35, 0.0)), _sm["dark"], false, 16, false)   # (dark since the landing: _beach_landing)
 	# inside: a drum or two in the vestibule, and lamps on the newel every half
 	# turn, at the foot and over the landing (short: from the wall, unshadowed,
 	# they lit the tower's outside through it)
@@ -15143,7 +15169,7 @@ func _beach_dressing() -> void:
 	_mire_instances(FortKit.tuft_mesh(1.3, 1.15, _sm["marram"]), tall, false)
 	# driftwood, bleached, a root ball at one end
 	var wood: Material = _sm["wreck2"]
-	for d: Vector2 in [Vector2(-16, -6), Vector2(20, 4), Vector2(-38, 6), Vector2(8, 14), Vector2(-33, -3), Vector2(24, -9), Vector2(-4, 18), Vector2(39, 5)]:
+	for d: Vector2 in [Vector2(-44, 2), Vector2(20, 4), Vector2(-38, 6), Vector2(8, 14), Vector2(-33, -3), Vector2(24, -9), Vector2(-4, 18), Vector2(39, 5)]:
 		var yaw := rng.randf() * TAU
 		var len := rng.randf_range(3.0, 5.2)
 		var at := _on_shore(d.x, d.y, 0.16)
@@ -15198,6 +15224,171 @@ func _beach_dressing() -> void:
 			px += 1.4
 	_beach_fire(_on_shore(-4.0, 4.0, 0.0))
 
+# ---- THE LANDING (2026-12-17, asked for: "this is one of the landing grounds
+# where Redoubt forces invaded the province", with the coast made a cold storm
+# coast). The Redoubt came ashore here. A landing craft lies beached in the surf
+# with its ramp down on the sand: its well can be walked into, cover on the open
+# beach. Another lies burnt out and broached in the shallows. The province's old
+# beach obstacles stand rusted along the tideline, some knocked over. Shell
+# craters scar the beach and the bench, the beachhead's crates and drums are
+# stacked on the bench, and the lighthouse is their lookout: its lamp is dark,
+# its glass blown in (_beach_lighthouse), and an aerial stands on its gallery.
+# The gun pits and the battery are the defences the landing overran.
+const SHORE_CRAFT_L := 14.0     # a landing craft's length
+const SHORE_CRAFT_B := 5.2      # ...its beam
+const SHORE_CRAFT_H := 2.4      # ...its sides over the keel
+const SHORE_RAMP := 3.8         # ...its bow ramp's length
+# [x, z, yaw, tipped over (rad)]: kept off the way in from the surf, the pods'
+# ground, the craft, the jetty and the sea stacks
+const SHORE_HEDGEHOGS := [
+	[-40.0, -1.0, 0.3, 0.0], [-34.0, -15.0, 1.1, 0.0], [-28.0, -11.0, 0.5, 0.9], [-25.0, -17.0, 2.0, 0.0],
+	[-23.5, -7.0, 1.4, 0.0], [-10.0, -15.0, 0.8, 0.0], [-10.5, -6.0, 2.6, 1.1], [8.0, -5.0, 0.2, 0.0],
+	[8.5, -17.0, 1.7, 0.0], [28.5, -9.5, 0.9, 0.0], [38.0, -14.0, 2.2, 0.8], [40.0, -3.0, 0.6, 0.0],
+]
+# [x, z, radius]
+const SHORE_CRATERS := [
+	[-30.0, 21.0, 2.6], [11.0, 25.0, 2.2], [25.0, 13.0, 2.8], [-6.0, -4.0, 2.0], [-11.0, 45.0, 2.4],
+	[8.0, 47.0, 2.6], [-26.0, 47.0, 2.2], [27.0, 47.0, 2.4], [22.0, 67.0, 2.6], [-26.0, 54.0, 2.0],
+]
+const SHORE_DUMP := Vector2(-8.0, 41.0)   # the beachhead's crates and drums, on the bench
+
+func _beach_landing() -> void:
+	_beach_craft(Vector2(-17.0, 0.0), 0.06, false)
+	_beach_craft(Vector2(14.5, -18.5), -PI * 0.5 + 0.22, true)
+	for hh: Array in SHORE_HEDGEHOGS:
+		_beach_hedgehog(float(hh[0]), float(hh[1]), float(hh[2]), float(hh[3]))
+	var k := 0
+	for c: Array in SHORE_CRATERS:
+		_beach_crater(_on_shore(float(c[0]), float(c[1])), float(c[2]), 8700 + k)
+		k += 1
+	_beach_dump()
+	# the lookout's aerial, clamped to the gallery's rail on the seaward side,
+	# its set in a case at its foot
+	var top := LH_FLOOR + LH_UP
+	var d := _lh_dir(250.0)
+	var at := LH_AT + d * (_lh_r(top) + LH_GALLERY - 0.2) + Vector3(0.0, top, 0.0)
+	_fk.cyl(0.04, 0.018, 9.0, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 4.5, 0.0)), _sm["iron"], false, 6, false)
+	_fk.box(Vector3(0.5, 0.6, 0.36), Transform3D(Basis(Vector3.UP, -deg_to_rad(250.0)), at - d * 0.4 + Vector3(0.0, 0.3, 0.0)), _sm["drum"], false, 0.03)
+
+# A landing craft, its bow at `bow` on the ground, laid on the slope of the
+# beach. Beached, its ramp is let down until it lies on the sand and its well
+# is open to walk into; burnt, it is sunk deeper, heeled over, the ramp hanging
+# half down. Laid in its own frame: z its length (+z the bow), y up from the keel.
+func _beach_craft(bow: Vector2, yaw: float, burnt: bool) -> void:
+	var L := SHORE_CRAFT_L
+	var B := SHORE_CRAFT_B
+	var H := SHORE_CRAFT_H
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	var bp := Vector3(bow.x, 0.0, bow.y)
+	var sp := bp - fwd * L
+	var hb := ShoreKit.h(bp.x, bp.z)
+	var hs := ShoreKit.h(sp.x, sp.z)
+	var basis := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -atan2(hb - hs, L))
+	if burnt:
+		basis = basis * Basis(Vector3(0.0, 0.0, 1.0), 0.2)       # (heeled over)
+	var mid := (bp + sp) * 0.5
+	mid.y = (hb + hs) * 0.5 - (0.75 if burnt else 0.12)
+	var xf := Transform3D(basis, mid)
+	var m: Material = _sm["burnt"] if burnt else _sm["steel"]
+	var iron: Material = _sm["iron"]
+	_fk.frame = xf
+	var hz := L * 0.5
+	_fk.box(Vector3(B - 0.5, 0.4, L - 0.25), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.2, 0.125)), m, true, 0.02)
+	for sx: float in [-1.0, 1.0]:
+		_fk.box(Vector3(0.25, H, L), Transform3D(Basis.IDENTITY, Vector3(sx * (B * 0.5 - 0.125), H * 0.5, 0.0)), m, true, 0.03)
+		_fk.box(Vector3(0.42, 0.1, L), Transform3D(Basis.IDENTITY, Vector3(sx * (B * 0.5 - 0.1), H + 0.05, 0.0)), m, false, 0.02)
+		_fk.box(Vector3(0.12, 0.2, L - 0.4), Transform3D(Basis.IDENTITY, Vector3(sx * (B * 0.5 + 0.06), H - 0.45, 0.0)), m, false, 0.03)
+		var z := -hz + 1.0
+		while z < hz - 0.5:
+			_fk.box(Vector3(0.08, H - 0.4, 0.14), Transform3D(Basis.IDENTITY, Vector3(sx * (B * 0.5 + 0.04), H * 0.5 - 0.1, z)), m, false, 0.0)
+			z += 1.75
+		# the chine: the hull turning under along its foot, so it reads as a boat
+		_fk.box(Vector3(0.55, 0.55, L - 0.5), Transform3D(Basis(Vector3(0.0, 0.0, 1.0), PI * 0.25), Vector3(sx * (B * 0.5 - 0.1), 0.12, 0.0)), m, false, 0.03)
+	_fk.box(Vector3(B, H, 0.25), Transform3D(Basis.IDENTITY, Vector3(0.0, H * 0.5, -hz + 0.125)), m, true, 0.03)
+	# the engine house aft, the coxswain's armoured box on it, the exhaust
+	_fk.box(Vector3(B - 0.5, 1.6, 3.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.2, -hz + 1.75)), m, true, 0.04)
+	_fk.box(Vector3(1.6, 1.3, 1.4), Transform3D(Basis.IDENTITY, Vector3(1.2, 2.65, -hz + 1.2)), m, true, 0.04)
+	_fk.box(Vector3(1.0, 0.16, 0.06), Transform3D(Basis.IDENTITY, Vector3(1.2, 2.95, -hz + 1.9)), _sm["dark"], false, 0.0)
+	_fk.cyl(0.14, 0.12, 1.5, Transform3D(Basis.IDENTITY, Vector3(-1.6, 2.7, -hz + 0.6)), iron, false, 10)
+	# two machine guns on pintles either side of the coxswain, trained ahead
+	for sx: float in [-1.0, 1.0]:
+		var pin := Vector3(sx * (B * 0.5 - 0.35), H, -hz + 3.4)
+		_fk.cyl(0.05, 0.05, 0.9, Transform3D(Basis.IDENTITY, pin + Vector3(0.0, 0.45, 0.0)), iron, false, 8)
+		var gb := Basis(Vector3.UP, sx * 0.25) * Basis(Vector3.RIGHT, PI * 0.5 - 0.08)
+		_fk.box(Vector3(0.14, 0.62, 0.2), Transform3D(gb, pin + Vector3(0.0, 0.98, 0.0)), _sm["dark"], false, 0.02)
+		_fk.cyl(0.03, 0.03, 0.85, Transform3D(gb, pin + Vector3(0.0, 0.98, 0.0) + gb * Vector3(0.0, 0.7, 0.0)), _sm["dark"], false, 8)
+	# the ramp: let down until its end is on the sand (beached), or hanging
+	var hinge := Vector3(0.0, 0.4, hz)
+	var phi := 0.75
+	if not burnt:
+		phi = 0.0
+		while phi < 1.4:
+			var end := xf * (hinge + Vector3(0.0, -sin(phi), cos(phi)) * SHORE_RAMP)
+			if end.y <= ShoreKit.h(end.x, end.z) + 0.08:
+				break
+			phi += 0.02
+	var rb := Basis(Vector3.RIGHT, phi)
+	var dir := rb * Vector3(0.0, 0.0, 1.0)
+	var up := rb * Vector3.UP
+	_fk.box(Vector3(B - 0.4, 0.22, SHORE_RAMP), Transform3D(rb, hinge + dir * SHORE_RAMP * 0.5 - up * 0.11), m, true, 0.03)
+	var t := 0.45
+	while t < SHORE_RAMP - 0.2:
+		_fk.box(Vector3(B - 0.9, 0.05, 0.08), Transform3D(rb, hinge + dir * t + up * 0.025), m, false, 0.0, false)
+		t += 0.5
+	for sx: float in [-1.0, 1.0]:
+		var a := Vector3(sx * (B * 0.5 - 0.15), H, hz - 0.1)
+		var b := hinge + dir * (SHORE_RAMP - 0.15) + Vector3(sx * (B * 0.5 - 0.35), 0.0, 0.0)
+		_fk.box(Vector3(0.05, 0.05, a.distance_to(b)), Transform3D(Basis.looking_at(b - a, Vector3.UP), (a + b) * 0.5), iron, false, 0.0, false)
+	_fk.frame = Transform3D.IDENTITY
+
+# One of the old beach obstacles: three steel beams crossed, rusted through,
+# `tip` knocked over on its side.
+func _beach_hedgehog(x: float, z: float, yaw: float, tip: float) -> void:
+	var p := _on_shore(x, z, -0.15)
+	var b := Basis(Vector3.UP, yaw) * Basis(Vector3(0.0, 0.0, 1.0), tip)
+	for axis: Vector3 in [Vector3(1.0, 1.0, 0.0), Vector3(-1.0, 1.0, 0.0), Vector3(0.0, 1.0, 1.0)]:
+		var d := (b * axis).normalized()
+		var ax := d.cross(Vector3.UP if absf(d.y) < 0.95 else Vector3.RIGHT).normalized()
+		_fk.box(Vector3(0.15, 0.15, 2.1), Transform3D(Basis(ax, d.cross(ax), d), p + Vector3(0.0, 0.72 - tip * 0.15, 0.0)), _sm["obstacle"], false, 0.0)
+	_fk.collide_box(Vector3(1.2, 1.3, 1.2), Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0.0, 0.65, 0.0)), "steel")
+
+# A shell crater: the scorch, the sand thrown up round its lip in lumps (seen only).
+func _beach_crater(p: Vector3, r: float, sd: int) -> void:
+	var d := Decal.new()
+	Build.props(d, {texture_albedo = Tex.scorch(sd), size = Vector3(r * 2.6, 2.0, r * 2.6), position = p, modulate = Color(0.55, 0.55, 0.55, 0.9)})
+	add_child(d)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sd
+	for k in 8:
+		var a := TAU * (float(k) + rng.randf_range(-0.3, 0.3)) / 8.0
+		var q := p + Vector3(cos(a), 0.0, sin(a)) * r * rng.randf_range(0.85, 1.05)
+		q.y = ShoreKit.h(q.x, q.z) - 0.05
+		var s := rng.randf_range(0.4, 0.8)
+		_fk.arrays(FortKit.rock(sd * 3 + k, Vector3.ONE).surface_get_arrays(0), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * 0.35, s)), q), _sm["sand"])
+
+# The beachhead's dump on the bench: crates stacked, drums, a tarp over the
+# tallest stack. Solid: cover.
+func _beach_dump() -> void:
+	var c := SHORE_DUMP
+	for st: Array in [[-1.6, 0.0, 0.1, 3], [0.0, 0.3, -0.05, 2], [1.5, -0.9, 0.25, 1], [-0.4, 1.7, 1.35, 2]]:
+		var g := _on_shore(c.x + float(st[0]), c.y + float(st[1]), -0.05)
+		for k in int(st[3]):
+			_fk.box(Vector3(1.2, 0.7, 0.8), Transform3D(Basis(Vector3.UP, float(st[2]) + float(k) * 0.07), g + Vector3(0.0, 0.35 + float(k) * 0.7, 0.0)), _sm["crate"], true, 0.03)
+	var g0 := _on_shore(c.x - 1.6, c.y, -0.05) + Vector3(0.0, 2.12, 0.0)
+	for sx: float in [-1.0, 1.0]:
+		var tb := Basis(Vector3.UP, 0.1) * Basis(Vector3(0.0, 0.0, 1.0), sx * 0.9)
+		_fk.box(Vector3(1.0, 0.03, 1.1), Transform3D(tb, g0 + Basis(Vector3.UP, 0.1) * Vector3(sx * 0.42, -0.28, 0.0)), _sm["sandbag"], false, 0.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8780
+	for k in 6:
+		var off := Vector2(2.9 + float(k % 3) * 0.62, -0.6 + float(k / 3) * 0.62) + Vector2(rng.randf_range(-0.06, 0.06), rng.randf_range(-0.06, 0.06))
+		var g := _on_shore(c.x + off.x, c.y + off.y, -0.03)
+		_fk.cyl(0.29, 0.29, 0.9, Transform3D(Basis.IDENTITY, g + Vector3(0.0, 0.45, 0.0)), _sm["drum"], true, 14)
+		for y: float in [0.3, 0.6]:
+			_fk.cyl(0.302, 0.302, 0.05, Transform3D(Basis.IDENTITY, g + Vector3(0.0, y, 0.0)), _sm["drum"], false, 14)
+	var lg := _on_shore(c.x + 3.4, c.y + 1.6, 0.26)
+	_fk.cyl(0.29, 0.29, 0.9, Transform3D(Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, PI * 0.5), lg), _sm["drum"], true, 14)
+
 # Grass and dressing keep off the stair, the buildings and the jetty.
 func _beach_clear(x: float, z: float) -> bool:
 	if absf(x) < 2.2 and z > 38.0 and z < 62.0:
@@ -15208,6 +15399,8 @@ func _beach_clear(x: float, z: float) -> bool:
 		if Vector2(x - float(f[0]), z - float(f[1])).length() < float(f[2]) * 0.8:
 			return false
 	if x > 30.0 and x < 38.0 and z < 30.0:
+		return false
+	if Vector2(x - SHORE_DUMP.x, z - SHORE_DUMP.y).length() < 5.5:     # the beachhead's dump
 		return false
 	return true
 

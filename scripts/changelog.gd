@@ -18,6 +18,10 @@ const NOTES := [
 		"Story: three new scenes. Magdelaine's call after Egret's hull goes down (wave 15), Dr. Racquel and MISSION as THE HOST's first form falls (wave 20, replacing the placeholder), and MISSION's end with Magdelaine's call after (wave 20).",
 		"Story: Egret's last line now waits for a click before Rain strikes.",
 		"Story: Dr. Racquel and MISSION have pictures in their scenes. While MISSION speaks from inside THE HOST, her eyes open across his body; after she comes out of him, her second form is shown.",
+		"Shoreline: now a cold storm coast. Grey overcast sky and a weak sun, sea haze, dark grey sand with shingle, dark rock, pale dune grass, a grey-green sea. Wind-bent pines in place of the palms.",
+		"Shoreline: it is where the Redoubt landed. A beached landing craft lies in the surf with its ramp down on the sand, and you can walk inside it. A second, burnt-out one lies in the shallows. Rusted beach obstacles stand along the tideline, shell craters scar the beach and the bench, and crates and drums are stacked on the bench. All of these give cover except the craters.",
+		"Shoreline: the lighthouse is bare grey granite, scorched and pocked by shellfire, with no red bands. Its lamp is dark, most of its glass is blown out, and an aerial stands on its gallery.",
+		"Shoreline: new music, BEACHHEAD. It is grim and slow (F minor, 108 BPM): the sea, a bell buoy, low strings, war drums and a falling horn. It replaces the surf-rock track.",
 		"Fixed: the drones still flying in the Egret fight could survive Rain's storm.",
 	]],
 	["16 DEC 2026", "FIELD OF VIEW", [

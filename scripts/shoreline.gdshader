@@ -26,13 +26,15 @@ void fragment() {
 	float rough = 0.83;
 	vec3 base;
 	if (kind<=2 || kind==6) {
-		// The lighthouse courses close exactly around the shaft.
-		vec2 tower = world.xz-vec2(-48.,60.5);
+		// The lighthouse courses close exactly around the shaft (main.gd LH_AT).
+		// Outside it is bare granite since 2026-12-17 (it was whitewash banded
+		// red): big courses, sooted and pocked where the landing's shells hit it.
+		vec2 tower = world.xz-vec2(-36.,60.5);
 		float turn = atan(tower.y,tower.x+0.00001)/6.283185;
-		float rows = (world.y-13.75)/0.244;
+		float rows = (world.y-13.75)/(kind==2 ? 0.244 : 0.46);
 		float wall = length(tower);
-		float across = turn*(kind==2?40.:54.);
-		if (wall>5.37 || n.y>0.74) across = p.x*1.89;
+		float across = turn*(kind==2?40.:30.);
+		if (wall>5.37 || n.y>0.74) across = p.x*(kind==2 ? 1.89 : 1.0);
 		vec2 uv = vec2(across,rows);
 		if (kind==6) uv = p*1.63;
 		uv += 0.018*(fine.rg-0.5);
@@ -42,24 +44,34 @@ void fragment() {
 		float joint = smoothstep(0.469-aa,0.495+aa,max(edge.x,edge.y));
 		float leach = texture(grain,vec2(p.x*0.66,p.y*0.066)).r;
 		float scab = smoothstep(0.642,0.688,0.34*sand.r+0.38*grit.r+0.28*fine.r);
-		vec3 plaster = kind==1 ? vec3(0.562,0.044,0.021) : vec3(0.896,0.851,0.732);
+		vec3 plaster = kind<=1 ? vec3(0.45,0.452,0.448) : vec3(0.896,0.851,0.732);
 		if (kind==2 && mod(world.y-13.75-(turn-0.16667)*5.+5.,5.)<1.14) {
 			plaster = vec3(0.064,0.179,0.191);
 		}
 		if (kind==6) plaster = vec3(0.252,0.249,0.213);
-		base = mix(plaster,vec3(0.27,0.157,0.087),scab*0.81);
+		base = mix(plaster,kind<=1 ? vec3(0.15,0.16,0.14) : vec3(0.27,0.157,0.087),scab*0.81);
 		base *= (1.-0.29*joint)*(1.-0.294*smoothstep(0.39,0.83,leach))*(0.85+0.2*sand.r);
 		h -= 0.004*joint+0.003*scab;
+		if (kind<=1) {
+			base *= 0.82+0.3*texture(grain,floor(uv)*0.137).r;   // block by block
+			base *= 0.9+0.2*fine.b;
+			float soot = smoothstep(0.6,0.8,texture(grain,vec2(turn*3.1,world.y*0.045)).g+0.25*grit.g);
+			base = mix(base,vec3(0.045,0.042,0.04),soot*0.85);
+			float pock = smoothstep(0.84,0.9,texture(grain,vec2(turn*23.,world.y*0.55)).b);
+			base *= 1.-pock*0.65;
+			h -= pock*0.012;
+		}
 		rough = 0.741;
 	} else if (kind==5) {
 		float y = world.y+0.58*sin(world.x*0.207+world.z*0.116)+sand.r*0.47+grit.r*0.09;
 		float bed = texture(grain,vec2(y*0.092,p.x*0.017)).r;
 		float lip = smoothstep(0.33,0.42,bed);
 		float crack = 1.-smoothstep(0.018,0.086,sand.b+0.11*grit.r-0.056);
-		base = mix(vec3(0.103,0.084,0.067),vec3(0.427,0.328,0.222),bed*0.765+lip*0.31);
-		base = mix(base,vec3(0.151,0.184,0.166),smoothstep(0.49,0.86,broad));
-		base *= vec3(0.56,0.513,0.454)*(0.74+0.43*grit.r)*(1.-crack*0.47);
-		base = mix(base,vec3(0.123,0.136,0.044),salt*smoothstep(0.28,0.79,axis.y)*0.59);
+		// dark coastal rock since 2026-12-17 (it was tan sandstone)
+		base = mix(vec3(0.075,0.078,0.082),vec3(0.36,0.365,0.37),bed*0.765+lip*0.31);
+		base = mix(base,vec3(0.13,0.155,0.14),smoothstep(0.49,0.86,broad));
+		base *= vec3(0.54,0.545,0.55)*(0.74+0.43*grit.r)*(1.-crack*0.47);
+		base = mix(base,vec3(0.25,0.27,0.22),salt*smoothstep(0.28,0.79,axis.y)*0.59);
 		h += lip*0.013-crack*0.019+grit.r*0.025;
 	} else {
 		if (kind==7) p = p.yx;

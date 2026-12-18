@@ -7,7 +7,7 @@ extends Node
 #  2 rooftops   NEON SPRINT  145 BPM  B minor   anthemic supersaw skyline chase
 #  4 homestead  WHITEOUT     150 BPM  D minor   a war in a blizzard: the FM-bell cascade over driven bass and war drums
 #  6 penthouse  GLASS RAIN   138 BPM  A minor   the title track: a snow globe in a storm, a fight inside
-#  8 shoreline  SHOREBREAK   142 BPM  A major   bright surf-rock drive, twangy lead, breakers
+#  8 shoreline  BEACHHEAD    108 BPM  F minor   a cold landing ground: the sea, a bell buoy, low strings, war drums, a falling horn
 #  3 shop       RESPITE       92 BPM  A minor   warm lo-fi breather between fights
 # -1 menu       THE GATE     100 BPM  A minor   brooding swells before the run
 # 11 bad man    HUSH          88 BPM  A minor   a Game Boy lullaby gone wrong (his, not the map's)
@@ -1539,102 +1539,168 @@ func _crash() -> PackedFloat32Array:
 		b[i] = (x - lp) * (exp(-t * 2.2) * 0.8 + exp(-t * 20.0) * 0.6)
 	return b
 
-# ------------------------------------------------------------- 8 · SHOREBREAK
-# The shoreline: 142 BPM in A major — bright, driving surf-rock. A galloping
-# palm-muted bass, a twangy reverb-drenched lead riff, four-floor kick with
-# clap, splashy hats, and a wash of breaking-wave noise swelling under it all.
+# ------------------------------------------------------------- 8 · BEACHHEAD
+# The Shoreline's (2026-12-17, asked for: "recompose the music as something
+# grimmer", with the coast made a cold storm coast where the Redoubt landed;
+# until then it was SHOREBREAK, bright surf-rock in A major at 142). F minor at
+# 108 over i-VI-iv-V (F minor, D-flat, B-flat minor, C), a chord every two bars.
+# The sea under all of it, a swell every two bars and the shingle dragged back
+# after it; a bell buoy rocking out on the water, ringing unevenly, coming back
+# off the cliffs; a low brass swell; far guns. Then low strings in eighths
+# turning on a minor second, timpani, a kick; then war drums on every beat, a
+# snare march with a roll into each chord, brass on each chord and a horn over
+# it, falling, that climbs to the dominant and starts down again.
+#
+#   bars 0-7    the sea, the buoy, the brass swell, the guns
+#   bars 8-15   the strings, the timpani, the kick
+#   bars 16-23  the drums, the snare, the brass, the horn
 func _compose_beach() -> AudioStreamWAV:
-	var bpm := 142.0
+	var bpm := 108.0
 	var beat := 60.0 / bpm
 	var bar := beat * 4.0
-	var sixteenth := beat * 0.25
-	var bars := 16
+	var bars := 24
 	var n := int(RATE * bar * float(bars))
 	var buf := PackedFloat32Array()
 	buf.resize(n)
-
-	var roots := [110.0, 146.83, 164.81, 110.0]                   # A2 D3 E3 A2  (I IV V I)
-	var triads := [
-		[220.0, 277.18, 329.63],   # A
-		[293.66, 369.99, 440.0],   # D
-		[329.63, 415.3, 493.88],   # E
-		[220.0, 277.18, 329.63],   # A
+	var roots := [87.31, 69.3, 58.27, 65.41]        # F2 Db2 Bb1 C2
+	var chords := [[174.61, 207.65, 261.63], [138.59, 174.61, 207.65], [116.54, 138.59, 174.61], [130.81, 164.81, 196.0]]
+	var figure := [1.0, 1.0, 1.0595, 1.0, 1.189, 1.0595, 1.0, 0.891]
+	# the horn over each chord: [beat into the chord, Hz, beats held]
+	var horn := [
+		[[0.0, 523.25, 2.5], [3.0, 415.3, 1.0], [4.0, 392.0, 1.5], [6.0, 349.23, 2.0]],
+		[[0.0, 349.23, 2.5], [3.0, 311.13, 1.0], [4.0, 277.18, 1.5], [6.0, 261.63, 2.0]],
+		[[0.0, 277.18, 2.5], [3.0, 261.63, 1.0], [4.0, 233.08, 4.0]],
+		[[0.0, 261.63, 1.5], [2.0, 329.63, 1.5], [4.0, 392.0, 4.0]],
 	]
-	var lead := [0, 2, 4, 2, 1, 2, 4, 7]                          # per 8th, scale steps (A major)
-	var maj := [0, 2, 4, 5, 7, 9, 11, 12]                         # major scale semitones
-	var wlp := 0.0
-
+	var sea_lp := 0.0
+	var sea_lp2 := 0.0
+	var drag_lp := 0.0
+	var swell_lp := 0.0
+	var str_lp := 0.0
+	var oct_lp := 0.0
+	var brass_lp := 0.0
+	var horn_lp := 0.0
+	var horn_ph := 0.0
+	var horn_hz := 523.25
+	var horn_env := 0.0
+	var sn_lp := 0.0
+	var dr_lp := 0.0
 	for i in n:
 		var t := float(i) / RATE
 		var bi := int(t / bar)
-		var sec := bi / 4
-		var ci := bi % 4
+		var sec := bi / 8
 		var tb := t - float(bi) * bar
 		var bf := tb / beat
 		var beat_i := int(bf)
 		var bt := (bf - float(beat_i)) * beat
-		var s16 := int(bf * 4.0) % 16
-		var s8 := s16 / 2
-		var st := fposmod(tb, sixteenth)
-		var st8 := fposmod(tb, beat * 0.5)
+		var ci := (bi / 2) % 4
 		var root: float = roots[ci]
-		var tri = triads[ci]
-		var duck := clampf(0.2 + 2.6 * (bt / beat), 0.0, 1.0)
-
+		var tc := t - float(bi - bi % 2) * bar          # time into the chord
+		var nz := _rng.randf_range(-1.0, 1.0)
 		var s := 0.0
-
-		# breaking-wave wash: filtered noise swelling and receding across two bars
-		var wn := _rng.randf_range(-1.0, 1.0)
-		wlp += 0.05 * (wn - wlp)
-		s += wlp * (0.45 + 0.55 * (0.5 + 0.5 * sin(TAU * t / (bar * 2.0) - 1.2))) * 0.06
-		# galloping palm-muted bass (straight driving 16ths)
-		var bhz := root * (2.0 if s16 % 4 == 3 else 1.0)
-		var benv := minf(st * 500.0, 1.0) * exp(-st * 13.0)
-		s += (_saw(bhz * t) * 0.5 + sin(TAU * bhz * t) * 0.5) * benv * duck * 0.15
-		# twangy surf lead, reverb-y (a quick echo tail), from section 1
+		# the sea: a dark swell every two bars, and the shingle dragged back after it
+		var wave := fposmod(t / (bar * 2.0) + 0.3, 1.0)
+		var surge := pow(sin(PI * minf(wave * 1.6, 1.0)), 2.0)
+		sea_lp += 0.035 * (nz - sea_lp)
+		sea_lp2 += 0.035 * (sea_lp - sea_lp2)
+		s += sea_lp2 * (0.3 + 0.7 * surge) * 1.5
+		drag_lp += 0.45 * (nz - drag_lp)
+		s += (nz - drag_lp) * smoothstep(0.55, 0.7, wave) * (1.0 - smoothstep(0.72, 1.0, wave)) * 0.05
+		# the brass swell: the root and its fifth, in and out over four bars
+		var sw_amp := 0.5 - 0.5 * cos(TAU * t / (bar * 4.0))
+		var sw := _saw(root * t) + _saw(root * 1.4983 * t) * 0.7 + _saw(root * 1.004 * t) * 0.6
+		swell_lp += (0.015 + 0.03 * sw_amp) * (sw - swell_lp)
+		s += swell_lp * sw_amp * (0.11 if sec == 0 else 0.06)
+		# the strings, the timpani, the kick
 		if sec >= 1:
-			var step: int = maj[lead[s8]]
-			var lf: float = root * 2.0 * pow(2.0, float(step) / 12.0)
-			var aenv := minf(st8 * 300.0, 1.0) * exp(-st8 * 5.0)
-			var vib := 1.0 + sin(TAU * 6.0 * t) * 0.012
-			s += (_saw(lf * vib * t) * 0.6 + sin(TAU * lf * t) * 0.4) * aenv * (0.4 + 0.6 * duck) * 0.05
-			# a slap-back echo an 8th behind
-			var et := st8 - beat * 0.5
-			if et >= 0.0:
-				s += sin(TAU * lf * t) * minf(et * 300.0, 1.0) * exp(-et * 7.0) * 0.02
-		# shimmering chord pad on the peak
+			var e8 := fposmod(tb, beat * 0.5)
+			var hz := root * 2.0 * float(figure[int(bf * 2.0) % 8])
+			var sv := _saw(hz * t) + _saw(hz * 1.005 * t) * 0.8
+			str_lp += (0.1 + 0.3 * exp(-e8 * 18.0)) * (sv - str_lp)
+			var sen := minf(e8 * 250.0, 1.0) * (0.35 + 0.65 * exp(-e8 * 6.0))
+			s += str_lp * sen * 0.12
+			if sec >= 2:
+				var ov := _saw(hz * 2.0 * t) + _saw(hz * 2.007 * t) * 0.7
+				oct_lp += 0.14 * (ov - oct_lp)
+				s += oct_lp * sen * 0.05
+			if beat_i == 0 or (beat_i == 3 and bt >= beat * 0.5):
+				var tt := bt if beat_i == 0 else bt - beat * 0.5
+				s += (sin(TAU * root * tt) + sin(TAU * root * 1.51 * tt) * 0.3 + nz * exp(-tt * 40.0) * 0.3) * exp(-tt * 4.0) * minf(tt * 600.0, 1.0) * (0.26 if beat_i == 0 else 0.15)
+			if beat_i == 0 or beat_i == 2:
+				s += sin(TAU * (95.0 * exp(-bt * 24.0) + 46.0) * bt) * exp(-bt * 7.0) * 0.3
+		# the drums, the snare, the brass, the horn
 		if sec >= 2:
-			var pv := 0.0
-			for f in tri:
-				pv += sin(TAU * float(f) * 2.0 * t)
-			s += pv * duck * 0.022
-		# kick: four on the floor
-		var kf := 160.0 * exp(-bt * 35.0) + 48.0
-		s += sin(TAU * kf * bt) * exp(-bt * 7.0) * 0.5
-		s += _rng.randf_range(-1.0, 1.0) * exp(-bt * 220.0) * 0.1
-		# bright clap on 2 & 4
-		if beat_i == 1 or beat_i == 3:
-			var ce := exp(-bt * 44.0)
-			if bt > 0.018:
-				ce += 0.6 * exp(-(bt - 0.018) * 44.0)
-			s += _rng.randf_range(-1.0, 1.0) * ce * 0.2
-		# splashy 16th hats + a wide open hat on the off-beats
-		var hacc := 0.06 if (s16 % 4 == 2) else 0.038
-		s += _rng.randf_range(-1.0, 1.0) * exp(-st * 95.0) * hacc
-		if sec >= 1 and s16 % 4 == 2:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-st * 14.0) * 0.055
-		# crash / fill / riser
-		if bi % 4 == 0:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-tb * 2.6) * 0.13
-		if ci == 3 and beat_i == 3:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-st * 40.0) * 0.15
-		if bi == bars - 1:
-			var rr := tb / bar
-			s += _rng.randf_range(-1.0, 1.0) * rr * rr * 0.09
-
+			dr_lp += 0.25 * (nz - dr_lp)
+			s += (sin(TAU * (70.0 * exp(-bt * 14.0) + 52.0) * bt) * 0.8 + dr_lp * 0.3) * exp(-bt * 5.0) * 0.22
+			var roll := bi % 2 == 1 and beat_i == 3
+			if beat_i == 1 or beat_i == 3:
+				var te := fposmod(tb, beat * 0.25) if roll else bt
+				var g := (0.07 + 0.15 * bt / beat) if roll else 0.22
+				sn_lp += 0.5 * (nz - sn_lp)
+				s += ((nz - sn_lp) * 0.8 + sin(TAU * 185.0 * te) * 0.35) * exp(-te * 16.0) * g
+			s += nz * exp(-fposmod(tb, beat * 0.5) * 70.0) * 0.022
+			if tc < 1.2:
+				var bv := 0.0
+				for f: float in chords[ci]:
+					bv += _saw(f * 2.0 * t) + _saw(f * 2.006 * t) * 0.6
+				brass_lp += (0.05 + 0.25 * exp(-tc * 6.0)) * (bv - brass_lp)
+				s += brass_lp * minf(tc * 30.0, 1.0) * exp(-tc * 3.0) * 0.07
+			# one voice, legato: it glides to each note and swells into it, and
+			# lets go after it is held (no note cut short, no click)
+			var cb := tc / beat
+			var cur: Array = horn[ci][0]
+			for nt: Array in horn[ci]:
+				if cb >= float(nt[0]):
+					cur = nt
+			var into := (cb - float(cur[0])) * beat
+			var want := 0.0 if into > float(cur[2]) * beat else 0.7 + 0.3 * minf(into * 6.0, 1.0)
+			horn_env += (0.004 if want > horn_env else 0.0012) * (want - horn_env)
+			horn_hz += 0.0025 * (float(cur[1]) - horn_hz)
+			horn_ph = fposmod(horn_ph + horn_hz * (1.0 + 0.006 * sin(TAU * 5.0 * t)) / RATE, 1.0)
+			var hw := _saw(horn_ph) * 0.55 + _sqr(horn_ph, 0.5) * 0.2 + sin(TAU * horn_ph) * 0.35
+			horn_lp += 0.09 * (hw - horn_lp)
+			s += horn_lp * horn_env * 0.15
 		buf[i] = s
-
-	return _finish(buf, 1.28, 0.19, 0.24)
+	# the bell buoy, rocking: two strokes close or one alone, then a pause; each
+	# struck note comes back twice off the cliffs
+	var bell := _bell(523.25, 3.0, 0.45, 0.085)
+	var at := beat * 0.7
+	while at < bar * float(bars) - 0.5:
+		for echo: Array in [[0.0, 1.0], [0.41, 0.3], [0.97, 0.14]]:
+			var i0 := int((at + float(echo[0])) * RATE)
+			var gain: float = echo[1]
+			for k in bell.size():
+				if i0 + k >= n:
+					break
+				buf[i0 + k] += bell[k] * gain
+		at += _rng.randf_range(beat * 0.55, beat * 1.0) if _rng.randf() < 0.45 else _rng.randf_range(beat * 2.5, beat * 6.0)
+	# far guns: a thud and its roll, now and then, and a near one on each section's downbeat
+	var gun_at := beat * 3.0
+	while gun_at < bar * float(bars) - 2.0:
+		var near := false
+		for s0 in [0, 8, 16]:
+			if absf(gun_at - float(s0) * bar) < 0.01:
+				near = true
+		var amp := 0.38 if near else _rng.randf_range(0.06, 0.14)
+		var lp := 0.0
+		var i0 := int(gun_at * RATE)
+		for k in int(1.8 * RATE):
+			if i0 + k >= n:
+				break
+			var dt := float(k) / RATE
+			lp += 0.02 * (_rng.randf_range(-1.0, 1.0) - lp)
+			buf[i0 + k] += (sin(TAU * (34.0 + 50.0 * exp(-dt * 9.0)) * dt) * exp(-dt * 2.4) + lp * 6.0 * exp(-dt * 1.6)) * minf(dt * 300.0, 1.0) * amp
+		gun_at = gun_at + _rng.randf_range(beat * 4.0, beat * 11.0)
+		for s0 in [8, 16]:
+			var sat := float(s0) * bar
+			if gun_at > sat and gun_at - sat < beat * 4.0 and absf(gun_at - sat) > 0.01:
+				gun_at = sat
+	# (the loop's seam eased: the held voices' phases don't meet across it)
+	var ease := int(0.03 * RATE)
+	for k in ease:
+		buf[k] *= float(k) / float(ease)
+		buf[n - 1 - k] *= float(k) / float(ease)
+	return _finish(buf, 1.3, 0.42, 0.18)
 
 # ------------------------------------------------------------- 9 · SANCTUM
 # The cathedral score, and the one track here that is not a dance record with

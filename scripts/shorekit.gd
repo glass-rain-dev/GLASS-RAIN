@@ -216,19 +216,23 @@ void fragment() {
 	float ridge = (0.69*sin(phase)+0.31*sin(phase*2.0+1.2))*(1.0-smoothstep(1.2,3.0,fwidth(phase)));
 	vec3 sp = wp * 0.147 + vec3(big*0.16, 0., swell*0.14);
 	vec3 sand = tri(sand_alb, sp, w).rgb;
-	sand = mix(sand,vec3(0.713,0.537,0.351),0.58)*(0.714 + big*0.336 + fine*0.127 + ridge*0.071);
+	sand = mix(sand,vec3(0.235,0.23,0.22),0.62)*(0.714 + big*0.336 + fine*0.127 + ridge*0.071);
+	// shingle over the upper beach: grey stones in the sand, lighter and darker
+	float peb = texture(noise, wp.xz * 0.93 + vec2(0.13, 0.71)).r;
+	float stones = smoothstep(0.6, 2.2, above) * smoothstep(7.0, 4.5, wp.y) * smoothstep(0.42, 0.62, big + fine * 0.35);
+	sand = mix(sand, mix(vec3(0.2, 0.205, 0.21), vec3(0.5, 0.5, 0.49), smoothstep(0.35, 0.75, peb)), stones * 0.7);
 	vec3 rp = wp * vec3(0.105, 0.142, 0.105);
 	rp.y += big*0.23+fine*0.019+0.153*sin(wp.x*0.18+wp.z*0.12);
-	vec3 rc = tri(rock_alb, rp, w).rgb * mix(vec3(1.06, 0.98, 0.9), vec3(0.95, 0.94, 0.93), smoothstep(5.0, 16.0, wp.y + (big - 0.5) * 6.0));
+	vec3 rc = tri(rock_alb, rp, w).rgb * mix(vec3(0.94, 0.97, 1.0), vec3(1.0, 1.0, 1.0), smoothstep(5.0, 16.0, wp.y + (big - 0.5) * 6.0));
 	float bed = fbm(vec2((rp.x+rp.z)*0.48,rp.y*1.65));
-	rc *= mix(vec3(0.51,0.49,0.48),vec3(1.08,0.927,0.74),bed)*(0.77+big*0.35);
+	rc *= mix(vec3(0.5,0.51,0.53),vec3(0.98,0.99,1.0),bed)*(0.77+big*0.35);
 	vec3 gp = wp * 0.32;
 	vec3 gc = tri(grass_alb, gp, w).rgb;
 	float fringe = smoothstep(0.41,0.73,big+fine*0.213)*smoothstep(4.2,7.6,wp.y);
 	grass = max(grass,fringe*(1.-rock)*0.82);
 	vec3 col = mix(sand, sand * vec3(0.43, 0.427, 0.406), wet);
 	col = mix(col, gc, grass);
-	col = mix(col, vec3(0.13, 0.12, 0.07), wrack * 0.85);
+	col = mix(col, vec3(0.07, 0.09, 0.06), wrack * 0.85);
 	col = mix(col, rc, rock);
 	ALBEDO = col;
 	ROUGHNESS = mix(mix(mix(0.95, 0.3, wet), 0.92, grass), 0.86, rock);
