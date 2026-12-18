@@ -10,6 +10,13 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["18 DEC 2026", "THE CAUSEWAY", [
+		"The Mire is now THE CAUSEWAY: a broken elevated highway, 8 m up and 14 m wide, running the length of a marsh between two mountains. The shacks, plank walkway, stone ruins and wisps are gone.",
+		"Causeway: the highway sags down into the water twice and breaks off twice. At each you can walk down into the marsh and back up onto the deck. One span lies in pieces in a 30 m gap.",
+		"Causeway: up on the deck you see further but stand in the open. Down in the marsh, the piers, fallen slabs, wrecked cars, mud mounds and dead cypress give cover. Cars, a jackknifed truck (burning) and a fallen sign gantry stand on the deck. Three cars lie in the marsh.",
+		"Causeway: blue dusk light with mist on the water. You arrive on the deck at the south end. The pod leaves from the last span or from the marsh beside it at the north end.",
+		"Causeway typhoon: the water is higher, both sags are torn through at the bottom, water pours off the deck's broken ends, and tyres and branches float in the marsh.",
+	]],
 	["17 DEC 2026", "RUN HISTORY", [
 		"New on the title screen, RUN HISTORY: every run from now on, with its date, how it ended (died, cleared or quit), the wave and map, and the time played. For each run: damage dealt by weapon, damage taken by source, kills by enemy and by weapon, headshots, medkits gained and used and the health they gave back, a wave-by-wave table, what killed you, and your guns and perks at the end. Runs cut off by a crash show as ABANDONED. The last 60 are kept.",
 		"Flashlight: narrower beam (half cone 19°, was 28°) that fades from the middle out, so the edges of the screen stay dark. Range and brightness are unchanged.",

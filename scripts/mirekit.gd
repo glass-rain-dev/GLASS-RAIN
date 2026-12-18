@@ -375,15 +375,15 @@ float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int k = 0; k < 5; k++) { 
 void sky() {
 	vec3 d = EYEDIR;
 	float up = clamp(d.y, -0.2, 1.0);
-	vec3 horizon = vec3(0.36, 0.39, 0.3);
-	vec3 zenith = vec3(0.11, 0.13, 0.11);
+	vec3 horizon = vec3(0.4, 0.48, 0.6);
+	vec3 zenith = vec3(0.09, 0.13, 0.23);
 	vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.6, up));
 	vec2 cp = d.xz / max(d.y + 0.25, 0.08) * 1.4 + vec2(TIME * 0.004, 0.0);
 	float c = fbm(cp);
 	col = mix(col, col * 0.62, smoothstep(0.4, 0.75, c) * smoothstep(-0.05, 0.25, up));
 	vec3 sd = normalize(-LIGHT0_DIRECTION);
 	float glow = pow(max(dot(d, sd), 0.0), 6.0);
-	col += vec3(0.32, 0.33, 0.16) * glow * (1.0 - smoothstep(0.45, 0.8, c) * 0.6);
+	col += vec3(0.24, 0.3, 0.44) * glow * (1.0 - smoothstep(0.45, 0.8, c) * 0.6);
 	if (d.y < 0.0) { col = mix(col, horizon * 0.7, smoothstep(0.0, -0.2, d.y)); }
 	COLOR = col;
 }
