@@ -21,10 +21,11 @@ code at boot. Physics is Jolt.
   RAIN's (2026-11-21) plays as he first moves, settled near you once the hold
   ends (rain.gd `_wait`); he says nothing (his lines are dots), and his name in
   the scenes is RAIN. The portraits (res://portraits/*.res, 512x640, clear
-  background) are stills of the bosses. RAIN's and Wynard's were re-rendered
-  2026-11-21 from their current bodies by `tools/make_portrait.gd` (windowed,
-  BOSS=rain or wynard; the old ones were bodies since redrawn); the Bad Man's and
-  the Behemoth's are from 2026-10-29. THE HOST's (`host.res`: Dr. Racquel's, and MISSION's while she is in him) and MISSION's after (`queen.res`, the speaker "queen", named MISSION) since 2026-12-17 (BOSS=host, BOSS=queen; asked for: MISSION in him "a series of briefly lit up eye-shaped lights temp glowing at different parts of the same model"): while "mission" speaks his picture is darkened and her eyes, almonds of her green light with a dark slit, open and shut over it at the spots make_portrait.gd `_eye_spots` kept on host.res as meta "eyes" (cutscene.gd `_eyes_tick`, `_eye_open`, `_eye_tex`: one every 0.07 to 0.16 s while her line types, now and then after, at most `EYE_MAX` open). Daybreak's (the "player" speaker, on the left)
+  background) were rendered from all six current forms on 2026-12-18 with
+  `tools/make_portrait.gd` (windowed, BOSS set to badman, wynard, behemoth,
+  host, queen or rain). The Host's `host.res` is Dr. Racquel's and MISSION's
+  while she is in him. Her own `queen.res` takes over when she emerges.
+  While "mission" speaks his picture is darkened and her eyes, almonds of her green light with a dark slit, open and shut over it at the spots make_portrait.gd `_eye_spots` kept on host.res as meta "eyes" (cutscene.gd `_eyes_tick`, `_eye_open`, `_eye_tex`: one every 0.07 to 0.16 s while her line types, now and then after, at most `EYE_MAX` open). Daybreak's (the "player" speaker, on the left)
   is his own model since 2026-11-21 (`scripts/daybreak.gd`, BOSS=daybreak, turned
   `TURN` toward the right of the picture); it was a placeholder. Magdelaine's (on the right) is her own model since 2026-12-10 (`scripts/magdelaine.gd`, BOSS=magdelaine; below, by Daybreak's). Its lights must be on the portrait layer:
   a camera's cull mask hides lights too (unlit, Wynard's plate came out black). Canon names so far (from the

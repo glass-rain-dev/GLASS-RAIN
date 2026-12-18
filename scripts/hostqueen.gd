@@ -228,10 +228,16 @@ func _heart_pos() -> Vector3:
 # root's bark, her light in a web of veins over it and pooled in its pits,
 # beating, and the whole of it slowly writhing (COLOR.g how much, COLOR.r how
 # much of the web shows).
+const Art = preload("res://scripts/boss_art.gd")
+var _valve: MeshInstance3D
+var _thump := 0.0
+var _lifting_claw := false
+var _sweeps: Array[Strike.Sweep] = []
+
 const FLESH_SHADER := "
 shader_type spatial;
-uniform vec3 shell : source_color = vec3(0.11, 0.028, 0.06);
-uniform vec3 black : source_color = vec3(0.022, 0.016, 0.022);
+uniform vec3 shell : source_color = vec3(0.245, 0.105, 0.13);
+uniform vec3 black : source_color = vec3(0.075, 0.032, 0.041);
 uniform vec3 glow : source_color = vec3(0.72, 1.0, 0.3);
 uniform float pulse = 0.5;
 uniform float flash = 0.0;
@@ -259,31 +265,33 @@ void vertex() {
 void fragment() {
 	float bark = vn(vec2(UV.x * 3.0, UV.y * 0.55));
 	float striae = vn(vec2(UV.x * 16.0, UV.y * 1.4));
-	float web = pow(ridge(UV * vec2(2.4, 1.0) + 7.3), 10.0);
-	float fine = pow(ridge(UV * vec2(7.0, 2.6) + 1.7), 16.0);
+	float fibre = vn(UV * vec2(38.,4.2)+striae*1.8);
+	float web = pow(ridge(UV * vec2(3.7, .93) + bark + 7.3), 23.);
+	float fine = pow(ridge(UV * vec2(9., 3.2) + 1.7), 24.);
 	float pits = smoothstep(0.8, 0.92, vn(UV * vec2(4.5, 2.2) + 31.0));
 	vec3 n0 = normalize(NORMAL);
 	float sheen = pow(1.0 - clamp(dot(n0, normalize(VIEW)), 0.0, 1.0), 2.5);
 	vec3 col = mix(black, shell, 0.35 + 0.65 * bark) * (0.75 + 0.35 * striae);
-	col = mix(col, vec3(0.03, 0.2, 0.17), sheen * 0.4);
-	col = mix(col, vec3(0.3, 0.1, 0.42), sheen * (1.0 - sheen) * 0.5);
-	col = mix(col, black, pits * 0.8);
+	col *= .68+.66*fibre;
+	col = mix(col,vec3(.074,.024,.02),smoothstep(.51,.91,striae)*.55);
+	col = mix(col,vec3(.08,.098,.08),sheen*.51);
+	col = mix(col,black,pits*.82);
 	ALBEDO = col;
-	float h = 0.006 * bark + 0.002 * striae + 0.0015 * web - 0.003 * pits;
+	float h = .012*bark+.004*striae+.002*fibre+.0015*web-.006*pits;
 	vec3 dpx = dFdx(VERTEX);
 	vec3 dpy = dFdy(VERTEX);
 	vec3 r1 = cross(dpy, n0);
 	vec3 r2 = cross(n0, dpx);
 	float det = dot(dpx, r1);
 	NORMAL = normalize(abs(det) * n0 - 1.6 * sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
-	ROUGHNESS = 0.16 + 0.16 * striae;
-	SPECULAR = 0.7;
-	CLEARCOAT = 0.6;
+	ROUGHNESS = .28+.23*striae-.11*web;
+	SPECULAR = .58;
+	CLEARCOAT = .32;
 	CLEARCOAT_ROUGHNESS = 0.15;
 	RIM = 0.4;
 	RIM_TINT = 0.6;
-	float v = (web * 0.9 + fine * 0.35) * vglow;
-	EMISSION = glow * (v * (0.12 + 1.0 * pulse) + pits * vglow * (0.35 + 0.65 * pulse)) + vec3(0.9, 0.7, 0.68) * flash;
+	float v = (web*.56+fine*.11)*vglow;
+	EMISSION = glow*(v*(.035+.39*pulse)+pits*vglow*(.09+.32*pulse))+vec3(.9,.7,.68)*flash;
 }
 "
 
@@ -301,9 +309,16 @@ func _build_model() -> void:
 		albedo_color = Color(0.1, 0.025, 0.055), roughness = 0.2, metallic_specular = 0.7, clearcoat_enabled = true,
 		clearcoat = 0.7, clearcoat_roughness = 0.15, rim_enabled = true, rim = 0.45, rim_tint = 0.7,
 	})
-	var glow := Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = COL_GLOW})
+	var glow:=_membrane()
+	var horn:=preload("res://scripts/tex.gd").leather(975)
+	ivory.albedo_texture=horn["albedo"]
+	ivory.normal_enabled=true
+	ivory.normal_texture=horn["normal"]
+	ivory.normal_scale=.28
+	ivory.uv1_triplanar=true
+	ivory.uv1_scale=Vector3(1.7,.47,1.7)
 	var heart := Build.mat({
-		albedo_color = COL_GLOW, emission_enabled = true, emission = COL_GLOW, emission_energy_multiplier = 2.2,
+		albedo_color = COL_GLOW, emission_enabled = true, emission = COL_GLOW, emission_energy_multiplier = 1.25,
 		roughness = 0.2,
 	})
 	_mats = {"flesh": flesh, "bone": ivory, "plate": ivory, "shell": shell, "glow": glow, "heart": heart}
@@ -341,12 +356,14 @@ func _build_model() -> void:
 	Build.props(hm, {mesh = sm, material_override = heart, position = HEART_AT + Vector3(0.0, 0.0, 0.06),
 		scale = Vector3(0.3, 0.46, 0.22), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 	_vis.add_child(hm)
+	_valve=hm
 	_heart_light = OmniLight3D.new()
 	Build.props(_heart_light, {light_color = COL_GLOW, light_energy = 1.0, omni_range = 6.0, position = HEART_AT + Vector3(0.0, 0.0, -0.6),
 		light_specular = 0.2})
 	_vis.add_child(_heart_light)
 	for i in 2:
 		_arms.append(_make_arm(i))
+		_sweeps.append(Strike.Sweep.new(self,.076))
 
 # The body and the crown, sculpted (the trunk's strands, the core, the roots,
 # the shoulders; the branches, twigs and their ivory points).
@@ -403,6 +420,14 @@ func _sculpt() -> Dictionary:
 		var base := HEART_AT + Vector3(sx * 0.36, -0.42, 0.1)
 		var axis := Vector3(-sx * 0.25, 1.0, -0.25).normalized()
 		HostSpine.lathe(iv, [0.0, 0.3, 0.65, 0.9], [0.11, 0.08, 0.04, 0.0], 6, base, axis, Vector3(1.0, 0.0, 0.0).cross(axis).normalized())
+		# The ribs brace against the outside of the trunk. Leave an open
+		# oval between the tips so the vulnerable heart is always exposed.
+		for i in 6:
+			var y:=2.03+.345*i
+			var arc:=sin(PI*i/5.0)
+			Art.strand(iv,[Vector3(sx*.74,y+.28,-.06),Vector3(sx*(.898+.16*arc),y+.22,-.48),
+				Vector3(sx*.76,y+.08,-.884),Vector3(sx*(.31+arc*.19),y-.107,-1.12),
+				Vector3(sx*(.116+arc*.26),y-.219,-1.18)],[.113,.117,.093,.049,.002],10)
 	var body := ArrayMesh.new()
 	st.index()
 	st.generate_normals()
@@ -428,10 +453,24 @@ func _sculpt() -> Dictionary:
 			p.y = lerpf(4.2, top, sin(u * PI * 0.5)) - 0.9 * pow(maxf(0.0, u - 0.7) / 0.3, 2.0)
 			pts.append(p)
 			rs.append(lerpf(0.34, 0.07, u))
-		_tube(cst, pts, rs, 8, float(b) * 5.3, 0.1, Color(0.7, 0.4, 0.0))
+		_tube(cst, pts, rs, 14, float(b) * 5.3, 0.1, Color(0.7, 0.4, 0.0))
+		# Raised cords and small recurved barbs grow out along each branch.
+		for sg:float in [1.0,-1.0]:
+			var vein:=PackedVector3Array()
+			var vr:=PackedFloat32Array()
+			for j in pts.size():
+				var radial:=out.rotated(Vector3.UP,sg*1.43+sin(j*.86)*.43)
+				vein.append(pts[j]+radial*rs[j]*.93)
+				vr.append(rs[j]*.21)
+			_tube(cst,vein,vr,7,float(b)*2.2,.05,Color(.5,.4,0))
 		var tip := pts[pts.size() - 1]
 		var tg := (tip - pts[pts.size() - 2]).normalized()
 		HostSpine.lathe(civ, [0.0, 0.35, 0.8], [0.08, 0.05, 0.0], 6, tip - tg * 0.05, tg, tg.cross(Vector3.UP if absf(tg.y) < 0.9 else Vector3.RIGHT).normalized())
+		for j in [3,5,7]:
+			var stem:Vector3=pts[j]
+			var dir:=out.rotated(Vector3.UP,1.14*signf(sin(j+b+.5)))
+			Art.strand(civ,[stem,stem+dir*.22+Vector3.UP*.067,stem+dir*.37+Vector3.UP*.28,
+				stem+dir*.42+Vector3.UP*.51-out*.07],[.12,.09,.055,.002])
 		# a twig off it, and its point
 		var j := pts[6]
 		var tw := (out.rotated(Vector3.UP, rng.randf_range(0.6, 1.0) * (1.0 if b % 2 == 0 else -1.0)) + Vector3.UP * 0.7).normalized()
@@ -461,7 +500,12 @@ func _sculpt() -> Dictionary:
 		var u := float(k) / 5.0
 		apts.append(Vector3(0.0, u - 0.5, 0.0))
 		ars.append([0.86, 1.06, 1.14, 1.04, 0.94, 0.86][k])
-	_tube(ast, apts, ars, 10, 0.0, 0.08, Color(0.75, 0.0, 0.0))
+	_tube(ast, apts, ars, 14, 0.0, 0.08, Color(0.75, 0.0, 0.0))
+	for j in 5:
+		var radial:=Vector3.RIGHT.rotated(Vector3.UP,TAU*j/5.0)
+		_tube(ast,PackedVector3Array([radial*.82-Vector3.UP*.46,radial*1.03-Vector3.UP*.24,
+			radial*1.12,radial*.92+Vector3.UP*.42]),PackedFloat32Array([.06,.124,.162,.074]),
+			7,float(j),.08,Color(.27,.0,.0))
 	ast.index()
 	ast.generate_normals()
 	var seg := ArrayMesh.new()
@@ -472,8 +516,10 @@ func _sculpt() -> Dictionary:
 	for k in 3:
 		var a := TAU * float(k) / 3.0
 		var radial := Vector3(cos(a), 0.0, sin(a))
-		var axis := (Vector3.UP + radial * 0.7).normalized()
-		HostSpine.lathe(hst, [0.0, 0.25, 0.55, 0.8], [0.09, 0.07, 0.035, 0.0], 6, radial * 0.05, axis, axis.cross(radial.cross(Vector3.UP).normalized() if radial.cross(Vector3.UP).length() > 0.01 else Vector3.RIGHT).normalized())
+		# A claw turns inward at the last joint.
+		Art.strand(hst,[radial*.05-Vector3.UP*.14,radial*.14+Vector3.UP*.09,
+			radial*.33+Vector3.UP*.36,radial*.35+Vector3.UP*.61,radial*.235+Vector3.UP*.78],
+			[.14,.107,.079,.042,.001],10)
 	var hand := ArrayMesh.new()
 	hst.commit(hand)
 	return {"body": body, "crown": crown, "seg": seg, "hand": hand, "knots": knots}
@@ -655,6 +701,17 @@ func _place_arms(delta: float) -> void:
 				stiff = 6.0
 		_arm_step(a, yaw_t, pitch_t, curl, stiff, delta)
 		var pts: PackedVector3Array = a["pts"]
+		# A final length of flex carries the attacking claw to the marked
+		# floor point. Keep the chain simulation intact for the recovery.
+		if mine and (_state == "slam" or (_lifting_claw and _st < 0.24)):
+			var snap := 1.0 - smoothstep(0.0, 0.24, _st) if _lifting_claw else smoothstep(0.22, 0.96, _st / SLAM_TIME)
+			pts=pts.duplicate()
+			var adjust:=_vis.to_local(_slam_at+Vector3.UP*.13)-pts[ARM_N]
+			for j in range(1,ARM_N+1):
+				pts[j]+=adjust*pow(float(j)/ARM_N,1.9)*snap
+				pts[j].y=maxf(.12,pts[j].y)
+		_sweeps[i].sample(delta,mine and _state in ["whip","slam"],_vis.to_global(pts[ARM_N-3]),
+			_vis.to_global(pts[ARM_N]),Color(.71,.62,.47,.21))
 		var mm: MultiMesh = a["mm"]
 		for k in ARM_N:
 			var d := pts[k + 1] - pts[k]
@@ -705,6 +762,7 @@ func _physics_process(delta: float) -> void:
 	var bp := fposmod(_beat, 1.0)
 	var hb := clampf(pow(maxf(0.0, sin(bp * TAU)), 6.0) + 0.6 * pow(maxf(0.0, sin((bp - 0.2) * TAU)), 6.0) * float(bp > 0.2), 0.0, 1.0)
 	flesh.set_shader_parameter("pulse", hb)
+	_valve.scale=Vector3(.3,.46,.22)*(1.0+hb*.133)
 	_heart_light.light_energy = 0.6 + 1.6 * hb
 	_st += delta
 	_arm_cd -= delta
@@ -836,6 +894,7 @@ func _physics_process(delta: float) -> void:
 	_feeder(delta)
 
 func _go(s: String) -> void:
+	_lifting_claw = _state == "slam" and s == "recover"
 	_state = s
 	_st = 0.0
 	_did = false
@@ -855,13 +914,19 @@ func _body_pose(delta: float) -> void:
 	var heave := sin(_gait) * 0.07
 	var lean := 0.05 * clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0) + 0.02 * sin(_t * 0.7)
 	_vis.position = Vector3(0.0, heave, 0.0)
+	_thump=move_toward(_thump,0.0,delta*3.7)
 	_vis.rotation = Vector3(-lean, 0.0, 0.03 * sin(_gait * 0.5))
 	var shake := 0.0
 	if _state == "desperate":
 		shake = 0.07
 	elif _state == "wind_bile":
 		shake = 0.02 * smoothstep(0.0, BILE_WIND, _st)
-	_crown.rotation = _crown.rotation.lerp(Vector3(_rng.randf_range(-shake, shake), _rng.randf_range(-shake, shake), _rng.randf_range(-shake, shake)), 1.0 - exp(-12.0 * delta))
+	var wind:=smoothstep(0.0,SLAM_WIND,_st) if _state=="wind_slam" else 0.0
+	if _state=="slam":wind=1.0-smoothstep(0.0,SLAM_TIME,_st)
+	var recoil:=Vector3(.165*wind-.19*_thump,0,(-.13 if _side==0 else .13)*wind)
+	if _state=="wind_whip":recoil.y=(.26 if _side==0 else -.26)*smoothstep(0,WHIP_WIND,_st)
+	var tremor:=Vector3(sin(_t*24.),sin(_t*21.),sin(_t*31.))*shake
+	_crown.rotation=_crown.rotation.lerp(recoil+tremor,1.0-exp(-13.0*delta))
 
 # ------------------------------------------------------------------ the bile --
 
@@ -875,19 +940,11 @@ func _throw_bile(n: int) -> void:
 		var ang := _rng.randf() * TAU
 		at += Vector3(cos(ang), 0.0, sin(ang)) * _rng.randf_range(1.0, BILE_SCATTER)
 	at = _floor_at(at)
-	var glob := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.38
-	sm.height = 0.7
-	glob.mesh = sm
-	glob.material_override = _mats["glow"]
-	var lt := OmniLight3D.new()
-	Build.props(lt, {light_color = COL_GLOW, light_energy = 1.4, omni_range = 5.0})
-	glob.add_child(lt)
-	get_tree().current_scene.add_child(glob)
-	glob.global_position = from
+	var glob:=_glob(from,.38)
+	var sac:Array=_pustules[n%_pustules.size()]
+	(sac[0] as Node3D).scale=Vector3.ONE*float(sac[1])*.6
 	_globs.append([glob, from, at, 0.0])
-	_mark_ring(at, BILE_RADIUS + 0.6, BILE_FLIGHT)
+	_mark_ring(at, BILE_CREEP, BILE_FLIGHT)
 	Sfx.play_3d(self, from, "host_spit", 4.0, 0.75)
 
 func _fly_globs(delta: float) -> void:
@@ -900,12 +957,13 @@ func _fly_globs(delta: float) -> void:
 		var b: Vector3 = g[2]
 		if is_instance_valid(node):
 			node.global_position = a.lerp(b, u) + Vector3.UP * (4.0 * BILE_APEX * u * (1.0 - u))
+			_glob_pose(node,b-a+Vector3.UP*4.0*BILE_APEX*(1.0-2.0*u),u)
 		if u < 1.0:
 			continue
 		_globs.remove_at(i)
 		if is_instance_valid(node):
 			node.queue_free()
-		Fx.impact(get_tree().current_scene, b + Vector3(0.0, 0.2, 0.0), Vector3.UP, COL_GLOW, 2.0)
+		_splat(b)
 		Sfx.play_3d(self, b, "host_squelch", 5.0, 0.6)
 		if _creep != null and is_instance_valid(_creep):
 			_creep.add_patch(b, BILE_CREEP, BILE_LIFE, 0.08)
@@ -923,6 +981,9 @@ func _slam_hit() -> void:
 	_slam_mark = null
 	var scene := get_tree().current_scene
 	Fx.impact(scene, _slam_at + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.3, 0.24, 0.2), 3.0)
+	_thump=1.0
+	Strike.ground(scene,_slam_at,Color(.49,.39,.28,.44),1.24)
+	Strike.spray(scene,_slam_at+Vector3.UP*.13,Vector3.UP,BILE,.13,4.2,12)
 	Sfx.play_3d(self, _slam_at, "host_erupt", 5.0, 0.8)
 	if _creep != null and is_instance_valid(_creep):
 		_creep.add_patch(_slam_at, 2.5, BILE_LIFE, 0.08)

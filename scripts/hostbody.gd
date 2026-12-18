@@ -403,6 +403,23 @@ static func _arms(b) -> void:
 		var H := {ha: 1.0}
 		var E := {ua: 0.5, fa: 0.5}
 		b.body(ua)
+		# The mantle grows over the arm, a flexible root tied to the ribs,
+		# then three separate scutes that follow the humerus.
+		var joint := {RIBS: .63, ua: .37}
+		b.tube("body",[Vector3(.15*s,2.97,.019),Vector3(.238*s,2.96,.02),Vector3(.309*s,2.922,.014),
+			Vector3(x,2.819,0)],[Vector2(.076,.07),Vector2(.091,.089),Vector2(.115,.106),Vector2(.085,.081)],
+			Vector3.FORWARD,[{RIBS:1.0},joint,U,U],2.18,true,true,16,3)
+		for i in 3:
+			var y:=2.97-i*.088
+			var width:=.122-i*.013
+			b.tube("shell",[Vector3(x-.076*s,y+.012,0),Vector3(x+.012*s,y,.005),
+				Vector3(x+width*s,y-.066,.031),Vector3(x+(width+.045)*s,y-.127,.068)],
+				[Vector2(.043,.058),Vector2(.066,width),Vector2(.042,width*.66),Vector2(.003,.004)],
+				Vector3.FORWARD,[U,U,U,U],2.15,true,true,12,3)
+		for i in 2:
+			var y:=2.242-i*.14
+			b.tube("shell",[Vector3(x,y,0),Vector3(x+.037*s,y-.071,.02),Vector3(x+.12*s,y-.3,.11)],
+				[Vector2(.047,.061),Vector2(.046,.05),Vector2(.003,.003)],Vector3.FORWARD,[A,A,A],2.0,true,true,12,3)
 		# a long arm: hers at the shoulder, his by the wrist (_hers)
 		b.tube("body", [Vector3(x * 0.92, 2.98, 0.0), Vector3(x, 2.86, 0.0), Vector3(x, 2.64, 0.0), Vector3(x, 2.44, 0.004),
 				Vector3(x, 2.34, 0.008), Vector3(x, 2.28, 0.008), Vector3(x, 2.18, 0.004), Vector3(x, 2.0, 0.0),
@@ -461,6 +478,13 @@ static func _head(b) -> void:
 		# the eye: a slanted almond hollow, and her light in a slit across it
 		_feature(b, "dark", Vector3(0.066, 0.025, 0.02), s * 0.054, 3.416, 0.0012, s * 14.0, 1.6, K)
 		_feature(b, "vein", Vector3(0.042, 0.005, 0.006), s * 0.054, 3.416, 0.0028, s * 14.0, 2.0, K)
+		# Cracks follow the cheek planes and run down into the collar.
+		var jaw:Array=[]
+		for p in [[.079,3.40],[.093,3.371],[.066,3.343],[.048,3.304],[.03,3.268]]:
+			jaw.append(_on_face(s*p[0],p[1])+Vector3.FORWARD*.002)
+		b.tube("shell",jaw,[Vector2.ONE*.002,Vector2.ONE*.008,Vector2.ONE*.006,Vector2.ONE*.004,Vector2.ONE*.001],
+			Vector3.FORWARD,[K,K,K,K,K],2.0,true,true,8,2)
+		_feature(b,"socket",Vector3(.072,.012,.013),s*.054,3.435,.002,s*18,1.8,K)
 	# her eyes, in the back of his head
 	for k in 3:
 		for sg: float in [1.0, -1.0]:
@@ -594,6 +618,12 @@ static func _detail(b) -> void:
 			Vector3.FORWARD, [R, R, R, R], 2.0, true, true, 8, 2)
 		# the breast: a man's, flat and wide
 		b.rbox("body", Vector3(0.2, 0.135, 0.05), _chest(s * 0.108, 2.842, -0.017), Vector3(-4.0, s * -14.0, s * -7.0), 2.2, R, false, 14, 8)
+		for j in 4:
+			var y:=2.823-.068*j
+			var cage:=[_chest(s*.219,y+.062,-.039),_chest(s*.178,y+.032,.011),
+				_chest(s*.127,y-.015,.028),_chest(s*(.086+.012*sin(j)),y-.034,.019)]
+			b.tube("shell",cage,[Vector2(.022,.017),Vector2(.019,.02),Vector2(.011,.013),Vector2(.001,.003)],
+				Vector3.FORWARD,[R,R,R,R],2.0,true,true,10,3)
 		# three low ribs under it, faint, running down and out from her heart
 		for k in 3:
 			var rp: Array = []

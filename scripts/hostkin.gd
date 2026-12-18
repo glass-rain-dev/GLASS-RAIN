@@ -70,20 +70,79 @@ func _clear_line(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, e
 	return false
 
 # A ring on the ground where something is coming, filling in over `t`.
+const Strike = preload("res://scripts/boss_fx.gd")
+const BILE := Color(.65,.79,.18,.91)
+static var _sac: StandardMaterial3D
+
+# Wet, translucent skin over the bright centre. The same look on both
+# forms, from the knots on the crown down to the drops on the ground.
+static func _membrane() -> StandardMaterial3D:
+	if not _sac:
+		var tex:=preload("res://scripts/tex.gd").skin(801)
+		_sac=Build.mat({albedo_color=Color(.65,.79,.19),albedo_texture=tex["albedo"],
+			roughness=.24,normal_enabled=true,normal_texture=tex["normal"],normal_scale=.6,
+			emission_enabled=true,emission=COL_GLOW,emission_energy_multiplier=.58,
+			rim_enabled=true,rim=.64,rim_tint=.44,clearcoat_enabled=true,clearcoat=.8})
+	return _sac
+
+# A heavy leading bulb stretches a string of smaller drops behind it.
+# Both forms fire the same two sizes of projectile.
+static var _drops := {}
+
+static func _bile_mesh(radius: float) -> ArrayMesh:
+	if _drops.has(radius):
+		return _drops[radius]
+	const Shape = preload("res://scripts/boss_art.gd")
+	var st := Shape.surface()
+	var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * radius), Vector3.ZERO)
+	Shape.shell(st, [[-1.79,.03,.03,0,-.18], [-1.05,.23,.18,.05,-.13],
+		[-.46,.7,.62,.02,-.09], [.16,.92,.87,0], [.55,.77,.79,.04],
+		[.89,.42,.39,.04],[.97,.16,.16,.02]], 1.0, 14, xf)
+	for d in [Vector3(.71,-1.12,.1), Vector3(-.26,-2.18,.17), Vector3(-.91,-.71,-.42)]:
+		var drop := xf
+		drop.origin = d * radius
+		Shape.shell(st, [[-.34,.02,.02,0], [.01,.15,.15,0], [.17,.07,.07,0]], 1.0, 8, drop)
+	st.index()
+	var mesh := st.commit()
+	var skin := _membrane().duplicate() as StandardMaterial3D
+	skin.uv1_triplanar = true
+	skin.uv1_scale = Vector3.ONE * 1.5
+	skin.emission_energy_multiplier = .38
+	mesh.surface_set_material(0, skin)
+	_drops[radius] = mesh
+	return mesh
+
+func _glob(from: Vector3, radius: float) -> MeshInstance3D:
+	var glob := MeshInstance3D.new()
+	glob.mesh = _bile_mesh(radius)
+	var lt:=OmniLight3D.new()
+	Build.props(lt,{light_color=COL_GLOW,light_energy=1.4,omni_range=5.0})
+	glob.add_child(lt)
+	var scene:=get_tree().current_scene
+	scene.add_child(glob)
+	glob.global_position=from
+	Strike.spray(scene,from,Vector3.UP,BILE,.128,3.4,9)
+	return glob
+
+static func _glob_pose(node: Node3D, tangent: Vector3, u: float) -> void:
+	if tangent.length_squared()<.001:return
+	var stretch:=1.0+.37*absf(1.0-2.0*u)
+	var y:=tangent.normalized()
+	var x:=y.cross(Vector3.UP if absf(y.y)<.96 else Vector3.RIGHT).normalized()
+	var w:=1.0/sqrt(stretch)
+	node.basis=Basis(x*w,y*stretch,x.cross(y)*w)
+
+func _splat(at: Vector3) -> void:
+	var scene:=get_tree().current_scene
+	Strike.spray(scene, at + Vector3.UP * .1, Vector3.UP, BILE, .34, 6.1, 22)
+	Strike.spray(scene, at + Vector3.UP * .12, Vector3.UP, Color(.79, .89, .32), .51, 4.6, 8)
+	Strike.plume(scene, at, Vector3.UP, Color(.64, .73, .29, .4), .95, 3.7, .34, 6)
+	Strike.ground(scene,at,Color(.43,.51,.18,.36),.68)
+
 func _mark_ring(at: Vector3, radius: float, t: float) -> MeshInstance3D:
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(COL_GLOW.r, COL_GLOW.g, COL_GLOW.b, 0.18),
-	})
-	var cm := CylinderMesh.new()
-	Build.props(cm, {top_radius = radius, bottom_radius = radius, height = 0.05, radial_segments = 28, material = mm})
-	var mk := MeshInstance3D.new()
-	mk.mesh = cm
-	mk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	get_tree().current_scene.add_child(mk)
-	mk.global_position = at + Vector3(0.0, 0.1, 0.0)
+	var mk := Strike.zone(get_tree().current_scene, at, radius, COL_GLOW, Color(.91, 1.0, .64))
 	var tw := mk.create_tween()
-	tw.tween_property(mm, "albedo_color:a", 0.5, t)
+	tw.tween_property(mk.mesh.surface_get_material(0), "shader_parameter/left", 0.0, t)
 	tw.tween_callback(mk.queue_free)
 	return mk
 

@@ -253,7 +253,10 @@ func _part(bone: int, a: Vector3, b: Vector3, r: float) -> void:
 
 # ================================ THE MODEL ================================
 
+var _tail_cut: Strike.Sweep
+
 func _build_model() -> void:
+	_tail_cut=Strike.Sweep.new(self,.082)
 	var tex: Dictionary = Bot._rig_textures()
 	# the one body: his skin and her lacquer, and the frayed line between them
 	var body := ShaderMaterial.new()
@@ -281,6 +284,12 @@ func _build_model() -> void:
 		emission_enabled = true, emission = Color.BLACK,
 	})
 	# her veil: the membrane of her wings (VEIL_SHADER), her light in its veins
+	shell.normal_enabled=true
+	shell.normal_texture=tex["skin"]["normal"]
+	shell.normal_scale=.46
+	shell.uv1_triplanar=true
+	shell.uv1_scale=Vector3(4.0,1.3,4.0)
+	shell.clearcoat_roughness=.27
 	var veil := ShaderMaterial.new()
 	veil.shader = Shader.new()
 	veil.shader.code = VEIL_SHADER
@@ -371,13 +380,18 @@ void fragment() {
 	vec3 sk = skin * texture(skin_tex, UV * 2.2).rgb;
 	sk = mix(sk, sk * vec3(0.72, 0.6, 0.66), near);
 	sk = mix(sk, shell * 1.6, cap * 0.7);
+	float mottling = vn(UV * vec2(31., 18.)+12.);
+	float fibres = vn(UV * vec2(96., 13.)+striae*1.7);
+	sk *= vec3(.9,.8,.75)*(.74+.23*mottling+.21*fibres);
+	sk = mix(sk,vec3(.15,.035,.039),cap*.41);
 	vec3 n0 = normalize(NORMAL);
 	float sheen = pow(1.0 - clamp(dot(n0, normalize(VIEW)), 0.0, 1.0), 2.5);
 	vec3 sh = shell * (0.7 + 0.5 * vn(UV * 3.0 + 5.0) + 0.25 * striae);
 	sh = mix(sh, vec3(0.03, 0.2, 0.17), sheen * 0.45);
 	sh = mix(sh, vec3(0.3, 0.1, 0.42), sheen * (1.0 - sheen) * 0.6);
+	sh *= .72+.6*fibres;
 	ALBEDO = mix(sk, sh, her);
-	float h = 0.0022 * lip + her * (0.0007 * web + 0.0005 * striae) - 0.0006 * cap;
+	float h = 0.0022 * lip + her * (0.0007 * web + 0.0005 * striae) - 0.0006 * cap + .00049*fibres;
 	vec3 dpx = dFdx(VERTEX);
 	vec3 dpy = dFdy(VERTEX);
 	vec3 r1 = cross(dpy, n0);
@@ -482,7 +496,7 @@ void fragment() {
 	float sheen = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 2.5);
 	vec3 c = mix(tint * 0.45, tint * 1.25, thin) * (1.0 - 0.5 * vein);
 	c = mix(c, vec3(0.03, 0.17, 0.15), sheen * 0.3);
-	ALBEDO = mix(c, tint * 2.0, hem * 0.5);
+	ALBEDO = mix(c, tint * 1.6, hem * 0.5) * (0.72+0.42*vn(UV*vec2(84.,23.)));
 	ROUGHNESS = 0.3;
 	SPECULAR = 0.6;
 	float wave = 0.5 + 0.5 * sin(v * 5.0 - TIME * 2.4);
@@ -740,6 +754,11 @@ func _physics_process(delta: float) -> void:
 	if _state == "hunt":
 		_unstick(delta, SPEED, LASH_REACH, want.length() < 0.1)
 	_pose(delta)
+	# Read the actual tail bones so the afterimage follows its curved path.
+	if _state=="lash" or _tail_cut.visible or _state=="settle":
+		var tip:=_bone_xf(HostBody.TAIL+HostBody.TAIL_N-1)*Vector3(0,0,HostBody.TAIL_SEG)
+		_tail_cut.sample(delta,_state=="lash",_bone_xf(HostBody.TAIL+HostBody.TAIL_N-3).origin,
+			tip,Color(.81,.88,.43,.26))
 	_place_parts()
 	_feeder(delta)
 	_draw_ring(delta)
@@ -883,21 +902,7 @@ func _aim_pounce() -> void:
 	_jump_to = h.position if not h.is_empty() else _player.global_position
 	if _mark != null and is_instance_valid(_mark):
 		_mark.queue_free()
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(COL_GLOW.r, COL_GLOW.g, COL_GLOW.b, 0.2),
-	})
-	var cm := CylinderMesh.new()
-	Build.props(cm, {
-		top_radius = POUNCE_RADIUS, bottom_radius = POUNCE_RADIUS, height = 0.05, radial_segments = 28,
-		material = mm,
-	})
-	_mark = MeshInstance3D.new()
-	_mark.mesh = cm
-	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	get_tree().current_scene.add_child(_mark)
-	_mark.global_position = _jump_to + Vector3(0.0, 0.08, 0.0)
-	_mark.create_tween().tween_property(mm, "albedo_color:a", 0.5, POUNCE_WIND + POUNCE_AIR * 0.8)
+	_mark=_mark_ring(_jump_to,POUNCE_RADIUS,POUNCE_WIND+POUNCE_AIR)
 
 func _land_hit() -> void:
 	if _mark != null and is_instance_valid(_mark):
@@ -905,6 +910,7 @@ func _land_hit() -> void:
 	_mark = null
 	var scene := get_tree().current_scene
 	Fx.impact(scene, global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.32, 0.26, 0.2), 2.6)
+	Strike.ground(scene,global_position,Color(.44,.38,.31,.47),1.08)
 	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.3)
 	_hit_men(global_position, POUNCE_RADIUS, Vector3.ZERO, PI, POUNCE_DMG * 3.0)
 	var d := _player.global_position - global_position
@@ -922,19 +928,9 @@ func _spit() -> void:
 		var v := (_player as CharacterBody3D).velocity
 		at += Vector3(v.x, 0.0, v.z) * SPIT_FLIGHT * 0.7
 	at = _floor_at(at)
-	var glob := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.32
-	sm.height = 0.6
-	glob.mesh = sm
-	glob.material_override = _mats["glow"]
-	var lt := OmniLight3D.new()
-	Build.props(lt, {light_color = COL_GLOW, light_energy = 1.4, omni_range = 5.0})
-	glob.add_child(lt)
-	get_tree().current_scene.add_child(glob)
-	glob.global_position = from
+	var glob:=_glob(from,.32)
 	_globs.append([glob, from, at, 0.0])
-	_mark_ring(at, SPIT_RADIUS + 1.0, SPIT_FLIGHT)
+	_mark_ring(at, SPIT_CREEP, SPIT_FLIGHT)
 	Sfx.play_3d(self, from, "host_spit", 3.0, 1.0)
 
 func _fly_globs(delta: float) -> void:
@@ -947,12 +943,13 @@ func _fly_globs(delta: float) -> void:
 		var b: Vector3 = g[2]
 		if is_instance_valid(node):
 			node.global_position = a.lerp(b, u) + Vector3.UP * (4.0 * 6.0 * u * (1.0 - u))
+			_glob_pose(node,b-a+Vector3.UP*24.0*(1.0-2.0*u),u)
 		if u < 1.0:
 			continue
 		_globs.remove_at(i)
 		if is_instance_valid(node):
 			node.queue_free()
-		Fx.impact(get_tree().current_scene, b + Vector3(0.0, 0.2, 0.0), Vector3.UP, COL_GLOW, 1.8)
+		_splat(b)
 		Sfx.play_3d(self, b, "host_squelch", 4.0, 0.7)
 		if _creep != null and is_instance_valid(_creep):
 			_creep.add_patch(b, SPIT_CREEP, SPIT_LIFE, 0.08)
@@ -993,7 +990,8 @@ func _erupt() -> void:
 		_glim.visible = false
 	var scene := get_tree().current_scene
 	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(0.3, 0.07, 0.05), 3.0)
-	Fx.impact(scene, global_position + Vector3(0.0, 0.5, 0.0), Vector3.UP, COL_GLOW, 1.6)
+	Strike.spray(scene,global_position+Vector3.UP*.47,Vector3.UP,BILE,.15,6.1,24)
+	Strike.ground(scene,global_position,Color(.39,.21,.16,.51),1.25)
 	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.0)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_shriek", 0.0, 1.1)
 	var d := _player.global_position - global_position
@@ -1084,7 +1082,8 @@ func _burst() -> void:
 		get_tree().call_group("game", "claim_music", THEME_HOT)
 	var r: float = RING[_ring_i]
 	var scene := get_tree().current_scene
-	Fx.impact(scene, global_position + Vector3(0.0, 1.0, 0.0), Vector3.UP, COL_GLOW, 4.0)
+	Strike.spray(scene,global_position+Vector3.UP*2.4,Vector3.UP,BILE,.23,6.4,29)
+	Strike.ground(scene,global_position,Color(.53,.57,.28,.48),1.34)
 	Sfx.play_3d(self, global_position, "host_erupt", 4.0, 0.7)
 	if _player.has_method("add_shake"):
 		_player.call("add_shake", 0.25)
@@ -1356,6 +1355,12 @@ func _pose(delta: float) -> void:
 	var roll := 0.05 * sin(TAU * _gait) * gw + 0.02 * sin(_t * 0.55) * idle + 0.05 * sin(_t * 1.3 + 1.0) * q
 	var shift := Vector3(0.03 * sin(_t * 0.55), 0.0, 0.0) * idle
 	var lash := _lash
+	var land:=sin(PI*clampf(_st/LAND_TIME,0.0,1.0)) if _state=="land" else 0.0
+	var spit:=sin(PI*clampf(_st/.43,0.0,1.0)) if _state=="spat" else 0.0
+	hip_y-=.115*land
+	ribs+=.09*land-.18*spit
+	shift.x-=.085*lash
+	roll+=.095*lash
 	var pel := Transform3D(Basis(Vector3.UP, sway - lash * 0.25) * Basis(Vector3.RIGHT, -lean) * Basis(Vector3.FORWARD, roll),
 		Vector3(0.0, hip_y, 0.0) + shift)
 	_sk.set_bone_pose_position(HostBody.ROOT, pel.origin)
@@ -1409,6 +1414,7 @@ func _pose(delta: float) -> void:
 		hand = hand.lerp(sh + Vector3(s * 0.26, 0.1, -0.42), ges)
 		hand = hand.lerp(sh + _look.normalized() * 1.0 + Vector3(0.0, 0.12, 0.0), cast)
 		pole = pole.lerp(Vector3(0.5 * s, -1.0, 0.35), maxf(ges, cast))
+		hand+=Vector3(.26*s*absf(lash),.29*absf(lash),-.36*lash*s-.12*spit)
 		hand = hand.lerp(Vector3(sh.x + s * 0.3, 0.045, sh.z - 0.38 - 0.1 * s), qa)
 		hand = hand.lerp(sh + Vector3(s * 0.45, -0.12, -1.05), a)      # reaching, the claws spread
 		hand = hand.lerp(Vector3(sh.x + s * 0.1, 0.06, sh.z - 0.15), k)  # on the ground at its knees
@@ -1494,6 +1500,7 @@ func _pose(delta: float) -> void:
 	for side in 2:
 		var s := 1.0 if side == 0 else -1.0
 		var fan := (0.03 * br + 0.04 * beat) * up + 0.3 * fl + 0.45 * _arch + 0.14 * q + 0.03 * sin(_t * 23.0 + float(side)) * fl
+		fan+=.17*s*lash+.24*land-.24*spit
 		var vb := stand * Basis(Vector3.BACK, -s * fan)
 		_sk.set_bone_pose_rotation(HostBody.VEIL + side, (rb.inverse() * vb).get_rotation_quaternion())
 		var wi: int = HostBody.WING + side * 2
@@ -1504,6 +1511,7 @@ func _pose(delta: float) -> void:
 		for e in 2:
 			var spread := (0.9 if e == 0 else 1.5) * open + (0.25 if e == 0 else 0.8) * q * (1.0 - open)
 			spread += (0.3 * _arch + 0.2 * up * (1.0 - open)) * float(e) + swing * (0.5 + float(e))
+			spread+=.29*absf(lash)+.21*land+.09*sin(_t*6.6-e*.81)*_arch
 			var wb := Basis(Vector3.BACK, s * spread) * Basis(Vector3.RIGHT, -back)
 			_sk.set_bone_pose_rotation(wi + e, (rb.inverse() * wb).get_rotation_quaternion())
 	_rig.position.y = -_sink * 4.0

@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [
+		"All five bosses have updated models, textures, portraits and attack animations. The outer ring marks the reach of artillery, bile and marked slams. The inner ring closes as they land.",
 		"New map, THE EMPLACEMENT: a fenced, snowbound gun site at last light, 78 m by 82 m, with the Rooftops' city on the horizon. Trenches 2.8 m deep run round a siege gun in a pit, with ramps out, plank crossings, three dugouts and a magazine. You can climb the gun's decks and walk out along its barrel.",
 		"Emplacement: the gun fires every 70 to 105 seconds. A horn sounds 5 seconds before. Anyone above ground within 26 m and in sight of it is hurt and thrown, you and the garrison alike. You are safe in a trench, in the pit or behind a wall. TAKE COVER shows while you stand where it would hit you.",
 		"Emplacement: reserves come out of the gun. It raises its barrel and lobs their canisters down round you.",

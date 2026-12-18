@@ -31,12 +31,13 @@ const DECAL_MAX := {"hole": 70, "blood": 64, "scorch": 14}
 # ------------------------------------------------------------- resources --
 
 static func _tex(name: String) -> Texture2D:
-	if _t.is_empty():
-		_t = {
+	# A boss can request glow or soft_dot before the first impact.
+	if not _t.has("smoke"):
+		_t.merge({
 			"smoke": Tex.billow(811), "fire": Tex.billow(812, true), "streak": Tex.trail(),
 			"ring": Tex.ring(), "scorch0": Tex.scorch(813), "scorch1": Tex.scorch(814),
 			"hole0": Tex.hole(815), "hole1": Tex.hole(816), "hole2": Tex.hole(817),
-		}
+		})
 		for k in 4:
 			var s: Dictionary = Tex.splat(820 + k)
 			_t["blood%d" % k] = s["albedo"]

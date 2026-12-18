@@ -251,13 +251,90 @@ func _mesh(parent: Node3D, mat: StandardMaterial3D, sz: Vector3, pos: Vector3, r
 	parent.add_child(m)
 	return m
 
-# A slender, too-tall silhouette in flat unshaded black. Only the face is
-# visible: chunky white pixels — two blocky eyes and an open, solid-white grin
-# with a stepped outline, as simple and wrong as the body it hangs on.
+const Art = preload("res://scripts/boss_art.gd")
+const Strike = preload("res://scripts/boss_fx.gd")
+var _skull: Node3D
+var _arms: Array[Node3D] = []
+var _legs: Array[Node3D] = []
+var _pace := 0.0
+
+# Only the face burns through fog. Fine grain across the silhouette is
+# barely visible even in the pod. The crooked limbs read by negative space.
+func _figure(black: Material) -> void:
+	var st:=Art.surface()
+	Art.shell(st,[[1.19,.09,.07,0],[1.31,.18,.115,.02],[1.46,.17,.125,.01],
+		[1.72,.102,.085,0],[1.88,.125,.105,0],[2.22,.234,.156,0],
+		[2.41,.266,.141,.014],[2.48,.221,.123,.022],[2.54,.096,.081,.021],
+		[2.69,.074,.087,-.04]],0.79)
+	for s:float in [-1.0,1.0]:
+		Art.strand(st,[Vector3(0,2.5,0),Vector3(.26*s,2.41,.01),Vector3(.32*s,2.32,0)],[.05,.091,.027])
+		for i in 4:
+			var y:=2.32-i*.092
+			var w:=s*(.229-i*.028)
+			Art.strand(st,[Vector3(w,y,0),Vector3(w*.68,y-.036,-.106),Vector3(0,y-.13,-.09)],[.022,.018,.005])
+		var arm:=Node3D.new()
+		arm.position=Vector3(s*.297,2.415,0)
+		_lean.add_child(arm)
+		_arms.append(arm)
+		var a:=Art.surface()
+		Art.shell(a,[[-1.135,.061,.032,-.055,s*.079],[-1.043,.065,.037,-.032,s*.088],
+			[-.974,.031,.03,0,s*.1],[-.65,.059,.047,.072,s*.097],
+			[-.56,.048,.044,.099,s*.093],[-.39,.048,.046,.052,s*.066],
+			[-.04,.079,.078,0,0],[.053,.047,.051,0,-s*.02]],.85,12)
+		for i in 4:
+			var x:=s*(.024+.036*i)
+			var h:float=[.305,.375,.335,.246][i]
+			Art.strand(a,[Vector3(x,-1.093,-.044),Vector3(x*1.2,-1.16-h*.22,-.076),
+				Vector3(x*1.33,-1.132-h*.69,-.083),Vector3(x*1.23-.029*s,-1.128-h,-.15)],[.02,.015,.011,.001])
+		Art.strand(a,[Vector3(s*.057,-1.027,-.039),Vector3(-s*.031,-1.138,-.09),Vector3(-s*.047,-1.23,-.145)],[.033,.021,.001])
+		Art.attach(arm,a,black)
+		var leg:=Node3D.new()
+		leg.position=Vector3(s*.093,1.345,0)
+		_lean.add_child(leg)
+		_legs.append(leg)
+		var l:=Art.surface()
+		Art.shell(l,[[-1.345,.069,.166,-.083,s*.052],[-1.3,.067,.14,-.058,s*.05],
+			[-1.208,.039,.055,.029,s*.048],[-.887,.067,.082,.057,s*.056],
+			[-.689,.048,.055,-.012,s*.055],[-.647,.059,.066,-.03,s*.051],
+			[-.38,.084,.08,.004,s*.025],[0,.09,.093,0,0]],.82,12)
+		Art.attach(leg,l,black)
+	Art.attach(_lean,st,black)
+	_skull=Node3D.new()
+	_skull.position=Vector3(0,2.85,0)
+	_lean.add_child(_skull)
+	var head:=Art.surface()
+	Art.shell(head,[[-.25,.096,.108,-.066],[-.186,.149,.162,-.041],
+		[-.082,.199,.201,-.004],[.101,.212,.211,.001],[.2,.192,.19,.017],[.25,.123,.123,.016]],.54,20)
+	Art.attach(_skull,head,black)
+
+func _gesture(delta: float) -> void:
+	var rush:=_state=="charging"
+	var flurry:=_state=="flurry"
+	var elapsed:=HIT_GAP-_hit_t
+	var beat:=1.0-smoothstep(0.035,HIT_GAP*.72,elapsed) if flurry else 0.0
+	var stagger:=_state=="stunned"
+	var k:=1.0-exp(-delta*(42.0 if flurry else 13.0))
+	if rush:_pace+=delta*17.0
+	for i in 2:
+		var s:=float(i*2-1)
+		var stride:=s*sin(_pace) if rush else 0.0
+		var strike:=beat if i==_hit_n%2 else -beat*.48
+		var retract:=.43 if flurry and i!=_hit_n%2 else 0.0
+		var swing:=stride*.44-.28 if rush else 0.0
+		# Reach across his chest, then open the fingers away from the face.
+		var rake := lerpf(.46, -.24, smoothstep(.02, .16, elapsed)) if strike > 0.0 else -.24
+		var reach := Vector3(swing + strike * 1.22 - retract, s * absf(strike) * rake,
+			-s * (.11 * beat + .22 * absf(stride)))
+		_arms[i].rotation=_arms[i].rotation.lerp(reach,k)
+		_legs[i].rotation.x=lerpf(_legs[i].rotation.x,-stride*.56,k)
+	# He comes to a dead stop between charges.
+	var cant:=.2 if _state=="turning" else (-.23 if stagger else beat*.12)
+	_skull.rotation=_skull.rotation.lerp(Vector3(-_lean.rotation.x*.64,-cant*.44,cant),k)
+
 func _build_model() -> void:
-	var black := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.0, 0.0, 0.0),
-	})
+	var black:=Build.mat({albedo_color=Color("101016"), shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED,
+		albedo_texture=preload("res://scripts/tex.gd").cloth(614)["albedo"],
+		uv1_triplanar=true,uv1_scale=Vector3(3.0,.64,3.0)})
 	var white := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
 		emission = Color(1.0, 1.0, 1.0), emission_energy_multiplier = 2.6, albedo_color = Color(1.0, 1.0, 1.0),
@@ -267,32 +344,22 @@ func _build_model() -> void:
 	_white = white
 	_lean = Node3D.new()
 	add_child(_lean)
-	# gaunt body, limbs a shade too long
-	# (all of him over the legs stands RISE higher than it was built, so his
-	# legs run their full length below the waist: he is the taller for it)
-	_mesh(_lean, black, Vector3(0.5, 0.9, 0.3), Vector3(0.0, 1.45 + RISE, 0.0))     # torso
-	_mesh(_lean, black, Vector3(0.36, 0.5, 0.26), Vector3(0.0, 0.85 + RISE, 0.0))   # waist
-	for sx in [1.0, -1.0]:
-		_mesh(_lean, black, Vector3(0.13, 1.15, 0.13), Vector3(sx * 0.33, 1.25 + RISE, 0.0))   # arm
-		_mesh(_lean, black, Vector3(0.11, 0.35, 0.11), Vector3(sx * 0.33, 0.5 + RISE, 0.0))    # long fingers
-		_mesh(_lean, black, Vector3(0.16, 1.35, 0.16), Vector3(sx * 0.14, 0.675, 0.0))  # leg: from the floor on up into the waist
-	# head
-	_mesh(_lean, black, Vector3(0.42, 0.5, 0.4), Vector3(0.0, 2.2 + RISE, 0.0))
+	_figure(black)
 	# the face, in chunky pixels (everything grid-aligned to one face-pixel `px`).
 	# At first only the eyes float in the dark; the grin draws itself on, wider and
 	# wider, as the calm timer counts toward the enraged rush — so the more visible
 	# he gets, the closer he is to coming for you.
 	var px := 0.038
 	# eyes: small square DOTS, a little too wide-set, unblinking
-	_mesh(_lean, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(0.1, 2.31 + RISE, -0.215))
-	_mesh(_lean, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(-0.1, 2.31 + RISE, -0.215))
+	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(0.1, 0.11, -0.215))
+	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(-0.1, 0.11, -0.215))
 	# the mouth, one pixel at a time on the same grid (see GRIN)
 	for g in GRIN:
 		var col: int = g[0]
 		var cols: Array = [0] if col == 0 else [col, -col]
 		for c in cols:
-			var pm := _mesh(_lean, white, Vector3(px, px, 0.02),
-				Vector3(float(c) * px, 2.1 + RISE + float(g[1]) * px, -0.215))
+			var pm := _mesh(_skull, white, Vector3(px, px, 0.02),
+				Vector3(float(c) * px, -0.1 + float(g[1]) * px, -0.215))
 			pm.visible = false
 			_smile.append([pm, float(g[2]), -1.0])
 	scale = Vector3.ONE * 1.18   # just slightly taller than a man
@@ -456,6 +523,7 @@ func _physics_process(delta: float) -> void:
 	if _player.has_method("haunt_torch"):
 		_player.call("haunt_torch", dist)     # (your flashlight fails near him: player.gd)
 	_update_face(delta)
+	_gesture(delta)
 	_deepen(delta)
 	_mask_t -= delta
 	if _mask_t <= 0.0:
@@ -600,6 +668,8 @@ func _physics_process(delta: float) -> void:
 					_player.force_look(to_global(Vector3(0.0, 2.2 + RISE, -0.2)))
 				if _player.has_method("add_shake"):
 					_player.add_shake(0.12)
+				var contact:=global_position.lerp(ppos,0.38)+Vector3.UP*1.45
+				Strike.plume(get_tree().current_scene,contact,(global_position-ppos).normalized(),Color(0.035,0.033,0.045,0.68),.69,4.2,.28,7)
 				Sfx.play_3d(self, global_position, "swing", 4.0, randf_range(0.7, 0.85))
 				Sfx.play_2d(self, "hit", 2.0, 0.62)
 				if _hit_n >= FLURRY_HITS and _gauntlet > 0:
@@ -820,7 +890,7 @@ func _begin_phase2() -> void:
 # the middle was; and the same on every man wearing his face (asked for:
 # "have the soldiers change the faces as well on their masks").
 func _invert_smile() -> void:
-	var base := 2.1 + RISE
+	var base := -0.1
 	var px := 0.038                    # (the face's pixel, as _build lays it)
 	for p in _smile:
 		var n := p[0] as Node3D
@@ -959,24 +1029,8 @@ func _smoke_burst(pos: Vector3) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
-	var mat := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.05, 0.05, 0.07, 0.85), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
-		billboard_keep_scale = true,   # else billboarding discards scale_amount and draws the full quad
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1.0, 1.0)
-	qm.material = mat
-	var p := CPUParticles3D.new()
-	Build.props(p, {
-		mesh = qm, one_shot = true, emitting = true, amount = 26, lifetime = 0.8, explosiveness = 1.0,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.7,
-		direction = Vector3(0.0, 1.0, 0.0), spread = 70.0, gravity = Vector3(0.0, 0.6, 0.0),
-		initial_velocity_min = 1.5, initial_velocity_max = 4.5, scale_amount_min = 0.8, scale_amount_max = 2.2,
-	})
-	scene.add_child(p)
-	p.global_position = pos
-	p.finished.connect(p.queue_free)
+	Strike.plume(scene,pos,Vector3.UP,Color(0.025,0.022,0.033,0.85),1.87,2.3,.76,16)
+	Strike.ground(scene,pos-Vector3.UP*1.27,Color(0.025,0.023,0.035,0.79),.82)
 
 # The garrison keeps trickling in while he plays.
 func _trickle() -> void:

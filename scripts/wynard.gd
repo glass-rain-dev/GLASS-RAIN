@@ -373,10 +373,10 @@ func melee_swung(_pos: Vector3) -> void:
 static func _gear(key: String) -> StandardMaterial3D:
 	if _mats.is_empty():
 		var tx := Bot._rig_textures()
-		_mats["fatigue"] = _surf(tx["cloth"], Color(0.15, 0.155, 0.15), 3.0, 0.95, 0.0)
+		_mats["fatigue"] = _surf(tx["cloth"], Color(0.215, 0.212, 0.195), 3.0, 0.95, 0.0)
 		_mats["coat"] = _surf(tx["cloth"], Color(0.075, 0.075, 0.08), 2.2, 0.9, 0.0)
-		_mats["armor"] = _surf(tx["gunmetal"], Color(0.17, 0.175, 0.18), 2.4, 0.62, 0.35)
-		_mats["steel"] = _surf(tx["plate"], Color(0.34, 0.34, 0.36), 1.6, 0.3, 0.9)
+		_mats["armor"] = _surf(tx["gunmetal"], Color(0.265, 0.276, 0.285), 1.78, 0.54, 0.42)
+		_mats["steel"] = _surf(tx["plate"], Color(0.49, 0.49, 0.475), 1.8, 0.39, 0.72)
 		_mats["skin"] = _surf(tx["skin"], Color(0.5, 0.46, 0.45), 3.0, 0.6, 0.0)   # drained, grey-pale
 		_mats["leather"] = _surf(tx["leather"], Color(0.14, 0.13, 0.12), 3.0, 0.7, 0.0)
 		var k := Build.mat({albedo_color = Color(0.035, 0.035, 0.04), roughness = 0.55, metallic = 0.3})
@@ -453,6 +453,16 @@ func _node(parent: Node3D, pos := Vector3.ZERO) -> Node3D:
 	parent.add_child(n)
 	return n
 
+const Art = preload("res://scripts/boss_art.gd")
+const Strike = preload("res://scripts/boss_fx.gd")
+var _cut: Strike.Sweep
+var _land_k := 0.0
+const DUST := Color(0.51,0.445,0.39,0.38)
+
+func _impact(at: Vector3, weight: float) -> void:
+	_land_k=weight
+	Strike.ground(get_tree().current_scene,at,DUST,weight)
+
 func _build_model() -> void:
 	var fat := _gear("fatigue")
 	var arm := _gear("armor")
@@ -491,12 +501,26 @@ func _build_model() -> void:
 		_box(_torso, arm, Vector3(0.05, 0.22, 0.30), Vector3(sx * 0.26, 0.40, 0.0))        # cummerbund
 		_box(_torso, arm, Vector3(0.09, 0.05, 0.38), Vector3(sx * 0.15, 0.72, 0.0))        # shoulder straps
 		# ballistic shoulder plates, two lames
-		_box(_torso, arm, Vector3(0.20, 0.075, 0.25), Vector3(sx * 0.34, 0.735, 0.0), Vector3(0, 0, sx * -20))
-		_box(_torso, arm, Vector3(0.16, 0.06, 0.22), Vector3(sx * 0.39, 0.655, 0.0), Vector3(0, 0, sx * -38))
+		# Two dished scales ride over each other on the shoulder.
+		for j in 2:
+			var mount:=_xf(Vector3(sx*(.324+.051*j),.742-.075*j,0),Vector3(0,0,sx*(-20-17*j)))
+			Art.shell(_put(_torso,arm),[[-.06,.116,.159,0],[-.046,.123,.166,0],
+				[.003,.102,.146,0],[.033,.064,.083,0]],.68,16,mount)
+			Art.shell(_put(_torso,steel),[[-.048,.124,.167,0],[-.041,.123,.166,0]],.68,16,mount)
 	_box(_torso, arm, Vector3(0.41, 0.40, 0.07), Vector3(0.0, 0.49, -0.18))              # front plate
 	_box(_torso, arm, Vector3(0.41, 0.42, 0.07), Vector3(0.0, 0.50, 0.18))               # back plate
 	for k in 3:
 		_box(_torso, lea, Vector3(0.10, 0.13, 0.055), Vector3((float(k) - 1.0) * 0.12, 0.36, -0.235))
+		var x:float=(k-1)*.12
+		_box(_torso,lea,Vector3(.104,.059,.024),Vector3(x,.396,-.263))
+		_box(_torso,blk,Vector3(.031,.052,.014),Vector3(x,.369,-.275))
+		_cyl(_torso,steel,.009,.009,.008,Vector3(x,.356,-.283),Vector3(90,0,0))
+	for s in [-1,1]:
+		_box(_torso,lea,Vector3(.057,.13,.035),Vector3(.142*s,.695,-.199),Vector3(0,0,10*s))
+		var edge:float=.208*s
+		_rod(_torso,steel,Vector3(edge,.35,-.195),Vector3(edge,.658,-.195),.007,6)
+	for y in [.467,.501,.535]:
+		_box(_torso,lea,Vector3(.389,.022,.016),Vector3(0,y,-.217))
 	_box(_torso, lea, Vector3(0.07, 0.12, 0.06), Vector3(-0.16, 0.60, -0.235))           # radio
 	_rod(_torso, blk, Vector3(-0.17, 0.66, -0.22), Vector3(-0.21, 1.02, -0.14), 0.006, 4)
 	_box(_torso, amber, Vector3(0.02, 0.012, 0.01), Vector3(0.16, 0.66, -0.217))         # a status light
@@ -527,15 +551,24 @@ func _build_model() -> void:
 
 	# ---- the head: a ballistic helmet, a faceplate, one burning slit ----
 	_head = _node(_torso, Vector3(0.0, 0.80, 0.0))
-	_box(_head, arm, Vector3(0.255, 0.20, 0.28), Vector3(0.0, 0.17, 0.0), Vector3.ZERO, 0.07)
-	_box(_head, arm, Vector3(0.215, 0.06, 0.24), Vector3(0.0, 0.285, 0.005), Vector3.ZERO, 0.03)
+	Art.shell(_put(_head,arm),[[.061,.106,.122,.008],[.125,.133,.15,.006],
+		[.225,.148,.154,.005],[.278,.133,.139,.012],[.32,.085,.102,.017],[.332,.032,.054,.014]],.71,24)
+	Art.shell(_put(_head,blk),[[.21,.147,.158,.003],[.227,.151,.173,-.01],[.24,.149,.167,-.007]],.61,24)
+	Art.shell(_put(_head,steel),[[.23,.152,.174,-.01],[.237,.15,.172,-.01]],.61,24)
 	for sx in [1.0, -1.0]:
 		_box(_head, blk, Vector3(0.035, 0.09, 0.12), Vector3(sx * 0.135, 0.13, 0.01))
 		_box(_head, blk, Vector3(0.02, 0.035, 0.17), Vector3(sx * 0.137, 0.21, 0.0))
 		_cyl(_head, steel, 0.032, 0.03, 0.06, Vector3(sx * 0.085, 0.055, -0.135), Vector3(0, 0, 90))
+		Art.strand(_put(_head,steel),[Vector3(.119*sx,.19,-.11),Vector3(.107*sx,.114,-.152),
+			Vector3(.064*sx,.053,-.156)],[.014,.012,.009])
+		_cyl(_head,arm,.058,.055,.048,Vector3(sx*.151,.138,.021),Vector3(0,0,90),14)
+		_cyl(_head,steel,.028,.028,.008,Vector3(sx*.176,.138,.021),Vector3(0,0,90),12)
 	_box(_head, arm, Vector3(0.215, 0.15, 0.05), Vector3(0.0, 0.12, -0.14), Vector3(-6, 0, 0), 0.02)
 	_box(_head, _visor, Vector3(0.17, 0.024, 0.012), Vector3(0.0, 0.165, -0.167))
-	_box(_head, blk, Vector3(0.11, 0.06, 0.05), Vector3(0.0, 0.055, -0.15))
+	Art.shell(_put(_head,blk),[[.015,.054,.031,-.131],[.046,.071,.043,-.14],
+		[.105,.085,.036,-.144],[.141,.061,.017,-.15]],.59,14)
+	for j in 4:
+		_box(_head,steel,Vector3(.095-.009*j,.005,.009),Vector3(0,.106-.016*j,-.181))
 	_box(_head, blk, Vector3(0.06, 0.035, 0.05), Vector3(0.0, 0.27, -0.135))
 	_box(_head, amber, Vector3(0.02, 0.014, 0.01), Vector3(0.0, 0.27, -0.162))
 	_box(_head, blk, Vector3(0.08, 0.05, 0.04), Vector3(0.0, 0.20, 0.15))
@@ -553,10 +586,12 @@ func _build_model() -> void:
 		var f := _node(_torso)
 		_uarm.append(u)
 		_farm.append(f)
-		_box(u, fat, Vector3(0.16, 0.34, 0.16), Vector3(0.0, -0.16, 0.0), Vector3.ZERO, 0.045)
-		_box(u, blk, Vector3(0.17, 0.03, 0.17), Vector3(0.0, -0.08, 0.0))
+		Art.shell(_put(u,fat),[[-.372,.048,.056,0],[-.326,.077,.084,0],[-.275,.074,.08,0],
+			[-.239,.091,.092,0],[-.199,.087,.085,0],[-.133,.105,.096,0],[-.025,.094,.098,0],[.044,.06,.057,0]],.9)
+		Art.shell(_put(u,blk),[[-.13,.107,.099,0],[-.087,.106,.102,0]],.84)
 		# the forearms are bare: grafted muscle, the implant lines under the skin
-		_box(f, skin, Vector3(0.14, 0.27, 0.135), Vector3(0.0, -0.13, 0.0), Vector3.ZERO, 0.045)
+		Art.shell(_put(f,skin),[[-.293,.047,.046,0],[-.191,.062,.062,0],[-.108,.081,.076,0],
+			[-.041,.083,.08,0],[.024,.064,.061,0]],.92)
 		_box(f, _veins, Vector3(0.012, 0.2, 0.01), Vector3(0.03, -0.12, -0.069))
 		_box(f, _veins, Vector3(0.012, 0.16, 0.01), Vector3(-0.035, -0.14, -0.069))
 		_box(f, _veins, Vector3(0.01, 0.18, 0.012), Vector3(0.071, -0.13, 0.0))
@@ -566,8 +601,12 @@ func _build_model() -> void:
 			# the ward projector on his off forearm
 			_box(f, arm, Vector3(0.155, 0.16, 0.15), Vector3(0.0, -0.17, 0.0), Vector3.ZERO, 0.025)
 			_box(f, _emitter, Vector3(0.07, 0.05, 0.015), Vector3(0.0, -0.17, 0.08))
-		_box(f, lea, Vector3(0.105, 0.11, 0.09), Vector3(0.0, -0.33, 0.0), Vector3.ZERO, 0.03)
-		_box(f, arm, Vector3(0.10, 0.03, 0.035), Vector3(0.0, -0.35, -0.04))
+		Art.shell(_put(f,lea),[[-.391,.038,.04,-.004],[-.369,.062,.055,-.006],[-.317,.066,.051,-.005],
+			[-.277,.051,.047,0],[-.245,.054,.05,0]],.73)
+		for j in 4:
+			var x:float=(j-1.5)*.027
+			Art.strand(_put(f,arm),[Vector3(x,-.31,-.038),Vector3(x,-.351,-.052),Vector3(x,-.379,-.036),
+				Vector3(x,-.375,.01)],[.012,.015,.013,.009])
 
 	# ---- legs: thigh, shin and boot, laid by the same solver ----
 	for side in 2:
@@ -578,10 +617,16 @@ func _build_model() -> void:
 		_thigh.append(th)
 		_shin.append(sh)
 		_foot.append(ft)
-		_box(th, fat, Vector3(0.21, 0.48, 0.22), Vector3(0.0, -0.22, 0.0), Vector3.ZERO, 0.05)
+		Art.shell(_put(th,fat),[[-.483,.081,.078,0],[-.42,.105,.109,0],[-.383,.11,.105,.002],
+			[-.335,.096,.106,.005],[-.295,.112,.122,0],[-.13,.128,.129,0],[-.014,.113,.115,0],[.058,.078,.077,0]],.83)
+		Art.shell(_put(th,lea),[[-.256,.12,.127,0],[-.212,.124,.13,0]],.8)
 		_box(th, lea, Vector3(0.07, 0.17, 0.15), Vector3(sx * 0.13, -0.22, 0.0))
-		_box(sh, fat, Vector3(0.17, 0.44, 0.18), Vector3(0.0, -0.20, 0.0), Vector3.ZERO, 0.04)
-		_box(sh, arm, Vector3(0.15, 0.15, 0.07), Vector3(0.0, -0.02, -0.11), Vector3.ZERO, 0.025)
+		Art.shell(_put(sh,fat),[[-.428,.073,.076,0],[-.28,.081,.089,0],[-.217,.105,.112,.012],
+			[-.119,.102,.108,.011],[-.04,.089,.104,0],[.038,.081,.08,0]],.9)
+		Art.shell(_put(sh,arm),[[-.155,.056,.038,-.085],[-.07,.097,.061,-.096],
+			[.037,.099,.059,-.098],[.083,.064,.033,-.092]],.65)
+		for j in 3:
+			_box(sh,blk,Vector3(.092,.009,.018),Vector3(0,.013-.022*j,-.152))
 		_box(sh, lea, Vector3(0.18, 0.18, 0.20), Vector3(0.0, -0.36, 0.0))
 		_box(ft, lea, Vector3(0.16, 0.10, 0.31), Vector3(0.0, -0.025, -0.07))
 		_box(ft, blk, Vector3(0.17, 0.035, 0.32), Vector3(0.0, -0.068, -0.07))
@@ -617,7 +662,10 @@ func _build_model() -> void:
 	_face(_sword, steel, sa, sb, tip, Vector3.RIGHT)
 	_rod(_sword, _edge, Vector3(-0.085, 0.0, z0), tip, 0.009)
 
+	for j in 11:
+		_cyl(_sword,blk,.026,.026,.008,Vector3(0,0,-.057+j*.03),Vector3(90,0,0),10)
 	_bake()
+	_cut=Strike.Sweep.new(self,.092)
 
 	_edge_light = OmniLight3D.new()
 	Build.props(_edge_light, {
@@ -1193,6 +1241,7 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 			Sfx.play_3d(self, global_position + fwd * 2.0, "wyn_slam", 0.0 if big else -4.0, 1.25)
 		if big:
 			Fx.impact(get_tree().current_scene, global_position + fwd * 2.3 + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 1.6)
+			_impact(global_position+fwd*2.3,.73)
 		if _player.has_method("add_shake"):
 			_player.call("add_shake", clampf((0.24 if big else 0.16) - dist * 0.012, 0.03, 0.24))   # the floor takes it
 	if _swing_t >= raise + SWING_SLAM + SWING_FOLLOW:
@@ -1262,6 +1311,7 @@ func _cleave(delta: float, dir: Vector3, dist: float) -> void:
 		Sfx.play_3d(self, at, "wyn_slam", 4.0, 0.9)
 		Sfx.play_3d(self, at, "wyn_quake", 2.0, 1.0)
 		Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 2.0)
+		_impact(at,1.03)
 		if _player.has_method("add_shake"):
 			_player.call("add_shake", clampf(0.22 - dist * 0.006, 0.04, 0.22))
 		var aim := _lead(dir, dist)
@@ -1508,6 +1558,7 @@ func _leap_land() -> void:
 		_player.call("add_shake", clampf(0.3 - d * 0.01, 0.05, 0.3))
 	var scene := get_tree().current_scene
 	Fx.impact(scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 2.6)
+	_impact(global_position,1.27)
 	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 1.4)
 	Sfx.play_3d(self, global_position, "explosion", 0.0, 0.7)
 	_open(LEAP_RECOVER * (0.75 if _hot else 1.0))
@@ -1914,9 +1965,12 @@ func _animate(delta: float) -> void:
 				hunch = lerpf(0.30, -0.18, r)
 				twist = side * 0.35 * r
 			elif _swing_t < raise + SWING_SLAM:
-				var s := (_swing_t - raise) / SWING_SLAM
-				hand = r_hand.lerp(e_hand, s)
-				bdir = r_dir.lerp(e_dir, s)
+				var u := (_swing_t - raise) / SWING_SLAM
+				var s := u*(0.63+0.37*u)
+				var arc := 4.0*s*(1.0-s)
+				hand = r_hand.lerp(e_hand,s)+Vector3.FORWARD*arc*.27
+				# Carry the point out in front through the middle of the cut.
+				bdir = r_dir.lerp(e_dir,s)+Vector3(0,.12,-.82)*arc
 				hunch = lerpf(-0.18, 0.34, s)
 				twist = lerpf(side * 0.35, -side * 0.4, s)
 			else:
@@ -1991,8 +2045,9 @@ func _animate(delta: float) -> void:
 				hunch = 0.2
 			stance = Vector2(0.22, 0.1)
 		"cleave":
+			var tell := HOT_CLEAVE_TELL if _hot else CLEAVE_TELL
 			if not _did:
-				var w := smoothstep(0.0, 1.0, clampf(_in / (HOT_CLEAVE_TELL if _hot else CLEAVE_TELL), 0.0, 1.0))
+				var w := smoothstep(0.0, tell - 0.125, _in)
 				col = COL_EMBER.lerp(COL_BLAZE, w)
 				glow = lerpf(glow, 1.0, w)
 				hand = Vector3(0.20, 1.2, -0.2).lerp(Vector3(0.04, 2.0, -0.02), w)
@@ -2002,6 +2057,17 @@ func _animate(delta: float) -> void:
 				hunch = -0.15 * w
 				drop = 0.06
 				k = 1.0 - exp(-14.0 * delta)
+				# Begin the cut during the last eighth of a second. The
+				# edge meets the ground as the fissure leaves his sword.
+				if _in > tell - 0.125:
+					var u := (_in - tell + 0.125) / 0.125
+					var fall := u * u
+					var pitch := lerpf(-0.24, 2.26, fall)
+					hand = hand.lerp(Vector3(.04,.82,-.62), fall) + Vector3.FORWARD * .22 * sin(PI * fall)
+					bdir = Vector3(0.0, cos(pitch), -sin(pitch))
+					hunch = lerpf(hunch, .5, fall)
+					drop = lerpf(drop, .2, fall)
+					k = 1.0
 			else:
 				col = COL_SPENT
 				glow = 0.15
@@ -2012,7 +2078,7 @@ func _animate(delta: float) -> void:
 				two = 1.0
 				hunch = 0.5
 				drop = 0.2
-				k = 1.0 - exp(-40.0 * delta)
+				k = 1.0
 			stance = Vector2(0.2, 0.25)
 		"leap":
 			col = COL_BLAZE
@@ -2112,6 +2178,10 @@ func _animate(delta: float) -> void:
 			k = 1.0 - exp(-6.0 * delta)
 	# a hit while he is open jolts him
 	_flinch = maxf(0.0, _flinch - delta * 5.0)
+	# The knees give first, then the collar and helmet catch up.
+	_land_k = move_toward(_land_k,0.0,delta*4.9)
+	drop += .086*_land_k
+	hunch += .097*_land_k
 
 	# ---- glow: one colour language across the visor, the edge, the vents ----
 	_col = _col.lerp(col, 1.0 - exp(-10.0 * delta))
@@ -2150,7 +2220,11 @@ func _animate(delta: float) -> void:
 
 	# ---- the trunk ----
 	_sw_pos = _sw_pos.lerp(hand, k)
-	_sw_q = _sw_q.slerp(Quaternion(_blade(bdir, roll)), k)
+	var blade := _blade(bdir, roll)
+	if _state == "cleave" and bdir.normalized().y >= 0.9:
+		# Keep the edge facing forward as the point crosses vertical.
+		blade = Basis.looking_at(bdir, Vector3.BACK) * Basis(Vector3.BACK, roll)
+	_sw_q = _sw_q.slerp(Quaternion(blade), k)
 	_sword.transform = Transform3D(Basis(_sw_q), _sw_pos)
 	_two_k = lerpf(_two_k, two, k)
 	_free_l = _free_l.lerp(free_l, k)
@@ -2186,11 +2260,16 @@ func _animate(delta: float) -> void:
 		hy = clampf(atan2(-to.x, -to.z), -0.75, 0.75)
 		hp = clampf(atan2(to.y, Vector2(to.x, to.z).length()), -0.5, 0.45)
 	_head_rot = _head_rot.lerp(Vector2(hp, hy), 1.0 - exp(-6.0 * delta))
-	_head.rotation = Vector3(_head_rot.x, _head_rot.y, 0.0)
+	_head.rotation = Vector3(_head_rot.x+.072*_land_k,_head_rot.y,0.0)
 
 	# ---- the coat: flung back by speed, swaying with the walk ----
 	_coat_x = lerpf(_coat_x, -clampf(spd * 0.05, 0.0, 0.7) - 0.04 * sin(_t * 1.7) - 0.06 * legs * absf(sin(_gait)), 1.0 - exp(-5.0 * delta))
-	_coat.rotation.x = _coat_x
+	_coat.rotation = Vector3(_coat_x-.18*_land_k,-_twist*.34,.075*sin(_gait-.42)*legs)
+	var cutting := (_state=="swing" and _swing_t>=_raise_time() and _swing_t<_raise_time()+SWING_SLAM+.045)
+	cutting = cutting or (_state=="spin" and _in>=SPIN_TELL and _in<SPIN_TELL+SPIN_TIME)
+	cutting = cutting or (_state == "cleave" and not _did and _in >= (HOT_CLEAVE_TELL if _hot else CLEAVE_TELL) - .12)
+	cutting = cutting or (_state == "cleave" and _did and _land_k > .87) or (_state == "skyward" and _sky_phase == 1)
+	_cut.sample(delta,cutting,_sword.to_global(Vector3(-.08,0,-.56)),_sword.to_global(Vector3(.06,0,-1.96)),Color(_col,.38))
 
 	# ---- the arms: the lead hand on the grip, the off hand on it below or free ----
 	var tinv := _torso.transform.affine_inverse()

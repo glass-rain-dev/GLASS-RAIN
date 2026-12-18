@@ -3,6 +3,7 @@ extends SceneTree
 # SPEAKERS): the boss himself, rendered with nothing behind him into a 512x640
 # picture with a clear background, head to thighs, facing you. Run windowed:
 #   $G --path . --resolution 1280x720 --script res://tools/make_portrait.gd
+# BOSS=badman (full grin), behemoth (the head in three-quarter view), or
 # BOSS=rain (on the Shoreline; his old portrait was the body he had before he was
 # redrawn, 2026-11-15/16: POSE any of rain.gd POSES, default float, LOOK=1 his head
 # snapped round onto you) or BOSS=wynard (on his stage in the Auditorium, under its
@@ -131,7 +132,28 @@ func _process(_d: float) -> bool:
 					n.queue_free()
 			if _b == null:
 				print("PORTRAIT no boss"); quit(); return true
-			if _env("BOSS", "rain") == "wynard":
+			if _env("BOSS","rain")=="badman":
+				_b.set_physics_process(false)
+				_b.rotation=Vector3.ZERO
+				_b.get("_lean").transform=Transform3D.IDENTITY
+				_b.get("_lean").visible=true
+				_b.set("_enraged",true)
+				_b.call("_update_face",0.0)
+				head=_b.get("_skull").global_position
+				fwd=Vector3(0.12,0,-1).normalized()
+				top=head.y+.42
+				low=head.y-1.55
+			elif _env("BOSS","rain")=="behemoth":
+				_b.set_physics_process(false)
+				_b.rotation=Vector3.ZERO
+				var face:Node3D=_b.get("_head")
+				face.rotation=Vector3(0.0,-.31,0.0)
+				_b.get("_jaw").rotation.x=.075
+				head=face.to_global(Vector3(0,.1,1.3))
+				top=head.y+5.4
+				low=head.y-5.4
+				fwd=Vector3(0,-.12,1).normalized()
+			elif _env("BOSS", "rain") == "wynard":
 				_b.set_physics_process(false)
 				_b.set("_state", _env("POSE", "stalk"))
 				_b.set("velocity", Vector3.ZERO)
@@ -177,6 +199,7 @@ func _process(_d: float) -> bool:
 				_b.set_process(false)
 				_b.call("_ghost", false)
 				_b.set("_st", "drift")
+				_b.get("_shroud").visible=false
 				_b.set("_face_lock", false)
 				_b.call("_set_pose", _env("POSE", "float"))
 				if _env("LOOK", "") != "":
@@ -197,6 +220,7 @@ func _process(_d: float) -> bool:
 		var scale := 3 if _env("BOSS", "rain") == "magdelaine" else 1
 		Build_props(_vp, {size = Vector2i(W, H) * scale, transparent_bg = true, render_target_update_mode = SubViewport.UPDATE_ALWAYS})
 		get_root().add_child(_vp)
+		_vp.msaa_3d=Viewport.MSAA_4X
 		var env := Environment.new()
 		Build_props(env, {
 			background_mode = Environment.BG_CLEAR_COLOR, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,

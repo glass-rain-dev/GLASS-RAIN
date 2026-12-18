@@ -322,6 +322,10 @@ void fragment() {
 
 static var _skin_tex: Dictionary = {}    # his char (Tex.bark, made once a session)
 static var _ice_tex: Dictionary = {}
+const Strike = preload("res://scripts/boss_fx.gd")
+static var _splinter: ArrayMesh
+var _spike_mesh: ArrayMesh
+var _snap := 0.0
 
 var is_boss := true                 # (main sends a boss that falls out of the world to _vanish)
 var _dead := false                  # every loop over the "bots" group reads this
@@ -528,6 +532,7 @@ func _physics_process(delta: float) -> void:
 			_impaled_tick(delta)
 	# the body is redrawn in steps, never in between
 	_pose_t -= delta
+	_snap=move_toward(_snap,0.0,delta*3.65)
 	if _pose_t <= 0.0:
 		_pose_t = float(STEP[_ph]) * (0.6 if _st == "dying" else 1.0)
 		_redraw()
@@ -895,8 +900,10 @@ func _slam_hit() -> void:
 		if pl.has_method("launch"):
 			pl.call("launch", out * 9.0 + Vector3.UP * 5.0)
 	_shake(0.3, 30.0)
-	_splash(_target + Vector3.UP * 0.2, 3.0)
-	_shockwave(_target + Vector3.UP * 0.1, SLAM_R * 1.8, 0.5, Color(0.85, 0.95, 1.0, 0.9))
+	_snap=1.0
+	_splash(_target+Vector3.UP*.2,2.16)
+	Strike.ground(get_tree().current_scene,_target,Color(.64,.76,.8,.39),1.52)
+	_shockwave(_target + Vector3.UP * 0.1, SLAM_R * 1.18, 0.5, Color(0.85, 0.95, 1.0, 0.77))
 	_spikes(_target, 14, 1.2, SLAM_R + 0.5)
 	_shatter(_target + Vector3.UP * 0.3)
 	Sfx.play_3d(self, _target, "rain_slam", 9.0, randf_range(0.95, 1.05))
@@ -1065,7 +1072,8 @@ func _fire_bolt(o: Node3D) -> void:
 	var p := Projectile.new()
 	get_tree().current_scene.add_child(p)
 	p.setup(from, dir.normalized(), self, float(BOLT_DMG[_ph]), BOLT_SPEED, PackedStringArray(["player"]), COL_ICE)
-	_shatter(from)
+	Strike.spray(get_tree().current_scene,from,-dir,COL_ICE,.102,2.6,8)
+	_snap=.68
 	o.visible = false
 	Sfx.play_3d(self, from, "rain_bolt", 2.0, randf_range(0.92, 1.1))
 
@@ -1482,7 +1490,26 @@ func _redraw() -> void:
 			(_j["jaw"] as Node3D).rotation = Vector3(-0.55, 0.0, 0.0)
 		elif _st == "drift" and _fit == 0 and (_pose == "float" or _pose == "float_b") and randf() < LOOK:
 			_look = 2
-	# now and then the whole of him is a hand's width off where he is, for a frame
+	# Hold the recognisable stop-motion cadence. Load the rib cage on
+	# the tell and let the loose jaw and wrists follow through on release.
+	if _st=="tell":
+		var span:=_tell_time()
+		match _atk:
+			"slam": span=SLAM_TELL[_ph]
+			"summon": span=SUMMON_TELL[_ph]
+			"bolts": span=BOLT_TELL[_ph]
+			"barrage": span=BARRAGE_TELL[_ph]
+			"hail": span=HAIL_TELL
+		var drawn:=smoothstep(0.0,.87,_t/span)
+		(_j["chest"] as Node3D).rotation.x+=.092*drawn
+		(_j["head"] as Node3D).rotation.x-=.14*drawn
+		(_j["jaw"] as Node3D).rotation.x-=.32*drawn
+		(_j["wr_l"] as Node3D).rotation.z-=.25*drawn
+		if _atk!="spear":(_j["wr_r"] as Node3D).rotation.z+=.25*drawn
+	elif _snap>0.0 and _st in ["act","recover"]:
+		(_j["neck"] as Node3D).rotation.x+=.28*_snap
+		(_j["jaw"] as Node3D).rotation.x-=.22*_snap
+		(_j["wr_l"] as Node3D).rotation.z+=.36*_snap
 	_model.position = Vector3(randf_range(-0.14, 0.14), 0.0, randf_range(-0.1, 0.1)) if randf() < 0.05 else Vector3.ZERO
 	# he hangs off the floor (or doesn't: kneeling, crouched, lying)
 	_model.position.y = (float(p.get("hov", HOVER)) - HOVER) if not (_st == "break" or _st == "felled" or _st == "impaled") else 0.0
@@ -1551,12 +1578,14 @@ func _materials() -> void:
 		albedo_texture = _skin_tex["albedo"], albedo_color = _char_col, normal_enabled = true,
 		normal_texture = _skin_tex["normal"], roughness_texture = _skin_tex["rough"], roughness = 0.62,
 		clearcoat_enabled = true,   # rain-soaked: a wet skin over the char
-		clearcoat = 0.55, clearcoat_roughness = 0.22, uv1_triplanar = true, uv1_scale = Vector3(3.0, 3.0, 3.0),
+		clearcoat = 0.41, clearcoat_roughness = 0.19, uv1_triplanar = true, uv1_scale = Vector3(4.3, 1.82, 4.3),
+		normal_scale=.74, roughness_texture_channel=BaseMaterial3D.TEXTURE_CHANNEL_RED,
 	})
 	# (bone where it shows through the char: burnt grey, cracked as the char is)
 	_m_ash = Build.mat({
-		albedo_color = Color(0.27, 0.245, 0.215), roughness = 0.8, normal_enabled = true, normal_texture = _skin_tex["normal"],
-		uv1_triplanar = true, uv1_scale = Vector3(5.0, 5.0, 5.0),
+		albedo_color=Color(.52,.48,.42),albedo_texture=_ice_tex["albedo"],roughness=.55,
+		normal_enabled=true,normal_texture=_skin_tex["normal"],normal_scale=.43,
+		uv1_triplanar=true,uv1_scale=Vector3(4.0,2.3,4.0),
 	})
 	# (his teeth: burnt nearly as dark as the skin, and small. Pale and full-sized they were the brightest thing on him)
 	_m_tooth = Build.mat({
@@ -1574,7 +1603,8 @@ func _materials() -> void:
 		albedo_texture = _ice_tex["albedo"], normal_enabled = true, normal_texture = _ice_tex["normal"],
 		albedo_color = Color(0.85, 0.94, 1.0, 0.82), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		roughness = 0.08, metallic = 0.25, emission_enabled = true, emission = Color(0.42, 0.66, 0.95),
-		emission_energy_multiplier = 0.7, uv1_triplanar = true,
+		emission_energy_multiplier=.43,uv1_triplanar=true,uv1_scale=Vector3(2.1,.8,2.1),
+		clearcoat_enabled=true,clearcoat=.63,clearcoat_roughness=.1,
 	})
 	_m_water = Build.mat({
 		albedo_color = Color(0.3, 0.45, 0.6, 0.55), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
@@ -1705,20 +1735,19 @@ func _build_body() -> void:
 	_spear = Node3D.new()
 	(j["wr_r"] as Node3D).add_child(_spear)
 	_spear.position = Vector3(0.0, -0.12, 0.0)
-	var lance := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	Build.props(cm, {top_radius = 0.06, bottom_radius = 0.0, height = 1.7, radial_segments = 6, rings = 1})
-	Build.props(lance, {mesh = cm, material_override = _m_ice, position = Vector3(0.0, -0.85, 0.0)})
+	# A single fracture runs along the spear. Keep the point in the
+	# original position and let a cluster of shorter crystals bind the wrist.
+	var ice:=SurfaceTool.new()
+	ice.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_crystal(ice,Vector3.ZERO,Vector3.DOWN*1.7,.085,0)
+	for i in 7:
+		var d:=Vector3.RIGHT.rotated(Vector3.UP,i*2.4)
+		var base:=d*.031+Vector3.UP*(.042*i-.19)
+		_crystal(ice,base,base+Vector3.UP*(.19+.04*(i%3))+d*(.095+.029*(i%2)),.043,i)
+	var lance:=MeshInstance3D.new()
+	lance.mesh=ice.commit()
+	lance.material_override=_m_ice
 	_spear.add_child(lance)
-	for k in 3:
-		var shard := MeshInstance3D.new()
-		var sm := CylinderMesh.new()
-		Build.props(sm, {top_radius = 0.0, bottom_radius = 0.035, height = 0.22, radial_segments = 5, rings = 1})
-		Build.props(shard, {
-			mesh = sm, material_override = _m_ice, position = Vector3(0.03, 0.15 + 0.13 * float(k), -0.02),
-			rotation = Vector3(0.4, 0.0, -0.9),
-		})
-		_spear.add_child(shard)
 	_spear.visible = false
 	# water running off him, always
 	_drips = CPUParticles3D.new()
@@ -1804,6 +1833,10 @@ func _sculpt() -> void:
 	# ---- the belly: nothing, drawn in to the spine, whose knuckles stand down the back ----
 	_lf("spine", "char", [Vector3(0.0, -0.03, 0.0), Vector3(0.0, 0.09, 0.022), Vector3(0.0, 0.21, 0.026), Vector3(0.0, 0.345, 0.012)],
 		[Vector2(0.105, 0.062), Vector2(0.066, 0.04), Vector2(0.072, 0.042), Vector2(0.115, 0.07)])
+	for side:float in [-1.,1.]:
+		_lf("spine","char",[Vector3(.07*side,.005,-.041),Vector3(.047*side,.108,-.022),
+			Vector3(.06*side,.22,-.014),Vector3(.103*side,.342,-.023)],
+			[Vector2(.027,.018),Vector2(.013,.014),Vector2(.011,.012),Vector2(.025,.021)])
 	for k in 5:
 		_kn("spine", "bone", 0.02, Vector3(0.0, 0.03 + 0.072 * float(k), 0.066 + (0.006 if k % 2 == 0 else 0.0)), Vector3(1.0, 0.8, 1.0))
 	# ---- the chest: what is left of it sunk back against the spine, and the
@@ -1825,6 +1858,15 @@ func _sculpt() -> void:
 				pts.append(Vector3(s * 0.165 * grow * sin(phi), y0 - (0.05 + 0.012 * float(k)) * f * f - 0.01 * sin(f * PI), 0.125 * grow * cos(phi)))
 				rads.append(Vector2(lerpf(0.011, 0.008, f), lerpf(0.016, 0.011, f)))
 			_lf("chest", "bone", pts, rads, Vector3.UP)
+			# Shreds of tissue drawn taut between ribs, broken on one side.
+			if k<5 and not (s<0.0 and k==2):
+				var joint:Vector3=pts[3]
+				_lf("chest","char",[joint+Vector3.UP*.01,joint+Vector3(-s*.006,-.023,.005),
+					joint+Vector3(-s*.008,-.067,.017)],[Vector2(.021,.009),Vector2(.01,.006),Vector2(.016,.009)])
+			if k<4:
+				var end:Vector3=pts[4]
+				_lf("chest","bone",[end,end+Vector3(-s*.018,-.006,-.005),Vector3(s*.018,end.y-.002,-.119)],
+					[Vector2(.01,.008),Vector2(.008,.006),Vector2(.005,.005)],Vector3.UP)
 	_lf("chest", "bone", [Vector3(0.0, 0.31, -0.108), Vector3(0.0, 0.22, -0.122), Vector3(0.0, 0.12, -0.118)],
 		[Vector2(0.024, 0.01), Vector2(0.018, 0.009), Vector2(0.012, 0.007)])                       # the breastbone
 	for s: float in [1.0, -1.0]:
@@ -1861,6 +1903,10 @@ func _sculpt() -> void:
 		# (the socket barely breaks the face, under the brow and over the cheekbone: stood proud of it, it was a black eyeball)
 		_kn("head", "dark", 0.032, Vector3(s * 0.04, 0.088, -0.092), Vector3(1.0, 0.92, 0.44))
 		_kn("head", "eye", 0.0062, Vector3(s * 0.04, 0.086, -0.1035))
+		_lf("head","bone",[Vector3(s*.08,.09,-.058),Vector3(s*.067,.061,-.084),
+			Vector3(s*.033,.052,-.099)],[Vector2(.005,.007),Vector2(.009,.006),Vector2(.001,.002)],Vector3.UP)
+		_lf("head","char",[Vector3(s*.077,.127,.014),Vector3(s*.083,.151,-.019),Vector3(s*.047,.186,-.045),
+			Vector3(s*.013,.209,-.009)],[Vector2(.013,.006),Vector2(.009,.008),Vector2(.014,.006),Vector2(.002,.004)])
 	_kn("head", "dark", 0.017, Vector3(0.0, 0.052, -0.1035), Vector3(0.85, 1.35, 0.55))
 	_kn("head", "dark", 0.03, Vector3(0.0, 0.004, -0.07), Vector3(1.5, 0.5, 1.0))                               # the dark of the mouth behind the teeth
 	for i in 7:
@@ -1880,6 +1926,15 @@ func _sculpt() -> void:
 		# ---- the arms: too long, a knob at the shoulder and the elbow and the
 		# wrist, the hands long claws hanging open ----
 		_kn("sh" + n, "bone", 0.04, Vector3.ZERO, Vector3(1.0, 0.9, 1.0))
+		_lf("sh"+n,"char",[Vector3(-.026*s,.02,0),Vector3(.014*s,-.017,.004),
+			Vector3(.026*s,-.105,0),Vector3(.014*s,-.24,0)],
+			[Vector2(.025,.02),Vector2(.042,.045),Vector2(.024,.022),Vector2(.011,.009)])
+		_lf("el"+n,"bone",[Vector3(.02*s,-.035,.002),Vector3(.03*s,-.137,-.005),
+			Vector3(.015*s,-.308,0)],[Vector2(.012,.01),Vector2(.008,.009),Vector2(.005,.006)])
+		for j in 2:
+			_lf("hip"+n,"char",[Vector3(.013*s,.0,.012),Vector3(s*(.04-j*.072),-.13,-.021),
+				Vector3(s*(.029-j*.054),-.29,-.019),Vector3(.0,-THIGH,-.018)],
+				[Vector2(.023,.014),Vector2(.021,.022),Vector2(.013,.012),Vector2(.009,.008)])
 		_lf("sh" + n, "char", [Vector3(0.0, 0.0, 0.0), Vector3(0.0, -0.13, 0.004), Vector3(0.0, -0.3, 0.0), Vector3(0.0, -UARM, 0.0)],
 			[Vector2(0.034, 0.034), Vector2(0.029, 0.03), Vector2(0.022, 0.024), Vector2(0.027, 0.028)])
 		_kn("el" + n, "bone", 0.031, Vector3(0.0, 0.0, 0.012), Vector3(1.0, 1.15, 1.0))
@@ -2154,22 +2209,37 @@ func _ice_sheet(at: Vector3) -> Node3D:
 		s.scale = Vector3(1.0, 0.05, 1.0)
 	return root
 
+# A broken hexagonal prism, with a sharp change of plane near the root.
+static func _crystal(st: SurfaceTool, base: Vector3, tip: Vector3, radius: float, seed_i: int) -> void:
+	var axis:=(tip-base).normalized()
+	var right:=axis.cross(Vector3.BACK if absf(axis.z)<.9 else Vector3.RIGHT).normalized()
+	var low:=PackedVector3Array()
+	var high:=PackedVector3Array()
+	for i in 6:
+		var spoke:=right.rotated(axis,TAU*i/6.0+seed_i)*radius*(.89+.11*cos(i*7.0+seed_i))
+		low.append(base+spoke*.68)
+		high.append(base.lerp(tip,.26+.08*sin(i*1.9+seed_i))+spoke)
+	for i in 6:
+		var j:=(i+1)%6
+		for triangle in [[base,low[i],low[j]],[low[i],high[i],low[j]],[high[i],high[j],low[j]],[high[i],tip,high[j]]]:
+			var n:Vector3=(triangle[2]-triangle[0]).cross(triangle[1]-triangle[0]).normalized()
+			st.set_normal(n)
+			for p in triangle:st.add_vertex(p)
+
 func _ice_shard_mesh() -> Mesh:
-	return Fx._rod("rain_hail", Color(0.82, 0.92, 1.0), 0.5, 0.05, false)
+	if not _splinter:
+		var st:=SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_crystal(st,Vector3.DOWN*.22,Vector3.UP*.28,.031,0)
+		_splinter=st.commit()
+		_splinter.surface_set_material(0,Build.mat({albedo_color=Color(.72,.86,.96),roughness=.12,
+			emission_enabled=true,emission=Color(.35,.55,.73),emission_energy_multiplier=.47}))
+	return _splinter
 
 # Water thrown up off a blow: a burst of spray and a mist.
 func _splash(at: Vector3, power: float) -> void:
 	var scene := get_tree().current_scene
-	var dr := Fx._emitter(scene, at, Fx._rod("spark", Color(1.0, 1.0, 1.0), 0.09, 0.008), int(28.0 * power), 0.7)
-	dr.particle_flag_align_y = true
-	dr.direction = Vector3.UP
-	dr.spread = 70.0
-	dr.gravity = Vector3(0.0, -16.0, 0.0)
-	dr.initial_velocity_min = 3.0 * power
-	dr.initial_velocity_max = 7.0 * power
-	dr.scale_amount_min = 0.8
-	dr.scale_amount_max = 1.8
-	dr.color = Color(0.6, 0.75, 0.95, 0.7)
+	Strike.spray(scene,at,Vector3.UP,Color(.63,.81,1.,.85),.177,4.3+power*1.25,int(23*power))
 	var mi := Fx._emitter(scene, at, Fx._sprite("dust", "smoke", false, true), int(6.0 * power) + 2, 1.1)
 	mi.direction = Vector3.UP
 	mi.spread = 80.0
@@ -2182,7 +2252,7 @@ func _splash(at: Vector3, power: float) -> void:
 	mi.scale_amount_max = 0.9 * power
 	mi.scale_amount_curve = Fx._curve([Vector2(0.0, 0.5), Vector2(1.0, 1.8)])
 	mi.angle_max = 360.0
-	mi.color_ramp = Fx._ramp([[0.0, Color(0.7, 0.78, 0.86, 0.5)], [1.0, Color(0.7, 0.78, 0.86, 0.0)]])
+	mi.color_ramp = Fx._ramp([[0.0, Color(0.7, 0.78, 0.86, 0.32)], [1.0, Color(0.7, 0.78, 0.86, 0.0)]])
 
 # Ice breaking: a burst of glassy shards.
 func _shatter(at: Vector3) -> void:
@@ -2204,33 +2274,40 @@ func _shatter(at: Vector3) -> void:
 # A ring of shock running out over the floor from a blow, fading as it goes.
 func _shockwave(at: Vector3, r_end: float, secs: float, col: Color) -> void:
 	var m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	Build.props(tm, {inner_radius = 0.82, outer_radius = 1.0, rings = 48, ring_segments = 6})
-	var mat := _m_mark.duplicate() as StandardMaterial3D
-	mat.albedo_color = col
-	tm.material = mat
-	m.mesh = tm
+	var wave:=PlaneMesh.new()
+	wave.size=Vector2(2,2)
+	var mat:=ShaderMaterial.new()
+	mat.shader=preload("res://scripts/rain_surge.gdshader")
+	mat.set_shader_parameter("tint",col)
+	mat.set_shader_parameter("foam",_ice_tex["albedo"])
+	mat.set_shader_parameter("age",0.0)
+	wave.material=mat
+	m.mesh=wave
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	get_tree().current_scene.add_child(m)
 	m.global_position = at
 	m.scale = Vector3(0.3, 0.25, 0.3)
 	var tw := m.create_tween().set_parallel(true)
 	tw.tween_property(m, "scale", Vector3(r_end, 0.6, r_end), secs).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(mat, "albedo_color:a", 0.0, secs)
+	tw.tween_property(mat,"shader_parameter/age",1.0,secs)
 	tw.chain().tween_callback(m.queue_free)
 
 # Ice bursting up out of the floor round a blow: spikes that stab up at once
 # and sink away.
 func _spikes(at: Vector3, n: int, r0: float, r1: float) -> void:
 	var scene := get_tree().current_scene
-	var cone := CylinderMesh.new()
-	Build.props(cone, {
-		top_radius = 0.0, bottom_radius = 0.22, height = 1.0, radial_segments = 5, rings = 1, material = _m_ice,
-	})
+	if not _spike_mesh:
+		var ice:=SurfaceTool.new()
+		ice.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_crystal(ice,Vector3.DOWN*.5,Vector3.UP*.52,.171,1)
+		_crystal(ice,Vector3.DOWN*.5,Vector3(.307,.07,-.024),.101,3)
+		_crystal(ice,Vector3.DOWN*.5,Vector3(-.227,.26,.17),.119,5)
+		_spike_mesh=ice.commit()
+		_spike_mesh.surface_set_material(0,_m_ice)
 	for i in n:
 		var a := TAU * float(i) / float(n) + randf_range(-0.2, 0.2)
 		var s := MeshInstance3D.new()
-		s.mesh = cone
+		s.mesh=_spike_mesh
 		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		scene.add_child(s)
 		Build.props(s, {
@@ -2238,10 +2315,12 @@ func _spikes(at: Vector3, n: int, r0: float, r1: float) -> void:
 			rotation = Vector3(randf_range(-0.35, 0.35), randf() * TAU, randf_range(-0.35, 0.35)),
 			scale = Vector3(1.0, 0.05, 1.0),
 		})
-		var tw := s.create_tween()
-		tw.tween_property(s, "scale", Vector3(1.0, randf_range(1.0, 2.4), 1.0), 0.07)
-		tw.tween_interval(randf_range(0.4, 0.7))
-		tw.tween_property(s, "scale", Vector3(0.6, 0.05, 0.6), 0.35)
+		var extent:=randf_range(1.0,2.4)
+		var tw:=s.create_tween()
+		tw.tween_interval(.012*(i%4))
+		tw.tween_property(s,"scale",Vector3(1,extent,1),.093).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(randf_range(.4,.7))
+		tw.tween_property(s,"scale",Vector3(.6,.05,.6),.35)
 		tw.tween_callback(s.queue_free)
 
 # The rush leaves smears of him hanging on the air behind it.

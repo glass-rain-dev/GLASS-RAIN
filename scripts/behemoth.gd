@@ -313,11 +313,28 @@ func _plain(col: Color, rough: float, metal: float, cull_off := false) -> Standa
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
+const Art = preload("res://scripts/boss_art.gd")
+const Strike = preload("res://scripts/boss_fx.gd")
+var _louvers: Array[Node3D] = []
+var _boil := 0.0
+
 func _build_model() -> void:
 	var hull := _plate_mat(301, Color(0.34, 0.35, 0.37), 4, 3, 0.75, 0.2, 0.5)
 	var armor := _plate_mat(302, Color(0.25, 0.26, 0.28), 3, 2, 0.9, 0.26, 0.55)
 	var steel := _plain(Color(0.14, 0.14, 0.15), 0.5, 0.75)
 	var duct := _plain(Color(0.16, 0.16, 0.17), 0.55, 0.7, true)
+	# Salt-stained iron on the engine housings and ribs. It is the same
+	# surface on every fan, projected in the turning part's own space.
+	var oxide:=Tex.rusted(311,Color("4f5355"),.22)
+	for plate: StandardMaterial3D in [steel,duct]:
+		plate.albedo_color=Color("b7b9bc")
+		plate.albedo_texture=oxide["albedo"]
+		plate.normal_enabled=true
+		plate.normal_texture=oxide["normal"]
+		plate.normal_scale=.54
+		plate.uv1_triplanar=true
+		plate.uv1_scale=Vector3.ONE*.34
+		plate.roughness=.55
 	var dark := _plain(Color(0.035, 0.035, 0.04), 0.8, 0.3)
 	var rust := _plain(Color(0.33, 0.17, 0.09), 0.9, 0.2)
 	var hazard := _plain(Color(0.78, 0.55, 0.08), 0.6, 0.2)
@@ -389,6 +406,16 @@ func _build_model() -> void:
 		_box(self, armor, Vector3(1.8, 1.6, 19.4), Vector3(sx * 12.6, 0.6, -1.0), Vector3.ZERO, 0.22)
 		_box(self, hull, Vector3(7.2, 0.9, 13.6), Vector3(sx * 8.3, 0.5, -1.0), Vector3.ZERO, 0.15)       # the platform
 		_box(self, armor, Vector3(6.6, 0.25, 12.6), Vector3(sx * 8.3, 1.05, -1.0), Vector3.ZERO, 0.06)    # its deck plate
+		for j in 5:
+			var z:float=-6.88+j*2.91
+			_box(self,steel,Vector3(6.93,.24,.21),Vector3(sx*8.31,-.077,z))
+			for x in [6.2,9.9]:
+				_rod(self,duct,Vector3(sx*x,-.18,z-.42),Vector3(sx*x,-.18,z+.42),.14)
+				_cyl(self,steel,.115,.115,.13,Vector3(sx*x,-.33,z),Vector3.ZERO,8)
+		for x in [6.2,9.9]:
+			_rod(self,steel,Vector3(sx*x,-.18,-7.3),Vector3(sx*x,-.18,5.2),.092,10)
+		for j in 7:
+			_box(self,duct,Vector3(.45,.21,1.45),Vector3(sx*12.61,-.24,-8.6+j*2.58),Vector3(0,0,0),.052)
 		for i in 3:
 			_box(self, steel, Vector3(1.6, 0.5, 1.2), Vector3(sx * (6.6 + float(i % 2) * 2.6), 1.4, -6.0 + float(i) * 3.6), Vector3.ZERO, 0.08)   # vents, lockers
 		_cyl(self, steel, 0.7, 0.5, 0.7, Vector3(sx * 9.6, 1.45, 3.2))                                      # a sensor dome
@@ -428,9 +455,9 @@ func _build_model() -> void:
 		gradient = wash, fill = GradientTexture2D.FILL_RADIAL, fill_from = Vector2(0.5, 0.5),
 		fill_to = Vector2(1.0, 0.5), width = 64, height = 64,
 	})
-	var fan_glow := _glow_mat(Color(1.0, 0.5, 0.18), 1.2, true)
+	var fan_glow := _glow_mat(Color(1.0, 0.5, 0.18), 0.48, true)
 	fan_glow.albedo_texture = wt
-	fan_glow.albedo_color = Color(1.0, 0.5, 0.18, 0.6)
+	fan_glow.albedo_color = Color(1.0, 0.5, 0.18, 0.29)
 	# ---- the lift fans: a duct, struts, a spinning rotor, a glow beneath ----
 	for i in 4:
 		var at: Vector3 = ENGINE_AT[i]
@@ -438,14 +465,23 @@ func _build_model() -> void:
 		_tube(pivot, duct, 3.35, 3.35, 1.9, Vector3.ZERO)
 		_tube(pivot, steel, 3.55, 3.45, 0.35, Vector3(0.0, 0.85, 0.0))
 		_tube(pivot, steel, 3.45, 3.55, 0.35, Vector3(0.0, -0.85, 0.0))
+		for j in 16:
+			var a:=TAU*j/16.0
+			var rad:=Vector3(cos(a),0,sin(a))
+			_box(pivot,armor,Vector3(.21,1.56,.26),rad*3.39,Vector3(0,-rad_to_deg(a),0),.062)
+			_cyl(pivot,steel,.093,.093,.12,rad*3.42-Vector3.UP*1.04,Vector3.ZERO,8)
+			if j%2==0:
+				_rod(pivot,duct,rad*.53-Vector3.UP*1.11,rad*3.39-Vector3.UP*.94,.072)
+		_cyl(pivot,duct,.43,.78,.48,Vector3(0,-1.05,0),Vector3.ZERO,24)
+		_cyl(pivot,steel,.29,.34,.17,Vector3(0,-1.34,0),Vector3.ZERO,16)
 		for k in 2:
 			_box(pivot, steel, Vector3(6.7, 0.28, 0.4), Vector3(0.0, 0.3, 0.0), Vector3(0.0, 45.0 + float(k) * 90.0, 0.0), 0.04)
 		_cyl(pivot, armor, 0.9, 0.7, 1.4, Vector3(0.0, 0.2, 0.0))
 		var rotor := _node(pivot, Vector3(0.0, -0.3, 0.0))
 		_cyl(rotor, steel, 0.55, 0.55, 0.5, Vector3.ZERO)
-		for k in 5:
-			var a := float(k) * TAU / 5.0
-			_box(rotor, dark, Vector3(2.5, 0.08, 0.75), Vector3(cos(a) * 1.75, 0.0, sin(a) * 1.75), Vector3(0.0, -rad_to_deg(a), 14.0), 0.02)
+		for k in 9:
+			var a := float(k) * TAU / 9.0
+			_box(rotor, steel, Vector3(2.57, 0.145, 0.65), Vector3(cos(a) * 1.75, 0.0, sin(a) * 1.75), Vector3(0.0, -rad_to_deg(a), 20.0), 0.04)
 		var glow := MeshInstance3D.new()
 		var gm := QuadMesh.new()
 		gm.size = Vector2(6.6, 6.6)
@@ -543,7 +579,8 @@ func _build_model() -> void:
 	_cyl(self, dark, 1.2, 1.2, 0.5, Vector3(0.0, -3.2, 18.6))
 	_head = _node(self, Vector3(0.0, -6.4, 20.8))
 	_head.scale = Vector3.ONE * 1.3       # a head to match the hull: the monster in the machine
-	_box(_head, armor, Vector3(5.0, 3.4, 4.4), Vector3(0.0, 0.4, -0.3), Vector3.ZERO, 0.35)          # the cranium
+	Art.shell(_put(_head,armor),[[-1.43,1.69,1.53,-.43],[-1.13,2.2,1.95,-.36],
+		[-.3,2.57,2.18,-.33],[1.28,2.59,2.21,-.32],[1.97,2.26,1.99,-.42],[2.43,1.7,1.74,-.43]],.52,24)
 	_box(_head, hull, Vector3(5.6, 1.0, 2.2), Vector3(0.0, 1.95, 1.0), Vector3(16.0, 0.0, 0.0), 0.25)  # the brow
 	_box(_head, steel, Vector3(0.8, 1.1, 4.6), Vector3(0.0, 2.45, -0.6), Vector3.ZERO, 0.15)         # its crest
 	_box(_head, hull, Vector3(4.6, 1.7, 0.6), Vector3(0.0, 0.35, 2.0), Vector3.ZERO, 0.15)          # the face
@@ -555,15 +592,38 @@ func _build_model() -> void:
 		_box(_head, red, Vector3(0.34, 0.32, 0.32), Vector3(sx * 3.3, 2.25, -1.0), Vector3.ZERO, 0.0)
 		_rod(_head, steel, Vector3(sx * 1.0, 1.6, -1.9), Vector3(sx * 0.8, 3.4, -1.4), 0.22)        # the neck's rams
 		_rod(_head, dark, Vector3(sx * 1.6, 1.0, -2.2), Vector3(sx * 1.1, 3.2, -1.6), 0.14)
+		# The cheek bearings enclose the jaw hinge. Heat shutters on each
+		# side stand proud of the casing as the throat opens.
+		var shaft:=Vector3(0,0,90)
+		_cyl(_head,duct,1.04,.98,.39,Vector3(3.06*sx,-.015,.59),shaft,24)
+		_cyl(_head,steel,.76,.76,.47,Vector3(3.11*sx,-.015,.59),shaft,24)
+		_cyl(_head,dark,.52,.52,.52,Vector3(3.11*sx,-.015,.59),shaft,24)
+		for j in 8:
+			var a:=TAU*j/8.0
+			_cyl(_head,armor,.092,.092,.14,Vector3(3.34*sx,cos(a)*.65,sin(a)*.65+.59),shaft,8)
+		for j in 4:
+			var vane:=_node(_head,Vector3(2.2*sx,.04-j*.31,2.01))
+			_louvers.append(vane)
+			_box(vane,steel,Vector3(.85,.23,.32),Vector3(-.25*sx,0,.115),Vector3.ZERO,.057)
+		for j in 3:
+			_box(_head,duct,Vector3(.052,.48,.09),Vector3(sx*(.87+.33*j),.85-j*.052,2.52),Vector3(0,0,-sx*9))
+		_rod(_head,steel,Vector3(sx*.48,1.19,2.54),Vector3(sx*2.03,.94,2.54),.113,8)
+		_rod(_head,duct,Vector3(sx*.45,.33,2.39),Vector3(sx*2.02,.09,2.38),.089,8)
 	_box(_head, steel, Vector3(0.6, 1.3, 0.5), Vector3(0.0, -0.05, 2.32), Vector3.ZERO, 0.08)       # the nose vent
 	for k in 7:
 		_box(_head, steel, Vector3(0.3, 0.55, 0.32), Vector3(-1.8 + float(k) * 0.6, -0.85, 2.0), Vector3.ZERO, 0.03)   # upper teeth
-	_cyl(_head, _mouth_mat, 0.75, 0.75, 0.4, Vector3(0.0, -1.0, 1.4), Vector3(90.0, 0.0, 0.0))     # the furnace in its throat
+	_cyl(_head,duct,.88,.84,.45,Vector3(0,-1,1.85),Vector3(90,0,0),24)
+	_cyl(_head,_mouth_mat,.66,.66,.13,Vector3(0,-1,2.05),Vector3(90,0,0),24)
 	_jaw = _node(_head, Vector3(0.0, -0.9, -1.2))
-	_box(_jaw, armor, Vector3(4.4, 1.25, 3.9), Vector3(0.0, -0.55, 1.55), Vector3.ZERO, 0.2)
+	Art.shell(_put(_jaw,armor),[[-1.25,1.36,1.21,1.8],[-1.02,1.99,1.79,1.58],
+		[-.6,2.21,1.96,1.55],[.025,2.19,1.94,1.55],[.14,2.03,1.76,1.55]],.48,24)
 	for k in 7:
 		_box(_jaw, steel, Vector3(0.3, 0.55, 0.32), Vector3(-1.8 + float(k) * 0.6, 0.25, 3.25), Vector3.ZERO, 0.03)
 	_box(_jaw, dark, Vector3(3.6, 0.5, 0.2), Vector3(0.0, -0.6, 3.52), Vector3.ZERO, 0.0)          # a vent grille under the chin
+	for j in 15:
+		_box(_jaw,steel,Vector3(.088,.46,.19),Vector3(-1.61+.23*j,-.6,3.623),Vector3(9,0,0),.018)
+	for s in [-1,1]:
+		_rod(_jaw,steel,Vector3(s*2.08,-.39,.07),Vector3(s*1.62,-.81,3.46),.18,10)
 
 	_bake()
 
@@ -584,9 +644,10 @@ func _build_model() -> void:
 		_searchlights.append(s)
 	_beam_mesh = MeshInstance3D.new()
 	var bc := CylinderMesh.new()
-	Build.props(bc, {top_radius = 0.9, bottom_radius = 0.9, height = 1.0, radial_segments = 12})
-	var bm := _glow_mat(Color(1.0, 0.35, 0.1), 6.0, true)
-	bm.albedo_color = Color(1.0, 0.4, 0.15, 0.85)
+	Build.props(bc, {top_radius = 1.18, bottom_radius = 1.18, height = 1.0, radial_segments = 20, rings = 1,
+		cap_top = false, cap_bottom = false})
+	var bm := ShaderMaterial.new()
+	bm.shader = preload("res://scripts/furnace_beam.gdshader")
 	bc.material = bm
 	Build.props(_beam_mesh, {
 		mesh = bc, visible = false, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
@@ -595,7 +656,7 @@ func _build_model() -> void:
 	add_child(_beam_mesh)
 	var core := MeshInstance3D.new()                  # its white-hot heart
 	var cc := CylinderMesh.new()
-	Build.props(cc, {top_radius = 0.32, bottom_radius = 0.32, height = 1.0, radial_segments = 10})
+	Build.props(cc, {top_radius = 0.22, bottom_radius = 0.22, height = 1.0, radial_segments = 12, rings = 1})
 	var cm2 := _glow_mat(Color(1.0, 0.9, 0.7), 8.0, true)
 	cm2.albedo_color = Color(1.0, 0.92, 0.75, 1.0)
 	cc.material = cm2
@@ -892,6 +953,7 @@ func _fire_artillery() -> void:
 			if is_instance_valid(fl):
 				fl.visible = false)
 		Sfx.play_3d(self, fl.global_position, "explosion", 4.0, 0.55)
+		Strike.plume(get_tree().current_scene,fl.global_position,fl.global_basis.z,Color(.58,.53,.47,.47),2.4,10.0,.58,8)
 	Sfx.play_3d(self, global_position, "launch", 6.0, 0.5)
 	var n: int = SHELLS[_stage]
 	for i in n:
@@ -1008,15 +1070,9 @@ func _start_beam() -> void:
 	_beam_burn_point(mouth)
 	# where it will light, marked on the ground as a warning: it rides beside
 	# you, locked on, until it fires
-	_beam_mark = MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	var m := _glow_mat(Color(1.0, 0.15, 0.05), 2.0, true)
-	m.albedo_color = Color(1.0, 0.15, 0.05, 0.4)
-	Build.props(disc, {top_radius = BEAM_HALF, bottom_radius = BEAM_HALF, height = 0.06, radial_segments = 20, rings = 1, material = m})
-	Build.props(_beam_mark, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-	get_tree().current_scene.add_child(_beam_mark)
+	_beam_mark = Strike.zone(get_tree().current_scene, _beam_at, BEAM_HALF)
 	_place_mark()
-	create_tween().tween_property(_jaw, "rotation:x", deg_to_rad(34.0), 0.6)
+	create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).tween_property(_jaw,"rotation:x",deg_to_rad(34.0),.6)
 	Sfx.play_3d(self, mouth, "wyn_charge", 8.0, 0.55)
 
 func _beam_tick(delta: float) -> void:
@@ -1034,14 +1090,15 @@ func _beam_tick(delta: float) -> void:
 		_beam_burn_point(mouth)
 		_place_mark()
 		_mouth_mat.emission_energy_multiplier = 0.6 + 7.0 * clampf(_beam_k / BEAM_CHARGE, 0.0, 1.0)
-		(_beam_mark.mesh as CylinderMesh).material.set("albedo_color", Color(1.0, 0.15, 0.05, 0.25 + 0.35 * absf(sin(_t * 14.0))))
+		var mat := _beam_mark.mesh.surface_get_material(0) as ShaderMaterial
+		mat.set_shader_parameter("left", maxf(0.0, 1.0 - _beam_k / BEAM_CHARGE))
 		if _beam_k >= BEAM_CHARGE:
 			_beam = "fire"
 			_beam_k = 0.0
 			_beam_v = BEAM_CHASE0
 			_beam_hit = 0.0
 			_beam_mesh.visible = true
-			(_beam_mark.mesh as CylinderMesh).material.set("albedo_color", Color(1.0, 0.5, 0.15, 0.85))
+			mat.set_shader_parameter("burning", true)
 			_beam_snd = AudioStreamPlayer3D.new()
 			Build.props(_beam_snd, {
 				stream = Sfx._stream("fortress_beam"), unit_size = 24.0, max_distance = 300.0, volume_db = 4.0,
@@ -1072,7 +1129,11 @@ func _beam_tick(delta: float) -> void:
 		var d := p - g
 		if Vector2(d.x, d.z).length() < BEAM_HALF and absf(d.y) < 3.0 and _player.has_method("take_damage") and _beam_reaches(g):
 			_player.call("take_damage", BEAM_DPS * 0.1, g, self)
-		Fx.impact(get_tree().current_scene, g, _beam_n, Color(1.0, 0.45, 0.12), 1.6, false, false)
+		Fx.impact(get_tree().current_scene, g, _beam_n, Color(1.0, 0.45, 0.12), 1.26, false, false)
+		_boil-=.1
+		if _boil<=0.0:
+			_boil=.24
+			Strike.plume(get_tree().current_scene,g,_beam_n,Color(.45,.38,.33,.38),1.1,3.9,.43,5)
 	if _beam_k >= BEAM_FIRE:
 		_stop_beam()
 
@@ -1174,27 +1235,36 @@ func _drop_debris() -> void:
 		return
 	_strike(tpos, "debris", 1.5, 0.65, 3.2, from)
 
+# The deck guns throw the same hot round in volleys. Build its two
+# surfaces once, with a dark nose below a bright tracer at the base.
+var _round_mesh: ArrayMesh
+
+func _shell_mesh() -> ArrayMesh:
+	if _round_mesh:
+		return _round_mesh
+	var steel := Art.surface()
+	Art.shell(steel, [[-.96,.045,.045,0],[-.78,.16,.16,0],[-.43,.292,.292,0],
+		[-.19,.33,.33,0],[.47,.33,.33,0],[.52,.35,.35,0],[.67,.35,.35,0],
+		[.69,.31,.31,0],[.78,.31,.31,0]], 1.0, 12)
+	steel.index()
+	_round_mesh = steel.commit()
+	_round_mesh.surface_set_material(0, _plain(Color("4a433a"), .54, .62))
+	var tracer := Art.surface()
+	Art.shell(tracer, [[.33,.34,.34,0],[.48,.34,.34,0]], 1.0, 12)
+	Art.shell(tracer, [[.77,.24,.24,0],[.89,.22,.22,0],[1.24,.056,.056,0]], 1.0, 12)
+	tracer.index()
+	tracer.commit(_round_mesh)
+	_round_mesh.surface_set_material(1, _glow_mat(Color(1.0, .4, .09), 4.0))
+	return _round_mesh
+
 # ---- every strike: a warning ring on the ground, the thing falling, the blast
 func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: float, from: Vector3) -> void:
 	var scene := get_tree().current_scene
 	var game := get_tree().get_first_node_in_group("game")
 	if scene == null or game == null:
 		return
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(1.0, 0.2, 0.08, 0.32),
-	})
-	var mark := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	Build.props(cm, {top_radius = reach, bottom_radius = reach, height = 0.06, radial_segments = 32, material = mm})
-	mark.mesh = cm
-	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scene.add_child(mark)
-	mark.global_position = tpos + Vector3(0.0, 0.1, 0.0)
-	mark.scale = Vector3(0.3, 1.0, 0.3)
-	var mt := mark.create_tween()
-	mt.tween_property(mark, "scale", Vector3.ONE, minf(0.35, warn * 0.3))
-	mt.tween_property(mm, "albedo_color:a", 0.6, warn * 0.7)
+	var mark := Strike.zone(scene, tpos, reach)
+	mark.create_tween().tween_property(mark.mesh.surface_get_material(0), "shader_parameter/left", 0.0, warn)
 	# the thing coming down
 	var body := MeshInstance3D.new()
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1234,10 +1304,8 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 			glow.mesh = gq
 			glow.position = Vector3(0.0, -0.9, 0.0)
 			body.add_child(glow)
-		_:
-			var sm := SphereMesh.new()
-			Build.props(sm, {radius = 0.45, height = 0.9, material = _glow_mat(Color(1.0, 0.55, 0.2), 5.0)})
-			body.mesh = sm
+		"shell":
+			body.mesh = _shell_mesh()
 	scene.add_child(body)
 	body.global_position = start
 	if not burn.is_empty():
@@ -1259,6 +1327,7 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 		elif kind == "bomb":
 			Sfx.play_3d(body, start, "whistle", -2.0, randf_range(0.85, 1.0))
 	tw.tween_callback(Callable(game, "artillery_impact").bind(tpos, power, reach))
+	tw.tween_callback(Strike.ground.bind(scene,tpos,Color(.55,.49,.42,.35),minf(1.3,power)))
 	tw.tween_callback(mark.queue_free)
 	tw.tween_callback(body.queue_free)
 
@@ -1291,6 +1360,9 @@ func _animate(delta: float) -> void:
 		_reel += _reel_v * delta
 		_head.rotation += _reel
 	if not _headless:
+		var heat:=smoothstep(0.08,0.55,_jaw.rotation.x)
+		for j in _louvers.size():
+			_louvers[j].rotation.y=(1 if j<4 else -1)*heat*(.54+.11*(j%4))
 		_head_shape.transform = Transform3D(_head.transform.basis.orthonormalized(), _head.position)   # (the shape itself is sized up)
 	if _state == "fight" or _state == "trans":
 		_eye_mat.emission_energy_multiplier = (4.0 + float(_stage) * 2.5) * (0.85 + 0.15 * sin(_t * (3.0 + float(_stage) * 3.0)))
@@ -1298,7 +1370,8 @@ func _animate(delta: float) -> void:
 	for c: Dictionary in _cannons:
 		c["kick"] = maxf(0.0, float(c["kick"]) - delta * 2.5)
 		var barrel: Node3D = c["barrel"]
-		barrel.position.z = 0.9 - 0.9 * float(c["kick"])
+		var kick:=float(c["kick"])
+		barrel.position.z=.9-.88*kick*kick+.072*sin(TAU*kick)*kick
 		var yaw: Node3D = c["yaw"]
 		var d := yaw.global_transform.basis.inverse() * (_player.global_position - yaw.global_position)
 		yaw.rotation.y = lerp_angle(yaw.rotation.y, yaw.rotation.y + atan2(d.x, d.z), 1.0 - exp(-1.2 * delta))
