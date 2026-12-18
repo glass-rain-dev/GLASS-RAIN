@@ -16,6 +16,7 @@ const NOTES := [
 		"Causeway: up on the deck you see further but stand in the open. Down in the marsh, the piers, fallen slabs, wrecked cars, mud mounds and dead cypress give cover. Cars, a jackknifed truck (burning) and a fallen sign gantry stand on the deck. Three cars lie in the marsh.",
 		"Causeway: blue dusk light with mist on the water. You arrive on the deck at the south end. The pod leaves from the last span or from the marsh beside it at the north end.",
 		"Causeway typhoon: the water is higher, both sags are torn through at the bottom, water pours off the deck's broken ends, and tyres and branches float in the marsh.",
+		"Maps renamed: Breachsite is now THE BREACHSITE, Fallback is now THE FALLBACK.",
 	]],
 	["17 DEC 2026", "RUN HISTORY", [
 		"New on the title screen, RUN HISTORY: every run from now on, with its date, how it ended (died, cleared or quit), the wave and map, and the time played. For each run: damage dealt by weapon, damage taken by source, kills by enemy and by weapon, headshots, medkits gained and used and the health they gave back, a wave-by-wave table, what killed you, and your guns and perks at the end. Runs cut off by a crash show as ABANDONED. The last 60 are kept.",

@@ -166,7 +166,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE CAUSEWAY", 5: "THE AUDITORIUM",
-	12: "BREACHSITE", 13: "THE CITY", 14: "FALLBACK", 15: "THE PLANT",
+	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
