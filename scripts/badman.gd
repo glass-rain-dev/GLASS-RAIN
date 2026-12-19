@@ -602,7 +602,7 @@ func _physics_process(delta: float) -> void:
 					if _stuck_n >= 2:
 						_stuck_n = 0
 						_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
-						Sfx.play_3d(self, global_position, "explosion", -6.0, 1.5)
+						Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
 						global_position = _blink_spot(ppos)
 						_repath()
 					elif _gauntlet > 0:
@@ -620,7 +620,7 @@ func _physics_process(delta: float) -> void:
 				if _rage_t >= 20.0:
 					_rage_t = 0.0
 					_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
-					Sfx.play_3d(self, global_position, "explosion", -6.0, 1.5)
+					Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
 					global_position = _blink_spot(ppos)
 					_repath()
 			if dist < 2.4:
@@ -670,8 +670,9 @@ func _physics_process(delta: float) -> void:
 					_player.add_shake(0.12)
 				var contact:=global_position.lerp(ppos,0.38)+Vector3.UP*1.45
 				Strike.plume(get_tree().current_scene,contact,(global_position-ppos).normalized(),Color(0.035,0.033,0.045,0.68),.69,4.2,.28,7)
-				Sfx.play_3d(self, global_position, "swing", 4.0, randf_range(0.7, 0.85))
-				Sfx.play_2d(self, "hit", 2.0, 0.62)
+				# Each blow comes from his new side. A counter stops the sequence here.
+				var claw := "bm_crush" if _hit_n >= FLURRY_HITS else ("bm_rake" if _hit_n == 1 else "bm_hook")
+				Sfx.play_3d(self, contact, claw, 0.0, randf_range(.96, 1.04))
 				if _hit_n >= FLURRY_HITS and _gauntlet > 0:
 					_gauntlet_next()   # (the second phase: the next rush, at once)
 				elif _hit_n >= FLURRY_HITS:
@@ -914,7 +915,7 @@ func _gauntlet_rush(first := false) -> void:
 	var far := _player != null and global_position.distance_to(_player.global_position) > 12.0
 	if not (first and far):
 		_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
-		Sfx.play_3d(self, global_position, "explosion", -4.0, 1.5)
+		Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
 		_model_home()
 		global_position = _hide_spot()
 		velocity = Vector3.ZERO
@@ -1008,7 +1009,7 @@ func _vanish() -> void:
 	if _dead:
 		return
 	_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
-	Sfx.play_3d(self, global_position, "explosion", -4.0, 1.5)
+	Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
 	_model_home()
 	global_position = _hide_spot()
 	velocity = Vector3.ZERO
@@ -1069,7 +1070,8 @@ func _stun() -> void:
 	_stun_t = STUN_TIME
 	_swat_frame = Engine.get_process_frames()
 	velocity = Vector3.ZERO
-	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "despair", 6.0, randf_range(0.95, 1.05))
+	Sfx.play_3d(self, global_position + Vector3.UP * 1.9, "bm_parry", -1.0)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "despair", 4.0, randf_range(0.95, 1.05))
 
 func melee_swung(_pos: Vector3) -> void:
 	pass                       # (a swing alone does nothing to him: only a hit, melee_struck)

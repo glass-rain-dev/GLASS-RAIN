@@ -778,7 +778,7 @@ func _tell(delta: float) -> void:
 				_face_lock = true
 				_go(_lane[1], SPEAR_SPEED)
 				_set_pose("spear_rush")
-				Sfx.play_3d(self, _chest_c(), "rain_spear", 7.0, randf_range(0.95, 1.05))
+				Sfx.play_3d(self, _chest_c(), "rain_lance", 2.0, randf_range(0.95, 1.05), 15.0)
 				_rush_start()
 		"barrage":
 			_pulse_marks()
@@ -906,7 +906,7 @@ func _slam_hit() -> void:
 	_shockwave(_target + Vector3.UP * 0.1, SLAM_R * 1.18, 0.5, Color(0.85, 0.95, 1.0, 0.77))
 	_spikes(_target, 14, 1.2, SLAM_R + 0.5)
 	_shatter(_target + Vector3.UP * 0.3)
-	Sfx.play_3d(self, _target, "rain_slam", 9.0, randf_range(0.95, 1.05))
+	Sfx.play_3d(self, _target, "rain_slam", 2.0, randf_range(0.95, 1.05), 12.0)
 	_recover()
 
 # The spear's line: from him through where you are and on past you, stopped
@@ -943,6 +943,7 @@ func _spear_sweep(a: Vector3, b: Vector3) -> void:
 	if Vector2(pp.x - flat.x, pp.z - flat.z).length() < SPEAR_REACH and up > -1.5 and up < SPEAR_HIGH:
 		_hit_once = true
 		_hurt(float(SPEAR_DMG[_ph]), c)
+		Sfx.play_3d(self, c, "rain_break")
 		var side := p - c
 		side.y = 0.0
 		var run := b - a
@@ -971,7 +972,7 @@ func _barrage() -> void:
 		var t := _floor_under(at)
 		var delay := float(i) * BARRAGE_CAST / float(n)
 		get_tree().create_timer(delay, false).timeout.connect(_shell.bind(t, float(SHELL_WARN[_ph])))
-	Sfx.play_3d(self, _chest_c(), "launch", 4.0, 0.6)
+	Sfx.play_3d(self, _chest_c(), "rain_cast", 2.0, 1.0, 16.0)
 
 # One ice shell: a ring on the floor where it will land, and the ice coming
 # down onto it out of the storm (or from under the ceiling, indoors). Its
@@ -1010,9 +1011,7 @@ func _shell(t: Vector3, warn: float) -> void:
 	shard.global_position = Vector3(t.x, top, t.z)
 	var tw := shard.create_tween()
 	tw.tween_property(shard, "global_position", t + Vector3.UP * 0.5, warn).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_callback(Callable(_game, "artillery_impact").bind(t, SHELL_POWER, SHELL_REACH, ICE_TINT))
-	tw.tween_callback(func() -> void:
-		Sfx.play_3d(scene, t, "rain_shell", 4.0, randf_range(0.9, 1.1)))
+	tw.tween_callback(Callable(_game, "artillery_impact").bind(t, SHELL_POWER, SHELL_REACH, ICE_TINT, 1.0, "rain_shard"))
 	tw.tween_callback(Callable(self, "_shell_fx").bind(t))
 	tw.tween_callback(mark.queue_free)
 	tw.tween_callback(shard.queue_free)
@@ -1075,7 +1074,7 @@ func _fire_bolt(o: Node3D) -> void:
 	Strike.spray(get_tree().current_scene,from,-dir,COL_ICE,.102,2.6,8)
 	_snap=.68
 	o.visible = false
-	Sfx.play_3d(self, from, "rain_bolt", 2.0, randf_range(0.92, 1.1))
+	Sfx.play_3d(self, from, "rain_bolt", -1.0, randf_range(0.92, 1.1), 11.0)
 
 # ---- HAILFALL (the second phase) ----
 
@@ -1139,7 +1138,7 @@ func _hail_fall() -> void:
 	if not safe:
 		_hurt(HAIL_DMG, pp + Vector3.UP * 1.6, true)   # (in full: the rest of the fight landing on you does not soften it)
 	_shake(0.38, 99.0)
-	Sfx.play_2d(self, "rain_hail", 6.0, 1.0)
+	Sfx.play_2d(self, "rain_sheet", 0.0, 1.0)
 	# the whole sheet comes down in pieces
 	var scene := get_tree().current_scene
 	var shards := Fx._emitter(scene, Vector3(pp.x, _target.y - 0.4, pp.z), _ice_shard_mesh(), 320, maxf((_target.y - pp.y) / 22.0, 0.25) + 0.15)
@@ -2377,7 +2376,7 @@ func _rush_end() -> void:
 	_spikes(ground, 8, 0.8, 2.6)
 	_splash(global_position + Vector3.UP * 0.3, 1.8)
 	_shake(0.2, 25.0)
-	Sfx.play_3d(self, global_position, "rain_shell", 6.0, 0.75)
+	Sfx.play_3d(self, global_position, "rain_break", -1.0, .83, 8.0)
 
 # An ice shell landing: spikes up out of the floor, glass flying.
 func _shell_fx(t: Vector3) -> void:

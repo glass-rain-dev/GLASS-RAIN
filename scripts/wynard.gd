@@ -1227,7 +1227,7 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 	else:
 		_plant(delta, 50.0)
 	if _swing_t >= raise and not _swing_hit and _swing_t - delta < raise:
-		Sfx.play_3d(self, global_position, "wyn_whoosh", 3.0, 1.1 if not _overhead() else 0.8)
+		Sfx.play_3d(self, global_position, "wyn_edge", 0.0, 1.04 if not _overhead() else .8, 9.0)
 	if not _swing_hit and _swing_t >= raise + SWING_SLAM:
 		_swing_hit = true
 		var big := _overhead() or _bound
@@ -1236,9 +1236,9 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 		var dy := _player.global_position.y - global_position.y
 		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and dy > -3.0 and dy < (3.0 if big else SWING_OVER) and in_front and _player.has_method("take_damage"):
 			_player.call("take_damage", BOUND_DMG if _bound else (OVERHEAD_DMG if big else SWING_DMG), global_position, self)
-			Sfx.play_3d(self, global_position, "hit", 3.0, 0.7)
+			Sfx.play_3d(self, _player.global_position + Vector3.UP, "wyn_cut", 0.0, .86 if big else 1.05)
 		else:
-			Sfx.play_3d(self, global_position + fwd * 2.0, "wyn_slam", 0.0 if big else -4.0, 1.25)
+			Sfx.play_3d(self, global_position + fwd * 2.3, "wyn_floor", 0.0 if big else -2.0, .92 if big else 1.09, 8.0)
 		if big:
 			Fx.impact(get_tree().current_scene, global_position + fwd * 2.3 + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 1.6)
 			_impact(global_position+fwd*2.3,.73)
@@ -1278,13 +1278,13 @@ func _spin(delta: float, dir: Vector3, dist: float) -> void:
 		return
 	if _in < SPIN_TELL + SPIN_TIME:
 		if _in - delta < SPIN_TELL:
-			Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 0.65)
+			Sfx.play_3d(self, global_position, "wyn_edge", 1.0, .67, 9.0)
 		rotation.y -= TAU / SPIN_TIME * delta
 		if not _did and _in >= SPIN_TELL + SPIN_TIME * 0.5:
 			_did = true
 			if dist <= SPIN_REACH and absf(_player.global_position.y - global_position.y) < 3.5:   # (no jumping the blade)
 				_player.call("take_damage", SPIN_DMG, global_position, self)
-				Sfx.play_3d(self, global_position, "hit", 3.0, 0.65)
+				Sfx.play_3d(self, _player.global_position + Vector3.UP, "wyn_cut", 0.0, .91)
 				if _player.has_method("launch"):
 					_player.call("launch", dir * 7.0 + Vector3(0.0, 3.0, 0.0))
 	elif _in >= SPIN_TELL + SPIN_TIME + SPIN_HOLD:
@@ -1297,19 +1297,21 @@ func _enter_cleave() -> void:
 	_far_t = 0.0
 	velocity.x = 0.0
 	velocity.z = 0.0
-	Sfx.play_3d(self, global_position, "wyn_charge", 3.0, 1.2)
+	var lift := (HOT_CLEAVE_TELL if _hot else CLEAVE_TELL) - .125
+	Sfx.play_3d(self, global_position, "wyn_draw", 2.0, .5 / lift, 18.0)
 
 func _cleave(delta: float, dir: Vector3, dist: float) -> void:
 	_plant(delta, 40.0)
 	var tell := HOT_CLEAVE_TELL if _hot else CLEAVE_TELL
+	if _in >= tell - .125 and _in - delta < tell - .125:
+		Sfx.play_3d(self, global_position + Vector3.UP * 2.0, "wyn_edge", 1.0, .65, 11.0)
 	if not _did and _in >= tell:
 		_did = true
 		var fwd := -global_transform.basis.z
 		fwd.y = 0.0
 		fwd = fwd.normalized()
 		var at := global_position + fwd * 2.1
-		Sfx.play_3d(self, at, "wyn_slam", 4.0, 0.9)
-		Sfx.play_3d(self, at, "wyn_quake", 2.0, 1.0)
+		Sfx.play_3d(self, at, "wyn_split", 1.0, 1.0, 13.0)
 		Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 2.0)
 		_impact(at,1.03)
 		if _player.has_method("add_shake"):
@@ -1455,10 +1457,10 @@ func _sky_cut() -> void:
 	var fwd := -global_transform.basis.z
 	var toward := Vector3(off.x, 0.0, off.z).normalized() if flat > 0.1 else fwd
 	var chest := off.y + 1.0                   # your chest over his feet
-	Sfx.play_3d(self, global_position, "wyn_whoosh", 4.0, 1.25)
+	Sfx.play_3d(self, global_position, "wyn_edge", 1.0, 1.12, 10.0)
 	if flat <= REACH + 0.6 and chest > 0.4 and chest < 4.8 and fwd.dot(toward) > -0.2:
 		_player.call("take_damage", SKY_DMG, global_position + Vector3(0.0, 2.0, 0.0), self)
-		Sfx.play_3d(self, _player.global_position, "hit", 3.0, 0.8)
+		Sfx.play_3d(self, _player.global_position + Vector3.UP, "wyn_cut", 0.0, 1.13)
 		_player.set("velocity", toward * 8.0 + Vector3(0.0, -14.0, 0.0))   # cut out of the air, down
 		if _player.has_method("add_shake"):
 			_player.call("add_shake", 0.2)
@@ -1560,7 +1562,7 @@ func _leap_land() -> void:
 	Fx.impact(scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 2.6)
 	_impact(global_position,1.27)
 	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(1.0, 0.45, 0.12), 1.4)
-	Sfx.play_3d(self, global_position, "explosion", 0.0, 0.7)
+	Sfx.play_3d(self, global_position, "wyn_plunge", 2.0, 1.0, 14.0)
 	_open(LEAP_RECOVER * (0.75 if _hot else 1.0))
 	_plunged = true
 
@@ -2404,7 +2406,7 @@ class Fissure extends Node3D:
 		if _n % 2 == 0:
 			Fx.impact(get_tree().current_scene, at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.36, 0.3, 0.26), 1.1, false, false)
 		if _n % 4 == 0:
-			Sfx.play_3d(self, at, "wyn_quake", -6.0, randf_range(0.9, 1.15))
+			Sfx.play_3d(self, at, "wyn_tear", -1.0, randf_range(0.9, 1.15), 8.0)
 		_n += 1
 		if not _hit and player != null and is_instance_valid(player):
 			var off := player.global_position - at

@@ -935,7 +935,7 @@ func _turret_shot(tu: Dictionary) -> void:
 	get_tree().create_timer(0.05, false).timeout.connect(func() -> void:
 		if is_instance_valid(flash):
 			flash.visible = false)
-	Sfx.play_3d(self, from, "en_rifle", 1.0, randf_range(0.55, 0.62))
+	Sfx.play_3d(self, from, "fortress_turret", -1.0, randf_range(.92, 1.04), 22.0)
 
 # Nothing solid between a gun and you (a roof, a wall): it holds its fire.
 func _clear(from: Vector3, to: Vector3) -> bool:
@@ -952,9 +952,8 @@ func _fire_artillery() -> void:
 		get_tree().create_timer(0.09, false).timeout.connect(func() -> void:
 			if is_instance_valid(fl):
 				fl.visible = false)
-		Sfx.play_3d(self, fl.global_position, "explosion", 4.0, 0.55)
 		Strike.plume(get_tree().current_scene,fl.global_position,fl.global_basis.z,Color(.58,.53,.47,.47),2.4,10.0,.58,8)
-	Sfx.play_3d(self, global_position, "launch", 6.0, 0.5)
+	Sfx.play_3d(self, global_position, "fortress_guns", 4.0, 1.0, 52.0)
 	var n: int = SHELLS[_stage]
 	for i in n:
 		var r := 0.0 if i == 0 else randf_range(3.5, 9.5)     # one dead on you, the rest bracket
@@ -964,7 +963,6 @@ func _fire_artillery() -> void:
 
 # ---- the wing racks: a salvo of missiles arcing over onto you ----
 func _fire_missiles() -> void:
-	Sfx.play_3d(self, global_position, "launch", 5.0, 0.8)
 	var n: int = MISSILES[_stage]
 	var v := Vector3.ZERO
 	if _player is CharacterBody3D:
@@ -1073,7 +1071,15 @@ func _start_beam() -> void:
 	_beam_mark = Strike.zone(get_tree().current_scene, _beam_at, BEAM_HALF)
 	_place_mark()
 	create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT).tween_property(_jaw,"rotation:x",deg_to_rad(34.0),.6)
-	Sfx.play_3d(self, mouth, "wyn_charge", 8.0, 0.55)
+	# Keep the draft on the mouth so an interrupted charge cuts off.
+	_beam_snd = AudioStreamPlayer3D.new()
+	Build.props(_beam_snd, {
+		stream = Sfx._stream("fortress_draw"), unit_size = 41.0, max_distance = 420.0,
+		volume_db = 3.0, max_db = 0.0, pitch_scale = 1.5 / BEAM_CHARGE,
+	})
+	add_child(_beam_snd)
+	_beam_snd.global_position = mouth
+	_beam_snd.play()
 
 func _beam_tick(delta: float) -> void:
 	if _beam == "idle":
@@ -1092,6 +1098,7 @@ func _beam_tick(delta: float) -> void:
 		_mouth_mat.emission_energy_multiplier = 0.6 + 7.0 * clampf(_beam_k / BEAM_CHARGE, 0.0, 1.0)
 		var mat := _beam_mark.mesh.surface_get_material(0) as ShaderMaterial
 		mat.set_shader_parameter("left", maxf(0.0, 1.0 - _beam_k / BEAM_CHARGE))
+		_beam_snd.global_position = mouth
 		if _beam_k >= BEAM_CHARGE:
 			_beam = "fire"
 			_beam_k = 0.0
@@ -1099,11 +1106,16 @@ func _beam_tick(delta: float) -> void:
 			_beam_hit = 0.0
 			_beam_mesh.visible = true
 			mat.set_shader_parameter("burning", true)
-			_beam_snd = AudioStreamPlayer3D.new()
+			# The report comes from the jaw. The sustained burn follows
+			# the actual first surface struck, even when cover intercepts it.
+			Sfx.play_3d(self, mouth, "fortress_ignite", 4.0, 1.0, 48.0)
+			_beam_snd.stop()
 			Build.props(_beam_snd, {
-				stream = Sfx._stream("fortress_beam"), unit_size = 24.0, max_distance = 300.0, volume_db = 4.0,
+				stream = Sfx._stream("fortress_beam"), unit_size = 8.0, max_distance = 120.0,
+				volume_db = -1.0, max_db = -1.0, pitch_scale = 1.0,
+				bus = Sfx._room_bus(get_tree().current_scene, "fortress_beam"),
 			})
-			add_child(_beam_snd)
+			_beam_snd.global_position = _beam_at + _beam_n * .18
 			_beam_snd.play()
 		return
 	# it runs straight at where you are now, gathering speed
@@ -1121,6 +1133,8 @@ func _beam_tick(delta: float) -> void:
 	_beam_mesh.global_transform = Transform3D(Basis.looking_at(g - mouth, Vector3.UP) * Basis(Vector3.RIGHT, PI * 0.5), (mouth + g) * 0.5)
 	_beam_mesh.scale = Vector3(1.0 + 0.15 * sin(_t * 50.0), mouth.distance_to(g), 1.0 + 0.15 * sin(_t * 50.0))
 	_beam_glow.global_position = g + _beam_n
+	_beam_snd.global_position = g + _beam_n * .18
+	_beam_snd.max_db = -1.0 - 25.0 * smoothstep(BEAM_FIRE - .09, BEAM_FIRE, _beam_k)
 	_beam_glow.light_energy = 5.0 + 1.5 * sin(_t * 37.0)
 	_wake_drop(g, _beam_n)
 	_beam_hit -= delta
@@ -1135,6 +1149,7 @@ func _beam_tick(delta: float) -> void:
 			_boil=.24
 			Strike.plume(get_tree().current_scene,g,_beam_n,Color(.45,.38,.33,.38),1.1,3.9,.43,5)
 	if _beam_k >= BEAM_FIRE:
+		Sfx.play_3d(self, g, "fortress_vent", 0.0, 1.0, 9.0)
 		_stop_beam()
 
 # Where it burns: the first solid thing on the line from its mouth through the
@@ -1270,6 +1285,7 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var start := tpos + Vector3(0.0, 34.0, 0.0)
 	var burn: Array = []
+	var report := "explosion"
 	match kind:
 		"bomb":
 			var bm := CapsuleMesh.new()
@@ -1284,6 +1300,8 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 			start = from
 			burn = _fire_fx(body, Vector3.ZERO, 0.8)
 		"missile":
+			report = "fortress_missile"
+			Sfx.play_3d(self, from, "fortress_rack", 0.0, randf_range(.93, 1.06), 38.0)
 			var mi := CapsuleMesh.new()
 			Build.props(mi, {radius = 0.25, height = 1.8, material = _plain(Color(0.55, 0.55, 0.52), 0.5, 0.5)})
 			body.mesh = mi
@@ -1305,9 +1323,15 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 			glow.position = Vector3(0.0, -0.9, 0.0)
 			body.add_child(glow)
 		"shell":
+			report = "fortress_shell"
 			body.mesh = _shell_mesh()
 	scene.add_child(body)
 	body.global_position = start
+	# Only the first, aimed shell whistles. The rest bracket it 120 ms apart.
+	if kind == "shell" and is_equal_approx(warn, SHELL_WARN):
+		var incoming := body.create_tween()
+		incoming.tween_interval(maxf(0.0, warn - .67))
+		incoming.tween_callback(Sfx.play_3d.bind(scene, tpos + Vector3.UP * 3.5, "fortress_incoming", 0.0, 1.0, 13.0))
 	if not burn.is_empty():
 		_light_fire(burn)       # lit once it is in the world: lit before, it costs a whole frame
 	var tw := body.create_tween()
@@ -1326,7 +1350,7 @@ func _strike(tpos: Vector3, kind: String, warn: float, power: float, reach: floa
 			tw.parallel().tween_property(body, "rotation", Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0)), warn)
 		elif kind == "bomb":
 			Sfx.play_3d(body, start, "whistle", -2.0, randf_range(0.85, 1.0))
-	tw.tween_callback(Callable(game, "artillery_impact").bind(tpos, power, reach))
+	tw.tween_callback(Callable(game, "artillery_impact").bind(tpos, power, reach, Color(1.0, .55, .18), 1.0, report))
 	tw.tween_callback(Strike.ground.bind(scene,tpos,Color(.55,.49,.42,.35),minf(1.3,power)))
 	tw.tween_callback(mark.queue_free)
 	tw.tween_callback(body.queue_free)

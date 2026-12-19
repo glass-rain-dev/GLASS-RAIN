@@ -5,6 +5,7 @@ extends RefCounted
 const Build = preload("res://scripts/build.gd")
 const ViewSound = preload("res://scripts/view_sound.gd")
 const WorldSound = preload("res://scripts/world_sound.gd")
+const BossSound = preload("res://scripts/boss_sound.gd")
 
 const RATE := 44100
 
@@ -42,6 +43,13 @@ const WARM := [
 	"em_horn", "em_shot", "em_breech", "em_ram", "em_far", "rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click", "cradle", "clock_tick",
 	"host_hum", "host_shriek", "host_burst", "host_death", "host_whip", "host_hiss", "host_spine", "host_squelch",
 	"host_cut", "host_burrow", "host_erupt", "host_spit", "host_step", "host_crouch", "host_wings",
+	# Dedicated hits and casts. See BossSound.CUES for the mix.
+	"bm_fold", "bm_rake", "bm_hook", "bm_crush", "bm_parry", "wyn_draw", "wyn_edge",
+	"wyn_cut", "wyn_floor", "wyn_split", "wyn_plunge", "wyn_tear", "fortress_guns",
+	"fortress_turret", "fortress_incoming", "fortress_shell", "fortress_rack", "fortress_missile", "fortress_draw",
+	"fortress_ignite", "fortress_vent", "host_pounce", "host_splash", "host_bite", "queen_tension",
+	"queen_sweep", "queen_drop", "queen_slam", "queen_pulse", "rain_lance", "rain_break",
+	"rain_cast", "rain_shard", "rain_sheet",
 ]
 
 static func prewarm(tree: SceneTree) -> void:
@@ -75,7 +83,7 @@ static func _warm_halt() -> void:
 	WorkerThreadPool.wait_for_task_completion(_warm_task)
 
 static func _room_bus(scene: Node, name: String) -> StringName:
-	if name.begins_with("env_") or name.begins_with("step_") or name == "en_step":
+	if name.begins_with("env_") or name.begins_with("step_") or name == "en_step" or BossSound.CUES.has(name):
 		return scene.get_meta(&"environment_bus", &"Master")
 	return &"Master"
 
@@ -96,6 +104,9 @@ static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch :=
 	if scene == null:
 		return
 	var p := AudioStreamPlayer3D.new()
+	# Keep each close hit at its authored level, including in a volley.
+	if BossSound.CUES.has(name):
+		p.max_db = minf(0.0, vol)
 	Build.props(p, {
 		bus = _room_bus(scene, name),
 		stream = _stream(name), volume_db = vol, pitch_scale = pitch, unit_size = reach, max_distance = maxf(140.0, reach * 12.0),
@@ -118,6 +129,8 @@ static func _stream(name: String, held := false) -> AudioStreamWAV:
 static func _synth(name: String) -> AudioStreamWAV:
 	if name.begins_with("env_"):
 		return WorldSound.make(name)
+	if BossSound.CUES.has(name):
+		return BossSound.make(name)
 	var s: AudioStreamWAV
 	match name:
 		"shoot": s = _make_shoot()
@@ -179,14 +192,11 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"host_shriek": s = _make_host_shriek()
 		"host_burst": s = _make_host_burst()
 		"host_death": s = _make_host_death()
-		"host_whip": s = _make_host_whip()
 		"host_hiss": s = _make_host_hiss()
 		"host_spine": s = _make_host_spine()
 		"host_squelch": s = _make_host_squelch()
 		"host_cut": s = _make_host_cut()
 		"host_burrow": s = _make_host_burrow()
-		"host_erupt": s = _make_host_erupt()
-		"host_spit": s = _make_host_spit()
 		"host_step": s = _make_host_step()
 		"host_crouch": s = _make_host_crouch()
 		"host_wings": s = _make_host_wings()
@@ -275,7 +285,6 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"wyn_braam": s = _make_wyn_braam()
 		"fortress_drone": s = _make_fortress_drone()
 		"fortress_horn": s = _make_fortress_horn()
-		"fortress_beam": s = _make_fortress_beam()
 		"mangler_groan": s = _make_mangler_groan()
 		"mangler_screech": s = _make_mangler_screech()
 		"mangler_step": s = _make_mangler_step()
@@ -290,7 +299,6 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"rain_twitch": s = _make_rain_twitch()
 		"rain_solid": s = _make_rain_solid()
 		"rain_tell_slam": s = _make_rain_tell_slam()
-		"rain_slam": s = _make_rain_slam()
 		"rain_tell_spear": s = _make_rain_tell_spear()
 		"rain_spear": s = _make_rain_spear()
 		"rain_tell_barrage": s = _make_rain_tell_barrage()
@@ -298,7 +306,6 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"rain_tell_summon": s = _make_rain_tell_summon()
 		"rain_summon": s = _make_rain_summon()
 		"rain_tell_bolts": s = _make_rain_tell_bolts()
-		"rain_bolt": s = _make_rain_bolt()
 		"rain_fall": s = _make_rain_fall()
 		"blade_out": s = _make_blade_out()
 		"blade_hum": s = _make_blade_hum()
@@ -3076,41 +3083,6 @@ static func _make_fortress_horn() -> AudioStreamWAV:
 	_norm(buf, 0.95)
 	return _wav(buf)
 
-# The head's beam, a one-second loop: a harsh electric roar with a crackle in
-# it and a high whine wavering over the top.
-static func _make_fortress_beam() -> AudioStreamWAV:
-	var secs := 1.0
-	var fade := int(RATE * 0.12)
-	var n := int(RATE * secs) + fade
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph := 0.0
-	var lo := 0.0
-	var crack := 0.0
-	for i in n:
-		var t := float(i) / RATE
-		ph = fposmod(ph + 118.0 / RATE, 1.0)
-		var saw := 2.0 * ph - 1.0
-		var buzz := tanh((saw + sin(TAU * 236.0 * t) * 0.6) * 2.5) * 0.45
-		var x := _rng.randf_range(-1.0, 1.0)
-		lo += 0.2 * (x - lo)
-		if _rng.randf() < 0.0009:
-			crack = 1.0
-		crack *= 0.996
-		var whine := sin(TAU * (1650.0 + 120.0 * sin(TAU * 23.0 * t)) * t) * 0.07
-		buf[i] = buzz + lo * 0.5 + x * crack * 0.6 + whine
-	var m := n - fade
-	for i in fade:
-		var u := float(i) / float(fade)
-		buf[i] = buf[i] * u + buf[m + i] * (1.0 - u)
-	buf.resize(m)
-	_norm(buf, 0.8)
-	var s := _wav(buf)
-	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	s.loop_begin = 0
-	s.loop_end = m - 1
-	return s
-
 # THE MANGLER's groan: a throat that is not a throat. A low pulse with a stutter
 # in it, through two vowel formants that drift, wet clicks and a gurgle under
 # it, swelling and dying.
@@ -3567,43 +3539,6 @@ static func _make_rain_tell_slam() -> AudioStreamWAV:
 	_norm(buf, 0.9)
 	return _wav(buf)
 
-# The slam: all of him brought down at once. A huge low boom, the floor taking
-# it, a sheet of water thrown up and crashing back down in a roar of spray, and
-# ice off him skittering away through it.
-static func _make_rain_slam() -> AudioStreamWAV:
-	var dur := 1.3
-	var n := int(RATE * dur)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var ph := 0.0
-	var lo := 0.0
-	var mid := 0.0
-	var wob := 0.0
-	var st := PackedFloat32Array([0.0, 0.0])
-	for i in n:
-		var t := float(i) / RATE
-		var x := _rng.randf_range(-1.0, 1.0)
-		ph += TAU * (36.0 + 70.0 * exp(-t * 12.0)) / RATE
-		var s := sin(ph) * exp(-t * 4.0) * 1.3                                    # the boom
-		lo += 0.05 * (x - lo)
-		mid += 0.35 * (x - mid)
-		s += (lo * 3.4 * exp(-t * 8.0) + mid * exp(-t * 24.0)) * 0.9              # the floor taking it
-		wob += 0.002 * (x - wob)
-		var churn := clampf(0.5 + wob * 28.0, 0.0, 1.0)
-		var sheet := smoothstep(0.0, 0.03, t) * exp(-t * 2.4) * (0.5 + 0.9 * churn)
-		s += (_bp(x, 1300.0 - 500.0 * minf(t / 0.6, 1.0), 0.8, st) * 2.2 + (x - mid) * 0.7) * sheet   # the sheet of water
-		buf[i] = tanh(s * 1.4) * minf((dur - t) * 20.0, 1.0)
-	# the spray coming back down, and chips of him skittering off through it
-	for k in 70:
-		var at := 0.08 + pow(_rng.randf(), 1.5) * 1.0
-		_drop(buf, int(at * RATE), _rng.randf_range(1200.0, 4200.0), _rng.randf_range(0.04, 0.14) * (1.3 - at))
-	for k in 18:
-		var at := 0.02 + pow(_rng.randf(), 1.8) * 0.8
-		_shard(buf, int(at * RATE), _rng.randf_range(2400.0, 7000.0), _rng.randf_range(0.08, 0.25) * (1.0 - at * 0.8), 70.0)
-	_dc_block(buf)
-	_norm(buf, 0.95)
-	return _wav(buf)
-
 # The tell for his spear: ice climbing his arm. It crackles as it runs up him,
 # creaks as it thickens, the creak climbing in pitch with it, and the point
 # rings out sharp and glassy as it forms.
@@ -3833,30 +3768,6 @@ static func _make_rain_tell_bolts() -> AudioStreamWAV:
 		_drop(buf, int((0.01 + 0.028 * k + _rng.randf_range(-0.006, 0.006)) * RATE), _rng.randf_range(700.0, 1200.0) * (1.0 + 0.12 * k), 0.35)
 	for k in 9:
 		_shard(buf, int(_rng.randf_range(0.16, 0.3) * RATE), _rng.randf_range(3000.0, 7400.0), _rng.randf_range(0.1, 0.25), _rng.randf_range(30.0, 45.0))
-	_norm(buf, 0.75)
-	return _wav(buf)
-
-# One ice bolt loosed: a hard high crack and the whip of it going, gone in a
-# breath. They come in strings, so it stays light.
-static func _make_rain_bolt() -> AudioStreamWAV:
-	var dur := 0.2
-	var n := int(RATE * dur)
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-	var st := PackedFloat32Array([0.0, 0.0])
-	var hp := 0.0
-	var ph := 0.0
-	for i in n:
-		var t := float(i) / RATE
-		var u := t / dur
-		var x := _rng.randf_range(-1.0, 1.0)
-		hp += 0.65 * (x - hp)
-		var s := (x - hp) * exp(-t * 900.0) * 1.5                                      # the crack
-		s += sin(TAU * 4300.0 * t) * exp(-t * 70.0) * 0.3                              # glassy: it is ice
-		ph += TAU * lerpf(3600.0, 1300.0, pow(u, 0.5)) / RATE
-		var whip := sin(ph) * 0.25 + _bp(x, lerpf(5200.0, 1800.0, pow(u, 0.5)), 0.93, st) * 1.6
-		s += whip * smoothstep(0.0, 0.006, t) * exp(-t * 16.0)                           # the whip of it going
-		buf[i] = s * minf((dur - t) * 40.0, 1.0)
 	_norm(buf, 0.75)
 	return _wav(buf)
 
@@ -4472,28 +4383,6 @@ static func _make_host_wings() -> AudioStreamWAV:
 	_norm(b, 0.8)
 	return _wav(b)
 
-# the tail coming round: air through it, rising, and the crack at the end
-static func _make_host_whip() -> AudioStreamWAV:
-	var b := _host_buf(0.5)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 51
-	var y1 := 0.0
-	var y2 := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var u := t / 0.32
-		var r: Array = _reso(lerpf(350.0, 2800.0, clampf(u, 0.0, 1.0)), 500.0)
-		var x := rng.randf_range(-1.0, 1.0)
-		var o: float = float(r[0]) * y1 + float(r[1]) * y2 + float(r[2]) * x
-		y2 = y1
-		y1 = o
-		b[i] = o * smoothstep(0.0, 1.0, u) * (1.0 - smoothstep(1.0, 1.15, u)) * 3.0
-		var dt := t - 0.31
-		if dt > 0.0:
-			b[i] += x * exp(-dt * 140.0) * 1.2
-	_norm(b, 0.8)
-	return _wav(b)
-
 # breath drawn through a wet throat
 static func _make_host_hiss() -> AudioStreamWAV:
 	var b := _host_buf(0.75)
@@ -4583,37 +4472,6 @@ static func _make_host_burrow() -> AudioStreamWAV:
 		var churn := 0.55 + 0.45 * sin(TAU * 8.0 * t + sin(TAU * 1.3 * t) * 2.0)
 		b[i] = lo2 * churn * smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.9, 1.4, t)) * 4.0
 	_norm(b, 0.8)
-	return _wav(b)
-
-# up out of the ground: a boom and the dirt coming down
-static func _make_host_erupt() -> AudioStreamWAV:
-	var b := _host_buf(1.2)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 58
-	var lo := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var x := rng.randf_range(-1.0, 1.0)
-		lo += 0.08 * (x - lo)
-		var s := sin(TAU * (62.0 - 22.0 * t) * t) * exp(-t * 5.0) * 1.2 + lo * exp(-t * 6.0) * 2.0
-		if rng.randf() < 0.004 * exp(-t * 2.0):
-			s += rng.randf_range(-0.6, 0.6)
-		b[i] = s
-	_norm(b, 0.9)
-	return _wav(b)
-
-# a spore glob thrown off the tail: a wet thuck
-static func _make_host_spit() -> AudioStreamWAV:
-	var b := _host_buf(0.4)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 59
-	var lo := 0.0
-	for i in b.size():
-		var t := float(i) / RATE
-		var x := rng.randf_range(-1.0, 1.0)
-		lo += 0.15 * (x - lo)
-		b[i] = sin(TAU * (110.0 - 60.0 * t) * t) * exp(-t * 16.0) + lo * exp(-t * 20.0) * 2.0
-	_norm(b, 0.7)
 	return _wav(b)
 
 # ---- struck things (2026-11-16, asked for: the pickups, the kill and the

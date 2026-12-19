@@ -793,8 +793,8 @@ func _physics_process(delta: float) -> void:
 			if _desperate_due:
 				_desperate_due = false
 				_go("desperate")
-				Sfx.play_3d(self, global_position + Vector3(0.0, 5.0, 0.0), "host_burst", 8.0, 0.7)
-				Sfx.play_3d(self, global_position + Vector3(0.0, 5.0, 0.0), "host_shriek", 8.0, 0.6)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 5.0, 0.0), "queen_pulse", 1.0, 1.0, 16.0)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 5.0, 0.0), "host_shriek", 1.0, .6, 11.0)
 				_wave_start()
 			else:
 				if dist > KEEP:
@@ -811,13 +811,13 @@ func _physics_process(delta: float) -> void:
 				if whip_ok:
 					_side = 0 if _facing().cross(to).y < 0.0 else 1
 					_go("wind_whip")
-					Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "host_hiss", 4.0, 0.6)
+					Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "host_hiss", 1.0, .89, 11.0)
 				elif slam_ok:
 					_side = 0 if _facing().cross(to).y < 0.0 else 1
 					_slam_at = _floor_at(_player.global_position)
 					_slam_mark = _mark_ring(_slam_at, SLAM_RADIUS, SLAM_WIND + SLAM_TIME)
 					_go("wind_slam")
-					Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "host_hiss", 6.0, 0.5)
+					Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "queen_tension", 2.0, .9 / SLAM_WIND, 14.0)
 				elif _bile_cd <= 0.0 and dist > BILE_MIN and dist < BILE_MAX:
 					_go("wind_bile")
 					Sfx.play_3d(self, global_position + Vector3(0.0, 6.0, 0.0), "host_crouch", 6.0, 0.6)
@@ -825,7 +825,7 @@ func _physics_process(delta: float) -> void:
 			_face(to, TURN * 2.0, delta)
 			if _st >= WHIP_WIND:
 				_go("whip")
-				Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_whip", 6.0, 0.62)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "queen_sweep", 1.0, 1.0, 12.0)
 		"whip":
 			if not _did and _st > WHIP_TIME * 0.25 and _arm_on_you(_side):
 				_did = true
@@ -837,7 +837,7 @@ func _physics_process(delta: float) -> void:
 		"wind_slam":
 			if _st >= SLAM_WIND:
 				_go("slam")
-				Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "host_whip", 6.0, 0.45)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "queen_drop", 1.0, .32 / SLAM_TIME, 12.0)
 		"slam":
 			if not _did and _st >= SLAM_TIME:
 				_did = true
@@ -945,7 +945,7 @@ func _throw_bile(n: int) -> void:
 	(sac[0] as Node3D).scale=Vector3.ONE*float(sac[1])*.6
 	_globs.append([glob, from, at, 0.0])
 	_mark_ring(at, BILE_CREEP, BILE_FLIGHT)
-	Sfx.play_3d(self, from, "host_spit", 4.0, 0.75)
+	Sfx.play_3d(self, from, "host_spit", -1.0, .84 + .049 * float(_bile_left), 13.0)
 
 func _fly_globs(delta: float) -> void:
 	for i in range(_globs.size() - 1, -1, -1):
@@ -964,7 +964,7 @@ func _fly_globs(delta: float) -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 		_splat(b)
-		Sfx.play_3d(self, b, "host_squelch", 5.0, 0.6)
+		Sfx.play_3d(self, b, "host_splash", -1.0, randf_range(.8, .99), 8.0)
 		if _creep != null and is_instance_valid(_creep):
 			_creep.add_patch(b, BILE_CREEP, BILE_LIFE, 0.08)
 		_hit_men(b, BILE_RADIUS, Vector3.ZERO, PI, BILE_DMG * 2.0)
@@ -984,7 +984,7 @@ func _slam_hit() -> void:
 	_thump=1.0
 	Strike.ground(scene,_slam_at,Color(.49,.39,.28,.44),1.24)
 	Strike.spray(scene,_slam_at+Vector3.UP*.13,Vector3.UP,BILE,.13,4.2,12)
-	Sfx.play_3d(self, _slam_at, "host_erupt", 5.0, 0.8)
+	Sfx.play_3d(self, _slam_at, "queen_slam", 1.0, 1.0, 12.0)
 	if _creep != null and is_instance_valid(_creep):
 		_creep.add_patch(_slam_at, 2.5, BILE_LIFE, 0.08)
 	_hit_men(_slam_at, SLAM_RADIUS, Vector3.ZERO, PI, SLAM_DMG * 3.0)
@@ -1002,7 +1002,7 @@ func _strike_player(dmg: float, away: Vector3) -> void:
 	if _player.has_method("launch"):
 		var push := away.normalized() * THROW
 		_player.call("launch", Vector3(push.x, THROW * 0.5, push.z))
-	Sfx.play_3d(self, _player.global_position, "flesh", 3.0, 0.6)
+	Sfx.play_3d(self, _player.global_position, "host_bite", -3.0, .8)
 
 # The arm through the men in its way.
 func _arm_men(i: int, dmg: float) -> void:
@@ -1117,7 +1117,7 @@ func _summon() -> void:
 			if _dead or not is_inside_tree():
 				return
 			Fx.impact(get_tree().current_scene, p + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(0.08, 0.07, 0.07), 3.0)
-			Sfx.play_3d(self, p, "host_erupt", 6.0, 0.6)
+			Sfx.play_3d(self, p, "host_erupt", -1.0, .79, 9.0)
 			if _creep != null and is_instance_valid(_creep):
 				_creep.add_patch(p, 4.0, -1.0, 0.1)
 			get_tree().call_group("game", "spawn_infested_mangler", p, look))

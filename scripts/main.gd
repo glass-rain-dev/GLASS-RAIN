@@ -4625,7 +4625,7 @@ func boss_tally(infested: int, living: int) -> void:
 # fireball. Lives on main so shells outlive their boss.
 # (`hurt`: a gunner's shell or a warden's grenade thrown under a signalman's
 # call hits projectile.gd CALLED_DMG harder, its blast no bigger.)
-func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.0, 0.55, 0.18), hurt := 1.0) -> void:
+func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.0, 0.55, 0.18), hurt := 1.0, report := "explosion") -> void:
 	var pl := get_tree().get_first_node_in_group("player")
 	if pl is Node3D:
 		var d: float = pos.distance_to((pl as Node3D).global_position)
@@ -4637,7 +4637,8 @@ func artillery_impact(pos: Vector3, scale := 1.0, reach := 5.2, tint := Color(1.
 			_hurt_by = was
 		if pl.has_method("add_shake"):
 			pl.add_shake(clampf(1.0 - d / 30.0, 0.0, 1.0) * 0.16)
-	Sfx.play_3d(self, pos, "explosion", 2.0, randf_range(0.9, 1.1))
+	# One report per landing. Boss salvos have several closely spaced hits.
+	Sfx.play_3d(self, pos, report, 2.0 if report == "explosion" else -2.0, randf_range(0.9, 1.1))
 	Fx.explosion(get_tree().current_scene, pos, 1.15 * scale * reach / 5.2, tint, Vector3.ZERO, reach, 7.2 / 49.5)   # (THE RAIN's ice bursts cold)
 
 func on_player_died() -> void:

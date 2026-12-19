@@ -603,7 +603,7 @@ func _physics_process(delta: float) -> void:
 						Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_hiss", 0.0, 1.1)
 					elif _spit_cd <= 0.0 and dist > SPIT_MIN and dist < SPIT_MAX and (dist > POUNCE_MAX or _pounce_cd > 0.0 or _rng.randf() < 0.5):
 						_go("wind_spit")
-						Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_hiss", 2.0, 0.7)
+						Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_hiss", 0.0, .92, 12.0)
 					elif _pounce_cd <= 0.0 and dist > POUNCE_MIN and dist < POUNCE_MAX and ahead < 0.8:
 						_go("crouch")
 						_aim_pounce()
@@ -693,7 +693,7 @@ func _physics_process(delta: float) -> void:
 				_lash = -_lash_side * smoothstep(0.0, LASH_WIND, _st)
 				if _st >= LASH_WIND:
 					_go("lash")
-					Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_whip", 4.0, 1.0)
+					Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_whip", 0.0, .144 / (LASH_TIME * .45), 9.0)
 			"lash":
 				_lash = lerpf(-_lash_side, _lash_side, smoothstep(0.0, LASH_TIME, _st))
 				if not _did and _st >= LASH_TIME * 0.45:
@@ -715,7 +715,6 @@ func _physics_process(delta: float) -> void:
 					Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_wings", 3.0, 1.0)
 					_jump_from = global_position
 					_arc = _clear_arc()
-					Sfx.play_3d(self, global_position + Vector3(0.0, 1.5, 0.0), "host_whip", 3.0, 0.6)
 			"air":
 				airborne = true
 				var u := clampf(_st / POUNCE_AIR, 0.0, 1.0)
@@ -911,7 +910,7 @@ func _land_hit() -> void:
 	var scene := get_tree().current_scene
 	Fx.impact(scene, global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.32, 0.26, 0.2), 2.6)
 	Strike.ground(scene,global_position,Color(.44,.38,.31,.47),1.08)
-	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.3)
+	Sfx.play_3d(self, global_position, "host_pounce", 1.0, 1.0, 10.0)
 	_hit_men(global_position, POUNCE_RADIUS, Vector3.ZERO, PI, POUNCE_DMG * 3.0)
 	var d := _player.global_position - global_position
 	var flat := Vector2(d.x, d.z).length()
@@ -931,7 +930,7 @@ func _spit() -> void:
 	var glob:=_glob(from,.32)
 	_globs.append([glob, from, at, 0.0])
 	_mark_ring(at, SPIT_CREEP, SPIT_FLIGHT)
-	Sfx.play_3d(self, from, "host_spit", 3.0, 1.0)
+	Sfx.play_3d(self, from, "host_spit", 2.0, 1.0, 14.0)
 
 func _fly_globs(delta: float) -> void:
 	for i in range(_globs.size() - 1, -1, -1):
@@ -950,7 +949,7 @@ func _fly_globs(delta: float) -> void:
 		if is_instance_valid(node):
 			node.queue_free()
 		_splat(b)
-		Sfx.play_3d(self, b, "host_squelch", 4.0, 0.7)
+		Sfx.play_3d(self, b, "host_splash", 0.0, .91, 8.0)
 		if _creep != null and is_instance_valid(_creep):
 			_creep.add_patch(b, SPIT_CREEP, SPIT_LIFE, 0.08)
 		if _player != null and is_instance_valid(_player) and not _dead:
@@ -992,7 +991,7 @@ func _erupt() -> void:
 	Fx.impact(scene, global_position + Vector3(0.0, 0.3, 0.0), Vector3.UP, Color(0.3, 0.07, 0.05), 3.0)
 	Strike.spray(scene,global_position+Vector3.UP*.47,Vector3.UP,BILE,.15,6.1,24)
 	Strike.ground(scene,global_position,Color(.39,.21,.16,.51),1.25)
-	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.0)
+	Sfx.play_3d(self, global_position, "host_erupt", 2.0, 1.0, 11.0)
 	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "host_shriek", 0.0, 1.1)
 	var d := _player.global_position - global_position
 	var flat := Vector2(d.x, d.z).length()
@@ -1084,7 +1083,7 @@ func _burst() -> void:
 	var scene := get_tree().current_scene
 	Strike.spray(scene,global_position+Vector3.UP*2.4,Vector3.UP,BILE,.23,6.4,29)
 	Strike.ground(scene,global_position,Color(.53,.57,.28,.48),1.34)
-	Sfx.play_3d(self, global_position, "host_erupt", 4.0, 0.7)
+	Sfx.play_3d(self, global_position, "host_erupt", 2.0, .85, 13.0)
 	if _player.has_method("add_shake"):
 		_player.call("add_shake", 0.25)
 	if _creep != null and is_instance_valid(_creep):
@@ -1141,7 +1140,7 @@ func _strike_player(dmg: float, away: Vector3) -> void:
 	if _player.has_method("launch"):
 		var push := away.normalized() * THROW
 		_player.call("launch", Vector3(push.x, THROW * 0.5, push.z))
-	Sfx.play_3d(self, _player.global_position, "flesh", 2.0, 0.7)
+	Sfx.play_3d(self, _player.global_position, "host_bite", -2.0, 1.0)
 
 # ------------------------------------------------------------ getting about --
 

@@ -387,7 +387,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 - `$G --headless --path . --script res://tools/probes/environment.gd` checks the sound set, loop seams, room bus cleanup, shared collision shapes, flood and pane positions, and the cap on marks.
 - `scripts/surfaces.gd` reads the hit shape on a shared FortKit body. `Tex` keeps the recipe on its albedo even on cache hits. Use `Surfaces.tag(material, kind)` on bespoke finishes or pass the kind to `collide_box` / `collide_cyl` for a separate collider. Masonry is the fallback. `Main.water_height` returns the flood surface or `-INF` and `wet_at` keeps its boolean contract.
-- `world_sound.gd` makes the seeded takes and loops in Sfx's warm pass. `acoustics.gd` owns the scene bus and cover blend for the fight maps and shop. Only contacts, enemy footfalls and the two ambient loops use it. Weather still handles its own shelter mix. `contact_art.gd` caches chips, cracks, scuffs and ripples. Pass a finish to `Fx.impact` for a world hit and omit it for a special effect.
+- `world_sound.gd` makes the seeded takes and loops in Sfx's warm pass. `acoustics.gd` owns the scene bus and cover blend for the fight maps and shop. Contacts, enemy footfalls, boss attacks and the two ambient loops use it. Weather still handles its own shelter mix. `contact_art.gd` caches chips, cracks, scuffs and ripples. Pass a finish to `Fx.impact` for a world hit and omit it for a special effect.
+- `scripts/boss_sound.gd` builds the boss attack sounds on the same warm thread. The keys in `CUES` also belong in `Sfx.WARM`. Set the peak 100 ms RMS in `CUES` and use the reach argument of `play_3d` to carry a warning further. The beam's own player follows the jaw during the draw and the hit point during the burn. Pass the boss report to `artillery_impact` so each shell makes one sound. Run `tools/probes/bosssound.gd` headless to check levels, cache entries and the loop seam.
 
 ## Map art
 

@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["19 DEC 2026", "BOSS SOUNDS", [
+		"All five bosses have new attack sounds. You can hear Wynard’s fissures approach and follow the Behemoth’s beam by where it hits.",
+	]],
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [
 		"All five bosses have updated models, textures, portraits and attack animations. The outer ring marks the reach of artillery, bile and marked slams. The inner ring closes as they land.",
 		"New map, THE EMPLACEMENT: a fenced, snowbound gun site at last light, 78 m by 82 m, with the Rooftops' city on the horizon. Trenches 2.8 m deep run round a siege gun in a pit, with ramps out, plank crossings, three dugouts and a magazine. You can climb the gun's decks and walk out along its barrel.",
