@@ -23,17 +23,23 @@ extends Control
 #
 # Pressed in a beta build on Windows whose folder it can write to, it downloads
 # the new exe beside itself as .part (`Download`, under the root, so it carries
-# on through a run and the pause menu) and starts `update.bat` (in user://,
-# hidden), which waits for the game to close, puts the .part in the exe's place
-# if it came down whole (its size the release's), and starts the game again if
-# RESTART TO UPDATE was pressed (the `restart` flag file). So it is done either
-# way: quit and the new build is there next time. Anywhere else (a run from the
-# source, the folder not writable, a failed download) it opens the release's
-# page instead.
+# on through a run and the pause menu) and, once that is down whole, starts
+# `update.bat` (in user://, hidden), which waits for the game to close, puts the
+# .part in the exe's place and starts the game again if RESTART TO UPDATE was
+# pressed (the `restart` flag file). So it is done either way: quit and the new
+# build is there next time. Anywhere else (a run from the source, the folder not
+# writable, a download that failed every try) it opens the release's page.
 #
-# While the repository is private GitHub answers 404 and nothing shows; offline,
-# the same. Never headless (the probes); env UPDATES=0 turns it off,
-# UPDATE_FAKE=1 feeds it a made-up newer release.
+# The release is replaced in place by every push, often while a game is open, so
+# nothing heard about it when the title asked can be held against the file that
+# comes down: whole is the length GitHub sends with it. (Until 2026-12-19 it was
+# the size the title had heard: a build landing in between, and the new exe was
+# thrown away as UPDATE FAILED.) For some seconds of each push the release has
+# no exe at all (the old one goes before the new one is up), so a download that
+# fails is tried again (`TRIES`, `AGAIN`), and why it failed goes in the log.
+#
+# Offline, nothing shows. Never headless (the probes); env UPDATES=0 turns it
+# off, UPDATE_FAKE=1 feeds it a made-up newer release.
 
 const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
@@ -48,6 +54,8 @@ const API := "https://api.github.com/repos/%s/%s/releases/tags/%s"
 const PAGE := "https://github.com/%s/%s/releases/tag/%s"
 const TIMEOUT := 10.0
 const DOWN_TIMEOUT := 1200.0
+const TRIES := 4          # downloads tried before it is UPDATE FAILED
+const AGAIN := 8.0        # s between them (a push leaves the release without its exe for about ten)
 const AMBER := Color(1.0, 0.78, 0.42)
 const MONTHS := ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
 # what UPDATE_FAKE=1 hears from GitHub: a release past any real one
@@ -61,16 +69,40 @@ static var _dl: Download         # the download, while there is one
 
 var _btn: Button
 var _what: Label
+var _shown := ""                 # the state the button was last written for
 
-# The download: an HTTPRequest that keeps its own answer, since the title that
-# started it may be gone by the time it ends.
+# The download. The title that started it may be gone by the time it ends (a run
+# begun, the game quit from the pause menu), so it sees itself through: tries
+# again, and ends in `_download_over`, which needs no title.
 class Download extends HTTPRequest:
-	var done := false
-	var ok := false
+	var url := ""
+	var over: Callable     # told how many bytes came down whole, 0 if it failed (an inner class can't reach this script's own statics)
+	var left := TRIES
 	func _init() -> void:
-		request_completed.connect(func(r: int, c: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
-			done = true
-			ok = r == HTTPRequest.RESULT_SUCCESS and c == 200)
+		request_completed.connect(_ended)
+	func go() -> void:
+		left -= 1
+		if request(url) != OK:
+			_failed("it could not be asked for")
+	func _ended(r: int, c: int, headers: PackedStringArray, _b: PackedByteArray) -> void:
+		var want := -1
+		for h in headers:
+			if h.to_lower().begins_with("content-length:"):
+				want = h.get_slice(":", 1).strip_edges().to_int()
+		var f := FileAccess.open(download_file, FileAccess.READ)
+		var got := f.get_length() if f != null else 0
+		var exe := got > 2 and f.get_buffer(2).get_string_from_ascii() == "MZ"
+		f = null
+		if r != RESULT_SUCCESS or c != 200 or got != want or not exe:
+			_failed("result %d, HTTP %d, %d bytes of %d" % [r, c, got, want])
+		else:
+			over.call(got)
+	func _failed(why: String) -> void:
+		print("UPDATE: the download failed (%s), %d tries left" % [why, left])
+		if left > 0:
+			get_tree().create_timer(AGAIN).timeout.connect(go)     # (it runs on while the game is paused, as the download does)
+		else:
+			over.call(0)
 
 func _ready() -> void:
 	Build.props(self, {anchor_right = 1.0, anchor_bottom = 1.0, mouse_filter = Control.MOUSE_FILTER_IGNORE})
@@ -89,6 +121,8 @@ func _ready() -> void:
 		if not _latest.is_empty():
 			_show()
 		return
+	if Stamp.COMMIT != "" and _dl == null and FileAccess.file_exists(_part_path()):
+		DirAccess.remove_absolute(_part_path())     # (left by a game closed while it was coming down)
 	if DisplayServer.get_name() == "headless" or OS.get_environment("UPDATES") == "0":
 		return
 	if OS.get_environment("UPDATE_FAKE") == "1":
@@ -170,20 +204,17 @@ func _process(_d: float) -> void:
 	if _ask_wait and is_visible_in_tree():
 		_ask_wait = false
 		_ask()
-	if _state == "down" and _dl != null:
-		if _dl.done:
-			_state = "ready" if _dl.ok and _whole() else "failed"
-			_dl.queue_free()
-			_dl = null
+	if _state == "down" or _state != _shown:
 		_refresh()
 
 func _refresh() -> void:
 	if _btn == null:
 		return
 	var ver := version_text(_latest)
+	_shown = _state
 	match _state:
 		"down":
-			var of := maxi(int(_latest["size"]), 1)
+			var of := maxi(_dl.get_body_size() if _dl != null and _dl.get_body_size() > 0 else int(_latest["size"]), 1)
 			var pct := clampi(int(100.0 * float(_dl.get_downloaded_bytes()) / float(of)), 0, 99) if _dl != null else 0
 			_btn.text = "DOWNLOADING  %d%%" % pct
 			_what.text = "%s    IT CARRIES ON WHILE YOU PLAY" % ver
@@ -207,42 +238,45 @@ func _pressed() -> void:
 			get_tree().quit()
 		"failed":
 			_open_page()
+			_state = ""      # (and offered again)
 
 func _open_page() -> void:
 	OS.shell_open(_latest["page"])
 
-# The new exe down beside this one, and the swap set to wait for the game to
-# close. False if this game can't update itself.
+# The new exe started down beside this one (`Download` sets the swap waiting for
+# the game to close once it is). False if this game can't update itself.
 func _download() -> bool:
-	if Stamp.COMMIT == "" or OS.get_name() != "Windows" or str(_latest["url"]) == "" or int(_latest["size"]) <= 0:
+	if Stamp.COMMIT == "" or OS.get_name() != "Windows" or str(_latest["url"]) == "":
 		return false
-	var exe := OS.get_executable_path()
-	var part := exe + ".part"
+	var part := _part_path()
 	var f := FileAccess.open(part, FileAccess.WRITE)
 	if f == null:
 		return false     # (the folder can't be written: Program Files, say)
 	f.close()
 	if FileAccess.file_exists(_flag_path()):
 		DirAccess.remove_absolute(_flag_path())
-	if not swap_on_exit(part, exe, int(_latest["size"]), exe):
-		return false
 	_dl = Download.new()
 	Build.props(_dl, {
-		download_file = part, timeout = DOWN_TIMEOUT, use_threads = true, download_chunk_size = 1 << 18,
-		process_mode = Node.PROCESS_MODE_ALWAYS,
+		url = str(_latest["url"]), over = _download_over, download_file = part, timeout = DOWN_TIMEOUT, use_threads = true,
+		download_chunk_size = 1 << 18, accept_gzip = false, process_mode = Node.PROCESS_MODE_ALWAYS,
 	})
 	get_tree().root.add_child(_dl)
-	if _dl.request(str(_latest["url"])) != OK:
-		_dl.queue_free()
-		_dl = null
-		return false
 	_state = "down"
+	_dl.go()
 	_refresh()
 	return true
 
-func _whole() -> bool:
-	var f := FileAccess.open(OS.get_executable_path() + ".part", FileAccess.READ)
-	return f != null and f.get_length() == int(_latest["size"])
+static func _download_over(bytes: int) -> void:
+	var exe := OS.get_executable_path()
+	_state = "ready" if bytes > 0 and swap_on_exit(_part_path(), exe, bytes, exe) else "failed"
+	print("UPDATE: %d bytes down, %s" % [bytes, _state])
+	if _state == "failed":
+		DirAccess.remove_absolute(_part_path())
+	_dl.queue_free()
+	_dl = null
+
+static func _part_path() -> String:
+	return OS.get_executable_path() + ".part"
 
 static func _flag_path() -> String:
 	return ProjectSettings.globalize_path("user://restart")

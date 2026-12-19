@@ -14,6 +14,7 @@ const NOTES := [
 		"The Dam joins the map rotation. In its typhoon the reservoir overflows every 30 seconds, tearing away cover and sections of the crest.",
 		"Falls on the Dam and Rooftops now cost 30 HP and return you to the arrival pod’s landing site.",
 		"All five bosses have new attack sounds. You can hear Wynard’s fissures approach and follow the Behemoth’s beam by where it hits.",
+		"Updater: no longer says UPDATE FAILED when a new build is released while the game is open. A failed download is tried again, up to four times.",
 	]],
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [
 		"All five bosses have updated models, textures, portraits and attack animations. The outer ring marks the reach of artillery, bile and marked slams. The inner ring closes as they land.",
