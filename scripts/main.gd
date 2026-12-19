@@ -888,7 +888,8 @@ func _rehearse_fx() -> void:
 # lean, asked for: each part measured on the GPU, gpucost.gd; then a setting,
 # asked for: "toggleable instead of per map"). With the graphics HIGH
 # (settings.gd `hifi`, the title menu's GRAPHICS and the pause menu's; env HIFI=1
-# or 0 forces it, for the probes), on every map but the title: global
+# or 0 forces it, for the probes), on every map (the title takes only the
+# quality, not the light or the lamps' shadows: apply_graphics): global
 # illumination (SDFGI: the sky, the moon through a hole and the fires bounce
 # round), the SSAO at its best and full size, a finer volumetric fog, 8k soft
 # shadows and shadows from the map's own lamps (dual paraboloid; what glows,
@@ -919,11 +920,14 @@ static func hifi_on() -> bool:
 	return Settings.hifi
 
 # The graphics as the setting has them, on this map, now: at load, and from the
-# menus as they switch it (through the "game" group).
+# menus as they switch it (through the "game" group). The title takes the
+# quality (its antialiasing, shadows and SSAO: until 2026-12-19 it ran on STANDARD whatever
+# was set, and its floors looked coarser than the maps'), not the new light:
+# its scenes are lit by hand.
 func apply_graphics() -> void:
-	var on := hifi_on() and _level != -1
+	var on := hifi_on()
 	_render_quality(on)
-	_hifi_scene(on)
+	_hifi_scene(on and _level != -1)
 
 func _render_quality(hi: bool) -> void:
 	var ps := func(k: String, d: Variant) -> Variant: return ProjectSettings.get_setting(k, d)
@@ -5427,11 +5431,12 @@ func _build_menu() -> void:
 	sndb.pressed.connect(_on_sound_pressed.bind(sndb))
 	vb.add_child(sndb)
 	# the graphics high or standard (settings.gd: saved, and the pause menu has it
-	# too, where it is seen at once); the title itself is drawn the same either way
+	# too), applied at once here as there
 	var gfxb := _menu_item(_graphics_label(), 21, title_font)
 	gfxb.pressed.connect(func() -> void:
 		Settings.toggle_hifi()
-		gfxb.text = _graphics_label())
+		gfxb.text = _graphics_label()
+		apply_graphics())
 	vb.add_child(gfxb)
 	# the patch notes (changelog.gd), over the right of the screen
 	var notes: Control = load("res://scripts/changelog.gd").panel()
@@ -8470,11 +8475,17 @@ func _build_snow_level() -> void:
 # What the estate's plain materials are drawn with (the map's and the title's).
 func _estate_finishes() -> Dictionary:
 	var plaster := HomesteadArt.coat(0, _typhoon)
+	# (one floor through the house, the snow on it by what is open over it: until
+	# 2026-12-19 the cells open to the sky were another floor, cut off square)
 	var tile := HomesteadArt.coat(1, _typhoon)
+	var open := HomesteadArt.coat(2, _typhoon)
+	var sky := _est_sky()
+	tile.set_shader_parameter("sky", sky)
+	open.set_shader_parameter("sky", sky)
 	return {
 		_cab["wall0"]: plaster, _cab["wall1"]: plaster, _cab["wall2"]: plaster,
 		_cab["floor0"]: tile, _cab["floor1"]: tile, _cab["floor2"]: tile,
-		_cab["open_floor"]: HomesteadArt.coat(2, _typhoon),
+		_cab["open_floor"]: open,
 		_mat_snow: HomesteadArt.coat(3, _typhoon),
 		_cab["open_rust"]: HomesteadArt.coat(5, _typhoon),
 		_cab["char"]: HomesteadArt.coat(6, _typhoon)
@@ -8632,6 +8643,18 @@ func _est_covered(lv: int, x: float, z: float) -> bool:
 		return false
 	return x < _est_reach(lv + 1, z) and not _est_hole(lv + 1, x, z)
 
+# Where each storey lies open, for its floor's snow (homestead.gdshader `sky`): a
+# channel a storey, a cell a texel, smoothed so no cell's edge is left in it.
+func _est_sky() -> ImageTexture:
+	var im := Image.create(20, 10, false, Image.FORMAT_RGB8)
+	for j in 10:
+		for i in 20:
+			var x := EST_W + (float(i) + 0.5) * EST_CELL
+			var z := EST_N + (float(j) + 0.5) * EST_CELL
+			im.set_pixel(i, j, Color(0.0 if _est_covered(0, x, z) else 1.0, 0.0 if _est_covered(1, x, z) else 1.0, 0.0 if _est_covered(2, x, z) else 1.0))
+	im.resize(160, 80, Image.INTERPOLATE_CUBIC)
+	return ImageTexture.create_from_image(im)
+
 func _est_floormat(lv: int, x: float, z: float) -> Material:
 	if lv == 3:
 		return _cab["roof"]
@@ -8662,7 +8685,8 @@ func _est_slab(lv: int) -> void:
 			if run0 >= 0 and (not solid or m != run_mat):
 				var xa := EST_W + float(run0) * EST_CELL
 				var xb := EST_W + float(i) * EST_CELL
-				_est_box(Vector3(xb - xa, th, EST_CELL), Vector3((xa + xb) * 0.5, top - th * 0.5, zc), run_mat)
+				# (square-edged, so one run meets the next flush: chamfered, every join was a lip)
+				_fk.box(Vector3(xb - xa, th, EST_CELL), Transform3D(Basis.IDENTITY, Vector3((xa + xb) * 0.5, top - th * 0.5, zc)), run_mat, true, 0.0)
 				run0 = -1
 			if solid and run0 < 0:
 				run0 = i
@@ -9356,8 +9380,8 @@ func _est_ty_drift(p: Vector3, size: Vector3, yaw: float, sd: int) -> void:
 # second floor, and in at the windward front's top-floor windows.
 func _est_ty_gusts() -> void:
 	var flake := QuadMesh.new()
-	flake.size = Vector2(0.07, 0.07)
-	flake.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.95, 0.97, 1.0, 0.85),
+	flake.size = Vector2(0.09, 0.09)
+	flake.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.95, 0.97, 1.0, 0.95), albedo_texture = Fx.soft_dot(),
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
 	var w := _gale_dir()
 	var at: Array = []
@@ -9829,7 +9853,8 @@ func _snowfall() -> void:
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.95, 0.96, 1.0, 0.8), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
+		albedo_color = Color(0.95, 0.96, 1.0, 0.95), billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
+		albedo_texture = Fx.soft_dot(),   # (bare quads, the near ones were white squares)
 		billboard_keep_scale = true,   # else billboarding discards scale_amount and draws the full quad
 	})
 	var mesh := QuadMesh.new()

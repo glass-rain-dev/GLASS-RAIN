@@ -3,6 +3,10 @@ shader_type spatial;
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform int finish : hint_enum("Plaster", "Terrazzo", "Exposed floor", "Snow", "Bark", "Enamel", "Timber") = 0;
 uniform bool whiteout = false;
+// Where each storey lies open to the sky (red the ground floor, green the first,
+// blue the second), over the house's own ground: main.gd _est_sky.
+uniform sampler2D sky : repeat_disable, filter_linear, hint_default_white;
+const vec4 HOUSE = vec4(-66., -15., 60., 30.);
 varying vec3 world;
 varying vec3 face;
 varying vec3 local;
@@ -24,7 +28,56 @@ float segment(vec2 q, vec2 a, vec2 b) {
 	return length(q-a-d*clamp(dot(q-a,d)/dot(d,d),0.,1.));
 }
 
+// The grain read through a cubic (four taps between texels): stretched over
+// metres and read plainly, its smallest specks stood as blocks underfoot.
+float soft(vec2 uv) {
+	vec2 size = vec2(textureSize(grain, 0));
+	vec2 q = uv*size-0.5;
+	vec2 f = fract(q);
+	vec2 i = q-f;
+	vec2 f2 = f*f;
+	vec2 f3 = f2*f;
+	vec2 w0 = (1.-3.*f+3.*f2-f3)/6.;
+	vec2 w1 = (4.-6.*f2+3.*f3)/6.;
+	vec2 w3 = f3/6.;
+	vec2 g0 = w0+w1;
+	vec2 g1 = 1.-g0;
+	vec2 a = (i-0.5+w1/g0)/size;
+	vec2 b = (i+1.5+w3/g1)/size;
+	vec2 dx = dFdx(uv);
+	vec2 dy = dFdy(uv);
+	return g0.y*(g0.x*textureGrad(grain,a,dx,dy).r + g1.x*textureGrad(grain,vec2(b.x,a.y),dx,dy).r)
+		+ g1.y*(g0.x*textureGrad(grain,vec2(a.x,b.y),dx,dy).r + g1.x*textureGrad(grain,b,dx,dy).r);
+}
+
+// How open to the sky the floor is at p: 1 out of doors, 0 well under a roof,
+// its edge wandering, as the wind carries the snow.
+float open_at(vec2 p) {
+	vec2 q = p+(vec2(soft(p*0.061+0.37),soft(p*0.057+0.71))-0.5)*2.6;
+	vec2 uv = (q-HOUSE.xy)/HOUSE.zw;
+	vec2 at = (p-HOUSE.xy)/HOUSE.zw;
+	if (at.x<0. || at.y<0. || at.x>1. || at.y>1.) {
+		return 1.;
+	}
+	vec3 s = textureLod(sky,uv,0.).rgb;
+	return world.y<4.2 ? s.r : (world.y<8.4 ? s.g : s.b);
+}
+
+// How deep the snow lies on a floor (none under 0): whole out in the open,
+// thinning in toward the roof, the stone through it where it is thin.
+float lying(vec2 p, float open) {
+	return (open-0.5)*0.8+0.5*(soft(p*0.049)-0.5)+0.3*(soft(p*0.149)-0.5)
+		+0.06*(texture(grain,p*0.89).r-0.5)+0.03*(texture(grain,p*3.7).r-0.5)+(whiteout ? 0.15 : 0.);
+}
+
+// Its height: it banks up from its edge, rippled by the wind, powder on top.
+float bank(float lie, vec2 p) {
+	vec2 w = mat2(vec2(0.91,0.414),vec2(-0.414,0.91))*p;
+	return 0.035*smoothstep(0.,0.45,lie)+smoothstep(0.,0.12,lie)*(0.012*soft(vec2(w.x*0.05,w.y*0.26))+0.0011*texture(grain,p*1.7).g);
+}
+
 void fragment() {
+	vec2 slope = vec2(0.);
 	vec3 n = abs(face);
 	vec2 p = n.y > 0.7 ? world.xz : vec2(n.x>n.z ? world.z : world.x, world.y);
 	if (finish == 4) {
@@ -70,7 +123,8 @@ void fragment() {
 		height += 0.012*(1.-bare)+0.006*joint*bare;
 		base *= mix(0.84,0.105,soot)*(1.-0.38*burn*ash.r);
 	} else if (finish == 1 || finish == 2) {
-		// Brass dividers in terrazzo in the halls. Outside, frost fills the cracks.
+		// Brass dividers in terrazzo, one floor through the house, and the snow on it
+		// wherever there is no roof (2 is the same, tagged snow underfoot).
 		vec2 tile = p/1.5;
 		vec2 d = (0.5-abs(fract(tile)-0.5))*1.5;
 		float aa = length(fwidth(p))*0.4;
@@ -86,11 +140,23 @@ void fragment() {
 		base = mix(base,vec3(0.131,0.081,0.049),edge)*(1.-0.89*soot);
 		height += 0.0006*chip-0.003*(split+edge);
 		rough = mix(0.49,0.96,soot);
-		if (finish==2 && face.y>0.7) {
-			float held = smoothstep(0.38,0.54,0.4*ash.r+0.34*drift+0.26*grit.r+(whiteout ? 0.075 : -0.033));
-			base = mix(base,snow,held);
-			height += held*0.014;
-			rough = 0.93;
+		float open = face.y>0.7 ? open_at(p) : 0.;
+		if (open>0.01) {
+			float lie = lying(p,open);
+			// The stone is dark and wet along the melt, then rimed, then under snow.
+			float damp = smoothstep(-0.2,-0.04,lie);
+			float rime = smoothstep(-0.09,0.03,lie)*(0.25+0.5*grit.g);
+			float held = smoothstep(-0.01,0.1,lie+0.07*(fine.g-0.5));
+			base *= 1.-0.35*damp;
+			base = mix(base,vec3(0.42,0.49,0.59),rime*0.6);
+			vec3 powder = mix(vec3(0.56,0.64,0.75),vec3(0.92,0.945,0.975),smoothstep(0.,0.36,lie));
+			powder *= 0.95+0.1*fine.g;
+			base = mix(base,powder,held);
+			rough = mix(mix(rough,0.45,damp*(1.-rime)),0.93,held);
+			float e = max(0.0025,length(fwidth(p))*0.6);
+			float h = bank(lie,p);
+			slope = vec2(bank(lying(p+vec2(e,0.),open),p+vec2(e,0.))-h,bank(lying(p+vec2(0.,e),open),p+vec2(0.,e))-h)/e;
+			height *= 1.-held;
 		}
 	} else if (finish == 3) {
 		vec2 w = mat2(vec2(0.91,0.414),vec2(-0.414,0.91))*p;
@@ -132,4 +198,6 @@ void fragment() {
 	vec3 b = cross(NORMAL,dFdx(VERTEX));
 	float det = dot(dFdx(VERTEX),a);
 	NORMAL = normalize(NORMAL-sign(det)*(a*dFdx(height)+b*dFdy(height))/max(0.0000001,abs(det)));
+	// (the snow's own relief, worked out at the point: by the pixel's neighbours it came in blocks of two)
+	NORMAL = normalize(NORMAL-(VIEW_MATRIX*vec4(slope.x,0.,slope.y,0.)).xyz);
 }
