@@ -40,7 +40,7 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
 
 # Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
 # asked for: what would be warmed in play warmed there instead). One at a time
@@ -258,7 +258,64 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		24: return _compose_fallback()
 		25: return _compose_host_frantic()
 		26: return _compose_emplacement()
+		27: return _compose_dam()
 		_: return _compose_fort()
+
+# The Dam. Two interlocking lines across the gorge. A low D pedal,
+# strings in 3+3+2 and their answer a bar later on the other bank.
+func _compose_dam() -> AudioStreamWAV:
+	var step := 60.0 / 96.0 / 2.0
+	var bar := 8.0 * step
+	var n := int(24 * bar * RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	var wet := PackedFloat32Array()
+	left.resize(n)
+	right.resize(n)
+	wet.resize(n)
+	var drums := _drum(1.0)
+	var pulse := _wyn_bass(36.708, step * 2.8)
+	var pads := {}
+	var bows := {}
+	var bells := {}
+	var motif := [12, 19, 20, 15, 14, 12, 10, 7]
+	var chords := [[146.83,220.0,293.66], [116.54,174.61,261.63], [98.0,146.83,220.0], [110.0,164.81,233.08]]
+	for i in 24:
+		var t := bar*i
+		var chord := (i / 2) % 4
+		if i % 2 == 0:
+			if not pads.has(chord):
+				pads[chord] = _wyn_pad(chords[chord],bar*2)
+			_lay(left,right,wet,pads[chord],int(t*RATE),0.17,0.0,0.73)
+		for k in [0,3,6]:
+			var at := int((t+k*step)*RATE)
+			_lay(left,right,wet,pulse,at,0.38 if k == 0 else 0.22,0.0,0.08)
+			if i >= 4 and i < 22:
+				_lay(left,right,wet,drums,at,0.34 if k == 0 else 0.16,-0.12,0.43)
+		for j in 8:
+			var at := int((t+j*step)*RATE)
+			var beat := j in [0,3,6]
+			if not beat and (i < 8 or i >= 22):
+				continue
+			var semi: int = motif[(j if i%2 == 0 else 7-j)]
+			var hz := 73.416 * pow(2.0,semi/12.0)
+			if not bows.has(semi):
+				bows[semi] = _em_string(hz,0.68)
+				bells[semi] = _wyn_pluck(hz*2)
+			var pan := -0.48 if i%2 == 0 else 0.48
+			_lay(left,right,wet,bows[semi],at,0.19 if beat else 0.083,pan,0.45)
+			if i >= 8 and i < 22 and (beat or i >= 16):
+				_lay(left,right,wet,bells[semi],at+int(1.5*step*RATE),0.114,-pan,0.72)
+	var echo := _reverb(wet,3.4,0.42)
+	var peak := 0.001
+	for i in n:
+		left[i] += echo[i]*0.21
+		right[i] += echo[(i+int(RATE*0.019))%n]*0.21
+		peak = maxf(peak,maxf(absf(left[i]),absf(right[i])))
+	for i in n:
+		left[i] *= 0.89/peak
+		right[i] *= 0.89/peak
+	return _wav_loop_stereo(left,right)
 
 func _vol_for(id: int) -> float:
 	match id:
@@ -267,7 +324,7 @@ func _vol_for(id: int) -> float:
 		9: return -8.5
 		11, 23: return -10.5     # thin pulse waves read loud; this sits under the scream
 		22: return -12.5     # (the march is 3 dB hotter than the other maps' themes)
-		26: return -11.5     # (2 dB hotter, as the Homestead's)
+		26, 27: return -11.5     # (2 dB hotter, as the Homestead's)
 		4: return -11.5      # (the remix of 2026-11-29 runs 2 dB hotter than the other maps' themes)
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)

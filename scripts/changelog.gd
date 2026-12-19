@@ -10,7 +10,8 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["19 DEC 2026", "BOSS SOUNDS", [
+	["19 DEC 2026", "THE DAM, BOSS SOUNDS", [
+		"The Dam joins the map rotation. Fight along the crest and trade fire across the gorge through gaps in the concrete.",
 		"All five bosses have new attack sounds. You can hear Wynard’s fissures approach and follow the Behemoth’s beam by where it hits.",
 	]],
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [

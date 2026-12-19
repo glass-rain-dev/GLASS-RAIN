@@ -27,13 +27,13 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 # -1 = menu, 0 = the Stronghold, 1 = the Catacombs, 2 = the Rooftops, 3 = shop.
 static var _level := -1
 static var _input_done := false
-const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
+const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16, 17]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
-const SKY_MAPS := [0, 2, 4, 8, 10, 16]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
+const SKY_MAPS := [0, 2, 4, 8, 10, 16, 17]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -140,7 +140,7 @@ static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _storm_sight := 9999.0        # how far anyone sees through it
 const SNOW_MAPS := [4, 16]       # (where the storm is snow: the Homestead, the Emplacement)
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -167,7 +167,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE CAUSEWAY", 5: "THE AUDITORIUM",
-	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT",
+	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT", 17: "THE DAM",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
@@ -190,6 +190,7 @@ const POD_SITES := {
 	15: [[Vector3(18.0, 0.0, 14.6), false], [Vector3(-19.0, 0.0, 14.6), false], [Vector3(0.0, 0.0, 14.4), false]],   # the plant's yard, clear of the lid over its apron (PL_LID_Z)
 	16: [[Vector3(0.0, 0.0, 33.0), false], [Vector3(33.0, 0.0, 32.0), false], [Vector3(-33.0, 0.0, 33.0), false], [Vector3(-33.0, 0.0, -34.0), false],
 		[Vector3(33.0, 0.0, -34.0), false]],   # inside the wire: the south side, the four corners
+	17: [[Vector3(-33.18, 0, 24.17), false], [Vector3(-14.07, 0, 2.39), false], [Vector3(16.24, 0, 3.45), false], [Vector3(32.91, 0, 23.31), false]],
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -210,6 +211,7 @@ const POD_ARRIVE := {
 	14: [Vector3(0.0, 0.0, -12.0), 0.0, false],                 # the apron before the cave, hatch down the canyon
 	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
 	16: [Vector3(0.0, 0.0, 33.0), 0.0, false],                  # inside the wire on the south side, hatch to the gun
+	17: [Vector3(-33.18, 0, 24.17), -0.288, false],             # along the crest from the west abutment
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -764,6 +766,8 @@ func _ready() -> void:
 			_build_fallback_level()
 		16:
 			_build_emplacement_level()
+		17:
+			_build_dam_level()
 		LEVEL_PLANT:
 			_build_plant_level()
 		MAP_SHOP:
@@ -1407,6 +1411,7 @@ const GRADE := {
 	14: [Color(0.95, 0.99, 1.05), Color(1.02, 1.0, 0.97), 1.07, 0.96],   # Fallback: a grey day, the cave's dark
 	15: [Color(0.94, 0.98, 1.06), Color(1.06, 1.0, 0.92), 1.05, 1.02],   # the Plant: the storm's grey outside, the heaters' amber in
 	16: [Color(0.92, 0.98, 1.1), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Emplacement: last light on snow, the trenches' red lamps
+	17: [Color(0.93, 0.99, 1.07), Color(0.99, 1.0, 1.035), 1.04, 0.92],   # the Dam, overcast
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -15940,7 +15945,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -16741,7 +16746,7 @@ const ERILIM_ROLLS := [   # [the wave it opens, its chance there, gained each wa
 	[17, 0.2, 0.04, 0.6],
 	[21, 0.15, 0.03, 0.45],
 ]
-const ERILIM_MAPS := [0, 2, 8, 10, 13, 14, 16]
+const ERILIM_MAPS := [0, 2, 8, 10, 13, 14, 16, 17]
 const ERILIM_FAR := Vector2(45.0, 110.0)
 const ERILIM_LIFT := 12.0
 
@@ -26757,6 +26762,27 @@ func _tick(parent: Control, col: Color, x: float, y: float, w: float, h: float) 
 			offset_bottom = y + h + e,
 		})
 		parent.add_child(r)
+
+
+# ============================ LEVEL 17: THE DAM ===============================
+const Dam = preload("res://scripts/dam.gd")
+
+func _build_dam_level() -> void:
+	_setup_input()
+	_build_materials()
+	_new_navregion(AABB(Vector3(-45, -1.5, -11), Vector3(90, 3.5, 46)), 0.5, 0.25)
+	var batch := FortKit.new(_navregion)
+	var dam := Dam.new(batch, 1700)
+	dam.build(self)
+	batch.commit(self)
+	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
+	_play_rect = Rect2(-44, -10, 88, 44)
+	_bake_nav()
+	_spawn_player(POD_ARRIVE[17][0] + Vector3.UP * 1.2, POD_ARRIVE[17][1])
+	if not _boss_stage_setup(Vector3(0, 44, 70)):
+		dam.garrison(self)
+	_build_hud()
+	_start_music()
 
 
 # ============================ LEVEL 16: THE EMPLACEMENT ===========================

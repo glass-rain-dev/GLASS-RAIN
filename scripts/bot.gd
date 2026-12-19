@@ -2908,7 +2908,7 @@ static func _lod_every(d2: float, table: Array) -> int:
 # the air, in a leap or lunge, or a SubOperative (his own leaps and dashes) is
 # left to himself. Avoidance is in the flat, with his height: men on the
 # flight or the level overhead are not in his way.
-const CROWD_MAPS := [12, 14, 16]     # Breachsite; Fallback (its squeeze, its bridge, the rockfall's gap)
+const CROWD_MAPS := [12, 14, 16, 17]     # Breachsite; Fallback (its squeeze, its bridge, the rockfall's gap)
 const CROWD_RADIUS := 0.44      # times his scale: his capsule's 0.4 and a little room
 const CROWD_NEAR := 5.0         # how far off he heeds another
 const CROWD_HORIZON := 1.2      # how far ahead (s) he looks to keep clear of them

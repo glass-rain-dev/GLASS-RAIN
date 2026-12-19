@@ -1,6 +1,7 @@
 extends SceneTree
 # LVL=n, TYPHOON=0/1. Count edge owners on the live map's merge grid.
-# Also check routes on the three maps which used to have overlapping triangles.
+# Also check routes on the three maps which used to have overlapping triangles,
+# and the walk, firing angles, cover and pod clearances on the Dam.
 const FORT := [
 	["gate", Vector3(32, 0, 92)], ["outer bailey", Vector3(0, 0, 82)], ["ward", Vector3(8, 0, 54)],
 	["rampart", Vector3(43, 20, 92)], ["middle wall", Vector3(19, 15, 68)], ["field", Vector3(75, -4, 140)],
@@ -37,10 +38,90 @@ func _run() -> void:
 	_edges(region.navigation_mesh)
 	if ROUTES.has(Main._level):
 		_routes(ROUTES[Main._level])
+	elif Main._level == 17:
+		_dam(m)
 	print("AUDIT level ", Main._level, " typhoon ", Main._typhoon, " ", "FAILED" if _failed else "OK")
 	m.queue_free()
 	await create_timer(0.5).timeout
 	quit(1 if _failed else 0)
+
+# Every slot must be reachable on foot and exposed to distant fire. Include
+# short checked rays behind the concrete and the normal pod's three exit lanes.
+func _dam(m: Node) -> void:
+	var goals := []
+	var exclude: Array[RID] = []
+	for n in get_nodes_in_group("bots") + get_nodes_in_group("player"):
+		if n is CollisionObject3D:
+			exclude.append(n.get_rid())
+	var space := root.get_world_3d().direct_space_state
+	var clear := func(a: Vector3, b: Vector3) -> bool:
+		return space.intersect_ray(PhysicsRayQueryParameters3D.create(a,b,1,exclude)).is_empty()
+	var pairs := 0
+	var longest := 0.0
+	var incoming := 0
+	var arrival: Array = Main.POD_ARRIVE[17]
+	for a: float in Main.Dam.SLOTS:
+		var firing := Main.Dam.point(a,26.35,1.45)
+		goals.append(["slot " + str(a), Main.Dam.point(a,26.5)])
+		var exposed := false
+		for b: float in Main.Dam.SLOTS:
+			var target := Main.Dam.point(b,27,1.65)
+			var d := firing.distance_to(target)
+			if d > 29.0 and d < 60.0 and clear.call(firing,target):
+				exposed = true
+				pairs += 1
+				longest = maxf(d,longest)
+		if not exposed:
+			print("SHELTERED SLOT ",a)
+			_failed = true
+		if clear.call(firing,arrival[0]+Vector3.UP*1.65):
+			incoming += 1
+	# A player hugging a long outer wall has to cross a firing line
+	# even without stepping all the way up to the rail.
+	for index in [1,2,6,7]:
+		var wall: Array = Main.Dam.BAFFLES[index]
+		var at := Main.Dam.point(wall[0],wall[1]-1.2,1.65)
+		var shots := 0
+		for angle: float in Main.Dam.SLOTS:
+			var source := Main.Dam.point(angle,26.35,1.45)
+			if source.distance_to(at) > 30.0 and clear.call(source,at):
+				shots += 1
+		if shots == 0:
+			print("SAFE CROSSING ",wall[0])
+			_failed = true
+		goals.append(["crossing " + str(index),at - Vector3.UP*1.65])
+	for i in 10:
+		var a := -74.0 + 17.0*i
+		if clear.call(Main.Dam.point(a,23,1.55),Main.Dam.point(a,28.5,1.55)):
+			print("MISSING COVER ",a)
+			_failed = true
+	print("DAM ", pairs, " directed shots over 29 m, longest ", snappedf(longest,0.1), " m, spawn visible from ",incoming," slots")
+	if incoming > 0:
+		_failed = true
+	var hatch: float = m._pod_exit_clear(arrival[0],arrival[1])
+	print("DAM arrival exit ",hatch)
+	if hatch < 1.0:
+		_failed = true
+	var hull := CylinderShape3D.new()
+	hull.height = 5.5
+	hull.radius = 4.29
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = hull
+	q.collision_mask = 1
+	q.exclude = exclude
+	for site: Array in Main.POD_SITES[17]:
+		var at: Vector3 = site[0]
+		goals.append(["pod " + str(at),at])
+		q.transform = Transform3D(Basis(),at+Vector3.UP*2.8)
+		var fits := space.intersect_shape(q,1).is_empty()
+		var exits := 0
+		for i in 16:
+			if m._pod_exit_clear(at, i*TAU/16) >= 1.5:
+				exits += 1
+		print("DAM pod ", at, " fits ",fits," exits ",exits)
+		if not fits or exits == 0:
+			_failed = true
+	_routes(goals)
 
 func _edges(mesh: NavigationMesh) -> void:
 	var xz := NavigationServer3D.map_get_cell_size(_map)
