@@ -140,7 +140,8 @@ var _hp_max := MAX_HP         # (Main.player_max_hp)
 var _weapon_spd := 1.0        # per-weapon move bonus (SMG: POINT BLANK)
 var _adren_t := 0.0           # ADRENALINE: time left on the stacks (every hit resets it)
 var _adren_n := 0             # ADRENALINE: stacks, one per hit taken: faster hands, a thicker skin (ADREN_RUSH, ADREN_GUARD)
-const VOID_FALL_DMG := 20.0  # off the rooftops into the street: dragged back up, this much the worse
+const VOID_FALL_DMG := 20.0
+const DROP_FALL_DMG := 30.0   # the Dam and Rooftops, in either weather
 const ADREN_MAX := [0, 5, 8, 10]   # ADRENALINE: stacks top out here, by tier (I and II were 10 until 2026-12-07)
 const ADREN_RUSH := [0.0, 0.056, 0.084, 0.1]     # per stack, by tier: fire rate and reload speed (I and II 40% up, 2026-11-13)
 const ADREN_GUARD := [0.0, 0.017, 0.022, 0.032]   # per stack, by tier: off every blow taken (a fifth less since 2026-12-15, asked for; 0.021, 0.028, 0.04)
@@ -403,7 +404,9 @@ func missile_warn(k: float) -> void:
 # The siege gun about to go off with you above ground and in front of it
 # (siegegun.gd, every tick till you are under cover or it has).
 var _cover_hold := 0.0
-func cover_warn() -> void:
+var _cover_text := "TAKE COVER"
+func cover_warn(message := "TAKE COVER") -> void:
+	_cover_text = message
 	_cover_hold = 0.15
 
 func _update_lock(delta: float) -> void:
@@ -419,7 +422,7 @@ func _update_lock(delta: float) -> void:
 	_cover_hold -= delta
 	if _lock_k <= 0.0 and incoming == 0 and _cover_hold > 0.0:
 		_lock_pulse = fposmod(_lock_pulse - delta * 2.6, 1.0)
-		_lock_ui.text = "TAKE COVER"
+		_lock_ui.text = _cover_text
 		_lock_ui.modulate.a = 0.45 + 0.55 * _lock_pulse
 		_lock_ui.visible = true
 		return
@@ -768,13 +771,24 @@ func _c4_anim_update(delta: float) -> void:
 			_hand.position = Vector3.ZERO
 			_hand.rotation = Vector3.ZERO
 
-# Falling off the map (rooftops void): dragged back to the spawn roof at half HP.
+# On the two exposed maps return to the arrival pad, even on a debug
+# deploy. A little clearance above the pad also clears a landed pod deck.
 func void_fall() -> void:
 	if Main._noclip:
 		return                 # (flying: below the roofs is where you meant to be)
-	Main.taken(null, minf(VOID_FALL_DMG, _hp - 1.0), "THE FALL")   # (RUN HISTORY)
-	_hp = maxf(1.0, _hp - VOID_FALL_DMG)
-	global_position = _spawn_pos
+	var pad := Main._level in [2, 17]
+	var loss := DROP_FALL_DMG if pad else VOID_FALL_DMG
+	Main.taken(null, minf(loss, _hp - 1.0), "THE FALL")
+	_hp = maxf(1.0, _hp - loss)
+	if pad:
+		var arrival: Array = Main.POD_ARRIVE[Main._level]
+		global_position = arrival[0] + Vector3.UP * 0.42
+		rotation.y = arrival[1]
+		_cam.rotation.x = 0.0
+		_blast_t = 0.0
+		_lunge_t = 0.0
+	else:
+		global_position = _spawn_pos
 	velocity = Vector3.ZERO
 	_dmg_t = 0.4
 	_hit_kick = 0.09

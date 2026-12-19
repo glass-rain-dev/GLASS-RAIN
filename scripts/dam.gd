@@ -9,6 +9,7 @@ const WATER = preload("res://scripts/dam_water.gdshader")
 const R := 34.0
 const EDGE := 25.0
 const BACK := 43.0
+const SHELF := 27.8   # the break line, clear of the carriageway and all pod hulls
 const SLOTS := [-65.5, -48.5, -31.5, -14.5, 2.5, 19.5, 36.5, 53.5, 70.5]
 # Depth of each spillway pier's return. Long ones break up the inside run.
 const RETURNS := [0.0, 4.5, 1.15, 0.0, 4.8, 2.6, 0.0, 1.65, 2.6, 0.0]
@@ -19,6 +20,9 @@ const BAFFLES := [
 	[-13, 35.6, 1.22], [5.1, 30.6, 2.65], [17, 34.6, 1.35],
 	[40.35, 32.3, 2.35], [55.5, 31.0, 2.5], [63, 37.0, 1.3],
 ]
+# Only the typhoon needs separate batches. The ten piers and their deck
+# sections use ids 0..9. The nine walls on the lake side use 10..18.
+var flood: Node3D
 var cast: Material
 var deck: Material
 var rock: Material
@@ -37,14 +41,22 @@ static func point(angle: float, r := R, y := 0.0) -> Vector3:
 static func station(angle: float, r := R, y := 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, -deg_to_rad(angle)), point(angle, r, y))
 
+func _piece(id := -1) -> void:
+	if flood != null:
+		kit = flood.piece(id)
+
 func build(game: Node3D) -> void:
 	_light(game)
 	_materials()
 	_arch()
 	for i in RETURNS.size():
+		_piece(i)
 		_pier(i)
-	for wall: Array in BAFFLES:
+	for i in BAFFLES.size():
+		_piece(10 + i)
+		var wall: Array = BAFFLES[i]
 		_baffle(wall[0], wall[1], wall[2])
+	_piece()
 	for side: float in [-1.0, 1.0]:
 		_abutment(side)
 	_plant()
@@ -72,7 +84,10 @@ func _gate_marks(game: Node3D) -> void:
 			outline_size = 0, shaded = true, modulate = Color("c8c5b5"),
 			transform = xf.rotated_local(Vector3.UP,PI),
 		})
-		game.add_child(mark)
+		if flood == null:
+			game.add_child(mark)
+		else:
+			flood.sections[i].add_child(mark)
 
 func _light(game: Node3D) -> void:
 	var sun := DirectionalLight3D.new()
@@ -143,18 +158,31 @@ func _arch() -> void:
 	var road := kit._tool(deck, Vector3.ZERO, true)
 	var wall := kit._tool(cast, Vector3.ZERO, false)
 	for a in range(-84, 84, 6):
-		var left := point(a, EDGE)
-		var right := point(a + 6, EDGE)
+		var edge := EDGE if flood == null else SHELF
+		var left := point(a, edge)
+		var right := point(a + 6, edge)
 		var far_l := point(a, BACK)
 		var far_r := point(a + 6, BACK)
 		var top := [left, far_l, far_r, right]
 		FortKit._poly(road, top, Vector3.UP, Transform3D.IDENTITY)
 		faces.append_array(PackedVector3Array([left, far_l, far_r, left, far_r, right]))
 		var inward := station(a + 3).basis.z
+		if flood != null:
+			# The exposed cut is part of the permanent core. The parapet
+			# and the strip people stand on fall with their own pier.
+			var foot_l := point(a, EDGE, -3.8)
+			var foot_r := point(a + 6, EDGE, -3.8)
+			FortKit._poly(wall, [left, right, foot_r, foot_l], (inward + Vector3.UP * 0.74).normalized(), Transform3D.IDENTITY)
+			_piece(clampi(roundi((a + 3 + 74) / 17.0), 0, 9))
+			flood.slab(kit, [point(a, EDGE), left, right, point(a+6, EDGE)], foot_l, foot_r, inward, deck, cast)
+			left = foot_l
+			right = foot_r
 		FortKit._poly(wall, [left, right, point(a + 6, 17, -96), point(a, 17, -96)], (inward + Vector3.UP / 12.0).normalized(), Transform3D.IDENTITY)
 		FortKit._poly(wall, [far_l, far_r, far_r + Vector3.DOWN * 9, far_l + Vector3.DOWN * 9], -inward, Transform3D.IDENTITY)
 		# Both parapets are below a rifle muzzle. Handrails are open.
 		for r: float in [EDGE + 0.25, BACK - 0.25]:
+			if r > R:
+				_piece()
 			var h := 0.67 if r < R else 0.89
 			var w := 2.0 * r * sin(deg_to_rad(3.0))
 			kit.box(Vector3(w + 0.025, h + 0.32, 0.54), station(a + 3, r - 0.047, (h - 0.32) * 0.5), cast, true, 0.045)
@@ -193,8 +221,12 @@ func _pier(i: int) -> void:
 		kit.frame = station(-70.5, 29.05)
 		_panel(0, 1.16, 2.32, 3.55)
 		kit.frame = station(a, 26.45)
-	# The same piers carry the gates right down to the apron.
-	block(Vector3(0, -49, 5.45), Vector3(3.6, 95, 4.55), cast, 0.12, Basis(Vector3.RIGHT, -0.085), false)
+	# The concrete ribs below the sluices survive a lost pier.
+	var rib := Vector3(0, -49, 5.45)
+	if flood == null:
+		block(rib, Vector3(3.6, 95, 4.55), cast, 0.12, Basis(Vector3.RIGHT, -0.085), false)
+	else:
+		flood.base.box(Vector3(3.6, 95, 4.55), kit.frame * Transform3D(Basis(Vector3.RIGHT, -0.085),rib), cast, false, 0.12, false)
 	for side: float in [-1.0, 1.0]:
 		block(Vector3(side * 1.94, 0.98, -1.525), Vector3(0.14, 1.96, 0.09), iron)
 		block(Vector3(side * 1.94, 1.51, -1.58), Vector3(0.132, 0.34, 0.03), zinc)
@@ -241,6 +273,7 @@ func _abutment(side: float) -> void:
 func _plant() -> void:
 	for i in RETURNS.size():
 		var a := -74.0 + i*17
+		_piece(i)
 		var h := 2.84 + (i % 3)*0.24
 		kit.frame = station(a, 26.45, h)
 		if i in [0,3,4,5,8,9]:
@@ -259,8 +292,11 @@ func _plant() -> void:
 			block(Vector3(1.25,1.6-h+k*0.05,-1.89),Vector3(0.36,0.024,0.048),black,0)
 		block(Vector3(1.1,1.26-h,-1.9),Vector3(0.06,0.16,0.065),zinc)
 		kit.frame = Transform3D.IDENTITY
+	_piece(1)
 	_crane(-48.5, 10.8)
+	_piece(7)
 	_crane(53.5, 12.2)
+	_piece()
 	var last := Vector3.ZERO
 	for a in range(-78,82,20):
 		var head := point(a,42.78,7.5)
@@ -275,6 +311,7 @@ func _plant() -> void:
 			_wire(last,head,0.91,0.026)
 		last = head
 	for index in [1,4,6,7]:
+		_piece(10 + index)
 		var a: float = BAFFLES[index][0]
 		# Recessed switchgear tucked against the reservoir-side returns.
 		kit.frame = station(a,40)
@@ -285,6 +322,8 @@ func _plant() -> void:
 				block(Vector3(side*1.13,1.36+j*0.066,0),Vector3(0.07,0.047,0.86),iron)
 		block(Vector3(0,2.26,0),Vector3(2.36,0.11,1.43),zinc,0.02)
 		kit.frame = Transform3D.IDENTITY
+
+	_piece()
 
 func _drum() -> void:
 	block(Vector3(0,0.15,0),Vector3(3.8,0.31,2.52),iron,0.046)
@@ -473,6 +512,8 @@ func _intakes() -> void:
 		block(Vector3(0,7.6,0),Vector3(3.6,1.46,2.28),iron,0.12)
 		_drum_at_intake()
 		kit.frame = Transform3D.IDENTITY
+	if flood != null:
+		kit = flood.boom
 	var prev := point(-64,70,-3.04)
 	for i in range(-62,57,2):
 		var cur := point(i,70+sin(i*0.1)*1.15,-3.04)
@@ -480,6 +521,8 @@ func _intakes() -> void:
 		if i%8 == 0:
 			rod(cur,cur+Vector3.UP*0.63,0.32,iron,0.2,7,false)
 		prev = cur
+
+	_piece()
 
 func _drum_at_intake() -> void:
 	var before := kit.frame
@@ -492,22 +535,30 @@ func _drum_at_intake() -> void:
 func _water() -> void:
 	var pool := surface(WATER,{noise_tex = Tex.masonry_grain(), spill = false})
 	var t := kit._tool(pool,Vector3.ZERO,false)
-	for a in range(-90,90,6):
-		FortKit._poly(t, [point(a,42.8,-3.1),point(a+6,42.8,-3.1),point(a,480,-3.1),point(a+6,480,-3.1)], Vector3.UP,Transform3D.IDENTITY)
+	if flood == null:
+		for a in range(-90,90,6):
+			FortKit._poly(t, [point(a,42.8,-3.1),point(a+6,42.8,-3.1),point(a,480,-3.1),point(a+6,480,-3.1)], Vector3.UP,Transform3D.IDENTITY)
 	FortKit._poly(t,[Vector3(-180,-84,-20),Vector3(180,-84,-20),Vector3(180,-84,400),Vector3(-180,-84,400)],Vector3.UP,Transform3D.IDENTITY)
 	var torrent := surface(WATER,{noise_tex = Tex.masonry_grain(), spill = true})
+	if flood != null:
+		flood.jets = torrent
 	var waterfall := kit._tool(torrent,Vector3.ZERO,false)
 	for i in SLOTS.size():
 		var xf := station(SLOTS[i],24.55,-4.45)
 		kit.frame = xf
 		block(Vector3(0,-1.3,-0.38),Vector3(5.1,3.2,1.2),cast,0.13)
 		block(Vector3(0,-1.16,0.32),Vector3(4.0,2.43,0.34),black)
+		if flood != null:
+			kit = flood.valves
+			kit.frame = xf
+			block(Vector3(0,-1.17,0.44),Vector3(4.09,2.53,0.1),paint)
 		for h in 6:
 			block(Vector3(0,-0.18-h*0.38,0.51),Vector3(4.32,0.12,0.16),iron)
+		_piece()
 		for side: float in [-1,1]:
 			block(Vector3(side*2.22,-1.35,0.6),Vector3(0.44,3.25,1.65),cast,0.07)
 		block(Vector3(0,-2.72,0.82),Vector3(4.6,0.5,1.8),cast,0.09)
-		if i in [1,3,4,7]:
+		if flood != null or i in [1,3,4,7]:
 			# A free jet, with horizontal speed fixed and fall accelerating.
 			for j in 24:
 				var a := j / 24.0

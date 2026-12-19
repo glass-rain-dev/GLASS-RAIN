@@ -11,7 +11,8 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["19 DEC 2026", "THE DAM, BOSS SOUNDS", [
-		"The Dam joins the map rotation. Fight along the crest and trade fire across the gorge through gaps in the concrete.",
+		"The Dam joins the map rotation. In its typhoon the reservoir overflows every 30 seconds, tearing away cover and sections of the crest.",
+		"Falls on the Dam and Rooftops now cost 30 HP and return you to the arrival pod’s landing site.",
 		"All five bosses have new attack sounds. You can hear Wynard’s fissures approach and follow the Behemoth’s beam by where it hits.",
 	]],
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [

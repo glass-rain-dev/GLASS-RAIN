@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform bool spill;
+uniform float aperture = 1.0;
 varying vec3 p;
 void vertex() {
 	p = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
@@ -10,6 +11,7 @@ void fragment() {
 	vec2 q = p.xz-vec2(0.0,34.0);
 	float r = length(q);
 	if (spill) {
+		if (aperture < 0.025 || -p.y-6.4 > 78.0*aperture*aperture) { discard; }
 		vec2 jet = vec2(atan(q.x,-q.y)*21.,sqrt(max(0.0,-p.y-6.4))*3.0);
 		float spray = texture(noise_tex,jet*vec2(.44,.06)-vec2(0,TIME*.52)).r;
 		float foam = texture(noise_tex,jet*vec2(.14,.09)-vec2(0,TIME*.7)).r;

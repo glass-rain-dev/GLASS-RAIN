@@ -113,7 +113,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # whatever is done to the map is done to both.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
-const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16]
+const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16, 17]
 static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
@@ -1758,8 +1758,10 @@ func _bake_nav() -> void:
 	_navregion.bake_navigation_mesh(true)   # on a worker thread: the load never blocks on the bake
 
 func _on_nav_baked() -> void:
+	var initial := _nav_baking
 	_nav_baking = false
-	_settle_spawns()
+	if initial:   # Rebuilding after a dam collapse mustn't rescue anyone falling.
+		_settle_spawns()
 
 # Men nudged off a crowded spot at the muster were set down before the navmesh
 # was baked, with nothing to say whether the floor there could be walked: once
@@ -26773,8 +26775,14 @@ func _build_dam_level() -> void:
 	_new_navregion(AABB(Vector3(-45, -1.5, -11), Vector3(90, 3.5, 46)), 0.5, 0.25)
 	var batch := FortKit.new(_navregion)
 	var dam := Dam.new(batch, 1700)
+	if _typhoon:
+		dam.flood = preload("res://scripts/dam_flood.gd").new()
+		dam.flood.setup(self, _navregion, batch)
 	dam.build(self)
 	batch.commit(self)
+	if _typhoon:
+		dam.flood.finish(dam)
+		_wet_fn = dam.flood.water_height
 	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_play_rect = Rect2(-44, -10, 88, 44)
 	_bake_nav()
