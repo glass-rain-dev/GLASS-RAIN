@@ -17,6 +17,7 @@ const NOTES := [
 		"Updater: no longer says UPDATE FAILED when a new build is released while the game is open. A failed download is tried again, up to four times.",
 		"Title screen: GRAPHICS: HIGH now applies there too.",
 		"Homestead: the house has one continuous stone floor, with snow drifting in where the roof is gone, in play and on the title screen. Snowflakes are round.",
+		"BEST RUNS on the title screen has been reset. It lists only the runs played on your own PC. RUN HISTORY is kept.",
 	]],
 	["18 DEC 2026", "THE CAUSEWAY, THE EMPLACEMENT", [
 		"All five bosses have updated models, textures, portraits and attack animations. The outer ring marks the reach of artillery, bile and marked slams. The inner ring closes as they land.",

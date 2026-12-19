@@ -637,7 +637,9 @@ const PERK_TIERS := {
 static func perk_label(k: String) -> String:
 	var t := tier(k)
 	return str(PERK_TIERS[k][t - 2]) if t >= 2 else str(PERK_NAMES[k])
-const STORY_BOARD_PATH := "user://leaderboard_story.json"
+# (2 since 2026-12-19, asked for: the board cleared for everyone, each copy's old
+# file left where it is, unread. Count it up to clear it again.)
+const STORY_BOARD_PATH := "user://leaderboard_story_2.json"
 
 var _navregion: NavigationRegion3D
 var _music: Node                  # the score playing on this map
