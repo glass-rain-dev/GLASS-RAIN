@@ -245,8 +245,9 @@ func _build_viewmodel() -> void:
 	_gpart(rubber, Vector3(0.058, 0.12, 0.022), Vector3(0.0, 0.03, 0.385))          # recoil pad
 	var scope := RifleScope.new()
 	# Matte baffles shielded from the muzzle flash inside the tube.
-	var lining := _plain(Color(0.022, 0.024, 0.029), 1.0)
-	lining.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var lining := ShaderMaterial.new()
+	lining.shader = preload("res://scripts/rifle_bore.gdshader")
+	lining.set_shader_parameter("lining", Color(0.022, 0.024, 0.029))
 	var mount := Node3D.new()
 	mount.position = _gun.position + Vector3.UP * SCOPE_HEIGHT
 	_wrist.add_child(mount)

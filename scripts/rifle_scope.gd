@@ -6,7 +6,8 @@ const EYE_RADIUS := 32.0
 const LENS_Z := 0.052
 
 func install(mount: Node3D, materials: Dictionary) -> ShaderMaterial:
-	fit(mount, housing, materials)
+	var body := fit(mount, housing, materials)
+	body.set_instance_shader_parameter("ocular", Vector2(LENS_Z, EYE_RADIUS * 0.001))
 	var lens := MeshInstance3D.new()
 	var disc := QuadMesh.new()
 	disc.size = Vector2.ONE * (EYE_RADIUS * 0.002)

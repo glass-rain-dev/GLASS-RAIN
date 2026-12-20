@@ -14,10 +14,14 @@ uniform bool timber;
 uniform bool ferrous;
 varying vec3 p;
 varying vec3 object_n;
+#include "res://scripts/rifle_aperture.gdshaderinc"
 
 void vertex() {
 	p = VERTEX;
 	object_n = NORMAL;
+	if (ocular.y > 0.0) {
+		eye = inverse(MODELVIEW_MATRIX)[3].xyz;
+	}
 }
 
 vec3 wear_at(vec3 at, vec3 weights) {
@@ -27,6 +31,9 @@ vec3 wear_at(vec3 at, vec3 weights) {
 }
 
 void fragment() {
+	if (through_prism(p)) {
+		discard;
+	}
 	vec3 w = pow(abs(object_n), vec3(5.0));
 	w /= max(dot(w, vec3(1.0)), 0.001);
 	vec3 coord = p * grain * (ferrous ? 0.23 : 0.76);

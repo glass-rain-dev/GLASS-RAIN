@@ -446,7 +446,7 @@ var _headgear := 0             # 0 covered helmet, 1 bare helmet, 2 none (rolled
 var _masked := false
 var _fx_t := 0.0
 var _can_see := false
-var _held := false                 # standing at ease while a pod comes down (Main.enemies_held)
+var _held := false                 # standing at ease while a pod comes down (Main.soldiers_held)
 var _fire_t := 0.0
 var _windup_t := 0.0          # basic rifleman: remaining pre-shot charge tell
 var _blood_cd := 0.0          # throttle so rapid fire doesn't spew endless blood bursts
@@ -2639,8 +2639,8 @@ func _physics_process(delta: float) -> void:
 	# no stealth here: every bot always knows where you are
 	_last_known = _player.global_position
 	_has_target = true
-	# a pod has just come down: stand at ease until you are out of it
-	if Main.enemies_held():
+	# The pod releases the garrison when you cross the sill or run out of time.
+	if Main.soldiers_held():
 		_held = true
 		_can_see = false
 		if is_gargoyle:

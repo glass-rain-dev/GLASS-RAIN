@@ -11,12 +11,16 @@ void fragment() {
 	}
 	// A cool sky reflection rolls off as the eye comes onto the optic.
 	float sighted = smoothstep(0.65, 0.99, aim);
-	float glint = 1.0 - smoothstep(0.0, 0.28, abs(glass.y + 0.47 - 0.24 * glass.x));
 	float rim = smoothstep(0.58, 1.0, radius);
-	vec3 reflection = vec3(0.012, 0.025, 0.034) + vec3(0.044, 0.068, 0.091)
-		* (0.44 - 0.42 * glass.y + 0.51 * glint);
+	// A curved reflection drifts across the coating as the rifle turns.
+	vec2 tilt = vec2(dot(VIEW, TANGENT), dot(VIEW, BINORMAL));
+	float band = glass.y + 0.48 + 0.28 * tilt.y + 0.18 * glass.x * glass.x + 0.35 * tilt.x * glass.x;
+	float glint = 1.0 - smoothstep(0.0, 0.13, abs(band));
+	float sky = 1.0 - smoothstep(-0.16, 0.40, band);
+	vec3 reflection = vec3(0.014, 0.030, 0.039) + vec3(0.13, 0.21, 0.25)
+		* (0.36 * sky + 0.60 * glint);
 	vec3 color = mix(reflection, vec3(0.007, 0.013, 0.018), sighted);
-	float opacity = mix(0.78, 0.018, sighted) + rim * rim * 0.21;
+	float opacity = mix(0.16 + 0.08 * sky + 0.10 * glint, 0.018, sighted) + rim * rim * 0.21;
 
 	// Etched in lens space, so the cross translates and rolls with the eyepiece.
 	// Convert distance to each axis to pixels to keep the lines thin at any zoom.

@@ -86,7 +86,8 @@ static var _saved_adren := Vector2.ZERO   # ADRENALINE's stacks (x) and the seco
 static var _saved_weapon := "pistol"   # the weapon you had out, carried between maps
 static var _pod_carry := {}        # the player's place in the drop pod across a change of scene ({}: none)
 static var _pod_arriving := false  # the next map is entered by pod: it comes down round you at the map's arrival site
-static var _hold_until := 0         # nobody fights the pod: until this tick (ms) the garrison stands at ease and the boss waits
+static var _hold_until := 0         # boss and map events (ticks in ms)
+static var _soldiers_until := 0     # only pod arrivals release soldiers earlier
 static var _upgrades := {}         # owned perks this run (missing key = not owned)
 static var _last_map := -1         # avoid repeating the same map back-to-back
 static var _dbg_boss := "auto"     # debug menu: "auto" = the mode's boss-round rule, "none", "random", or a boss key
@@ -4388,7 +4389,7 @@ func egret_beaten(b: Node3D) -> void:
 		return
 	_defeat_pending = true
 	_defeat_music = true             # (its music plays on through the scene: boss_music_end)
-	_hold_until = Time.get_ticks_msec() + 3600000
+	hold_enemies(3600000)
 	boss_bar_hide()
 	_runlog("egret beaten: its scene")
 	var d := Node.new()
@@ -4397,7 +4398,7 @@ func egret_beaten(b: Node3D) -> void:
 	add_child(d)
 
 func egret_done() -> void:
-	_hold_until = 0
+	hold_enemies(0)
 	_after_defeat()
 
 # The storm a step worse there and then (Egret's scene: THE RAIN calls it up).
@@ -26589,10 +26590,19 @@ func _spawn_player(pos: Vector3, yaw := 0.0) -> void:
 	_pod_arriving = false
 	_pod_carry = {}
 
-# Held from touchdown until a beat after the hatch opens, so you can step out
-# before anyone opens up on you.
-static func hold_enemies(ms: int) -> void:
-	_hold_until = Time.get_ticks_msec() + ms
+# Cutscenes hold everyone together. Only the arrival hatch sets a shorter
+# deadline, so walking out never cancels a later story or debug hold.
+static func hold_enemies(ms: int, soldier_ms := -1) -> void:
+	var now := Time.get_ticks_msec()
+	_hold_until = now + ms
+	_soldiers_until = _hold_until if soldier_ms < 0 else now + soldier_ms
+
+static func release_pod_soldiers() -> void:
+	if _soldiers_until < _hold_until:
+		_soldiers_until = 0
+
+static func soldiers_held() -> bool:
+	return Time.get_ticks_msec() < _soldiers_until
 
 static func enemies_held() -> bool:
 	return Time.get_ticks_msec() < _hold_until

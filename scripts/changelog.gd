@@ -14,6 +14,8 @@ const NOTES := [
 		"The Dam is three times longer and wider in both weather conditions. Riflemen, sentries and snipers can shoot across the gorge.",
 		"The Bad Man’s frown and his soldiers’ masks now show the rush countdown through the final quarter of the fight.",
 		"The Stronghold has a new track, Escalade.",
+		"The assault rifle scope stays translucent when lowered.",
+		"Soldiers now engage when you cross the pod doorway or 1.25 seconds after the hatch starts opening, whichever comes first.",
 		"Removed the life preservers and campfire from the Shoreline.",
 		"LMG: damage 34 a round (was 26.4).",
 		"LMG: 2.4 seconds of fire to reach full spin (was 1.6).",

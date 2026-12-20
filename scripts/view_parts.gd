@@ -10,7 +10,7 @@ const FRONT := Basis(Vector3.LEFT, Vector3.UP, Vector3.FORWARD)
 static var _cache := {}
 var _tools := {}
 
-func fit(parent: Node3D, build: Callable, materials: Dictionary) -> void:
+func fit(parent: Node3D, build: Callable, materials: Dictionary) -> MeshInstance3D:
 	var key: String = get_script().resource_path + ':' + str(build.get_method())
 	if not _cache.has(key):
 		build.call()
@@ -27,6 +27,7 @@ func fit(parent: Node3D, build: Callable, materials: Dictionary) -> void:
 	for i in instance.mesh.get_surface_count():
 		instance.set_surface_override_material(i, materials[instance.mesh.surface_get_name(i)])
 	parent.add_child(instance)
+	return instance
 
 func _tool(mat: String) -> SurfaceTool:
 	if not _tools.has(mat):

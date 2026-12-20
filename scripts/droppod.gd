@@ -60,6 +60,7 @@ var _glow: OmniLight3D
 var _veil: ColorRect                 # the dark while the lights are out
 var _player: Node3D
 var _out_t := 0.0
+var _watch_sill := false
 var _rise_v := 0.0
 var _left := false
 var _broke := false                  # the roof over a roofed site has been broken through
@@ -543,7 +544,8 @@ func _process(delta: float) -> void:
 			if _t > 2.2 and _t - delta <= 2.2:
 				_open()
 				if main != null:
-					main.call("hold_enemies", 1500)   # a second and a half to get out
+					main.call("hold_enemies", 1500, 1250)
+					_watch_sill = true
 			if _t > 2.2 and _door > 0.95:
 				if _outside():
 					_out_t += delta
@@ -557,6 +559,15 @@ func _process(delta: float) -> void:
 func _physics_process(_d: float) -> void:
 	if _door_body != null:
 		_door_body.global_transform = _door_pivot.global_transform
+	# Test the inner sill in the pod's final heading, even while the ramp
+	# is lowering. _outside() is deliberately farther out for safe takeoff.
+	if _watch_sill:
+		var p := _player_local()
+		if p.z <= -A and absf(p.x) <= DOOR_W * 0.5:
+			main.call("release_pod_soldiers")
+			_watch_sill = false
+		elif not main.call("soldiers_held"):
+			_watch_sill = false
 
 func _fall() -> void:
 	var u := clampf(_t / FALL_T, 0.0, 1.0)
