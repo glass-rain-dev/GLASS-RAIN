@@ -161,7 +161,8 @@ static func storm_level() -> int:
 		return _dbg_storm
 	return mini(4, _storm)
 # the debug menu's last setup, so re-deploying the same test after a death is one click
-static var _dbg := {"level": 0, "boss": "auto", "round": 1, "perks": [],
+# (its map AUTO by default: `auto`, the map list's first entry, _dbg_auto_map)
+static var _dbg := {"level": 0, "auto": true, "boss": "auto", "round": 1, "perks": [],
 	"weapons": ["smg", "rifle", "shotgun", "lmg", "launcher", "atrifle"]}
 var _dbg_ui := {}                  # the debug panel's live controls, read on DEPLOY
 const MAP_NAMES := {
@@ -4189,18 +4190,20 @@ func _goto_random_map() -> void:
 # Auditorium (it is his and nobody else's), the Behemoth over the Rooftops
 # (even straight after a stage there). And THE RAIN on the Shoreline (2026-11-17:
 # the ending is walked out there, ENDING_AT).
+const BOSS_GROUND := {
+	"badman": 6,                     # (the Penthouse)
+	"wynard": 5,                     # (his ring: the Auditorium)
+	"behemoth": 2,                   # (the Rooftops)
+	"host": LEVEL_PLANT,             # (the Plant: THE HOST's own ground since QUEEN OF CORPSES)
+	"rain": 8,                       # (the Shoreline, so the ending's walk is always the same one)
+}
 func _map_pool() -> Array:
 	var from: Array = MAPS
-	if _story_boss() == "badman":
-		return [6]
-	elif _story_boss() == "wynard":
-		return [5]                   # (his ring: the Auditorium)
-	elif _story_boss() == "behemoth":
-		return [2]
-	elif _story_boss() == "rain" or _dbg_boss == "rain":
-		return [8]                   # (the Shoreline, so the ending's walk is always the same one)
-	elif _story_boss() == "host":
-		return [LEVEL_PLANT]         # (the Plant: THE HOST's own ground since QUEEN OF CORPSES)
+	var b := _story_boss()
+	if b == "" and _dbg_boss == "rain":
+		b = "rain"
+	if BOSS_GROUND.has(b):
+		return [BOSS_GROUND[b]]
 	var pool := []
 	for m in from:
 		if m != _last_map:
@@ -6143,8 +6146,8 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 6)
 	vb.add_child(grid)
-	var lvl := _dbg_option(FIGHT_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m])) + TYPHOON_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m]) + " - TYPHOON"),   # (last, the typhoons)
-		FIGHT_MAPS.size() + maxi(TYPHOON_MAPS.find(int(_dbg["level"])), 0) if bool(_dbg.get("typhoon", false)) else maxi(FIGHT_MAPS.find(int(_dbg["level"])), 0))
+	var lvl := _dbg_option(["AUTO  (AS THE STORY)"] + FIGHT_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m])) + TYPHOON_MAPS.map(func(m: int) -> String: return str(MAP_NAMES[m]) + " - TYPHOON"),   # (AUTO first, the typhoons last)
+		0 if bool(_dbg.get("auto", true)) else (1 + FIGHT_MAPS.size() + maxi(TYPHOON_MAPS.find(int(_dbg["level"])), 0) if bool(_dbg.get("typhoon", false)) else 1 + maxi(FIGHT_MAPS.find(int(_dbg["level"])), 0)))
 	var bsel := 0
 	for i in BOSS_CHOICES.size():
 		if BOSS_CHOICES[i][1] == str(_dbg["boss"]):
@@ -6418,7 +6421,7 @@ func _dbg_limits() -> void:
 
 func _dbg_round_changed(v: float, label: Label) -> void:
 	var r := int(v)
-	var d := minf(0.2 + 0.13 * float(r - 1), 1.8)
+	var d := minf(0.2 + DENSITY_STEP * float(r - 1), DENSITY_MAX)   # (_density at this wave)
 	var every := STORY_BOSS_EVERY
 	label.text = "%d   ·   %.2fx garrison%s" % [r, d, "   ·   boss round on AUTO" if r % every == 0 else ""]
 	_dbg_budget()
@@ -6446,12 +6449,32 @@ func _dbg_budget() -> void:
 	l.text = "%d / %d   ·   %s   ·   a run has had %d by wave %d" % [used, have, note, have, have]
 	l.add_theme_color_override("font_color", DBG_OVER if used > have else (DBG_INK if used == have else DBG_DIM))
 
+# AUTO, the map list's first entry: the map the story would give this wave. A
+# boss's wave is fought on his own ground (BOSS_GROUND; one picked on BOSS too),
+# any other on a map of the rotation, and once the Behemoth is down (wave 16
+# on) on its typhoon wherever it has one, as _goto_random_map rolls it.
+func _dbg_auto_map(boss: String, round_n: int) -> Array:
+	var key := boss
+	if boss == "auto":
+		key = str(STORY_BOSSES.get(round_n - 1, ""))
+	var level: int = BOSS_GROUND[key] if BOSS_GROUND.has(key) else MAPS[randi() % MAPS.size()]
+	var beaten := mini(4, (round_n - 1) / 5)          # (as _debug_deploy sets _storm)
+	return [level, level in TYPHOON_MAPS and beaten >= 3 and randf() < TYPHOON_ODDS]
+
 func _debug_deploy() -> void:
 	var lsel := (_dbg_ui["level"] as OptionButton).selected
-	var level: int = TYPHOON_MAPS[lsel - FIGHT_MAPS.size()] if lsel >= FIGHT_MAPS.size() else FIGHT_MAPS[lsel]
-	_typhoon = lsel >= FIGHT_MAPS.size()           # (the list's last entries: the typhoons)
+	var auto := lsel == 0
 	var boss: String = BOSS_CHOICES[(_dbg_ui["boss"] as OptionButton).selected][1]
 	var round_n := int((_dbg_ui["round"] as HSlider).value)
+	var level: int
+	if auto:
+		var got := _dbg_auto_map(boss, round_n)
+		level = got[0]
+		_typhoon = got[1]
+	else:
+		lsel -= 1
+		level = TYPHOON_MAPS[lsel - FIGHT_MAPS.size()] if lsel >= FIGHT_MAPS.size() else FIGHT_MAPS[lsel]
+		_typhoon = lsel >= FIGHT_MAPS.size()           # (the list's last entries: the typhoons)
 	var weapons := []
 	_owned = {"pistol": true}
 	for k in PRICE_WEAPON:
@@ -6475,7 +6498,7 @@ func _debug_deploy() -> void:
 	_story = true
 	_dbg_cutscenes = (_dbg_ui["cutscenes"] as CheckBox).button_pressed
 	_dbg_storm = (_dbg_ui["storm"] as OptionButton).selected - 1
-	_dbg = {"level": level, "boss": boss, "round": round_n, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
+	_dbg = {"level": level, "auto": auto, "boss": boss, "round": round_n, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
 	_storm = mini(4, (round_n - 1) / 5)          # (the bosses a run has beaten by this round: the storm's stage, and whether a typhoon can come up; it was whatever the last run left)
 	_debug_run = true
 	_run_time = 0.0

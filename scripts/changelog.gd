@@ -10,13 +10,14 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["20 DEC 2026", "THE DAM, ESCALADE, LMG", [
+	["20 DEC 2026", "THE DAM, ESCALADE, LMG, DEBUG DEPLOY", [
 		"The Dam is three times longer and wider in both weather conditions. Riflemen, sentries and snipers can shoot across the gorge.",
 		"The Bad Man’s frown and his soldiers’ masks now show the rush countdown through the final quarter of the fight.",
 		"The Stronghold has a new track, Escalade.",
 		"Removed the life preservers and campfire from the Shoreline.",
 		"LMG: damage 34 a round (was 26.4).",
 		"LMG: 2.4 seconds of fire to reach full spin (was 1.6).",
+		"Debug deploy: the map defaults to AUTO, the map the story would give the chosen wave (a boss's own map, a typhoon from wave 16).",
 	]],
 	["19 DEC 2026", "THE DAM, BOSS SOUNDS", [
 		"The Dam joins the map rotation. In its typhoon the reservoir overflows every 30 seconds, tearing away cover and sections of the crest.",
