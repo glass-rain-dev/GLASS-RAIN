@@ -11,7 +11,8 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["20 DEC 2026", "LMG", [
-		"LMG: damage 30 a round (was 26.4), and its spread at full spin is about 30% tighter, so it hits from further away. It takes 2.4 seconds of fire to reach full spin (was 1.6).",
+		"LMG: damage 34 a round (was 26.4).",
+		"LMG: 2.4 seconds of fire to reach full spin (was 1.6).",
 	]],
 	["19 DEC 2026", "THE DAM, BOSS SOUNDS", [
 		"The Dam joins the map rotation. In its typhoon the reservoir overflows every 30 seconds, tearing away cover and sections of the crest.",
