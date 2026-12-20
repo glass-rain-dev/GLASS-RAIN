@@ -14,6 +14,8 @@ const NOTES := [
 		"The Dam joins the map rotation. In its typhoon the reservoir overflows every 30 seconds, tearing away cover and sections of the crest.",
 		"Falls on the Dam and Rooftops now cost 30 HP and return you to the arrival pod’s landing site.",
 		"All five bosses have new attack sounds. You can hear Wynard’s fissures approach and follow the Behemoth’s beam by where it hits.",
+		"The pistol has a new slide, sights, grip and magazine. The barrel tilts as the slide cycles.",
+		"The assault rifle now has a 4× ACOG scope with thin crosshairs.",
 		"Updater: no longer says UPDATE FAILED when a new build is released while the game is open. A failed download is tried again, up to four times.",
 		"Title screen: GRAPHICS: HIGH now applies there too.",
 		"Homestead: the house has one continuous stone floor, with snow drifting in where the roof is gone, in play and on the title screen. Snowflakes are round.",

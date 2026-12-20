@@ -1,8 +1,8 @@
 extends "res://scripts/gun.gd"
-# Assault rifle: the precision gun. A flat-top AR with a tube red-dot, a
+# Assault rifle: the precision gun. A flat-top AR with a 4x prism scope, a
 # free-float handguard with an angled foregrip, a brake on the muzzle and a
 # collapsible stock. Its fight is range and precision: three rounds put down a
-# rifleman at any distance, and its aimed dot is a laser, so it is the gun that
+# rifleman at any distance, and its fine crosshairs make it the gun that
 # lands headshots on purpose (half again, two to the head). A thirty-round
 # magazine and a quick reload keep it in a long fight.
 #
@@ -43,11 +43,11 @@ const MUZZLE := Vector3(0.0, 0.085, -0.79)
 const PORT := Vector3(0.036, 0.086, -0.01)     # where the spent case leaves the port
 const PIVOT := Vector3(0.0, 0.03, 0.38)        # the kick rocks the gun about the butt, in the shoulder
 const MAGWELL := Vector3(0.0, -0.04, -0.06)    # the reload turns the gun about the well
-# Aim-down-sights: the red dot at gun-local (0, 0.185, -0.052) lands dead on the
-# camera's axis, so the dot is the reticle and the round goes where it sits.
+const RifleScope = preload("res://scripts/rifle_scope.gd")
+const SCOPE_HEIGHT := 0.195
 const ADS_HIP_POS := Vector3(0.28, -0.22, -0.45)
-const ADS_AIM_POS := Vector3(0.0, -0.185, -0.30)
-const ADS_FOV := 55.0
+const ADS_AIM_POS := Vector3(0.0, -SCOPE_HEIGHT, -0.255)
+const ADS_FOV := 22.104  # 2 atan(tan(MADE_FOV/2) / 4), adapted to the player's FOV in Gun
 const ADS_SPEED := 14.0
 const MELEE_RANGE := 3.9    # (50% up from 2.6, 2026-11-03)
 const MELEE_DAMAGE := 70.0
@@ -65,6 +65,7 @@ const RE := {"grab": 0.11, "pull": 0.22, "swap": 0.27, "up": 0.39, "seat": 0.46,
 var _bolt: Node3D              # the carrier in the port: runs on every shot, locks back on empty
 var _dust: Node3D              # the ejection-port cover: flips open on the first round
 var _catch: Node3D             # the bolt catch, slapped after an empty magazine
+var _scope_glass: ShaderMaterial
 var _dust_open := false
 var _released := false         # the carrier has gone home on this empty reload
 
@@ -132,11 +133,7 @@ func _build_viewmodel() -> void:
 	var black := _plain(Color(0.03, 0.03, 0.035), 0.85)
 	var rubber := _plain(Color(0.035, 0.035, 0.04), 0.95)
 	var bore := _plain(Color(0.008, 0.008, 0.008), 1.0)
-	var optic := _tmat("steel", Color(0.05, 0.05, 0.06), 30.0, 0.4, 0.5, 0.5)
-	var glass := Build.mat({
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, albedo_color = Color(0.10, 0.16, 0.18, 0.18),
-		roughness = 0.05,
-	})
+
 
 	# ===== lower receiver: body, a flared mag well, the buffer junction =====
 	_gpart(anod, Vector3(0.06, 0.07, 0.25), Vector3(0.0, 0.01, 0.035))
@@ -246,30 +243,20 @@ func _build_viewmodel() -> void:
 	_gpart(poly, Vector3(0.012, 0.06, 0.1), Vector3(0.0, -0.01, 0.31))             # underside strut
 	_gpart(steel, Vector3(0.01, 0.02, 0.04), Vector3(0.0, -0.02, 0.3))             # adjustment lever
 	_gpart(rubber, Vector3(0.058, 0.12, 0.022), Vector3(0.0, 0.03, 0.385))          # recoil pad
-	# ===== the optic: a tube red dot; hollow rings and struts keep the bore clear,
-	# the sight line sits at y = 0.185 so the dot lands on the point of impact =====
-	_gpart(optic, Vector3(0.05, 0.035, 0.1), Vector3(0.0, 0.1345, -0.02))          # mount, clear of the bore
-	_gpart(anod, Vector3(0.072, 0.016, 0.06), Vector3(0.0, 0.124, -0.02))
-	_gcyl(steel, 0.012, 0.024, Vector3(0.044, 0.126, -0.02), Vector3(0, 0, 90))
-	for i in 18:                                                                    # the tube: staves round an open bore
-		var th := TAU * float(i) / 18.0
-		_gpart(optic, Vector3(0.006, 0.0124, 0.08), Vector3(cos(th) * 0.034, 0.185 + sin(th) * 0.034, -0.02), Vector3(0, 0, rad_to_deg(th)))
-	_gtorus(optic, 0.03, 0.039, Vector3(0.0, 0.185, 0.016), Vector3(90, 0, 0))
-	_gtorus(optic, 0.028, 0.040, Vector3(0.0, 0.185, -0.058), Vector3(90, 0, 0))
-	_gcyl(steel, 0.013, 0.009, Vector3(0.0, 0.219, -0.012))                        # elevation turret
-	_gcyl(steel, 0.016, 0.008, Vector3(0.0, 0.227, -0.012))
-	_gcyl(steel, 0.013, 0.009, Vector3(0.038, 0.185, -0.012), Vector3(0, 0, 90))   # windage turret
-	_gcyl(steel, 0.016, 0.008, Vector3(0.044, 0.185, -0.012), Vector3(0, 0, 90))
-	_gcyl(steel, 0.015, 0.009, Vector3(-0.038, 0.185, 0.012), Vector3(0, 0, 90))   # brightness knob
-	_gtorus(optic, 0.030, 0.038, Vector3(0.0, 0.185, -0.074), Vector3(90, 0, 0))   # hood
-	_gtorus(rubber, 0.028, 0.037, Vector3(0.0, 0.185, 0.030), Vector3(90, 0, 0))   # eyecup
-	_gcyl(glass, 0.027, 0.004, Vector3(0.0, 0.185, -0.056), Vector3(90, 0, 0))     # objective lens
-	var dot := MeshInstance3D.new()                                                 # the reticle
-	var dm := SphereMesh.new()
-	Build.props(dm, {radius = 0.0014, height = 0.0028, material = _glow(Color(1.0, 0.12, 0.10), 8.0)})
-	dot.mesh = dm
-	dot.position = Vector3(0.0, 0.185, -0.052)
-	_gun.add_child(dot)
+	var scope := RifleScope.new()
+	# Matte baffles shielded from the muzzle flash inside the tube.
+	var lining := _plain(Color(0.022, 0.024, 0.029), 1.0)
+	lining.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var mount := Node3D.new()
+	mount.position = _gun.position + Vector3.UP * SCOPE_HEIGHT
+	_wrist.add_child(mount)
+	_scope_glass = scope.install(mount, {
+		"oxide": _finish.surface(_tmat("steel", Color(0.133, 0.14, 0.155), 26.0, 0.46, 0.62, 0.58)),
+		"dark": _finish.surface(_tmat("steel", Color(0.082, 0.087, 0.099), 27.0, 0.49, 0.56, 0.55)),
+		"steel": _finish.surface(steel),
+		"rubber": _finish.surface(_tmat("poly", Color(0.052, 0.055, 0.062), 28.0, 0.79, 0.05, 0.42)),
+		"bore": lining,
+	})
 	_build_hands()
 
 # ------------------------------------------------------------------ hands ----
@@ -404,7 +391,7 @@ func _update_flash(delta: float) -> void:
 # the sprint carry [in, out; pose] and the pose it is drawn up from.
 const FEEL := {
 	"gesture": Vector4(0.57, -0.62, 0.26, 0.68),
-	"wrist": PIVOT, "land": Vector2(2.8, 0.3), "sway": Vector3(0.012, 0.1, 7.5), "sway_aim": 0.3,
+	"wrist": PIVOT, "land": Vector2(2.8, 0.3), "sway": Vector3(0.012, 0.1, 7.5), "sway_aim": 0.18,
 	"bob": Vector3(0.009, 0.011, 0.022), "bob_aim": 0.25, "stride": Vector2(3.0, 0.72),
 	"breath_rate": 0.0015, "breath": Vector2(0.0018, 0.004), "sprint_rate": Vector2(7.5, 15.0),
 	"sprint_pos": Vector3(-0.05, -0.04, 0.03), "sprint_rot": Vector3(-0.4, 0.42, 0.3),
@@ -443,6 +430,21 @@ func _animate(delta: float, held: bool) -> void:
 	var tb := Basis.from_euler(Vector3(0.18, 0.2, -0.45) * tilt + Vector3(0.0, -0.08, 0.55) * catch_k)
 	var load := Transform3D(tb, Vector3(-0.13, 0.11, 0.03) * tilt + MAGWELL - tb * MAGWELL)
 	_rig.transform = carry * load
+	# At 4x the near rail and muzzle would show through the glass. Foreshorten
+	# the held model as the eye settles. The optic shares its recoil pivot but
+	# keeps its real depth, with no second world render or change to shot rays.
+	var scoped := smoothstep(0.72, 0.99, _aim)
+	_gun.scale.z = lerpf(1.0, 0.22, scoped)
+	# Settle the eye behind the etched cross. Take sideways drift out of the
+	# whole rifle at full aim, retaining roll, kick into the shoulder and the
+	# camera's own recoil. The lens stays centred over the existing shot ray.
+	_wrist.rotation *= Vector3.ONE.lerp(Vector3(0.20, 0.20, 1.0), scoped)
+	var lens := Vector3(0.0, SCOPE_HEIGHT, RifleScope.LENS_Z) - PIVOT
+	var offset := position + _rig.transform * (_wrist.transform * lens)
+	_rig.position -= Vector3(offset.x, offset.y, 0.0) * smoothstep(0.75, 0.98, _aim)
+	_scope_glass.set_shader_parameter("aim", _aim)
+	if _crosshair != null:
+		_crosshair.modulate.a = 1.0 - smoothstep(0.0, 0.78, _aim)
 	_aim_forearm(hand, tilt)
 	_reach_between(RE if _reload_empty else RT)
 
@@ -541,7 +543,8 @@ func _eject_case() -> void:
 	var i := _case_idx
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]
-	var b := _gun.global_transform.basis
+	# Keep spent cases in the unscaled recoil frame once they leave the port.
+	var b := _wrist.global_basis
 	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _gun.to_global(PORT))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	# out to the right and a little forward, the way an AR throws its brass

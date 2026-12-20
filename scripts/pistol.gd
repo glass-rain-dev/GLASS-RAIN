@@ -13,7 +13,7 @@ extends "res://scripts/gun.gd"
 #     cooldown is held and fired rather than dropped, and the sights sit on the
 #     line the bullet leaves on.
 #   - Run it dry and the slide locks back. Reload with a round still chambered
-#     and you keep it (15+1, quicker); from slide-lock the thumb drops the slide
+#     and you keep it (15+1, quicker). From slide-lock the support hand racks it
 #     to chamber the first round of the new magazine (15, slower).
 #   - It lags your aim, bobs with your stride, drops into a carry while you
 #     sprint, and is drawn up into view when you switch to it.
@@ -55,7 +55,11 @@ const RK_DAMP := 24.0
 const RT := [0.12, 0.32, 0.56, 0.68, 0.82, -1.0]
 const RE := [0.10, 0.26, 0.46, 0.56, 0.66, 0.76]
 
+const PistolModel = preload("res://scripts/pistol_model.gd")
+
 var _slide: Node3D
+var _barrel: Node3D
+var _round: Node3D
 var _hammer: Node3D
 var _stop: Node3D              # the slide stop: rises when the slide locks back
 var _dropped := false          # the slide has been dropped on this empty reload
@@ -102,6 +106,12 @@ func add_reserve(_n: int) -> void:
 
 # ------------------------------------------------------------------ model ----
 
+func _mount(parent: Node3D, at := Vector3.ZERO) -> Node3D:
+	var part := Node3D.new()
+	part.position = at
+	parent.add_child(part)
+	return part
+
 func _build_viewmodel() -> void:
 	_rig = Node3D.new()
 	add_child(_rig)
@@ -111,102 +121,37 @@ func _build_viewmodel() -> void:
 	_gun = Node3D.new()
 	_gun.position = -WRIST          # so gun-space coordinates are unchanged at rest
 	_wrist.add_child(_gun)
-	# ---- a two-tone service pistol: stippled polymer frame, nitrided slide,
-	#      bright machined controls, three-dot night sights, stainless barrel ----
-	var frame := _tmat("poly", Color(0.10, 0.10, 0.11), 30.0, 0.7, 0.05, 0.8)
-	var grip := _tmat("grip", Color(0.11, 0.105, 0.10), 34.0, 0.9, 0.0, 1.4)
-	var slidem := _tmat("steel", Color(0.17, 0.175, 0.19), 22.0, 0.34, 0.85, 0.7)
-	var ctrl := _tmat("steel", Color(0.38, 0.39, 0.41), 30.0, 0.4, 0.85, 0.5)
-	var barrelm := _tmat("steel", Color(0.46, 0.47, 0.49), 30.0, 0.34, 0.9, 0.4)
-	var black := Build.mat({albedo_color = Color(0.03, 0.03, 0.035), roughness = 0.85})
-	var bore := Build.mat({albedo_color = Color(0.008, 0.008, 0.008), roughness = 1.0})
-	var tritium := _glow(Color(0.35, 1.0, 0.55), 1.5)
-	var fiber := _glow(Color(1.0, 0.32, 0.12), 2.4)
-
-	# ===================== FRAME (static) =====================
-	_gpart(frame, Vector3(0.05, 0.05, 0.20), Vector3(0.0, 0.008, -0.155))                              # receiver body
-	_gpart(frame, Vector3(0.02, 0.02, 0.205), Vector3(0.027, -0.006, -0.155), Vector3(0, 0, 45))       # lower R chamfer
-	_gpart(frame, Vector3(0.02, 0.02, 0.205), Vector3(-0.027, -0.006, -0.155), Vector3(0, 0, -45))     # lower L chamfer
-	_gpart(frame, Vector3(0.044, 0.026, 0.115), Vector3(0.0, -0.018, -0.235))                          # dust cover
-	for k in 4:
-		_gpart(black, Vector3(0.048, 0.005, 0.011), Vector3(0.0, -0.032, -0.2 - float(k) * 0.026))     # accessory-rail teeth
-	_gpart(frame, Vector3(0.03, 0.012, 0.05), Vector3(0.0, 0.03, -0.045), Vector3(18, 0, 0))           # beavertail tang
-	_gcyl(ctrl, 0.008, 0.006, Vector3(-0.028, -0.005, -0.14), Vector3(0, 0, 90))                        # takedown pin (L)
-	_gpart(ctrl, Vector3(0.004, 0.01, 0.03), Vector3(-0.028, 0.024, -0.06), Vector3(0, 0, 8))           # decocker (L)
-	_gpart(ctrl, Vector3(0.014, 0.014, 0.008), Vector3(-0.028, 0.0, -0.075))                            # mag release (L, under the thumb)
-	# the slide stop: pivots at its rear so the front lifts when the slide locks back
-	_stop = Node3D.new()
-	_stop.position = Vector3(-0.028, 0.012, -0.068)
-	_gun.add_child(_stop)
-	_part_on(_stop, ctrl, Vector3(0.004, 0.011, 0.05), Vector3(0.0, 0.0, -0.022))
-	_part_on(_stop, ctrl, Vector3(0.006, 0.008, 0.012), Vector3(-0.002, 0.0, -0.002))                  # its thumb tab
-	# trigger guard: bottom + front bars, rounded front, undercut above the trigger
-	_gpart(frame, Vector3(0.026, 0.008, 0.06), Vector3(0.0, -0.04, -0.115))
-	_gpart(frame, Vector3(0.026, 0.032, 0.008), Vector3(0.0, -0.026, -0.146))
-	_gcyl(frame, 0.006, 0.028, Vector3(0.0, -0.043, -0.144), Vector3(0, 0, 90))
-	_gpart(frame, Vector3(0.024, 0.012, 0.012), Vector3(0.0, -0.014, -0.088), Vector3(30, 0, 0))
-	# the trigger, on its own pivot so it breaks rearward when you fire
-	_trigger = Node3D.new()
-	_trigger.position = Vector3(0.0, -0.008, -0.106)
-	_gun.add_child(_trigger)
-	_part_on(_trigger, ctrl, Vector3(0.007, 0.024, 0.007), Vector3(0.0, -0.012, -0.002))
-	_part_on(_trigger, ctrl, Vector3(0.007, 0.008, 0.012), Vector3(0.0, -0.022, -0.006), Vector3(-24, 0, 0))   # face
-	# the hammer behind the slide: cocked back at rest, falls on the shot
-	_hammer = Node3D.new()
-	_hammer.position = Vector3(0.0, 0.028, -0.02)
-	_gun.add_child(_hammer)
-	_part_on(_hammer, ctrl, Vector3(0.011, 0.024, 0.009), Vector3(0.0, 0.012, 0.0))
-	_part_on(_hammer, ctrl, Vector3(0.013, 0.008, 0.014), Vector3(0.0, 0.025, 0.004), Vector3(20, 0, 0))   # spur
-	# ---- grip: one raked handle hinged from a single pivot at the frame join ----
-	_grip_piv = Node3D.new()
-	_grip_piv.position = Vector3(0.0, -0.01, -0.05)
+	var model := PistolModel.new()
+	var materials := {
+		"poly": _finish.surface(_tmat("poly", Color(0.10, 0.105, 0.115), 30.0, 0.7, 0.05, 0.8)),
+		"grip": _finish.surface(_tmat("grip", Color(0.11, 0.11, 0.115), 34.0, 0.9, 0.0, 1.4)),
+		"oxide": _finish.surface(_tmat("steel", Color(0.18, 0.19, 0.21), 22.0, 0.38, 0.85, 0.7)),
+		"dark": _finish.surface(_tmat("steel", Color(0.084, 0.09, 0.11), 25.0, 0.48, 0.66, 0.5)),
+		"steel": _finish.surface(_tmat("steel", Color(0.40, 0.42, 0.45), 30.0, 0.35, 0.88, 0.45)),
+		"recess": _plain(Color(0.015, 0.016, 0.018), 0.9),
+		"brass": _plain(Color(0.77, 0.58, 0.29), 0.34, 0.79),
+		"copper": _plain(Color(0.63, 0.33, 0.19), 0.39, 0.74),
+		"green": _glow(Color(0.35, 1.0, 0.55), 1.5),
+		"amber": _glow(Color(1.0, 0.32, 0.12), 2.4),
+	}
+	_slide = _mount(_gun)
+	_barrel = _mount(_gun)
+	_stop = _mount(_gun, Vector3(-0.028, 0.012, -0.068))
+	_trigger = _mount(_gun, Vector3(0.0, -0.008, -0.106))
+	_hammer = _mount(_gun, Vector3(0.0, 0.022, -0.011))
+	_grip_piv = _mount(_gun, Vector3(0.0, -0.01, -0.05))
 	_grip_piv.rotation.x = deg_to_rad(-16.0)
-	_gun.add_child(_grip_piv)
-	_part_on(_grip_piv, frame, Vector3(0.05, 0.15, 0.06), Vector3(0.0, -0.075, 0.01))                   # grip core
-	_part_on(_grip_piv, frame, Vector3(0.056, 0.12, 0.05), Vector3(0.0, -0.066, -0.008))                # front palm swell
-	_part_on(_grip_piv, frame, Vector3(0.046, 0.15, 0.024), Vector3(0.0, -0.072, 0.03))                 # backstrap spine
-	_part_on(_grip_piv, frame, Vector3(0.052, 0.03, 0.05), Vector3(0.0, -0.006, 0.006), Vector3(6, 0, 0))   # top of grip meeting the frame
-	for side in [0.0285, -0.0285]:
-		_part_on(_grip_piv, grip, Vector3(0.004, 0.115, 0.05), Vector3(side, -0.08, 0.006))             # stippled side panels
-	_part_on(_grip_piv, grip, Vector3(0.05, 0.11, 0.004), Vector3(0.0, -0.08, -0.0335))                 # stippled frontstrap
-	_part_on(_grip_piv, frame, Vector3(0.062, 0.016, 0.07), Vector3(0.0, -0.156, 0.012))                # magwell flare
-	# ---- magazine: its own node so it can drop free and be driven home ----
-	_magazine = Node3D.new()
-	_grip_piv.add_child(_magazine)
-	_part_on(_magazine, black, Vector3(0.044, 0.14, 0.05), Vector3(0.0, -0.095, 0.01))                  # mag body
-	_part_on(_magazine, ctrl, Vector3(0.058, 0.014, 0.074), Vector3(0.0, -0.17, 0.012))                 # floorplate
-	_part_on(_magazine, grip, Vector3(0.05, 0.012, 0.024), Vector3(0.0, -0.168, -0.02))                 # floorplate finger lip
-	_part_on(_magazine, barrelm, Vector3(0.016, 0.006, 0.026), Vector3(0.0, -0.022, 0.006))             # the top round, brass showing
-
-	# ===================== BARREL + CROWN (static — aligns the muzzle) =====================
-	_gcyl(barrelm, 0.013, 0.30, Vector3(0.0, 0.045, -0.18), Vector3(90, 0, 0))                          # barrel
-	_gcyl(bore, 0.009, 0.032, Vector3(0.0, 0.045, -0.30), Vector3(90, 0, 0))                            # bore
-	_gcyl(barrelm, 0.016, 0.018, Vector3(0.0, 0.045, -0.305), Vector3(90, 0, 0))                        # crown ring
-	_gpart(slidem, Vector3(0.024, 0.016, 0.04), Vector3(0.0, 0.056, -0.10))                            # chamber hood (seen through the port)
-
-	# ===================== SLIDE (reciprocating) =====================
-	_slide = Node3D.new()
-	_gun.add_child(_slide)
-	_part_on(_slide, slidem, Vector3(0.052, 0.04, 0.26), Vector3(0.0, 0.05, -0.15))                     # slide body
-	_part_on(_slide, slidem, Vector3(0.034, 0.02, 0.26), Vector3(0.0, 0.072, -0.15))                    # top rib
-	_part_on(_slide, slidem, Vector3(0.02, 0.02, 0.26), Vector3(0.023, 0.068, -0.15), Vector3(0, 0, 45))   # R top chamfer
-	_part_on(_slide, slidem, Vector3(0.02, 0.02, 0.26), Vector3(-0.023, 0.068, -0.15), Vector3(0, 0, -45))  # L top chamfer
-	for k in 7:
-		_part_on(_slide, black, Vector3(0.056, 0.03, 0.0035), Vector3(0.0, 0.054, -0.036 - float(k) * 0.009))  # rear cocking serrations
-	for k in 4:
-		_part_on(_slide, black, Vector3(0.056, 0.026, 0.0035), Vector3(0.0, 0.054, -0.238 - float(k) * 0.009))  # front serrations
-	_part_on(_slide, bore, Vector3(0.03, 0.022, 0.056), Vector3(0.016, 0.06, -0.10))                    # ejection port (open to the right)
-	_part_on(_slide, slidem, Vector3(0.006, 0.014, 0.02), Vector3(0.027, 0.054, -0.13))                 # extractor (R)
-	for side in [0.027, -0.027]:
-		_part_on(_slide, black, Vector3(0.003, 0.008, 0.12), Vector3(side, 0.044, -0.17))               # flank lightening groove
-	_part_on(_slide, slidem, Vector3(0.05, 0.03, 0.012), Vector3(0.0, 0.055, -0.021), Vector3(-14, 0, 0))  # rear breech face plate
-	# three-dot night sights
-	_part_on(_slide, black, Vector3(0.011, 0.016, 0.013), Vector3(0.011, 0.084, -0.035))               # rear post R
-	_part_on(_slide, black, Vector3(0.011, 0.016, 0.013), Vector3(-0.011, 0.084, -0.035))              # rear post L
-	_part_on(_slide, tritium, Vector3(0.004, 0.005, 0.003), Vector3(0.016, 0.084, -0.030))             # rear dot R
-	_part_on(_slide, tritium, Vector3(0.004, 0.005, 0.003), Vector3(-0.016, 0.084, -0.030))            # rear dot L
-	_part_on(_slide, black, Vector3(0.008, 0.02, 0.01), Vector3(0.0, 0.084, -0.265))                   # front post
-	_part_on(_slide, fiber, Vector3(0.005, 0.007, 0.004), Vector3(0.0, 0.088, -0.262))                 # front fiber dot
+	_magazine = _mount(_grip_piv)
+	_round = _mount(_magazine)
+	model.fit(_gun, model.frame, materials)
+	model.fit(_slide, model.slide, materials)
+	model.fit(_barrel, model.barrel, materials)
+	model.fit(_hammer, model.hammer, materials)
+	model.fit(_trigger, model.trigger, materials)
+	model.fit(_stop, model.stop, materials)
+	model.fit(_grip_piv, model.grip, materials)
+	model.fit(_magazine, model.magazine, materials)
+	model.fit(_round, model.cartridge, materials)
 
 	# ===================== HANDS =====================
 	_build_hands()
@@ -422,10 +367,19 @@ func _animate(delta: float) -> void:
 	if _reloading and _reload_empty and _dropped:
 		var since := _reload_t - _reload_time * float(RE[5])
 		sk = 1.0 - smoothstep(0.0, 0.035, since)                   # slammed home off the stop
+	# As the slide unlocks the hood drops clear, pivoting about the muzzle.
 	_slide.position.z = sk * SLIDE_TRAVEL
+	if _reloading and _reload_empty:
+		# Follow the fingers past the stop until release, then return under spring tension.
+		var u := _reload_t / _reload_time
+		_slide.position.z += 0.008 * smoothstep(RE[4], RE[5], u) * sk
+	_barrel.rotation.x = 0.035 * smoothstep(0.0, 0.39, sk)
+	_barrel.position = MUZZLE - _barrel.basis * MUZZLE
+	var fresh := _reloading and _reload_t >= _reload_time * float(RE[1] if _reload_empty else RT[1])
+	_round.visible = _mag > 1 or fresh
 	# the hammer falls on the shot and is re-cocked as the slide rides over it
 	var hammer_x := 0.55 if (_cycle_t > 0.012 or locked) else -0.05
-	_hammer.rotation.x = lerpf(_hammer.rotation.x, hammer_x, 1.0 - exp(-45.0 * delta))
+	_hammer.rotation.x = maxf(1.26 * sk, lerpf(_hammer.rotation.x, hammer_x, 1.0 - exp(-45.0 * delta)))
 	_trigger.rotation.x = -0.32 if _trig_t < 0.06 else lerpf(_trigger.rotation.x, 0.0, 1.0 - exp(-22.0 * delta))
 	_stop.rotation.x = lerpf(_stop.rotation.x, 0.22 if locked else 0.0, 1.0 - exp(-30.0 * delta))
 
