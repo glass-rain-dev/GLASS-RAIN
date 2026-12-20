@@ -6,7 +6,6 @@ const Shore = preload("res://scripts/shorekit.gd")
 var brass := Build.mat({albedo_color = Color("aa7c40"), roughness = 0.41, metallic = 0.44})
 var copper := Build.mat({albedo_color = Color("386056"), roughness = 0.58, metallic = 0.23})
 var cloth := Build.mat({albedo_color = Color("bda46d"), roughness = 0.94, cull_mode = BaseMaterial3D.CULL_DISABLED})
-var orange := Build.mat({albedo_color = Color("c34822"), roughness = 0.65})
 var iron: Material
 var rope: Material
 var paint: Material
@@ -115,14 +114,6 @@ func pier(z: float) -> void:
 	rod(p + Vector3.UP * 1.117, p + Vector3.UP * 1.177, 0.137, copper, 0.107)
 	if posmod(int(z), 12) == 10:
 		cord(p + Vector3.UP * 0.851, p + Vector3(0, 0.851, 4), 0.351, 0.031)
-		var ring_at := p + Vector3(0.23, 0.663, 0)
-		var b := Basis(Vector3.BACK, PI * 0.5)
-		ring(ring_at, 0.376, 0.093, orange, b, 24)
-		for i in 4:
-			var d := Vector3.UP.rotated(Vector3.RIGHT, PI * i * 0.5)
-			var v := d.cross(Vector3.RIGHT) * 0.068
-			rod(ring_at + d * 0.371 - v, ring_at + d * 0.371 + v, 0.101, cloth)
-		cord(ring_at + Vector3.UP * 0.41, p + Vector3.UP * 1.116, 0.049)
 
 func ship(frame: Transform3D) -> void:
 	var old := kit.frame

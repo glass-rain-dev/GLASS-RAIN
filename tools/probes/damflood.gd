@@ -52,13 +52,15 @@ func _run() -> void:
 		flood.set_physics_process(false)
 		await _surges(flood)
 	print("FLOOD CHECK ", "FAILED" if failed else "OK")
+	level.queue_free()
+	await create_timer(0.5).timeout
 	quit(1 if failed else 0)
 
 func _surges(flood: Node) -> void:
 	player.set_physics_process(false)
 	var pad: Vector3 = Main.POD_ARRIVE[17][0]
 	for n in range(1,7):
-		player.global_position = Dam.point(-14.5,31.0,0.05)
+		player.global_position = Dam.point(-14.5,93.0,0.05)
 		player.velocity = Vector3.ZERO
 		flood.elapsed = n*30.0-5.1
 		flood.advance(0.2,player)
@@ -69,10 +71,10 @@ func _surges(flood: Node) -> void:
 			flood.advance(1.0/60.0,player)
 		check(flood.damage == n and flood.pressure > 0.9 and Main.wet_at(pad),"surge "+str(n))
 		if n == 1:
-			check(player.global_position.distance_to(Dam.point(-14.5,31.0,0.05)) > 1.0,"sweep")
+			check(player.global_position.distance_to(Dam.point(-14.5,93.0,0.05)) > 1.0,"sweep")
 			# Stand downstream of the west baffle. At -57 the player
 			# is upstream of an inner return and should be pushed into it.
-			player.global_position = Dam.point(-50.5,29.25,0.05)
+			player.global_position = Dam.point(-50.5,90.85,0.05)
 			var before := player.global_position
 			flood.advance(0.1,player)
 			check(before.distance_to(player.global_position)<0.01,"wall shelters player")
@@ -89,10 +91,10 @@ func _surges(flood: Node) -> void:
 		for id: int in flood.FAILURES[n-1]:
 			if id >= 10:
 				continue
-			var p := Dam.point(-74+id*17,26.3,0)
+			var p := Dam.point(-74+id*17,Dam.PIER,0)
 			check(space.intersect_ray(PhysicsRayQueryParameters3D.create(p+Vector3.UP*3,p-Vector3.UP,1)).is_empty(),"lost slab "+str(id))
 		if n == 6:
-			player.global_position = Dam.point(0,28.4,0.05)
+			player.global_position = Dam.point(0,Dam.SHELF+0.6,0.05)
 			player.velocity = Vector3.ZERO
 			flood._launched.clear()
 			flood.advance(0.05,player)
@@ -112,7 +114,7 @@ func _surges(flood: Node) -> void:
 	for b in get_nodes_in_group("bots"):
 		if b is CharacterBody3D and not b.is_queued_for_deletion():
 			b.global_position.y += 20.0
-	player.global_position = Dam.point(-15,30.0,0.03)
+	player.global_position = Dam.point(-15,Dam.SHELF+6.0,0.03)
 	player.velocity = Vector3.ZERO
 	player.set_physics_process(true)
 	flood.elapsed = 188.75

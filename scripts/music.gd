@@ -2,7 +2,7 @@ extends Node
 # Procedural score: one distinct looping track per destination, synthesized once
 # into an AudioStreamWAV. `track` is the level id, set by main before add_child.
 #
-#  0 fort       WARPATH      132 BPM  A minor   four-floor electronica war machine
+#  0 fort       ESCALADE     160 BPM  D minor   assault drums, muted fifths and a climbing horn call
 #  1 catacombs  OSSUARY      130 BPM  E phrygian down the warren: bones, monks, the bell, rain over the yard
 #  2 rooftops   NEON SPRINT  145 BPM  B minor   anthemic supersaw skyline chase
 #  4 homestead  WHITEOUT     150 BPM  D minor   a war in a blizzard: the FM-bell cascade over driven bass and war drums
@@ -324,7 +324,7 @@ func _vol_for(id: int) -> float:
 		9: return -8.5
 		11, 23: return -10.5     # thin pulse waves read loud; this sits under the scream
 		22: return -12.5     # (the march is 3 dB hotter than the other maps' themes)
-		26, 27: return -11.5     # (2 dB hotter, as the Homestead's)
+		0, 26, 27: return -11.5  # (2 dB hotter, as the Homestead's)
 		4: return -11.5      # (the remix of 2026-11-29 runs 2 dB hotter than the other maps' themes)
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)
@@ -337,103 +337,165 @@ func _saw(ph: float) -> float:
 func _sqr(ph: float, duty := 0.5) -> float:
 	return 1.0 if fposmod(ph, 1.0) < duty else -1.0
 
-# ---------------------------------------------------------------- 0 · WARPATH
-# Four-on-the-floor kick with a sidechain pump, a driving saw+sub bassline with
-# octave jumps, off-beat square-chord stabs, 16th detuned-saw arps that brighten
-# as the track builds, claps, hats, phrase crashes, a roll fill and a riser.
+# ----------------------------------------------------------- 0 · ESCALADE
+# D minor, 160 BPM. The same three accents (3+3+2 eighths) pass from the
+# battering drums to the low strings and finally to the horns above them.
+# Forty bars: approach, first charge, the gate, the climb, the last push.
 func _compose_fort() -> AudioStreamWAV:
-	var bpm := 132.0
-	var beat := 60.0 / bpm
-	var bar := beat * 4.0
-	var sixteenth := beat * 0.25
-	var bars := 16
-	var n := int(RATE * bar * float(bars))
-	var buf := PackedFloat32Array()
-	buf.resize(n)
-
-	# Am - F - C - G, one chord per bar
-	var roots := [110.0, 87.31, 130.81, 98.0]                # A2 F2 C3 G2
-	var triads := [
-		[220.0, 261.63, 329.63],   # Am
-		[174.61, 220.0, 261.63],   # F
-		[261.63, 329.63, 392.0],   # C
-		[196.0, 246.94, 293.66],   # G
+	var step := 60.0 / 160.0 / 4.0
+	var n := int(40 * 16 * step * RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	var wet := PackedFloat32Array()
+	left.resize(n)
+	right.resize(n)
+	wet.resize(n)
+	var kick := _kick_cata()
+	var snare := _snare_cata()
+	var drum := _drum(1.0)
+	var hats := [_hat_cata(0.051), _hat_cata(0.09), _hat_cata(0.235)]
+	var toms := [_tom_cata(156), _tom_cata(117), _tom_cata(87)]
+	var crash := _crash()
+	var iron := _clank()
+	# Give each drum transient half a millisecond of attack, including
+	# the stacked kick and crash right on the loop boundary.
+	for hit: PackedFloat32Array in [kick, drum, snare, crash] + hats + toms:
+		for i in 11:
+			hit[i] *= smoothstep(0.0,11.0,float(i))
+	var strings := {}
+	var bass := {}
+	var chug := {}
+	var horns := {}
+	var chimes := {}
+	var choir := {}
+	# Close voicings above the bass. Keep D in the choir over E-flat.
+	var voicings := {
+		0: [146.83,220.0,349.23], -4: [174.61,233.08,293.66],
+		-2: [196.0,261.63,329.63], 1: [155.56,233.08,293.66],
+		-5: [164.81,220.0,277.18],
+	}
+	# Semitones from D. A low pedal under the first four bars, then the
+	# flattened second before the dominant at each eight-bar turnaround.
+	var roots := [
+		0,0,0,0,-4,-2,1,-5,  0,0,-4,-2,0,-4,1,-5,
+		0,0,1,0,-4,-2,1,-5,  -4,-2,0,0,-4,-2,1,-5,
+		0,0,-4,-2,0,-4,1,-5,
 	]
-	var bass_oct := [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1]
-	var arp_ix := [0, 1, 2, 3, 2, 1, 0, 2, 1, 3, 2, 1, 0, 1, 2, 3]   # 3 = octave root
-
+	# Horn calls: onset and length in sixteenths, note above D3.
+	var call := [
+		[[0,5,0],[6,5,7],[12,3,10]], [[0,10,12],[11,3,10],[14,2,7]],
+		[[0,6,8],[6,6,5],[12,4,3]], [[0,9,10],[10,3,7],[13,3,5]],
+		[[0,5,3],[6,5,7],[12,4,12]], [[0,9,15],[10,6,12]],
+		[[0,6,13],[6,6,10],[12,4,8]], [[0,7,7],[8,3,4],[12,3,-1]],
+	]
+	var march := [[0,3,6,8,10,12], [0,2,6,9,12,14], [0,3,6,8,11,14], [0,6,8,10,12,15]]
+	for bar in 40:
+		var phrase := bar % 8
+		var root: int = roots[bar]
+		var gate := bar >= 16 and bar < 20
+		var charge := (bar >= 8 and bar < 16) or bar >= 32
+		var build := bar >= 20 and bar < 32
+		var at := roundi(bar * 16 * step * RATE)
+		if not bass.has(root):
+			var pitch := 73.416 * pow(2.0, root / 12.0)
+			chug[root] = _fort_chug(pitch)
+			bass[root] = _wyn_bass(pitch * 0.5, 5.6 * step)
+			choir[root] = _wyn_pad(voicings[root],13.0*step)
+		if not gate:
+			_lay(left,right,wet,choir[root],at-1820,0.245 if bar >= 32 else 0.17,0.14,0.66)
+		if phrase == 0 or bar in [4,20,28]:
+			_lay(left,right,wet,crash,at,0.27,-0.31,0.47)
+		if phrase in [0,4] or gate:
+			_lay(left,right,wet,iron,at,0.12,0.37,0.72)
+		for k in 16:
+			var t := roundi((bar * 16 + k) * step * RATE)
+			var accent := k in [0,6,12]
+			var fill := phrase == 7 and k >= 10
+			if bar == 39 and k >= 13:
+				break   # a breath before the downbeat comes round again
+			if accent:
+				_lay(left,right,wet,drum,t,0.43 if gate else 0.26,-0.1,0.31)
+				_lay(left,right,wet,bass[root],t,0.31,0.0,0.02)
+			var pickup := bar % 4 == 3 and k in [7,14]
+			if (k in march[bar % 4] or pickup) and (not gate or accent or k == 8):
+				_lay(left,right,wet,kick,t,0.63 if accent else 0.45,0.0,0.05)
+			if k == 12 or (k == 4 and not gate):
+				_lay(left,right,wet,snare,t,0.55,0.06,0.31)
+				_lay(left,right,wet,toms[0],t+136,0.17,-0.22,0.25)
+			elif (k == 3 or k == 11) and bar % 2 == 1:
+				_lay(left,right,wet,snare,t+74,0.13,-0.29,0.2)
+			if fill or (k in [7,10,14] and (gate or bar % 4 == 3)):
+				_lay(left,right,wet,toms[clampi((k-10)/2,0,2)],t,0.36,(k-12)*0.13,0.32)
+			if (fill or (bar % 4 == 3 and k >= 14)) and not (bar == 39 and k >= 12):
+				_lay(left,right,wet,snare,t+roundi(step*RATE*0.5),0.11+0.026*(k-10),-0.2,0.16)
+			if not gate and (k % 2 == 0 or (k % 4 == 3 and (charge or build))):
+				var open := k == 14 or (k == 6 and bar % 2 == 1)
+				_lay(left,right,wet,hats[2 if open else (k/2)%2],t,0.17 if open else 0.104,0.38,0.13)
+			# Tight double-tracked downstrokes with a gap for the backbeat.
+			if accent or (not gate and k in [2,3,8,10,14]) or (charge and k == 11):
+				var level := 0.34 if accent else 0.195
+				_lay(left,right,wet,chug[root],t,level,-0.56,0.07)
+				_lay(left,right,wet,chug[root],t+191,level*0.88,0.56,0.09)
+			if not gate and (k%2 == 0 or (build and bar >= 28)):
+				var figure := [0,7,12,7,0,12,7,12]
+				var note: int = root + figure[(k/2)%8] + (12 if k%2 else 0)
+				if not strings.has(note):
+					strings[note] = _em_string(146.832*pow(2.0,note/12.0),0.8)
+				_lay(left,right,wet,strings[note],t,0.18 if accent else 0.102,-0.38 if k%4==0 else 0.27,0.26)
+		# First a distant answer, then the full climbing line. At the gate
+		# the horns fall back to short stabs. Glass doubles the final charge.
+		if charge or gate or bar in [0,1,4,5,6,7,20,21,22,23,24,25,28,29,30,31]:
+			for cue: Array in call[phrase]:
+				var offset: int = cue[0]
+				if not charge and offset != 0:
+					continue
+				var note: int = cue[2] if charge else root + (7 if build else 0)
+				var duration: int = cue[1] if charge else (5 if gate else 11)
+				var key := Vector2i(note,duration)
+				var hz := 146.832*pow(2.0,note/12.0)
+				if not horns.has(key):
+					horns[key] = _wyn_horn(hz,duration*step)
+				var t := at+roundi(offset*step*RATE)
+				_lay(left,right,wet,horns[key],t,0.34 if charge else 0.23,0.04,0.41)
+				if bar >= 32:
+					if not chimes.has(note):
+						chimes[note] = _glass(hz*2.0,0.71)
+					_lay(left,right,wet,chimes[note],t,0.105,-0.25,0.63)
+					_lay(left,right,wet,chimes[note],t+roundi(step*3*RATE),0.044,0.4,0.41)
+	# A short stone tail around the drums and brass. Keep the sub dry.
+	# Prime the reverb with the last two seconds so its tail crosses the loop.
+	var send := wet.slice(n - 2 * RATE)
+	send.append_array(wet)
+	var room := _reverb(send,1.85,0.48).slice(2 * RATE)
+	var peak := 0.001
 	for i in n:
-		var t := float(i) / RATE
-		var bi := int(t / bar)
-		var sec := bi / 4
-		var ci := bi % 4
-		var tb := t - float(bi) * bar
-		var bf := tb / beat
-		var beat_i := int(bf)
-		var bt := (bf - float(beat_i)) * beat
-		var s16 := int(bf * 4.0) % 16
-		var st := fposmod(tb, sixteenth)
-		var root: float = roots[ci]
-		var tri = triads[ci]
+		left[i] = tanh((left[i]+room[i]*0.19)*1.36)
+		right[i] = tanh((right[i]+room[(i+337)%n]*0.19)*1.36)
+		peak = maxf(peak,maxf(absf(left[i]),absf(right[i])))
+	for i in n:
+		left[i] *= 0.91/peak
+		right[i] *= 0.91/peak
+	return _wav_loop_stereo(left,right)
 
-		# sidechain pump: everything tonal ducks hard on the kick, then swells back
-		var duck := clampf(0.2 + 2.6 * (bt / beat), 0.0, 1.0)
-
-		var s := 0.0
-
-		# bass: saw + square blend with a sine sub an octave below
-		var bass_gate := (s16 % 2 == 0) if sec < 2 else true     # 8ths -> relentless 16ths
-		if bass_gate:
-			var bf_hz := root * (2.0 if bass_oct[s16] == 1 else 1.0)
-			var benv := minf(st * 400.0, 1.0) * exp(-st * 9.0)
-			var bwave := _saw(bf_hz * t) * 0.6 + _sqr(bf_hz * t, 0.5) * 0.4
-			s += bwave * benv * duck * 0.16
-			s += sin(TAU * root * 0.5 * t) * benv * duck * 0.11
-		# off-beat square-chord stabs
-		if sec >= 1 and s16 % 4 == 2:
-			var senv := minf(st * 600.0, 1.0) * exp(-st * 16.0)
-			var stab := 0.0
-			for f in tri:
-				stab += _sqr(f * 2.0 * t, 0.25)
-			s += stab * senv * duck * 0.045
-		# arpeggio lead: detuned saws, brightening per section
-		if sec >= 2:
-			var ai: int = arp_ix[s16]
-			var af: float = (float(tri[0]) * 4.0) if ai == 3 else (float(tri[ai]) * 2.0)
-			var aenv := minf(st * 500.0, 1.0) * exp(-st * 13.0)
-			var bright := 0.45 + 0.3 * float(sec - 2)
-			var lead := _saw(af * t) + _saw(af * 1.007 * t)
-			var soft := sin(TAU * af * t) * 2.0
-			s += lerpf(soft, lead, bright) * aenv * (0.35 + 0.65 * duck) * 0.055
-			if sec >= 3 and s16 % 2 == 1:
-				s += sin(TAU * af * 4.0 * t) * aenv * 0.025
-		# kick: four on the floor, tight sweep + click
-		var kf := 160.0 * exp(-bt * 35.0) + 48.0
-		s += sin(TAU * kf * bt) * exp(-bt * 7.0) * 0.5
-		s += _rng.randf_range(-1.0, 1.0) * exp(-bt * 220.0) * 0.10
-		# clap on 2 & 4
-		if beat_i == 1 or beat_i == 3:
-			var ce := exp(-bt * 42.0)
-			if bt > 0.02:
-				ce += 0.55 * exp(-(bt - 0.02) * 42.0)
-			s += _rng.randf_range(-1.0, 1.0) * ce * 0.20
-		# hats
-		var hacc := 0.075 if (s16 % 4 == 2) else 0.045
-		s += _rng.randf_range(-1.0, 1.0) * exp(-st * 90.0) * hacc
-		if sec >= 1 and s16 % 4 == 2:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-st * 18.0) * 0.05
-		# crash / fill / riser
-		if bi % 4 == 0:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-tb * 2.6) * 0.13
-		if ci == 3 and beat_i == 3:
-			s += _rng.randf_range(-1.0, 1.0) * exp(-st * 40.0) * 0.16
-		if bi == bars - 1:
-			var rr := tb / bar
-			s += _rng.randf_range(-1.0, 1.0) * rr * rr * 0.09
-
-		buf[i] = s
-
-	return _finish(buf, 1.25)
+# A muted fifth. The pitch drops into tune under the pick and the filter
+# closes before the next sixteenth, leaving the low string ringing.
+func _fort_chug(f: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(RATE*0.205))
+	var low := 0.0
+	var smooth := 0.0
+	var dc := 0.0
+	for i in b.size():
+		var t := i / float(RATE)
+		var bite := exp(-t*33.0)
+		var ph := f*t+0.09*(1.0-bite)
+		var pick := _rng.randf_range(-1.0,1.0)*exp(-t*164.0)
+		var x := _saw(ph)*0.78 + _saw(ph*1.4983+0.37)*0.57 + sin(TAU*ph*2.003)*0.31
+		low += (0.19+bite*0.48)*(x+pick*0.42-low)
+		smooth += 0.43*(tanh(3.1*low)-smooth)
+		dc += 0.016*(smooth-dc)
+		b[i] = (smooth-dc)*minf(1.0,t*650.0)*exp(-t*16.0)*(1.0-smoothstep(0.12,0.20,t))
+	return _peak1(b)
 
 # --------------------------------------------------------------- 1 · OSSUARY
 # The catacombs: a minute in E phrygian at 130 that follows the warren down,

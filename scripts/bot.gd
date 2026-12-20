@@ -3167,12 +3167,18 @@ func _update_vision(delta: float) -> void:
 	_vis_cd = 0.22 if far else 0.1
 	_can_see = _check_vision()
 
+# Posts face across the gorge. Let their rifles reach the opposite side of
+# the bow, still subject to weather, facing, line of sight and the director.
+func _dam_rifle() -> bool:
+	return Main._level == 17 and (is_sentry or is_sniper or (_kind == "rifle" and not is_subop))
+
 func _check_vision() -> bool:
 	if _player == null:
 		return false
 	var to_player := _player.global_position - _eyes.global_position
 	var dist := to_player.length()
-	if dist > minf(SIGHT_RANGE, Main._storm_sight):   # (in a downpour or a typhoon nobody sees far)
+	var sight := Main.Dam.CROSSFIRE if _dam_rifle() else SIGHT_RANGE
+	if dist > minf(sight, Main._storm_sight):
 		return false
 	if dist > CLOSE_RANGE:
 		var facing := -global_transform.basis.z
@@ -4433,7 +4439,7 @@ func _engage(delta: float) -> void:
 		if lk.length() > 0.1:
 			rotation.y = lerp_angle(rotation.y, atan2(-lk.x, -lk.z), 1.0 - exp(-8.0 * delta))
 		_fire_t -= delta
-		if _can_see and dist < FIRE_RANGE * 1.4 and _fire_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0:
+		if _can_see and dist < token_range() and _fire_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0:
 			_fire_t = (ELITE_FIRE_INTERVAL if is_elite else FIRE_INTERVAL) * _rof_mul()
 			_shoot_at_player()
 		return
@@ -4600,7 +4606,7 @@ func _engage(delta: float) -> void:
 				_runner_swing()
 		elif is_warden:
 			_warden_attack(dist)
-		elif dist < FIRE_RANGE and not is_signalman and _windup_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0 and not (is_elite and _burst_left > 0):
+		elif dist < token_range() and not is_signalman and _windup_t <= 0.0 and _reload_t < 0.0 and _stagger_t <= 0.0 and not (is_elite and _burst_left > 0):
 			# begin the charge tell; the shot fires when the windup elapses
 			_windup_t = FIRE_WINDUP
 			if is_elite:
@@ -6462,7 +6468,7 @@ func _sniper_engage(delta: float, ppos: Vector3, dist: float) -> void:
 				_sniper_fire()
 	else:
 		_fire_t -= delta
-		if _can_see and dist < SNIPER_FIRE_RANGE and _fire_t <= 0.0:
+		if _can_see and dist < (Main.Dam.CROSSFIRE if _dam_rifle() else SNIPER_FIRE_RANGE) and _fire_t <= 0.0:
 			_sniper_begin_aim()
 
 # The marksman's glass catching the light (2026-11-17, with his own look): a
@@ -6757,6 +6763,8 @@ func token_cost() -> int:
 	return 1
 
 func token_range() -> float:
+	if _dam_rifle():
+		return Main.Dam.CROSSFIRE
 	if is_artillery:
 		return ARTILLERY_FIRE_RANGE
 	if is_brute:

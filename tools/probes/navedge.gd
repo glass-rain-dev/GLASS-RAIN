@@ -4,10 +4,10 @@ extends SceneTree
 # and the walk, firing angles, cover and pod clearances on the Dam.
 const FORT := [
 	["gate", Vector3(32, 0, 92)], ["outer bailey", Vector3(0, 0, 82)], ["ward", Vector3(8, 0, 54)],
-	["rampart", Vector3(43, 20, 92)], ["middle wall", Vector3(19, 15, 68)], ["field", Vector3(75, -4, 140)],
-	["east clearing", Vector3(122, -4.5, 163)], ["west clearing", Vector3(-133, -4.5, 130)],
+	["rampart", Vector3(43, 20, 92)], ["middle wall", Vector3(19, 15, 68)],
 ]
-const ROUTES := {0: FORT, 12: preload("res://tools/probes/breachcheck.gd").GOALS, 13: preload("res://tools/probes/citycheck.gd").SPOTS}
+const FORT_FIELD := [["field", 75, 140], ["east clearing", 122, 163], ["west clearing", -133, 130]]
+const ROUTES := {12: preload("res://tools/probes/breachcheck.gd").GOALS, 13: preload("res://tools/probes/citycheck.gd").SPOTS}
 const Main = preload("res://scripts/main.gd")
 var _map: RID
 var _failed := false
@@ -36,7 +36,14 @@ func _run() -> void:
 		await physics_frame
 	var region: NavigationRegion3D = m.get("_navregion")
 	_edges(region.navigation_mesh)
-	if ROUTES.has(Main._level):
+	if Main._level == 0:
+		# The hill falls into valleys now. Check the original XZ landmarks
+		# against the terrain height, independently of the baked navmesh.
+		var goals := FORT.duplicate()
+		for site: Array in FORT_FIELD:
+			goals.append([site[0], Vector3(site[1], m._fort_h(site[1], site[2]), site[2])])
+		_routes(goals)
+	elif ROUTES.has(Main._level):
 		_routes(ROUTES[Main._level])
 	elif Main._level == 17:
 		_dam(m)
@@ -61,13 +68,13 @@ func _dam(m: Node) -> void:
 	var incoming := 0
 	var arrival: Array = Main.POD_ARRIVE[17]
 	for a: float in Main.Dam.SLOTS:
-		var firing := Main.Dam.point(a,26.35,1.45)
-		goals.append(["slot " + str(a), Main.Dam.point(a,26.5)])
+		var firing := Main.Dam.point(a,78.0,1.45)
+		goals.append(["slot " + str(a), Main.Dam.point(a,78.0)])
 		var exposed := false
 		for b: float in Main.Dam.SLOTS:
-			var target := Main.Dam.point(b,27,1.65)
+			var target := Main.Dam.point(b,80,1.65)
 			var d := firing.distance_to(target)
-			if d > 29.0 and d < 60.0 and clear.call(firing,target):
+			if d > 87.0 and d < Main.Dam.CROSSFIRE and clear.call(firing,target):
 				exposed = true
 				pairs += 1
 				longest = maxf(d,longest)
@@ -80,11 +87,11 @@ func _dam(m: Node) -> void:
 	# even without stepping all the way up to the rail.
 	for index in [1,2,6,7]:
 		var wall: Array = Main.Dam.BAFFLES[index]
-		var at := Main.Dam.point(wall[0],wall[1]-1.2,1.65)
+		var at := Main.Dam.point(wall[0],wall[1]-2.0,1.65)
 		var shots := 0
 		for angle: float in Main.Dam.SLOTS:
-			var source := Main.Dam.point(angle,26.35,1.45)
-			if source.distance_to(at) > 30.0 and clear.call(source,at):
+			var source := Main.Dam.point(angle,78.0,1.45)
+			if source.distance_to(at) > 90.0 and source.distance_to(at) < Main.Dam.CROSSFIRE and clear.call(source,at):
 				shots += 1
 		if shots == 0:
 			print("SAFE CROSSING ",wall[0])
@@ -92,10 +99,10 @@ func _dam(m: Node) -> void:
 		goals.append(["crossing " + str(index),at - Vector3.UP*1.65])
 	for i in 10:
 		var a := -74.0 + 17.0*i
-		if clear.call(Main.Dam.point(a,23,1.55),Main.Dam.point(a,28.5,1.55)):
+		if clear.call(Main.Dam.point(a,73,1.55),Main.Dam.point(a,85,1.55)):
 			print("MISSING COVER ",a)
 			_failed = true
-	print("DAM ", pairs, " directed shots over 29 m, longest ", snappedf(longest,0.1), " m, spawn visible from ",incoming," slots")
+	print("DAM ", pairs, " directed shots over 87 m, longest ", snappedf(longest,0.1), " m, spawn visible from ",incoming," slots")
 	if incoming > 0:
 		_failed = true
 	var hatch: float = m._pod_exit_clear(arrival[0],arrival[1])

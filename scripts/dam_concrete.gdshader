@@ -1,6 +1,7 @@
 shader_type spatial;
 // World-space formwork, aggregate and drainage. The road is unwrapped in
 // metres along the centreline so every stripe follows the same bend.
+uniform vec4 radii; // centreline, lip, break line, lake edge
 uniform int kind; // 0 cast concrete, 1 road, 2 valley walls
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D stain : repeat_enable, filter_linear_mipmap;
@@ -19,7 +20,7 @@ float grime(vec2 pos) {
 }
 void fragment() {
 	vec2 uv = abs(n.y) > 0.7 ? p.xz : vec2(abs(n.z) > abs(n.x) ? p.x : p.z, p.y);
-	vec2 arc = vec2(atan(p.x, 34.0-p.z)*34.0, length(p.xz-vec2(0.,34.)));
+	vec2 arc = vec2(atan(p.x, radii.x-p.z)*radii.x, length(p.xz-vec2(0.,radii.x)));
 	vec3 g = texture(grain, uv * 0.23).rgb;
 	float sand = texture(grain, uv * 0.53).g;
 	float weather = grime(uv * 0.104);
@@ -52,19 +53,22 @@ void fragment() {
 		rough = 0.87 - damp*0.16 - dirty*0.26;
 		bump -= line*0.009 + hole*0.014 + pores*0.002;
 	} else if (kind == 1) {
-		float kerb = min(arc.y - 25.0, 43.0 - arc.y);
-		float track = abs(abs(arc.y - 34.0) - 1.06);
+		// Two lanes each way, broad shoulders and tyre paths spaced for trucks.
+		float kerb = min(arc.y - radii.y, radii.w - arc.y);
+		float across = abs(arc.y - radii.x);
+		float lane = abs(across - 4.6);
+		float track = abs(abs(lane - 2.3) - 1.02);
 		float tar = smoothstep(0.015,0.04,g.b) * 0.26;
 		float joint = seam(mod(arc.x+3.56,7.121)-3.56,0.026);
 		float wet = smoothstep(0.54,0.67,weather*0.43+damp*0.4+g.r*0.35);
-		float verge = smoothstep(3.65,3.68,abs(arc.y-34.0));
-		float edge = seam(abs(arc.y-34.0)-3.36,0.062);
-		float dash = seam(arc.y-34.0,0.063) * (1.0-smoothstep(0.98,1.03,abs(mod(arc.x,5.0)-2.5)));
+		float verge = smoothstep(10.9,11.0,across);
+		float edge = max(seam(across-9.35,0.095), seam(across-0.19,0.075));
+		float dash = seam(across-4.6,0.095) * (1.0-smoothstep(1.6,1.68,abs(mod(arc.x,9.0)-4.5)));
 		float wear = smoothstep(0.34,0.67,g.r*0.52+g.g*0.36+weather*0.3);
 		float paint = max(edge,dash) * wear;
 		float shade = 0.68 + value*1.8 + tar - joint*0.42;
 		shade *= smoothstep(0.0,1.65,kerb)*0.44+0.56;
-		shade *= 1.0-0.22*seam(track,0.21) - wet*0.25;
+		shade *= 1.0-0.22*seam(track,0.26) - wet*0.25;
 		col = mix(vec3(0.054,0.059,0.064),vec3(0.098,0.106,0.107),verge);
 		col = mix(col, mix(vec3(0.33,0.252,0.125),vec3(0.38),dash), paint) * shade;
 		rough = mix(0.8-sand*0.14,0.22,wet);

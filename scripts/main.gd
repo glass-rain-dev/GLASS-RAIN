@@ -190,7 +190,7 @@ const POD_SITES := {
 	15: [[Vector3(18.0, 0.0, 14.6), false], [Vector3(-19.0, 0.0, 14.6), false], [Vector3(0.0, 0.0, 14.4), false]],   # the plant's yard, clear of the lid over its apron (PL_LID_Z)
 	16: [[Vector3(0.0, 0.0, 33.0), false], [Vector3(33.0, 0.0, 32.0), false], [Vector3(-33.0, 0.0, 33.0), false], [Vector3(-33.0, 0.0, -34.0), false],
 		[Vector3(33.0, 0.0, -34.0), false]],   # inside the wire: the south side, the four corners
-	17: [[Vector3(-33.18, 0, 24.17), false], [Vector3(-14.07, 0, 2.39), false], [Vector3(16.24, 0, 3.45), false], [Vector3(32.91, 0, 23.31), false]],
+	17: [[Vector3(-99.54, 0, 72.51), false], [Vector3(-42.21, 0, 7.17), false], [Vector3(48.72, 0, 10.35), false], [Vector3(98.73, 0, 69.93), false]],
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -211,7 +211,7 @@ const POD_ARRIVE := {
 	14: [Vector3(0.0, 0.0, -12.0), 0.0, false],                 # the apron before the cave, hatch down the canyon
 	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
 	16: [Vector3(0.0, 0.0, 33.0), 0.0, false],                  # inside the wire on the south side, hatch to the gun
-	17: [Vector3(-33.18, 0, 24.17), -0.288, false],             # along the crest from the west abutment
+	17: [Vector3(-99.54, 0, 72.51), -0.288, false],            # along the crest from the west abutment
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -15196,7 +15196,7 @@ func _beach_wreck() -> void:
 		_fk.box(Vector3(0.3, 0.08, rng.randf_range(1.2, 2.6)), Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.08, 0.08)), p), _sm["wreck2"], false, 0.02, false)
 
 # The things that grow and wash up: marram grass over the dunes and the bluff,
-# driftwood along the sand, a sand fence along the bench, and the bonfire.
+# driftwood along the sand and a sand fence along the bench.
 func _beach_dressing() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 8500
@@ -15282,7 +15282,7 @@ func _beach_dressing() -> void:
 					add_child(sm)
 			prev = at
 			px += 1.4
-	_beach_fire(_on_shore(-4.0, 4.0, 0.0))
+
 
 # ---- THE LANDING (2026-12-17, asked for: "this is one of the landing grounds
 # where Redoubt forces invaded the province", with the coast made a cold storm
@@ -15464,58 +15464,6 @@ func _beach_clear(x: float, z: float) -> bool:
 		return false
 	return true
 
-# The bonfire: a ring of stones, driftwood stacked in a cone, burning.
-func _beach_fire(pos: Vector3) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8600
-	var stone := ShoreKit.crag(8601, Vector3(0.55, 0.4, 0.5))
-	for k in 9:
-		var a := TAU * float(k) / 9.0
-		var m := MeshInstance3D.new()
-		Build.props(m, {
-			mesh = stone, material_override = _sm["rock_lo"],
-			transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU), pos + Vector3(cos(a) * 1.15, -0.05, sin(a) * 1.15)),
-		})
-		add_child(m)
-	for k in 6:
-		var a := TAU * float(k) / 6.0 + 0.3
-		var m := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		Build.props(cm, {
-			top_radius = 0.06, bottom_radius = 0.1, height = 1.5, radial_segments = 6,
-			material = _sm["dark"] if k % 2 == 0 else _sm["wreck2"],
-		})
-		m.mesh = cm
-		m.transform = Transform3D(Basis(Vector3.UP, -a) * Basis(Vector3(0, 0, 1), 0.42), pos + Vector3(cos(a) * 0.32, 0.6, sin(a) * 0.32))
-		add_child(m)
-	if _typhoon:
-		return                                      # (the typhoon: the rain has put it out)
-	var fmat := StandardMaterial3D.new()
-	Build.props(fmat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(1.0, 0.55, 0.2), emission_energy_multiplier = 5.0,
-		albedo_color = Color(1.0, 0.6, 0.25),
-	})
-	var flame := MeshInstance3D.new()
-	var fm := SphereMesh.new()
-	Build.props(fm, {radius = 0.4, height = 1.1, material = fmat})
-	flame.mesh = fm
-	flame.position = pos + Vector3(0.0, 0.55, 0.0)
-	add_child(flame)
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.3, 0.3)
-	qm.material = fmat
-	var em := CPUParticles3D.new()
-	Build.props(em, {
-		mesh = qm, amount = 16, lifetime = 1.4, local_coords = false,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.4,
-		direction = Vector3(0, 1, 0), spread = 12.0, gravity = Vector3(0, 1.2, 0), initial_velocity_min = 0.6,
-		initial_velocity_max = 1.4, scale_amount_min = 0.04, scale_amount_max = 0.1,
-		position = pos + Vector3(0.0, 0.8, 0.0),
-	})
-	add_child(em)
-	_omni(pos + Vector3(0.0, 1.2, 0.0), Color(1.0, 0.62, 0.32), 18.0, 3.6)
-
 # ---- THE SHORELINE'S TYPHOON (2026-12-06, asked for: "a typhoon variant for the
 # remaining maps that dont have one already"; on THE RAIN's own wave too, the
 # user chose). Level 8 with `_typhoon` set: the same beach, built by its own
@@ -15528,8 +15476,8 @@ func _beach_fire(pos: Vector3) -> void:
 # The jetty's seaward end is gone back to SHORE_TY_JETTY (_beach_jetty: its
 # piles standing, some snapped, the last of the deck hanging into the surf);
 # the palms are bowed down the gale (SHORE_TY_BOW, their trunks' collision
-# with them); the lighthouse is dark (_beach_lighthouse) and the bonfire out
-# (_beach_fire); wreckage and weed lie along the new tideline. Where THE RAIN
+# with them). The lighthouse is dark (_beach_lighthouse). Wreckage and
+# weed lie along the new tideline. Where THE RAIN
 # falls and the ending's walk to him (ENDING_AT, ENDING_FROM) stand clear of
 # the water at rest. The storm is the run's at its worst (storm_state 4).
 const SHORE_TY_SEA := 0.15                  # the surge (ShoreKit.SEA -0.25): the swell runs 0.24 over and under it
@@ -26799,7 +26747,7 @@ const Dam = preload("res://scripts/dam.gd")
 func _build_dam_level() -> void:
 	_setup_input()
 	_build_materials()
-	_new_navregion(AABB(Vector3(-45, -1.5, -11), Vector3(90, 3.5, 46)), 0.5, 0.25)
+	_new_navregion(AABB(Vector3(-132, -1.5, -30), Vector3(264, 3.5, 134)), 0.5, 0.25)
 	var batch := FortKit.new(_navregion)
 	var dam := Dam.new(batch, 1700)
 	if _typhoon:
@@ -26811,10 +26759,10 @@ func _build_dam_level() -> void:
 		dam.flood.finish(dam)
 		_wet_fn = dam.flood.water_height
 	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
-	_play_rect = Rect2(-44, -10, 88, 44)
+	_play_rect = Rect2(-132, -30, 264, 134)
 	_bake_nav()
 	_spawn_player(POD_ARRIVE[17][0] + Vector3.UP * 1.2, POD_ARRIVE[17][1])
-	if not _boss_stage_setup(Vector3(0, 44, 70)):
+	if not _boss_stage_setup(Vector3(0, 65, 175)):
 		dam.garrison(self)
 	_build_hud()
 	_start_music()

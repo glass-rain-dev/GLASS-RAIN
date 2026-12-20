@@ -72,7 +72,6 @@ const GRIN_CHARGE := 1.0       # a charge wears the whole grin
 const STUN_TIME := 3.0         # a swat stuns him this long...
 const STUN_MULT := 1.3         # ...and every round into him meanwhile does this much more
 const SWAT_MULT := 3.0         # ...the swat itself, when it connects, this much
-const EYES_ONLY := 0.25        # below this much health the smile goes out and only the eyes remain
 # The second phase (2026-11-17, asked for): at PHASE2_AT of his health he stops
 # dead for PHASE2_PAUSE while his grin turns over into a frown, then comes for you
 # PHASE2_RUSHES times running, full charges that never give up. A blow that lands
@@ -121,9 +120,8 @@ var _laugh_t := 3.0
 var _t := 0.0
 var _lean: Node3D              # body pivot (leans into the charge)
 var _white: StandardMaterial3D # the mask material (glows brighter when enraged)
-var _smile: Array = []         # [pixel, threshold, time it lit (-1 = dark)]
-var _smile_gone := false       # below EYES_ONLY health: only the eyes remain
-var _smile_out_t := 0.0        # the smile stuttering out
+var _smile: Array[Node3D] = []  # one pivot per GRIN step, including its mirror
+var _lit_at := PackedFloat32Array()
 var _stun_t := 0.0             # time left stunned (see _stun)
 var _swat_frame := -1          # the frame a swat stunned him: the melee landing in it is the swat (SWAT_MULT)
 var _hit_frame := -1           # the frame of the last round into him, and what it did
@@ -353,15 +351,17 @@ func _build_model() -> void:
 	# eyes: small square DOTS, a little too wide-set, unblinking
 	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(0.1, 0.11, -0.215))
 	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(-0.1, 0.11, -0.215))
-	# the mouth, one pixel at a time on the same grid (see GRIN)
+	# Each step carries both its pixels so a pair flickers on together.
 	for g in GRIN:
+		var step := Node3D.new()
+		step.position = Vector3(0.0, -0.1 + float(g[1]) * px, -0.215)
+		step.visible = false
+		_skull.add_child(step)
+		_smile.append(step)
+		_lit_at.append(-1.0)
 		var col: int = g[0]
-		var cols: Array = [0] if col == 0 else [col, -col]
-		for c in cols:
-			var pm := _mesh(_skull, white, Vector3(px, px, 0.02),
-				Vector3(float(c) * px, -0.1 + float(g[1]) * px, -0.215))
-			pm.visible = false
-			_smile.append([pm, float(g[2]), -1.0])
+		for c in ([0] if col == 0 else [col, -col]):
+			_mesh(step, white, Vector3(px, px, 0.02), Vector3(float(c) * px, 0, 0))
 	scale = Vector3.ONE * 1.18   # just slightly taller than a man
 
 # Drown the arena in black fog (originals stored; restored when he dies).
@@ -402,36 +402,32 @@ func _first_hide() -> void:
 # The grin is the toll's clock, written on his face: hidden at first (just the
 # eyes), it draws itself on a pixel at a time as the calm timer runs and is
 # whole by the last few seconds before the toll. A charge wears the whole grin.
-# Each pixel stutters on as it lights. Stunned, he has no grin at all, only the
-# eyes. Below EYES_ONLY health the smile goes out for good and you lose the clock.
-func _update_face(delta: float) -> void:
-	if _smile_out_t > 0.0:
-		_smile_out_t -= delta
-		for p in _smile:
-			var node := p[0] as Node3D
-			node.visible = node.visible and randf() > 7.0 * delta   # stuttering out
-			if _smile_out_t <= 0.0:
-				node.visible = false
-		return
-	if _smile_gone:
-		return
-	var target := 0.0
+# Keep one clock for him and every mask. Turning and the three rushes show
+# the whole face. After that the shorter countdown runs until his death.
+func _face_progress() -> float:
 	if _state == "stunned":
-		target = 0.0
-	elif _enraged or _state == "turning":
-		target = 1.0
-	elif _state == "charging" or _state == "flurry":
-		target = GRIN_CHARGE
-	elif _state == "hiding":
-		target = clampf(_calm_t / _calm_limit(), 0.0, 1.0)
-	for p in _smile:
-		var on: bool = target >= float(p[1])
-		if on and float(p[2]) < 0.0:
-			p[2] = _t
+		return 0.0
+	if _state == "hiding":
+		return clampf(_calm_t / _calm_limit(), 0.0, 1.0)
+	if _enraged or _state in ["turning", "charging", "flurry"]:
+		return GRIN_CHARGE
+	return 0.0
+
+func _update_face() -> void:
+	var target := _face_progress()
+	for i in _smile.size():
+		var on := target >= float(GRIN[i][2])
+		if on and _lit_at[i] < 0.0:
+			_lit_at[i] = _t
 		elif not on:
-			p[2] = -1.0
-		var age: float = _t - float(p[2])
-		(p[0] as Node3D).visible = on and (age > 0.18 or int(age / 0.045) % 2 == 0)
+			_lit_at[i] = -1.0
+		var age := _t - _lit_at[i]
+		var lit := on and (age > 0.18 or int(age / 0.045) % 2 == 0)
+		_smile[i].visible = lit
+		if not _mask_grin.is_empty():
+			var m: StandardMaterial3D = _mask_grin[i]
+			m.albedo_color = Color.WHITE if lit else Color.BLACK
+			m.emission_energy_multiplier = _white.emission_energy_multiplier if lit else 0.0
 
 # A fresh hiding spot: a random point around the player snapped to the navmesh,
 # never closer than 14 m. Works on every map with zero per-map knowledge.
@@ -522,7 +518,6 @@ func _physics_process(delta: float) -> void:
 	var dist := global_position.distance_to(ppos)
 	if _player.has_method("haunt_torch"):
 		_player.call("haunt_torch", dist)     # (your flashlight fails near him: player.gd)
-	_update_face(delta)
 	_gesture(delta)
 	_deepen(delta)
 	_mask_t -= delta
@@ -725,6 +720,7 @@ func _physics_process(delta: float) -> void:
 				_vanish()
 		_:
 			velocity = Vector3.ZERO   # "spawn": stands motionless until the first hide
+	_update_face()
 	_add_t -= delta
 	if _add_t <= 0.0:
 		_add_t = ADD_CD / Main.BOSS_ADD_RATE
@@ -893,8 +889,7 @@ func _begin_phase2() -> void:
 func _invert_smile() -> void:
 	var base := -0.1
 	var px := 0.038                    # (the face's pixel, as _build lays it)
-	for p in _smile:
-		var n := p[0] as Node3D
+	for n in _smile:
 		n.position.y = 2.0 * base - px - n.position.y
 	# and on every man wearing his face, the same (the masks' grin is GRIN on
 	# MASK_PX, its middle row at 0.035): known by their grin's materials
@@ -1147,9 +1142,8 @@ func _hurt(amount: float) -> bool:
 	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
 	if not _phase2 and _hp > 0.0 and _hp <= MAX_HP * PHASE2_AT:
 		_begin_phase2()
-	if not _smile_gone and _hp > 0.0 and _hp <= MAX_HP * EYES_ONLY:
-		_smile_gone = true            # the final stretch: the smile goes out, the eyes stay
-		_smile_out_t = 0.6
+	# Keep the last-quarter laugh without losing the rush warning.
+	if _hp > 0.0 and _hp <= MAX_HP * 0.25 and _hp + amount > MAX_HP * 0.25:
 		Sfx.play_2d(self, "laugh", 4.0, 0.5)
 	if _hp <= 0.0:
 		_die()
@@ -1194,20 +1188,6 @@ func _deepen(delta: float) -> void:
 		_env.ambient_light_energy = float(_env_store["amb"]) * lerpf(0.28, 0.03, k)
 		_env.volumetric_fog_density = lerpf(_vf0, _vf0 * 2.4, k)
 		_env.tonemap_exposure = float(_env_store["exp"]) * lerpf(1.0, 0.65, k)
-	# the masks' grins fill in with his, and go out with his
-	var g := 0.0
-	if not _smile_gone and _smile_out_t <= 0.0 and _state != "stunned":
-		if _enraged:
-			g = 1.0
-		elif _state == "charging" or _state == "flurry":
-			g = GRIN_CHARGE
-		elif _state == "hiding":
-			g = clampf(_calm_t / _calm_limit(), 0.0, 1.0)
-	for i in _mask_grin.size():
-		var m: StandardMaterial3D = _mask_grin[i]
-		var on: bool = g >= float(GRIN[i][2])
-		m.albedo_color = Color(1.0, 1.0, 1.0) if on else Color(0.0, 0.0, 0.0)
-		m.emission_energy_multiplier = _white.emission_energy_multiplier if on else 0.0
 
 func _dark_reset() -> void:
 	_dark_t = 0.0
