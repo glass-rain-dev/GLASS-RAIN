@@ -1,7 +1,7 @@
 extends "res://scripts/gun.gd"
 # LMG: the momentum gun. A belt-fed hundred-round box that gets BETTER the
 # longer the trigger is down and the faster you are going: the rate of fire
-# spins up from 450 to 800 rpm over 1.6 s of continuous fire and the cone
+# spins up from 450 to 800 rpm over 2.4 s of continuous fire and the cone
 # tightens with it, moving fire (sprint, slide, air) steadies it further, the
 # rounds are heavy enough to punch through one body into the next, and a belt
 # swapped with rounds still on it is quick. Standing still buys you nothing.
@@ -26,13 +26,13 @@ extends "res://scripts/gun.gd"
 
 const RPM_MIN := 450.0          # spun down
 const RPM_MAX := 800.0          # at full spin
-const SPIN_UP := 1.6            # seconds of continuous fire to full spin: first contact is its weak moment
+const SPIN_UP := 2.4            # seconds of continuous fire to full spin: first contact is its weak moment (1.6 until 2026-12-20, asked for: the price of the two below)
 const SPIN_DOWN := 1.0          # seconds off the trigger to bleed it all off
-const DAMAGE := 26.4
+const DAMAGE := 30.0            # (26.4 until 2026-12-20, asked for) at full spin as much a second as the rifle
 const PIERCE := 1               # bodies a round punches through (lighter each time)
 const RANGE := 240.0
 const SPREAD := 0.045           # spun down
-const SPREAD_SPUN := 0.014      # at full spin
+const SPREAD_SPUN := 0.010      # at full spin: how far it reaches, as a round loses nothing with distance (0.014 until 2026-12-20, asked for)
 const MOVING_SPREAD := 0.75     # sprinting, sliding or airborne: the sling keeps it level
 const MOVING_RECOIL := 0.7
 const PLANT_SPREAD := 0.3       # DUG IN: planted, the cone is this much of the spun-up cone
