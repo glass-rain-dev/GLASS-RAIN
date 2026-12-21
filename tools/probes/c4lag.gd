@@ -13,6 +13,12 @@ extends SceneTree
 #  MODE burst  Fx.explosion with no radius (no domes: one dim dome)
 #  MODE sound  only the charge's two explosion sounds
 #  MODE light  only the explosion's two lights
+#  MODE pulp   only Fx.pulverize, a man torn apart (GIBS=n of them, default 1)
+#  MODE gibs   only Fx.gibs, violent (GIBS=n)
+# WATCH=s is how long it is timed after (default 1.5). CUT=decals,particles,
+# chunks,lights hides those as they are made, to see what each costs. BUCKET=s
+# prints instead the mean GPU and frame time over each s seconds, the half
+# second before it going off first (GPU cost that builds up shows only so).
 # FAR=n stands n more 11 m off (out of its reach: SHELLSHOCK's), UPG=a,b
 # gives the run those upgrades (wu_c4_shock).
 const Fx = preload("res://scripts/fx.gd")
@@ -27,6 +33,7 @@ var _blast_at := 0.0
 var _vrid: RID
 var _mode := "c4"
 var _ok := 0
+var _idle: Array = []         # GPU times of the half second before it
 
 func _env(k: String, d: String) -> String:
 	return OS.get_environment(k) if OS.get_environment(k) != "" else d
@@ -91,18 +98,21 @@ func _process(_d: float) -> bool:
 				_step = 2
 				_mark = s
 		2:
+			if s - _mark > 1.5:
+				_idle.append(RenderingServer.viewport_get_measured_render_time_gpu(_vrid))
 			if s - _mark > 2.0:
 				_fire(p)
 				_blast_at = s
 				_frames.clear()
 				_step = 3
 		3:
+			_cut()
 			_frames.append([s - _blast_at, dt,
 				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 				Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 				RenderingServer.viewport_get_measured_render_time_cpu(_vrid),
 				RenderingServer.viewport_get_measured_render_time_gpu(_vrid)])
-			if s - _blast_at > 1.5:
+			if s - _blast_at > float(_env("WATCH", "1.5")):
 				_report()
 				_n += 1
 				if _n >= int(_env("N", "3")):
@@ -137,18 +147,60 @@ func _fire(p: Node3D) -> void:
 		"sound":
 			Sfx.play_3d(scene, pos, "explosion", 5.0, 0.78)
 			Sfx.play_3d(scene, pos, "explosion", 0.0, 0.53)
+		"pulp", "gibs":
+			for k in int(_env("GIBS", "1")):
+				var g := pos + Vector3(float(k % 3) * 1.5 - 1.5, 1.1, float(k / 3) * 1.5)
+				if _mode == "pulp":
+					Fx.pulverize(scene, g, g - p.global_position, 1.2, Color(0.25, 0.25, 0.24))
+				else:
+					Fx.gibs(scene, g, 1.2, Color(0.25, 0.25, 0.24), true)
 		"light":
 			Fx._light(scene, pos + Vector3(0.0, 0.6, 0.0), Color(1.0, 0.75, 0.45), 28.6, 25.8, 0.45)
 			Fx._light(scene, pos + Vector3(0.0, 0.9, 0.0), Color(1.0, 0.6, 0.22), 6.5, 14.5, 1.4)
 
+func _cut() -> void:
+	var cut := _env("CUT", "")
+	if cut == "":
+		return
+	for c in current_scene.get_children():
+		if (cut.contains("decals") and c is Decal) or (cut.contains("particles") and c is CPUParticles3D) \
+				or (cut.contains("chunks") and c is Node3D and c.get("on_land") != null) or (cut.contains("lights") and c is OmniLight3D):
+			(c as Node3D).visible = false
+
+func _buckets(w: float) -> void:
+	var line := ""
+	var i := 0
+	while i < _frames.size():
+		var upto := (floorf(float(_frames[i][0]) / w) + 1.0) * w
+		var g := 0.0
+		var t := 0.0
+		var n := 0
+		while i < _frames.size() and float(_frames[i][0]) < upto:
+			g += float(_frames[i][5])
+			t += float(_frames[i][1])
+			n += 1
+			i += 1
+		line += "  %.1f/%.1f" % [g / n, t / n]
+	var idle := 0.0
+	for v in _idle:
+		idle += float(v) / _idle.size()
+	_idle.clear()
+	var dec := 0
+	for c in current_scene.get_children():
+		dec += 1 if c is Decal else 0
+	print("C4LAG %s #%d gpu/frame ms: idle %.1f |%s  (%d decals)" % [_mode, _n + 1, idle, line, dec])
+
 func _report() -> void:
+	if _env("BUCKET", "") != "":
+		_buckets(float(_env("BUCKET", "0.5")))
+		return
 	var slow := float(_env("SLOW", "20"))
 	var worst := 0.0
 	var tot := 0.0
 	for f in _frames:
 		worst = maxf(worst, float(f[1]))
 		tot += float(f[1])
-	print("C4LAG %s #%d: %d frames in 1.5 s, mean %.1f ms, worst %.1f ms" % [_mode, _n + 1, _frames.size(), tot / maxf(1.0, float(_frames.size())), worst])
+	print("C4LAG %s #%d: %d frames, mean %.1f ms, worst %.1f ms" % [_mode, _n + 1, _frames.size(), tot / maxf(1.0, float(_frames.size())), worst])
 	for f in _frames:
 		if float(f[1]) > slow:
 			print("   at %.3f s: frame %.1f ms  (process %.1f, physics %.1f, render cpu %.1f, gpu %.1f)" % [f[0], f[1], f[2], f[3], f[4], f[5]])

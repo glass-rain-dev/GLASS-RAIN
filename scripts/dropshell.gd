@@ -634,6 +634,7 @@ static func _puffs(lit: bool) -> QuadMesh:
 	var mat := Build.mat({
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
 		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = Fx.soft_dot(),
+		shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX, disable_receive_shadows = true,   # (as fx.gd _sprite)
 	})
 	if not lit:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

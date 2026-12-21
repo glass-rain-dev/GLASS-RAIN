@@ -776,7 +776,8 @@ func _puff_quad(pm: ParticleProcessMaterial, stops: Array, glow: bool) -> QuadMe
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1.0, 1.0)
 	qm.material = Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_PIXEL,
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED if glow else BaseMaterial3D.SHADING_MODE_PER_VERTEX,
+		disable_receive_shadows = true,                  # (as fx.gd _sprite: a shadow at every pixel was most of its cost)
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, vertex_color_use_as_albedo = true,
 		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, albedo_texture = Fx.soft_dot(),
 	})

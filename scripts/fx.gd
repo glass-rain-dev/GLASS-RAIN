@@ -52,8 +52,10 @@ static func _sprite(name: String, tex: String, additive: bool, lit := false) -> 
 	var m := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX if lit else BaseMaterial3D.SHADING_MODE_UNSHADED,   # (at its corners: by the pixel, a puff over the whole screen paid for every lamp near it)
 		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		disable_receive_shadows = true,   # (the sun's soft shadow is filtered at every pixel, corner-lit or not: three quarters of what smoke cost. _shade asks once instead)
 	})
 	if additive:
+
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	Build.props(m, {
 		albedo_texture = _tex(tex), vertex_color_use_as_albedo = true,
@@ -112,6 +114,38 @@ static func _curve(points: Array) -> Curve:
 		c.add_point(p)
 	return c
 
+# Smoke takes no shadows, so whether the sun reaches it is asked once, where it
+# is thrown up: under a roof or behind a wall it goes on a render layer the
+# shadowed suns leave alone, and keeps only the sky's light and the lamps'.
+const SHADE_LAYER := 1 << 15            # render layer 16
+static var _suns: Array = []            # the scene's shadowed suns
+static var _suns_of := 0                # ...and which scene that is
+
+static func _shade(p: GeometryInstance3D, scene: Node, pos: Vector3) -> void:
+	var cur := scene.get_tree().current_scene if scene.is_inside_tree() else null
+	if cur == null or not scene is Node3D:
+		return
+	if _suns_of != cur.get_instance_id():
+		_suns_of = cur.get_instance_id()
+		_suns = cur.find_children("*", "DirectionalLight3D", true, false).filter(func(l: Light3D) -> bool: return l.shadow_enabled)
+		for l: Light3D in _suns:
+			l.light_cull_mask &= ~SHADE_LAYER
+	var space := (scene as Node3D).get_world_3d().direct_space_state
+	var from := pos + Vector3(0.0, 0.5, 0.0)
+	for l in _suns:
+		if not is_instance_valid(l) or not (l as Light3D).is_visible_in_tree():
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from, from + (l as Light3D).global_basis.z * 60.0, 1)
+		for i in 4:                          # (past whoever stands in the way: a man is no roof)
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				break
+			if hit.collider is CharacterBody3D:
+				q.exclude = q.exclude + [hit.rid]
+				continue
+			p.layers = SHADE_LAYER
+			return
+
 # A one-shot emitter at `pos`, freed when it is done.
 static func _emitter(scene: Node, pos: Vector3, mesh: Mesh, amount: int, life: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
@@ -122,6 +156,8 @@ static func _emitter(scene: Node, pos: Vector3, mesh: Mesh, amount: int, life: f
 	})
 	scene.add_child(p)
 	p.global_position = pos
+	if mesh is QuadMesh and mesh.material is BaseMaterial3D and mesh.material.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+		_shade(p, scene, pos)
 	p.emitting = true
 	var tree := scene.get_tree()
 	if tree != null:
@@ -306,16 +342,22 @@ static func _sparks(scene: Node, pos: Vector3, normal: Vector3, col: Color, powe
 const SMOKE_MOST := 70.0
 const SMOKE_NEAR := 9.0
 static var _smoke_up: Array = []        # [where, how many puffs, gone by (ms)]
+const MIST_MOST := 40.0                 # the same for the red mists of men torn apart, counted by themselves: six men at once are one cloud
+static var _mist_up: Array = []
 
-static func _smoke_share(pos: Vector3, puffs: int) -> float:
+static func _smoke_share(pos: Vector3, puffs: int, mist := false) -> float:
 	var now := Time.get_ticks_msec()
-	_smoke_up = _smoke_up.filter(func(e: Array) -> bool: return int(e[2]) > now)
+	var hung: Array = (_mist_up if mist else _smoke_up).filter(func(e: Array) -> bool: return int(e[2]) > now)
 	var up := 0.0
-	for e: Array in _smoke_up:
+	for e: Array in hung:
 		if pos.distance_to(e[0]) < SMOKE_NEAR:
 			up += float(e[1])
-	var k := clampf(1.0 - up / SMOKE_MOST, 0.25, 1.0)
-	_smoke_up.append([pos, float(puffs) * k, now + 3000])
+	var k := clampf(1.0 - up / (MIST_MOST if mist else SMOKE_MOST), 0.25, 1.0)
+	hung.append([pos, float(puffs) * k, now + 3000])
+	if mist:
+		_mist_up = hung
+	else:
+		_smoke_up = hung
 	return k
 
 # A blast `power` strong (1.0: a 40 mm grenade). `tint` warms or cools the fire;
@@ -681,15 +723,32 @@ static func gibs(scene: Node, pos: Vector3, scale := 1.0, cloth := Color(0.2, 0.
 # line `dir` (on whatever wall is behind him) and all round, a red mist hanging
 # where he stood, three times a blast-death's pieces thrown mostly the way the
 # round went, from his whole height, some of them his kit's cloth, a smear of
-# blood down the floor along the line and a pool. bot.gd hides the body.
+# blood down the floor along the line and a pool. bot.gd hides the body. A
+# charge can do it to a whole squad in one tick, and each man is 2 to 3 ms of
+# pieces to make: PULP_PER_TICK of them go at once, the rest a tick or two on.
+const PULP_PER_TICK := 1
+static var _pulp_tick := -1
+static var _pulp_n := 0
+
 static func pulverize(scene: Node, pos: Vector3, dir: Vector3, scale := 1.0, cloth := Color(0.2, 0.2, 0.2), exclude: Array[RID] = []) -> void:
 	if scene == null:
 		return
+	var tick := Engine.get_physics_frames()
+	if tick != _pulp_tick:
+		_pulp_tick = tick
+		_pulp_n = 0
+	_pulp_n += 1
+	if scene.is_inside_tree():
+		var tree := scene.get_tree()
+		for i in (_pulp_n - 1) / PULP_PER_TICK:
+			await tree.physics_frame
+			if not is_instance_valid(scene) or not scene.is_inside_tree():
+				return
 	var fwd := dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
 	for i in 4:
 		var d := (fwd * (1.4 if i < 2 else 0.4) + Vector3(randf_range(-0.6, 0.6), randf_range(-0.1, 0.5), randf_range(-0.6, 0.6))).normalized()
 		blood(scene, pos + Vector3(0.0, randf_range(-0.5, 0.4) * scale, 0.0), d, 2.2, exclude, i < 2)
-	var mist := _emitter(scene, pos, _sprite("dust", "smoke", false, true), 24, 2.2)
+	var mist := _emitter(scene, pos, _sprite("dust", "smoke", false, true), int(18.0 * _smoke_share(pos, 18, true)), 2.2)
 	Build.props(mist, {
 		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.45 * scale,
 		direction = fwd, spread = 70.0, initial_velocity_min = 0.6, initial_velocity_max = 3.2,
@@ -710,7 +769,7 @@ static func pulverize(scene: Node, pos: Vector3, dir: Vector3, scale := 1.0, clo
 	var meat := _lit("meat", Color(0.24, 0.025, 0.02), 0.32, 0.0, 0.03)
 	var cl := _lit("cloth%d" % cloth.to_rgba32(), cloth, 0.85)
 	var rocks := _rocks()
-	var n := int(36.0 * maxf(scale, 1.0))
+	var n := int(26.0 * maxf(scale, 1.0))
 	for i in n:
 		var d := (fwd * randf_range(0.4, 1.6) + Vector3(randf_range(-1.0, 1.0), randf_range(0.2, 1.2), randf_range(-1.0, 1.0))).normalized()
 		var at := pos + Vector3(0.0, randf_range(-0.85, 0.75) * scale, 0.0) + d * 0.15
