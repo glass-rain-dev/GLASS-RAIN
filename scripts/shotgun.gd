@@ -916,6 +916,7 @@ func _fire() -> void:
 	var pcol := Color(1.0, 0.42, 0.12) if dragon else PELLET_COLOR
 	# RAPID ACTION III: sometimes a second shell's worth goes with it, free, each pattern turned its own way
 	for _s in Main.shots_per_round():
+		var shell := Projectile.Shell.new()
 		var turn := randf() * TAU
 		for i in pellets:
 			# each pellet is laid on the crosshair's pattern, then sent from the
@@ -930,6 +931,7 @@ func _fire() -> void:
 			var from := muzzle if clear and aim_pt.distance_to(origin) > 1.5 else origin
 			var pellet := Projectile.new()
 			pellet.pellet = true
+			pellet.shell = shell
 			pellet.falloff = FALLOFF
 			get_tree().current_scene.add_child(pellet)
 			pellet.setup(from, aim_pt - from, _player, pdmg, PELLET_SPEED, _pellet_targets, pcol, dragon)

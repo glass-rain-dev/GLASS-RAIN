@@ -4574,7 +4574,7 @@ func rout_garrison() -> void:
 			b.call("rout")
 
 # The full-width boss healthbar across the top of the screen.
-func boss_bar_init(bname: String, notches := 4) -> void:
+func boss_bar_init(bname: String, notches := 4, reactive := false) -> void:
 	if _boss_bar_layer != null:
 		_boss_bar_layer.queue_free()
 	_boss_bar_layer = CanvasLayer.new()
@@ -4592,7 +4592,7 @@ func boss_bar_init(bname: String, notches := 4) -> void:
 	_boss_name_lbl.anchor_right = 1.0
 	_boss_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_boss_name_lbl)
-	var bar := Hud.SegBar.new()
+	var bar := Hud.ReactiveBar.new() if reactive else Hud.SegBar.new()
 	bar.cells = 1
 	bar.notches = notches              # (its quarters; THE HOST's thirds, its second form's halves)
 	bar.slant = 8.0
@@ -4609,9 +4609,11 @@ func boss_bar_init(bname: String, notches := 4) -> void:
 		box.add_child(t)
 	_boss_fill = bar
 
-func boss_hp(frac: float) -> void:
+func boss_hp(frac: float, armor := 0.0, impression := 0.0) -> void:
 	if _boss_fill != null:
 		_boss_fill.set_value(frac)
+		if impression > 0.0 and _boss_fill is Hud.ReactiveBar:
+			_boss_fill.absorb(armor, impression)
 
 # THE HOST's fight: under its bar, how many of those standing are its own risen
 # (in their yellow) against the garrison still living. host.gd sends it a few

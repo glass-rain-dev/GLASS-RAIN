@@ -62,8 +62,12 @@ const FortKit = preload("res://scripts/fortkit.gd")   # chamfered blocks, for hi
 const Bot = preload("res://scripts/bot.gd")            # the soldiers' textures and their limb solver
 const Build = preload("res://scripts/build.gd")
 const Hitbox = preload("res://scripts/hitbox.gd")
+const Shotgun = preload("res://scripts/shotgun.gd")
 
 const MAX_HP := 12600.0        # (tripled 2026-11-03 from 4200: he died far too fast)
+const ARMOR_CAP := Shotgun.PELLETS * Shotgun.PELLET_DAMAGE * 0.4
+const ARMOR_CAPACITY := MAX_HP * 0.25
+const SURGE_TIME := 0.34
 const GRAVITY := 26.0
 const THEME := 12              # his score (music.gd)...
 const THEME_HOT := 13          # ...and the harder one he rallies to
@@ -211,6 +215,11 @@ const COL_FLUID := Color(1.0, 0.64, 0.16)    # the stim in its canisters
 
 var is_boss := true
 var _hp := MAX_HP
+var _armor := ARMOR_CAPACITY
+var _surge_left := 0.0
+var _surge_origin := Vector3.ZERO
+var _surge_mat: ShaderMaterial
+var _plates: Array[MeshInstance3D] = []
 var _dead := false
 var _player: Node3D
 var _shape: CollisionShape3D
@@ -357,7 +366,7 @@ func _ready() -> void:
 	add_child(_hitbox)
 	cap.radius = WALK_RADIUS
 	if not still:
-		get_tree().call_group("game", "boss_bar_init", "WYNARD, BLADE OF VICTORY")
+		get_tree().call_group("game", "boss_bar_init", "WYNARD, BLADE OF VICTORY", 4, true)
 		get_tree().call_group("game", "claim_music", THEME)
 	_set_state("kneel")
 	_sw_q = Quaternion(_blade(Vector3.DOWN, 0.0))
@@ -445,6 +454,8 @@ func _bake() -> void:
 			var mi := MeshInstance3D.new()
 			mi.mesh = am
 			node.add_child(mi)
+			if node != _sword and mat in [_mats["armor"], _mats["steel"], _mats["coat"], _mats["fatigue"], _mats["black"]]:
+				_plates.append(mi)
 	_kit.clear()
 
 func _node(parent: Node3D, pos := Vector3.ZERO) -> Node3D:
@@ -744,6 +755,8 @@ func _set_state(s: String) -> void:
 	_did = false
 
 func _physics_process(delta: float) -> void:
+	if _surge_left > 0.0:
+		_update_surge(delta)
 	_t += delta
 	_in += delta
 	if _dead:
@@ -1708,10 +1721,58 @@ func _summon_wall() -> void:
 
 # ------------------------------------------------------------------ damage ---
 
+# A short red wave runs from the impact across the moving plates. Keep
+# the blue ward, sword and visor readable throughout the surge.
+const SURGE_SHADER := "shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled, fog_disabled;
+uniform float phase;
+uniform vec3 origin;
+varying vec3 world;
+void vertex() {
+	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float d = distance(world, origin);
+	float edge = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float front = d - (0.12 + 3.0 * phase);
+	float band = 1.0 - smoothstep(0.015, 0.24, abs(front));
+	float wake = smoothstep(-1.25, 0.0, front) * (1.0 - smoothstep(0.0, 0.18, front));
+	float heat = 0.021 + edge * edge * 0.46 + band * (0.32 + 0.61 * edge) + wake * 0.092;
+	ALBEDO = vec3(1.0, 0.004 + 0.008 * band, 0.016) * heat;
+	ALPHA = 1.0 - smoothstep(0.30, 1.0, phase);
+}"
+
+func _surge(point: Vector3) -> void:
+	if _surge_mat == null:
+		var shader := Shader.new()
+		shader.code = SURGE_SHADER
+		_surge_mat = ShaderMaterial.new()
+		_surge_mat.shader = shader
+	if _surge_left <= 0.0:
+		for plate in _plates:
+			plate.material_overlay = _surge_mat
+	_surge_left = SURGE_TIME
+	if point == Vector3.ZERO or point.distance_to(_torso.global_position) > 2.0:
+		point = _torso.global_position
+	_surge_origin = to_local(point)
+	_update_surge(0.0)
+
+func _update_surge(delta: float) -> void:
+	_surge_left = maxf(0.0, _surge_left - delta)
+	if _surge_left <= 0.0:
+		for plate in _plates:
+			plate.material_overlay = null
+		return
+	_surge_mat.set_shader_parameter("origin", to_global(_surge_origin))
+	_surge_mat.set_shader_parameter("phase", 1.0 - _surge_left / SURGE_TIME)
+
 # What a hit does depends entirely on the stance, and each one sounds and looks
 # different so you learn it by shooting: a blue ring off the ward, a dull spark
 # while he walks or attacks, a big red burst when he is open.
-func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
+func take_pellet(amount: float, point: Vector3, shell: Projectile.Shell) -> void:
+	take_damage(amount, point, null, shell)
+
+func take_damage(amount: float, point: Vector3, attacker: Node = null, shell: Projectile.Shell = null) -> void:
 	if _dead:
 		return
 	var src: Node3D = attacker as Node3D
@@ -1755,9 +1816,25 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 		get_tree().call_group("game", "note_headshot")
 	amount *= Main.mark_mult(self)   # SUNDER: struck by the anti-tank rifle in the last 30 s (main.gd)
 	amount = Main.execute(amount, _hp, MAX_HP, true, head)   # EXECUTIONER
-	Main.dealt(amount, _hp)
-	_hp -= amount
-	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
+	# Count only damage that got through his stance and ward. The shot
+	# that empties the armor is protected through its last pellet.
+	var impression := 0.0
+	var prior: float = shell.damage_by_target.get(get_instance_id(), 0.0) if shell != null else 0.0
+	if _armor > 0.0 or prior > 0.0:
+		var total := prior + amount
+		if shell != null:
+			shell.damage_by_target[get_instance_id()] = total
+		if total > ARMOR_CAP:
+			impression = total - ARMOR_CAP
+			var allowed := maxf(ARMOR_CAP - prior, 0.0)
+			_armor = maxf(0.0, _armor - (amount - allowed))
+			amount = allowed
+			if prior <= ARMOR_CAP:
+				_surge(point)
+	if amount > 0.0:
+		Main.dealt(amount, _hp)
+		_hp -= amount
+	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0), _armor / ARMOR_CAPACITY, impression / MAX_HP)
 	if not _rallied and _hp <= MAX_HP * 0.5:
 		_rally_due = true
 	if _hp <= 0.0:

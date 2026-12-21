@@ -10,7 +10,8 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["21 DEC 2026", "RIFLEMEN", [
+	["21 DEC 2026", "RIFLEMEN, REACTIVE ARMOR", [
+		"Wynard’s reactive armor caps each shot at about 150 damage until it breaks. His health bar flashes white to show how much damage the armor absorbed.",
 		"All three rifleman kits have more detailed faces, armour, webbing, packs and gloves. Soldiers now keep their grip on the rifle as they raise it and reload.",
 	]],
 	["20 DEC 2026", "THE DAM, ESCALADE, LMG, DEBUG DEPLOY", [

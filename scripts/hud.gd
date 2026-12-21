@@ -179,6 +179,66 @@ class SegBar extends Control:
 			var x := size.x * float(k) / float(notches)
 			draw_line(Vector2(x + slant * 0.5, 0.0), Vector2(x - slant * 0.5 + 1.0, h), Color(0.0, 0.0, 0.0, 0.6), 2.0)
 
+# Wynard's armor. The usual amber trail is lost HP. The white span runs
+# left from the new HP level over the part of the red bar he kept.
+class ReactiveBar extends SegBar:
+	const H := preload("res://scripts/hud.gd")
+	const FLASH := 0.62
+	var _left := 0.0
+	var _saved := 0.0
+	var _hit_value := 0.0
+	var _charge := 1.0
+	var _caption: Label
+	var _percent: Label
+
+	func _ready() -> void:
+		_caption = H.label("REACTIVE ARMOR", 13, Color.WHITE, H.caption(2))
+		_percent = H.label("100%", 15, Color.WHITE, H.display(1))
+		_caption.position = Vector2(size.x * 0.5 - 71, 16)
+		_percent.position = Vector2(size.x * 0.5 + 62, 15)
+		_percent.size.x = 45
+		_percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		add_child(_caption)
+		add_child(_percent)
+
+	func absorb(charge: float, saved: float) -> void:
+		_charge = charge
+		_saved = saved
+		_hit_value = value
+		_left = FLASH
+		# Reserve 0% for a broken plate, even with a fraction of a point left.
+		_percent.text = "%d%%" % (clampi(roundi(charge * 100.0), 1, 99) if charge > 0.0 else 0)
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		super._process(delta)
+		if _left > 0.0:
+			_left = maxf(0.0, _left - delta)
+			queue_redraw()
+
+	func _draw() -> void:
+		super._draw()
+		var u := 1.0 - _left / FLASH
+		var pulse := (0.18 + 0.82 * smoothstep(-0.91, 0.26, cos(TAU * 2.0 * u))) * (1.0 - smoothstep(0.48, 1.0, u))
+		# Later light rounds can cut into the impression while it fades.
+		var kept := maxf(0.0, _hit_value - _saved)
+		if _left > 0.0 and value > kept:
+			var end := (size.x - slant) * value
+			var start := (size.x - slant) * kept
+			_cell(start, end, size.y, Color(1.0, 1.0, 1.0, pulse))
+		var gray := Color(0.68, 0.71, 0.74) if _charge > 0.0 else Color(0.44, 0.46, 0.48)
+		_caption.modulate = gray.lerp(Color.WHITE, pulse)
+		_percent.modulate = gray.lightened(0.17).lerp(Color.WHITE, pulse)
+		# A small plate beneath the bar. Slash it once the armor is spent.
+		var at := Vector2(size.x * 0.5 - 89, 24)
+		var edge := gray.lerp(Color(1.0, 0.23, 0.15), pulse)
+		var badge := PackedVector2Array([at + Vector2(-6, -6), at + Vector2(6, -6),
+			at + Vector2(5, 3), at + Vector2(0, 7), at + Vector2(-5, 3), at + Vector2(-6, -6)])
+		draw_polyline(badge, Color(0.0, 0.0, 0.0, 0.68), 4.0, true)
+		draw_polyline(badge, edge, 1.6, true)
+		if _charge <= 0.0:
+			draw_line(at + Vector2(-7, 6), at + Vector2(7, -7), edge, 2.0, true)
+
 # ---------------------------------------------------------- the rounds -----
 
 # The ammo readout, bottom right: the weapon's name over the rounds in the gun

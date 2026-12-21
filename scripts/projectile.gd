@@ -10,6 +10,7 @@ const Fx = preload("res://scripts/fx.gd")       # shared meaty impact burst
 const Shield = preload("res://scripts/shield.gd")
 const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
+const Hitbox = preload("res://scripts/hitbox.gd")
 
 const SPEED := 45.0
 const LIFETIME := 4.0
@@ -34,6 +35,12 @@ var _heavy_checked := false    # a scaled-up round (a brute's shell, a boss bolt
 # light of its own (the muzzle flash lights the room), and a smaller, mostly
 # silent strike, because a dozen of them land together.
 var pellet := false
+# Shared only by pellets from one shell. Each target can track that shell
+# across physics ticks without keeping a list of past shots on the enemy.
+class Shell:
+	var damage_by_target := {}
+
+var shell: Shell
 var falloff := Vector3.ZERO    # (the shotgun's pellets) x: full damage out to here, y: down to z of it by here and beyond; none while y is 0
 var _from := Vector3.ZERO      # where it was fired from
 
@@ -170,7 +177,11 @@ func _impact(col: Object, pos: Vector3, nrm := Vector3.ZERO, shape_index := -1) 
 			else:
 				# (your pellets: the shotgun struck him, Main._src)
 				Main._src = "shotgun" if is_instance_valid(_shooter) and _shooter.is_in_group("player") else ("garrison" if _targets.has("host_foe") else "")   # (the garrison's at THE HOST: bot.gd _fight_host)
-				col.take_damage(_dmg, pos)
+				var body: Node = node.body if node is Hitbox else node
+				if shell != null and is_instance_valid(body) and body.has_method("take_pellet"):
+					body.take_pellet(_dmg, pos, shell)
+				else:
+					col.take_damage(_dmg, pos)
 				Main._src = ""
 			dealt = true
 			if _targets.has("bots") and (node.is_in_group("bots") or node.is_in_group("bot_part")):   # (yours only: the garrison's rounds into THE HOST or the infected are no hit of yours)
