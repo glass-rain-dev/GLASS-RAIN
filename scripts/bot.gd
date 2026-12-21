@@ -1040,10 +1040,7 @@ func _build_visuals() -> void:
 			else _rig_mat("twill", _base_col, 2.1, 0.96, 0.0, 0.77)
 	var mats := {
 		"cloth": _body_mat,
-		"gear": _rig_mat("plate", Color(0.17, 0.19, 0.15), 2.4, 0.9, 0.03, 0.6),
 		"web": _rig_mat("canvas", Color(0.28, 0.26, 0.2), 3.8, 0.96, 0.0, 0.62) if infantry else _rig_mat("cloth", Color(0.14, 0.15, 0.12), 5.0, 0.98, 0.0, 0.7),
-		"cover": _rig_mat("cloth", Color(0.15, 0.145, 0.1), 4.2, 0.95, 0.0, 0.9),
-		"helm": _rig_mat("plate", Color(0.105, 0.115, 0.095), 2.6, 0.72, 0.05, 0.6),
 		"strap": _rig_mat("leather", Color(0.085, 0.078, 0.07), 5.0, 0.88, 0.0, 0.8),
 		"glove": _rig_mat("leather", Color(0.12, 0.10, 0.09), 5.0, 0.82, 0.0, 0.8),
 		"skin": _rig_mat("skin", skin_tone, 3.0, 0.7, 0.0, 0.5),
@@ -1051,8 +1048,14 @@ func _build_visuals() -> void:
 		"gun": _rig_mat("gunmetal", Color(0.075, 0.075, 0.085), 5.0, 0.5, 0.6, 0.6),
 	}
 	if infantry:
+		mats["gear"] = _rig_mat("twill", Color(0.206, 0.225, 0.188), 2.85, 0.95, 0.0, 0.65)
+		mats["helm"] = _rig_mat("enamel", Color(0.148, 0.158, 0.133), 3.35, 0.76, 0.09, 0.7)
+		mats["cover"] = _rig_mat("twill", Color(0.17, 0.181, 0.145), 3.75, 0.91, 0.0, 0.76)
 		mats["tape"] = _rig_mat("canvas", Color(0.69, 0.61, 0.43), 6.0, 0.94, 0.0, 0.48)
 	else:
+		mats["gear"] = _rig_mat("plate", Color(0.17, 0.19, 0.15), 2.4, 0.9, 0.03, 0.6)
+		mats["cover"] = _rig_mat("cloth", Color(0.15, 0.145, 0.1), 4.2, 0.95, 0.0, 0.9)
+		mats["helm"] = _rig_mat("plate", Color(0.105, 0.115, 0.095), 2.6, 0.72, 0.05, 0.6)
 		var tape := Color("c29b62")
 		if is_signalman or is_warden:
 			tape = Color("c04e24")
@@ -1089,6 +1092,12 @@ func _build_visuals() -> void:
 		albedo_color = Color(0.03, 0.05, 0.06), roughness = 0.08, metallic = 0.6,
 	})
 	mats["lens"] = lens
+	if infantry:
+		lens.albedo_color = Color(0.109, 0.148, 0.168)
+		lens.metallic = 0.24
+		lens.roughness = 0.19
+		for slot in Soldier.Line.TINTED:
+			mats[slot].vertex_color_use_as_albedo = true
 	var wood := Build.mat({albedo_color = Color(0.15, 0.09, 0.06), roughness = 0.9})
 	mats["wood"] = wood
 	if is_brute:
@@ -1460,6 +1469,8 @@ func _grips() -> Array:
 func _grips_of() -> Array:
 	match _kind:
 		"rifle":
+			if not is_elite and not is_subop:
+				return [Soldier.GRIP_R, Soldier.Line.SUPPORT]
 			return [Soldier.GRIP_R, Soldier.GRIP_L]
 		"sniper":
 			return [[Vector3(0.0, -0.045, -0.29), Vector3(0.0, 0.951, -0.309), Vector3(0.7, 0.0, 0.7)],
@@ -1486,6 +1497,8 @@ func _build_weapon(b) -> void:
 	match _kind:
 		"rifle":
 			b.build_rifle()
+			if not is_elite and not is_subop:
+				Soldier.Line.carbine(b)
 			if is_elite:
 				b.elite_rifle()       # (two magazines clamped together, the white band)
 			if is_subop:
@@ -3823,14 +3836,27 @@ func _weapon_pose(gc: Transform3D, aim: Vector3) -> void:
 	if is_subop and _so_cut_t > 0.0:
 		# the bayonet: drawn back, then driven down his line into you, and back
 		aimed = aimed * Transform3D(Basis.from_euler(Vector3(-0.12 * _thrust_k(), 0.0, 0.0)), Vector3(0.0, -0.03 * _thrust_k(), -_thrust_push()))
-	var low := gc * Transform3D(Basis.from_euler(Vector3(-0.75, 0.55, -0.3)), Vector3(0.11, 0.0, -0.17))
+	var infantry := _kind == "rifle" and not is_elite and not is_subop
+	var low: Transform3D
+	if infantry:
+		low = gc * Transform3D(Basis.from_euler(Vector3(-0.61, 0.71, -0.24)), Vector3(0.12, 0.079, -0.113))
+	else:
+		low = gc * Transform3D(Basis.from_euler(Vector3(-0.75, 0.55, -0.3)), Vector3(0.11, 0.0, -0.17))
 	var hold := low.interpolate_with(aimed, _ready_amt)
+	if infantry:
+		# Tuck the butt as it clears the vest on the way to the shoulder.
+		hold.origin += hold.basis.z * (0.14 * _ready_amt * (1.0 - _ready_amt))
 	var hand_l: Transform3D
 	if _reload_t >= 0.0:
 		# reloading: the rifle is brought in and canted, magazine well toward the left hand
 		var u := _reload_t / RELOAD_TIME
 		var rk := smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.84, 1.0, u))
-		var load := gc * Transform3D(Basis.from_euler(Vector3(0.1, 0.35, 0.6)), Vector3(0.1, 0.02, -0.24))
+		var load: Transform3D
+		if infantry:
+			# Cant the well in toward the support hand while it strips the magazine.
+			load = gc * Transform3D(Basis.from_euler(Vector3(0.15, 0.64, -0.52)), Vector3(0.117, 0.065, -0.15))
+		else:
+			load = gc * Transform3D(Basis.from_euler(Vector3(0.1, 0.35, 0.6)), Vector3(0.1, 0.02, -0.24))
 		hold = hold.interpolate_with(load, rk)
 		hand_l = _reload_hand(hold, gc, u)
 	else:

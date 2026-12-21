@@ -391,6 +391,8 @@ There is no test suite: changes are checked with headless/windowed probe scripts
 
 ## Enemy art
 
+- The three ordinary rifleman kits (2026-12-21) use `scripts/line_kit.gd` through `Soldier.Line`. `soldier.gd` builds their gear and gloves with the body, and the face details with headgear 0–2. `Line.shade` colours each cached piece once before the join. Keep `Line.TINTED` in sync with the materials that use vertex colours in `bot.gd`. The carbine's stamped ribs follow the magazine bone. `Line.SUPPORT` and the rifleman's carry and reload transforms in `bot.gd` keep the left wrist within the arm solver's reach.
+
 - The specialist pass (2026-12-13) runs in `soldier.gd` when it assembles the cached parts. `scripts/garrison.gd` adds the specialist kit to the same skinned surfaces. Keep `dress` keyed by the body and `head` by headgear. SubOperatives have their own body cache key so Daybreak keeps his suit. `layer` uses a separate shared mesh on the same skeleton for sentries, drowned and infested troops. That keeps the number of looks in `bot.gd warm_jobs` at 234.
 - `bot.gd` assigns `Tex.uniform` twill and enamel from the rig cache. `_load_shift` moves the shoulders before the arm solve, `_role_motion` adds head movement, and `_footstep` picks one prewarmed sample with its equipment noise mixed in. The Warden relief stays with the falling plate in `shield.gd`. `drone.gd` caches two airframes. Both Manglers use `mangler.gd` for the limbs, moving ribs and heart, with the bare face from `soldier.gd` and their own neck.
 
