@@ -32,6 +32,20 @@ static func tag(node: Object, kind: String) -> void:
 	if kind != STONE and not kind.is_empty():
 		node.set_meta(KEY, kind)
 
+# A wall there is nothing to see of (a map's edge, a lid over its cliffs): it
+# stops whoever walks into it, but a round goes on through (Main.seen_ray).
+const UNSEEN := &"unseen"
+
+static func hide(shape: CollisionShape3D) -> void:
+	shape.set_meta(UNSEEN, true)
+
+static func unseen(body: Object, index: int) -> bool:
+	if not body is CollisionObject3D or index < 0:
+		return false
+	var col := body as CollisionObject3D
+	var shape := col.shape_owner_get_owner(col.shape_find_owner(index))
+	return shape != null and shape.has_meta(UNSEEN)
+
 # Some panes are trim on a solid wall. Store their visible rectangles on the
 # shared body so only the glazed part sounds like glass.
 static func pane(body: Object, xf: Transform3D, size: Vector2, round_pane: bool) -> void:

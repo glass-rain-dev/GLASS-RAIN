@@ -465,7 +465,7 @@ static var _wallhack := false
 # past whatever it met that is not the enemy (the map is one or two bodies, so
 # a few casts see it through).
 static func shot_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D) -> Dictionary:
-	var hit := space.intersect_ray(q)
+	var hit := seen_ray(space, q)
 	if not _wallhack:
 		return hit
 	var ex: Array[RID] = q.exclude
@@ -480,7 +480,31 @@ static func shot_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParamet
 		hit = space.intersect_ray(q)
 	return {}
 
+# What a round meets: the first thing on its line that is there to be seen. A
+# map's unseen walls (Surfaces.hide) are passed: until 2026-12-21 a round out
+# over Fallback's valley burst in mid air on the walls that keep you in it.
+static func seen_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D) -> Dictionary:
+	var hit := space.intersect_ray(q)
+	if hit.is_empty() or not Surfaces.unseen(hit.collider, int(hit.shape)):
+		return hit
+	var from := q.from
+	var inside := q.hit_from_inside
+	var step := (q.to - from).normalized() * 0.01
+	q.hit_from_inside = false                # (it starts in the wall it is passing)
+	for i in 8:
+		q.from = (hit.position as Vector3) + step
+		if (q.to - q.from).dot(step) <= 0.0:
+			hit = {}
+			break
+		hit = space.intersect_ray(q)
+		if hit.is_empty() or not Surfaces.unseen(hit.collider, int(hit.shape)):
+			break
+	q.from = from
+	q.hit_from_inside = inside
+	return hit
+
 static func player_max_hp() -> float:
+
 	return PLAYER_MAX_HP + (MEDIC_HP if tier("medic") >= 2 else 0.0)   # MEDICAL EXPERT II
 
 # ---- ARSENAL OF CAPTIVITY's perks (2026-12-09) ----
@@ -1704,6 +1728,7 @@ func _add_barrier(size: Vector3, pos: Vector3) -> void:
 	var bs := BoxShape3D.new()
 	bs.size = size
 	cs.shape = bs
+	Surfaces.hide(cs)
 	body.add_child(cs)
 	add_child(body)
 
@@ -14586,13 +14611,13 @@ func _beach_terrain() -> void:
 	})
 	add_child(fm)
 	# the reef: you can wade out as far as it and no further
-	_fk.collide_box(Vector3(150.0, 16.0, 2.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.0, -36.0)))
+	Surfaces.hide(_fk.collide_box(Vector3(150.0, 16.0, 2.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.0, -36.0))))
 	# and the cliffs' tops, walled unseen: off the lighthouse's gallery, 23 m
 	# over the bluff, a running double jump reached the plateau over the back
 	# cliff and the tops of the walls, and walked off the map
-	_fk.collide_box(Vector3(150.0, 80.0, 4.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 62.0, 74.5)))
+	Surfaces.hide(_fk.collide_box(Vector3(150.0, 80.0, 4.0), Transform3D(Basis.IDENTITY, Vector3(0.0, 62.0, 74.5))))
 	for sx: float in [-1.0, 1.0]:
-		_fk.collide_box(Vector3(4.0, 90.0, 116.0), Transform3D(Basis.IDENTITY, Vector3(sx * 55.0, 55.0, 22.0)))   # (its foot in the rock: from x 53 the walls stand 11 m or more)
+		Surfaces.hide(_fk.collide_box(Vector3(4.0, 90.0, 116.0), Transform3D(Basis.IDENTITY, Vector3(sx * 55.0, 55.0, 22.0))))   # (its foot in the rock: from x 53 the walls stand 11 m or more)
 
 # One sea rock, merged into the batch; solid if `collide`.
 func _beach_crag(pos: Vector3, size: Vector3, rng: RandomNumberGenerator, collide: bool) -> void:
@@ -17290,7 +17315,7 @@ func _cathedral_typhoon() -> void:
 		_add_box(bs, (b[0] as Vector3) + Vector3(0.0, bs.y * 0.5, 0.0), stone, float(b[2]))
 		_cath_art.fall(Transform3D(Basis(Vector3.UP, b[2]), b[0]), bs, index, wood)
 		index += 1
-	_fk.collide_box(Vector3(1.0, TY_BREACH.size.y + 3.0, TY_BREACH.size.x), Transform3D(Basis.IDENTITY, Vector3(wx - 0.9, (TY_BREACH.size.y + 3.0) * 0.5, TY_BREACH.get_center().x)))
+	Surfaces.hide(_fk.collide_box(Vector3(1.0, TY_BREACH.size.y + 3.0, TY_BREACH.size.x), Transform3D(Basis.IDENTITY, Vector3(wx - 0.9, (TY_BREACH.size.y + 3.0) * 0.5, TY_BREACH.get_center().x))))
 	# The shattered panes and their rubble are built with the other windows.
 	# Keep the original boundaries across the openings.
 	var rz := -54.0 * CATH_W
@@ -19300,13 +19325,13 @@ func _mire_terrain() -> void:
 	s = 0.0
 	while s <= L:
 		for side: float in [1.0, -1.0]:
-			_fk.collide_box(Vector3(2.0, 20.0, 6.5), Transform3D(Basis(Vector3.UP, mire_yaw(s)), mire_pt(s, side * (mire_half(s) + 1.5), 9.0)))
+			Surfaces.hide(_fk.collide_box(Vector3(2.0, 20.0, 6.5), Transform3D(Basis(Vector3.UP, mire_yaw(s)), mire_pt(s, side * (mire_half(s) + 1.5), 9.0))))
 		s += 4.0
 	for e in [[-1.5, 0.0], [L + 1.5, L]]:
 		var sc: float = e[1]
 		var t := mire_dir(sc)
-		_fk.collide_box(Vector3(2.0 * mire_half(sc) + 10.0, 30.0, 2.0), Transform3D(Basis(Vector3.UP, mire_yaw(sc)),
-			mire_pt(sc, 0.0, 14.0) + Vector3(t.x, 0.0, t.y) * (float(e[0]) - sc)))
+		Surfaces.hide(_fk.collide_box(Vector3(2.0 * mire_half(sc) + 10.0, 30.0, 2.0), Transform3D(Basis(Vector3.UP, mire_yaw(sc)),
+			mire_pt(sc, 0.0, 14.0) + Vector3(t.x, 0.0, t.y) * (float(e[0]) - sc))))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1010
 	var bank_arr := FortKit.rock(1011, Vector3.ONE).surface_get_arrays(0)
@@ -22610,6 +22635,7 @@ func _city_bounds() -> void:
 		bs.size = e[1]
 		cs.shape = bs
 		cs.position = e[0]
+		Surfaces.hide(cs)
 		body.add_child(cs)
 
 # The city past the boundary, to the haze: blocks of towers and terraces, many
@@ -23569,7 +23595,7 @@ func _br_surface() -> void:
 				q = Vector2(edge.end.x - (d - edge.size.x - edge.size.y), edge.end.y)
 			else:
 				q = Vector2(edge.position.x, edge.end.y - (d - 2.0 * edge.size.x - edge.size.y))
-			_rock_cluster(Vector3(q.x, y - 0.4, q.y), _rng.randf_range(float(row[1]), float(row[2])), rk, _br_art.basalt)
+			_rock_cluster(Vector3(q.x, y - 0.4, q.y), _rng.randf_range(float(row[1]), float(row[2])), rk, _br_crag)
 			d += float(row[3]) * _rng.randf_range(0.8, 1.2)
 	for r: Vector2 in [Vector2(-22, 30), Vector2(18, 31), Vector2(-25, 4), Vector2(25, -2), Vector2(-24, -26), Vector2(22, -26),
 			Vector2(-8, -24)]:
@@ -23579,7 +23605,7 @@ func _br_surface() -> void:
 		var xf := _euler_xf(rot, Vector3(r.x, y + sz * 0.38, r.y))
 		_fk.collide_box(size, xf)
 		_br_art.basalt(size, xf, rk)
-		_rock_cluster(Vector3(r.x, y, r.y), sz, rk, _br_art.basalt)
+		_rock_cluster(Vector3(r.x, y, r.y), sz, rk, _br_crag)
 	for k in 30:
 		var a := TAU * float(k) / 30.0 + _rng.randf_range(-0.08, 0.08)
 		var dd := _rng.randf_range(68.0, 160.0)
@@ -23594,6 +23620,24 @@ func _br_surface() -> void:
 		var sz := _rng.randf_range(0.8, 2.2)
 		_add_box3(Vector3(sz * 1.6, sz * 0.4, sz), p + Vector3(0.0, sz * 0.18, 0.0),
 			Vector3(_rng.randf_range(-14.0, 14.0), _rng.randf() * 180.0, _rng.randf_range(-14.0, 14.0)), _br["concrete"])
+
+# One rock of the yard's crags. Its foot stops in the stone's own metre, its top
+# where it was, and it keeps off the east stair's mouth: sunk by its size, one
+# stood down through the ground into that stair's last flight and landing, and
+# the garrison walked out of it (it is only drawn).
+func _br_crag(size: Vector3, xf: Transform3D, rock: Material) -> void:
+	var b := xf.basis
+	var tilt := 0.75 * (absf(b.x.y) * size.x + absf(b.z.y) * size.z)
+	var foot := BR_TOP - 0.9
+	if xf.origin.y - 0.76 * size.y - tilt < foot:
+		var top := xf.origin.y + 0.5 * size.y
+		size.y = maxf((top - foot - tilt) / 1.26, 0.4)
+		xf.origin.y = maxf(top - 0.5 * size.y, foot + 0.76 * size.y + tilt)
+	var wide := 0.75 * Vector2(absf(b.x.x) * size.x + absf(b.y.x) * size.y + absf(b.z.x) * size.z, absf(b.x.z) * size.x + absf(b.y.z) * size.y + absf(b.z.z) * size.z)
+	var mouth := BR_EPIT.grow(0.6)
+	if Rect2(Vector2(xf.origin.x, xf.origin.z) - wide, wide * 2.0).intersects(mouth) and xf.origin.x > mouth.get_center().x:
+		xf.origin.x = mouth.end.x + wide.x
+	_br_art.basalt(size, xf, rock)
 
 # The egress stair's hatches: a steel leaf in each port, shut, flush with the
 # shaft's face (from the shaft it is wall: _br_hatch_open is only ever called
@@ -24422,6 +24466,7 @@ func _fb_canyon() -> void:
 		bs.size = size
 		ws.shape = bs
 		ws.transform = xf
+		Surfaces.hide(ws)
 		walls.add_child(ws)
 	for side: float in [-1.0, 1.0]:
 		var z := 6.0
@@ -26082,7 +26127,7 @@ func _pl_yard() -> void:
 	for wall: Array in [[w0 - 0.4, w0, PL_S, PL_YARD + 0.4], [e1, e1 + 0.4, PL_S, PL_YARD + 0.4], [w0 - 0.4, e1 + 0.4, PL_YARD, PL_YARD + 0.4]]:
 		k.collide_box(Vector3(float(wall[1]) - float(wall[0]), 44.0, float(wall[3]) - float(wall[2])),
 			Transform3D(Basis.IDENTITY, Vector3((float(wall[0]) + float(wall[1])) * 0.5, 21.0, (float(wall[2]) + float(wall[3])) * 0.5)))
-	k.collide_box(Vector3(e1 - w0 + 0.8, 40.0, PL_LID_Z - PL_S), Transform3D(Basis.IDENTITY, Vector3((w0 + e1) * 0.5, PL_LID + 20.0, (PL_S + PL_LID_Z) * 0.5)))
+	Surfaces.hide(k.collide_box(Vector3(e1 - w0 + 0.8, 40.0, PL_LID_Z - PL_S), Transform3D(Basis.IDENTITY, Vector3((w0 + e1) * 0.5, PL_LID + 20.0, (PL_S + PL_LID_Z) * 0.5))))
 	# the transformers by the warehouse's corner, in their fence, one of them sparking (_pl_tick)
 	for i in 3:
 		var p := Vector3(-37.4 + float(i) * 2.9, 0.0, 7.6)

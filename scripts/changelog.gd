@@ -10,12 +10,15 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["21 DEC 2026", "RIFLEMEN, REACTIVE ARMOR, MAP ROTATION, C4 LAG", [
+	["21 DEC 2026", "RIFLEMEN, REACTIVE ARMOR, MAP ROTATION, C4 LAG, FIXES", [
 		"Wynard’s reactive armor caps each shot at about 150 damage until it breaks. His health bar flashes white to show how much damage the armor absorbed.",
 		"All three rifleman kits have more detailed faces, armour, webbing, packs and gloves. Soldiers now keep their grip on the rifle as they raise it and reload.",
 		"A map no longer comes up twice in a run. The count starts over at wave 16, when the typhoon versions take over. Boss maps are separate and don't count.",
 		"Fixed the slowdown after C4 blasts and gibbed enemies. Smoke, dust and blood mist cost far less to draw.",
 		"C4 and the anti-tank rifle throw about a quarter fewer gibs per kill.",
+		"Fixed a shot's tracer hanging in the air if you switched guns just after firing (most visible with the anti-tank rifle).",
+		"Shots no longer burst in mid-air on the invisible walls at the edges of maps. They pass through.",
+		"The Breachsite: the rock blocking the top of the east stairwell is gone.",
 	]],
 	["20 DEC 2026", "THE DAM, ESCALADE, LMG, DEBUG DEPLOY", [
 		"The Dam is three times longer and wider in both weather conditions. Riflemen, sentries and snipers can shoot across the gorge.",

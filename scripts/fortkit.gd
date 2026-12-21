@@ -42,7 +42,7 @@ func _tool(mat: Material, at: Vector3, shadow: bool) -> SurfaceTool:
 		_shadow[key] = shadow
 	return _st[key]
 
-func collide_box(size: Vector3, xf: Transform3D, surface := "") -> void:
+func collide_box(size: Vector3, xf: Transform3D, surface := "") -> CollisionShape3D:
 	xf = frame * xf
 	var cs := CollisionShape3D.new()
 	Surfaces.tag(cs, surface)
@@ -51,6 +51,7 @@ func collide_box(size: Vector3, xf: Transform3D, surface := "") -> void:
 	cs.shape = bs
 	cs.transform = xf
 	body.add_child(cs)
+	return cs
 
 func collide_cyl(r: float, h: float, xf: Transform3D, surface := "") -> void:
 	xf = frame * xf

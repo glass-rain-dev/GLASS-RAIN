@@ -282,6 +282,11 @@ func set_active(a: bool) -> void:
 		_flash_t = 0.0
 		if _flash_root != null:
 			_set_flash(false)
+		# (a gun put away burns nothing out: a tracer still lit as you switched hung
+		# in the air for good, the length of the shot)
+		for i in _tracers.size():
+			_tracers[i].visible = false
+			_tracer_life[i] = 0.0
 		_holster()
 	else:
 		if not was or _draw_t >= _draw_time:
