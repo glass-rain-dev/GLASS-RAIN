@@ -1136,7 +1136,7 @@ func _hail_fall() -> void:
 		if Vector2(pp.x - g.x, pp.z - g.z).length() < HAIL_PATCH + 0.25 and absf(pp.y - g.y) < 3.0:
 			safe = true
 	if not safe:
-		_hurt(HAIL_DMG, pp + Vector3.UP * 1.6, true)   # (in full: the rest of the fight landing on you does not soften it)
+		_hurt(HAIL_DMG, pp + Vector3.UP * 1.6)
 	_shake(0.38, 99.0)
 	Sfx.play_2d(self, "rain_sheet", 0.0, 1.0)
 	# the whole sheet comes down in pieces
@@ -2066,9 +2066,9 @@ func _spear_tip() -> Vector3:
 
 # ---- what his attacks put in the world ----
 
-func _hurt(amount: float, at: Vector3, whole := false) -> void:
+func _hurt(amount: float, at: Vector3) -> void:
 	if _player != null and _player.has_method("take_damage"):
-		_player.call("take_damage", amount, at, self, whole)
+		_player.call("take_damage", amount, at, self)
 
 func _shake(a: float, reach: float) -> void:
 	if _player == null or not _player.has_method("add_shake"):

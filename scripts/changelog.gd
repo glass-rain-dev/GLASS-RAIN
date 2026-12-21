@@ -19,6 +19,8 @@ const NOTES := [
 		"Fixed a shot's tracer hanging in the air if you switched guns just after firing (most visible with the anti-tank rifle).",
 		"Shots no longer burst in mid-air on the invisible walls at the edges of maps. They pass through.",
 		"The Breachsite: the rock blocking the top of the east stairwell is gone.",
+		"Damage you take: hits landing close together are no longer softened (anything past 22 damage in a moment was cut to 30%). In turn, every hit is reduced by 15% (was 9%).",
+		"PANIC ROOM: the shield lasts 1 second longer: 4 seconds at I and II (was 3), 5.5 at III (was 4.5).",
 		"Marksmen take 40% longer to fire once they have their aim line on you: 1.82 seconds (was 1.3).",
 		"Shotgun reload: 1.6 seconds for both barrels (was 1.35), 1.25 for one (was 1.05).",
 	]],

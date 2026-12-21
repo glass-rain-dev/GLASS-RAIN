@@ -633,7 +633,7 @@ const PERK_NAMES := {
 	"skullcracker": "SKULLCRACKER\nA HEADSHOT STUNS FOR 1.5 S",
 	"medic": "MEDICAL EXPERT\nCARRY 7 MEDKITS",
 	"onedayarmy": "ONE DAY ARMY\nCARRY A THIRD GUN",
-	"panicroom": "PANIC ROOM\n45+ DMG IN 2 S: INVULNERABLE FOR 3 S · 45 S RECHARGE",
+	"panicroom": "PANIC ROOM\n45+ DMG IN 2 S: INVULNERABLE FOR 4 S · 45 S RECHARGE",
 }
 # Each perk's II and III: a tier joins the pod's pool once you hold the one
 # under it, and takes no slot of its own. A tier keeps everything below it; a
@@ -656,7 +656,7 @@ const PERK_TIERS := {
 	"skullcracker": ["SKULLCRACKER II\nHEADSHOTS DO 35% MORE", "SKULLCRACKER III\nA HEADSHOT ALSO HEADSHOTS THE NEAREST FOE"],
 	"medic": ["MEDICAL EXPERT II\n+40 MAX HEALTH", "MEDICAL EXPERT III\nWITH NO MEDKITS: TWICE THE MEDKIT DROPS"],
 	"onedayarmy": ["ONE DAY ARMY II\nA KILL WITH ANOTHER GUN: +25% DMG FOR 10 S, TO +50%", "ONE DAY ARMY III\nTO +100% · 12 S"],
-	"panicroom": ["PANIC ROOM II\nONCE A MAP, A KILLING BLOW LEAVES 1 HP AND RAISES THE SHIELD", "PANIC ROOM III\nSHIELD 4.5 S · 35 S RECHARGE"],
+	"panicroom": ["PANIC ROOM II\nONCE A MAP, A KILLING BLOW LEAVES 1 HP AND RAISES THE SHIELD", "PANIC ROOM III\nSHIELD 5.5 S · 35 S RECHARGE"],
 }
 
 # A held perk's name and line at the tier it is at ("RAPID ACTION II", ...).

@@ -635,7 +635,7 @@ func _blast(k: float) -> void:
 		pl.call("add_shake", clampf(1.2 - away.length() / 60.0, 0.2, 1.0) * 0.34 * k)
 		if e > 0.0:
 			Main._hurt_by = "THE SIEGE GUN"                       # (RUN HISTORY)
-			pl.call("take_damage", lerpf(DMG_EDGE, DMG, e) * k, at, null, true)   # (whole: you had five seconds, and a crossfire must not soak it up)
+			pl.call("take_damage", lerpf(DMG_EDGE, DMG, e) * k, at)
 			Main._hurt_by = ""
 			away = away.normalized() if away.length() > 0.2 else Vector3.BACK
 			pl.call("blast_push", (away + Vector3(0.0, 0.5, 0.0)).normalized() * THROW * lerpf(0.4, 1.0, e) * k)

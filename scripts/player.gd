@@ -60,14 +60,6 @@ const MADE_FOV := 76.0
 static var VIEW_SQUASH := tan(deg_to_rad(FOV) * 0.5) / tan(deg_to_rad(MADE_FOV) * 0.5)
 const MAX_HP := 150.0       # keep in sync with PLAYER_MAX_HP in main.gd
 # (the medkit pouch holds Main.kit_cap(): 5, or 7 with MEDICAL EXPERT)
-# The pile-up limit: damage landing on top of other damage within a moment
-# hurts less past a threshold. A lone heavy hit always lands whole; it is the
-# dozen rounds arriving on the same frame that get softened, so a crowd's
-# volley leaves you a moment to get out of it. It heals nothing.
-const PILE_LIMIT := 22.0     # what lands in full within a moment
-const PILE_KEEP := 0.3       # what is left of everything past it
-const PILE_TAU := 0.7        # how long a moment is (its decay time)
-const PILE_HEAVY := 30.0     # a hit this big (a brute's shell, a sniper's round) lands whole, unless you are already taking a pile
 const BOB_AMP := 0.05       # view-bob amplitude
 const LAND_DIP := 0.13      # camera dip depth on landing
 const LAND_TIME := 0.22
@@ -92,7 +84,6 @@ var _was_on_floor := true
 var _hp := MAX_HP
 var _spawn_pos := Vector3.ZERO
 var _dmg_t := 0.0
-var _pile := 0.0             # damage taken just now (see PILE_LIMIT)
 var _aim_amt := 0.0
 var _bob_t := 0.0
 var _land_t := 0.0
@@ -146,7 +137,7 @@ const ADREN_MAX := [0, 5, 8, 10]   # ADRENALINE: stacks top out here, by tier (I
 const ADREN_RUSH := [0.0, 0.056, 0.084, 0.1]     # per stack, by tier: fire rate and reload speed (I and II 40% up, 2026-11-13)
 const ADREN_GUARD := [0.0, 0.017, 0.022, 0.032]   # per stack, by tier: off every blow taken (a fifth less since 2026-12-15, asked for; 0.021, 0.028, 0.04)
 const ADREN_TIME := [0.0, 30.0, 40.0, 50.0]   # how long the stacks last after the last hit (30, 45, 90 until 2026-12-15)
-const BASE_GUARD := 0.91      # every blow on you, perk or none (2026-12-15, asked for, with ADRENALINE cut)
+const BASE_GUARD := 0.85      # every blow on you, perk or none (2026-12-15, asked for, with ADRENALINE cut; 0.91 until 2026-12-21, when the pile-up limit, which softened blows landing together, was taken out)
 const ADREN_BAR := 190.0      # the countdown bar's length, full
 const AEGIS_CHANCE := [0.0, 0.11, 0.16, 0.2]   # (III's first hit after 6 s unhurt, always shrugged, cut 2026-11-06: too good)
 # LAST RESORT, by tier: what a kill gives back, and the most it will ever bring
@@ -183,7 +174,7 @@ var _oda_last := ""           # what made your last kill (on_kill's src)
 # shorter recharge.
 const PANIC_DMG := 45.0            # (60 until 2026-12-09, asked for: "make PR 45")
 const PANIC_WINDOW := 2.0
-const PANIC_SHIELD := [0.0, 3.0, 3.0, 4.5]
+const PANIC_SHIELD := [0.0, 4.0, 4.0, 5.5]     # (a second longer at every tier since 2026-12-21, asked for)
 const PANIC_CD := [0.0, 45.0, 45.0, 35.0]
 const PANIC_COL := Color(0.5, 1.0, 0.82)
 var _pr_t := 0.0              # the shield's time left
@@ -1190,9 +1181,7 @@ func _set_weapon(idx: int) -> void:
 	for i in _weapons.size():
 		_weapons[i].set_active(i == idx)
 
-# `whole`: a blow that lands in full whatever else is landing on you (THE
-# RAIN's hail: long marked, and dodged by being somewhere, not softened)
-func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := false) -> void:
+func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 	if puppet:
 		return                 # (the ending has you: nothing else does)
 	if _pr_t > 0.0:
@@ -1216,10 +1205,6 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		amount *= 0.6                      # EMPLACEMENT: planted, 40% off every blow
 	if _rav_t > 0.0:
 		amount *= 1.0 - RAV_GUARD          # RAVAGING STRIKES III: a melee kill just now
-	if _pile > 0.5 and not whole and (amount < PILE_HEAVY or _pile > PILE_LIMIT):
-		var room := maxf(PILE_LIMIT - _pile, 0.0)
-		if amount > room:
-			amount = room + (amount - room) * PILE_KEEP
 	# PANIC ROOM II: once a map, a killing blow leaves you at 1 HP, and the shield goes up
 	var pr := Main.tier("panicroom")
 	var saved := false
@@ -1229,7 +1214,6 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null, whole := 
 		saved = true
 	if not _dying:
 		Main.taken(attacker, minf(amount, maxf(_hp, 0.0)))   # (RUN HISTORY: by whoever struck)
-	_pile += amount
 	_hp -= amount
 	if pr > 0:
 		# PANIC ROOM: more than PANIC_DMG within PANIC_WINDOW raises it, if it is charged
@@ -1590,7 +1574,6 @@ func _physics_process(delta: float) -> void:
 	if puppet:
 		_puppet_tick(delta)
 		return
-	_pile *= exp(-delta / PILE_TAU)
 	if Input.is_action_just_pressed("weapon_pistol"):
 		_set_weapon_key("pistol")
 	if Input.is_action_just_pressed("weapon_smg"):

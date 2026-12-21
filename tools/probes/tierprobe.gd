@@ -64,7 +64,6 @@ func _weapon(k: String) -> Node:
 	return (_p.get("_weapons") as Array)[keys.find(k)]
 
 func _hit(amount: float) -> float:
-	_p.set("_pile", 0.0)
 	var hp0 := float(_p.get("_hp"))
 	_p.call("take_damage", amount, Vector3.ZERO)
 	return hp0 - float(_p.get("_hp"))
