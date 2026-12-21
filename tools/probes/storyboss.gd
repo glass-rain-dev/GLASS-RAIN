@@ -13,7 +13,7 @@ func _init() -> void:
 	_ms.set("_dbg_boss", "auto")
 	_ms.set("_debug_run", true)
 	_ms.set("_boss_log", [])
-	_ms.set("_last_map", -1)
+	_ms.set("_played", {false: [], true: []})
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
 	_t0 = Time.get_ticks_msec()

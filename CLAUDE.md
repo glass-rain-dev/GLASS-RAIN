@@ -9,6 +9,7 @@ code at boot. Physics is Jolt.
   Penthouse, Wynard in the Auditorium, the Behemoth over the Rooftops, THE HOST
   in the Plant, THE RAIN on the Shoreline (main.gd `_map_pool`). Beating THE RAIN plays the first run's
   ending (ending.gd, below) and opens ACT II on the title.
+- Each map of the rotation comes up at most once in waves 1 to 14 and once more, as its typhoon, from wave 16 (2026-12-21, asked for; until then only never twice running): main.gd `_played`, by `_gale()`, read by `_map_pool`. A boss's own ground (`_boss_ground`) neither uses its map up nor is kept off one already had, so the Penthouse can follow the Bad Man's. Waves 1 to 14 take 12 of the 13 maps: with fewer in `MAPS` they run short (then any but the last). `poolcheck.gd` picks whole runs and checks it.
 - STORY is the only mode. ENDLESS (no last wave, no limits) and its stat training
   (the infinite perks OVERCLOCK, CONDITIONING, IRON BLOOD, MUSCLE MEMORY, which only
   ever filled the pod's racks once every other perk was gone) were cut 2026-11-14.

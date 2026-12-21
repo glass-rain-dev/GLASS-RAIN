@@ -89,7 +89,7 @@ static var _pod_arriving := false  # the next map is entered by pod: it comes do
 static var _hold_until := 0         # boss and map events (ticks in ms)
 static var _soldiers_until := 0     # only pod arrivals release soldiers earlier
 static var _upgrades := {}         # owned perks this run (missing key = not owned)
-static var _last_map := -1         # avoid repeating the same map back-to-back
+static var _played := {false: [], true: []}   # the maps this run has had, before the gale (false) and in it (true, wave 16 on): each comes up once in each; a boss's own ground is never in it (_map_pool)
 static var _dbg_boss := "auto"     # debug menu: "auto" = the mode's boss-round rule, "none", "random", or a boss key
 static var _debug_run := false     # deployed from the debug menu: never touches the leaderboard
 static var _dbg_cutscenes := false # debug: a filler cutscene opens every boss fight
@@ -4150,7 +4150,7 @@ func _begin_run() -> void:
 	_saved_weapon = "pistol"
 	RunStats.begin(false)      # RUN HISTORY: this run recorded from here
 	_upgrades = {}
-	_last_map = -1
+	_played = {false: [], true: []}
 	_enter_shop()    # start in the shop, then out to a random map through the portal
 
 # Debug entry (BOSS_FORCE env, and the probes that use it): drop straight into a
@@ -4171,7 +4171,7 @@ func _begin_boss_run(which: String) -> void:
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_upgrades = {}
-	_last_map = -1
+	_played = {false: [], true: []}
 	_goto_random_map()
 
 func _goto_random_map() -> void:
@@ -4179,17 +4179,20 @@ func _goto_random_map() -> void:
 	var pick: int = pool[randi() % pool.size()]
 	if OS.get_environment("MAP_FORCE") != "":
 		pick = int(OS.get_environment("MAP_FORCE"))   # debug: the next map is this one (like BOSS_FORCE)
-	_last_map = pick
+	if _boss_ground() < 0:
+		_played[_gale()].append(pick)
 	_level = pick
-	_typhoon = pick in TYPHOON_MAPS and _story and _storm >= 3 and randf() < TYPHOON_ODDS   # (the Behemoth down: the gale has every map in TYPHOON_MAPS, THE RAIN's Shoreline too)
+	_typhoon = pick in TYPHOON_MAPS and _gale() and randf() < TYPHOON_ODDS   # (the Behemoth down: the gale has every map in TYPHOON_MAPS, THE RAIN's Shoreline too)
 	# deferred: entering via the shop portal is a physics callback — a synchronous
 	# reload would tear down every collision body mid-flush
 	get_tree().reload_current_scene.call_deferred()
 
-# The maps the next stage may be fought on: any but the last one. The story
-# fixes three: the Bad Man is always met in the Penthouse, Wynard in the
+# The maps the next stage may be fought on: any the run has not had yet (asked
+# for 2026-12-21; until then any but the last one), counted afresh once the
+# gale has them. The story fixes its bosses' grounds, which neither use a map up
+# nor are kept off one already had: the Bad Man is always met in the Penthouse, Wynard in the
 # Auditorium (it is his and nobody else's), the Behemoth over the Rooftops
-# (even straight after a stage there). And THE RAIN on the Shoreline (2026-11-17:
+# (even straight after a stage there), THE HOST in the Plant. And THE RAIN on the Shoreline (2026-11-17:
 # the ending is walked out there, ENDING_AT).
 const BOSS_GROUND := {
 	"badman": 6,                     # (the Penthouse)
@@ -4199,17 +4202,25 @@ const BOSS_GROUND := {
 	"rain": 8,                       # (the Shoreline, so the ending's walk is always the same one)
 }
 func _map_pool() -> Array:
-	var from: Array = MAPS
+	var ground := _boss_ground()
+	if ground >= 0:
+		return [ground]
+	var had: Array = _played[_gale()]
+	var pool := MAPS.filter(func(m: int) -> bool: return not m in had)
+	if pool.is_empty():              # (only a debug deploy runs on that long: any but the last)
+		pool = MAPS.filter(func(m: int) -> bool: return m != had.back())
+	return pool
+
+# The ground this stage's boss is always met on, -1 with none fixed.
+func _boss_ground() -> int:
 	var b := _story_boss()
 	if b == "" and _dbg_boss == "rain":
 		b = "rain"
-	if BOSS_GROUND.has(b):
-		return [BOSS_GROUND[b]]
-	var pool := []
-	for m in from:
-		if m != _last_map:
-			pool.append(m)
-	return pool
+	return int(BOSS_GROUND.get(b, -1))
+
+# The Behemoth down: the maps are the typhoon's from here on.
+func _gale() -> bool:
+	return _story and _storm >= 3
 
 # The boss the story fixes for this stage ("" when it leaves it to chance).
 # The map's name as the HUD and the cards give it (a typhoon named so).
@@ -6522,7 +6533,9 @@ func _debug_deploy() -> void:
 	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
-	_last_map = level
+	_played = {false: [], true: []}
+	if level != int(BOSS_GROUND.get(_story_boss() if boss == "auto" else boss, -1)):
+		_played[_gale()].append(level)     # (a boss's own ground uses no map up)
 	_level = level
 	# a story deploy comes down by drop pod, as a run does (where the map has
 	# an arrival site), dark and sealed until the hatch opens
