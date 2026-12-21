@@ -35,7 +35,7 @@ const SKY_MAPS := [0, 2, 4, 8, 10, 16, 17]   # open sky over the fight: the fort
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
 const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
-const BOSS_ADD_RATE := 0.4         # every boss calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
+const BOSS_ADD_RATE := 0.4         # every boss but Wynard (he fights alone) calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
 var _no_spawn: Array = []               # [centre, radius]: where a spawn nudged off a used spot must not land (_free_spawn; a shack's inside)
 

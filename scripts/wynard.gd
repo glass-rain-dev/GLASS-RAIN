@@ -195,10 +195,6 @@ const REFLECT_MIN := 9.0
 const REFLECT_MAX := 34.0
 const REFLECT_SPEED := 72.0
 
-const ADD_CD := 9.0            # a thin trickle, so the duel still reads
-const ADD_WAVE := 2
-const ADD_CAP := 5
-
 const WALL_LIFE := 3.1
 const WALL_W := 8.0
 const WALL_H := 4.4
@@ -266,7 +262,6 @@ var _fly_time := 1.0
 var _fly_t := 0.0
 var _fly_rise := false
 var _marker: MeshInstance3D
-var _add_t := 6.0
 var _t := 0.0
 var _home := Vector3.ZERO
 var _los := false
@@ -859,11 +854,6 @@ func _physics_process(delta: float) -> void:
 			_rush_bump()
 	_animate(delta)
 
-	if _state != "kneel" and _state != "rise" and not Main.enemies_held():
-		_add_t -= delta
-		if _add_t <= 0.0:
-			_add_t = ADD_CD * (0.85 if _hot else 1.0) / Main.BOSS_ADD_RATE
-			_trickle()
 	if global_position.y < _home.y - 30.0:
 		_vanish()
 
@@ -1604,24 +1594,6 @@ func _rally(delta: float, dir: Vector3, dist: float) -> void:
 			_player.call("add_shake", clampf(0.32 - dist * 0.008, 0.06, 0.32))
 	if _in >= RALLY_TIME:
 		_enter_stalk()
-
-func _trickle() -> void:
-	var alive := 0
-	for b in get_tree().get_nodes_in_group("bots"):
-		if b != self and not bool(b.get("_dead")):
-			alive += 1
-	if alive >= ADD_CAP or _player == null:
-		return
-	for i in mini(ADD_WAVE, ADD_CAP - alive):
-		# a spot 16-26 m off you on the navmesh; in a small hall (the Auditorium)
-		# most of those are through a wall, so it tries again, nearer each time
-		for tries in 6:
-			var a := randf() * TAU
-			var pos: Vector3 = _player.global_position + Vector3(cos(a), 0.0, sin(a)) * randf_range(16.0, 26.0) * (1.0 - 0.1 * float(tries))
-			var snapped := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, pos)
-			if snapped.distance_to(pos) < 6.0 and snapped.distance_to(_player.global_position) > 9.0:
-				get_tree().call_group("game", "spawn_add", snapped, "runner" if randf() < 0.5 else "rifle")
-				break
 
 # Fallen off the map (the rooftops' void calls this, and on the rooftops his
 # spawn is over the street): he is back on your level, a fair way off, and the

@@ -12,6 +12,7 @@ const Build = preload("res://scripts/build.gd")
 const NOTES := [
 	["21 DEC 2026", "RIFLEMEN, REACTIVE ARMOR, MAP ROTATION, C4 LAG, FIXES, BALANCE", [
 		"Wynard’s reactive armor caps each shot at about 150 damage until it breaks. His health bar flashes white to show how much damage the armor absorbed.",
+		"Wynard fights alone: no more riflemen or runners called in during his fight.",
 		"All three rifleman kits have more detailed faces, armour, webbing, packs and gloves. Soldiers now keep their grip on the rifle as they raise it and reload.",
 		"A map no longer comes up twice in a run. The count starts over at wave 16, when the typhoon versions take over. Boss maps are separate and don't count.",
 		"Fixed the slowdown after C4 blasts and gibbed enemies. Smoke, dust and blood mist cost far less to draw.",
