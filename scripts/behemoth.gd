@@ -89,7 +89,8 @@ const MINELAYER_CAP := 3
 const BEAM_CD := 9.5
 const BEAM_CHARGE := 1.5
 const BEAM_FIRE := 4.0             # how long it burns, running after you all the while
-const BEAM_DPS := 75.0
+const BEAM_HIT := 5.35             # each tenth of a second in it (4.55 past player.gd's BASE_GUARD)...
+const BEAM_HITS := 33              # ...and the most one beam lands: 150 in all, stood in it throughout (2026-12-22, asked for; 75 a second, about 210, before)
 const BEAM_HALF := 1.7             # how near the burning point you can stand
 # The beam is a hunter: it lights a little way to one side of you (held there,
 # riding beside you, while it charges), then runs straight at wherever you are
@@ -149,6 +150,7 @@ var _beam_floor := 0.0             # your level (held through a jump)
 var _beam_at := Vector3.ZERO       # where it burns: the first solid thing on the line to that point
 var _beam_n := Vector3.UP          # (the face it burns on)
 var _beam_hit := 0.0
+var _beam_hits := 0           # how many this one has landed (BEAM_HITS)
 var _beam_mesh: MeshInstance3D
 var _beam_glow: OmniLight3D
 var _beam_mark: MeshInstance3D     # the disc on the ground: the warning, then the burn
@@ -1104,6 +1106,7 @@ func _beam_tick(delta: float) -> void:
 			_beam_k = 0.0
 			_beam_v = BEAM_CHASE0
 			_beam_hit = 0.0
+			_beam_hits = 0
 			_beam_mesh.visible = true
 			mat.set_shader_parameter("burning", true)
 			# The report comes from the jaw. The sustained burn follows
@@ -1142,7 +1145,9 @@ func _beam_tick(delta: float) -> void:
 		_beam_hit = 0.1
 		var d := p - g
 		if Vector2(d.x, d.z).length() < BEAM_HALF and absf(d.y) < 3.0 and _player.has_method("take_damage") and _beam_reaches(g):
-			_player.call("take_damage", BEAM_DPS * 0.1, g, self)
+			_beam_hits += 1
+			if _beam_hits <= BEAM_HITS:
+				_player.call("take_damage", BEAM_HIT, g, self)
 		Fx.impact(get_tree().current_scene, g, _beam_n, Color(1.0, 0.45, 0.12), 1.26, false, false)
 		_boil-=.1
 		if _boil<=0.0:

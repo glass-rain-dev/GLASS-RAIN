@@ -534,7 +534,7 @@ var _amb_sight := 0.0             # shouldering his weapon, looking down it at n
 var _amb_look := Vector3.ZERO     # what he's looking at down it
 var _sniper_aiming := false       # mid red-line telegraph
 var _blind_t := 0.0               # a marksman: how long since he last saw you
-var _sn_left := false             # ...and he has left his spot to find you: he walks on as soon as he loses you (SNIPER_BLIND_ON)
+var _sn_left := false             # ...and he (or a sentry) has left his spot to find you: he walks on as soon as he loses you (SNIPER_BLIND_ON)
 var _aim_charge := 0.0            # seconds left before the shot
 var _aim_line: MeshInstance3D     # the red trajectory laser (a scene-space mesh)
 var _glint: MeshInstance3D        # a marksman: the spark on his scope (_glint_tick)
@@ -713,6 +713,13 @@ var _side_t := 0.0               # a sidestep under way: time left on it
 var _side_dir := Vector3.ZERO
 var _side_sign := 1.0            # which hand he tries first (his right), turned over by a sidestep that failed
 var _side_tried := false         # a sidestep made, and no headway since
+var _jam_at := Vector3.INF       # where he last jammed, and how many times running there
+var _jam_n := 0
+var _skip_n := 0                 # points of his road he is past though the agent is not (_next_point)...
+var _skip_i := -1                # ...counted from this one of its,
+var _skip_at := Vector3.INF      # which was here
+var _squeeze: Array = []         # the comrades he is squeezing past, each with the tick he has to do it by (_squeeze_by)
+var _boxed_t := 0.0              # how long he has had nowhere to jockey (_combat_jockey); under 0, on his road instead
 var _unjam_f := 0                # the physics frame he last walked his road
 var _juke_to := 0.0
 var _juke_t := 0.0
@@ -2693,6 +2700,8 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y = 0.0
 	_update_vision(delta)
+	if not _squeeze.is_empty():
+		_squeeze_tick()
 	_think_acc += delta
 	if _think_now():
 		_v0 = velocity
@@ -2749,7 +2758,7 @@ func _ambient(delta: float) -> void:
 		_amb_face = atan2(-w.x, -w.z)
 	var hv := Vector3.ZERO
 	if _amb_walk:
-		var next := _agent.get_next_path_position()
+		var next := _next_point()
 		var to := next - global_position
 		to.y = 0.0
 		var left := Vector2(_amb_goal.x - global_position.x, _amb_goal.z - global_position.z).length()
@@ -2850,7 +2859,7 @@ func _rout_tick(delta: float) -> void:
 		if _rout_goal == Vector3.INF or global_position.distance_squared_to(_rout_goal) < 6.0:
 			_rout_goal = _rout_spot(away)
 		_resubmit(_rout_goal)
-	var go := _agent.get_next_path_position() - global_position
+	var go := _next_point() - global_position
 	go.y = 0.0
 	var spd := (RUNNER_MOVE_SPEED if _rush else (BRUTE_MOVE_SPEED if is_brute else MOVE_SPEED) * ROUT_PACE) * _spd_var
 	var acc := 1.0 - exp(-6.0 * delta)
@@ -3005,12 +3014,24 @@ func _crowd_setup() -> void:
 		_safe_v = v
 		_safe_f = Engine.get_physics_frames())
 
+# Where a man on his road means to go, at his full pace, for the avoidance.
+# Whoever walks one says so: a marksman and a sentry did not, and it was handed
+# the speed they had, not the one they wanted; from a stand it gave them back a
+# stand, and they crept along at a fifth of a metre a second (2026-12-22).
+func _road(v: Vector3, k: float) -> void:
+	_road_v = Vector3(v.x, 0.0, v.z)
+	_road_k = k
+	_road_f = Engine.get_physics_frames()
+
 func _crowd_step() -> void:
 	if not _crowd:
 		return
 	var walking := is_on_floor() and _lunge_t <= 0.0 and _want_v.length_squared() > 0.09
 	_agent.velocity = _want_v if walking else Vector3.ZERO
-	if walking and Engine.get_physics_frames() - _safe_f <= 2:
+	# (within its target_desired_distance, 2 m, of where he is going the agent calls
+	# the road finished and hands the server nothing more: the way it gives back is
+	# a standstill, and a warden stood for good two metres short of his post)
+	if walking and Engine.get_physics_frames() - _safe_f <= 2 and not _agent.is_navigation_finished():
 		# it turns him; it never drives him faster than he meant (pressed into
 		# one another, men overlap, and it would throw them apart at 30 m/s)
 		var s := Vector3(_safe_v.x, 0.0, _safe_v.z)
@@ -3061,10 +3082,16 @@ func _move_lod(delta: float) -> void:
 # against it for ever while the navmesh, which climbs half a metre, keeps
 # sending him over it. Blocked like that, he is tried a step higher: if there is
 # room over it and a tread to stand on beyond, he is set down on it.
+const CLAMBER_UP := 0.7        # ...and, jammed CLAMBER_AFTER times running on one spot, this
+const CLAMBER_AFTER := 3
 const STEP_UP := 0.42          # the tallest riser he takes in his stride (rig units: a brute's is taller)
 
 func _step_over(motion: Vector3) -> void:
-	var h := STEP_UP * _scale
+	# jammed on the same spot time after time, his road going over it: he
+	# clambers up a little more than a step (a fallen beam in Breachsite's shaft
+	# was 8 cm too tall), but only onto what the navmesh covers, never a rail
+	var clamber := _jam_n >= CLAMBER_AFTER
+	var h := (CLAMBER_UP if clamber else STEP_UP) * _scale
 	var up := Vector3.UP * h
 	if test_move(global_transform, up):
 		return                                   # (no headroom)
@@ -3078,6 +3105,11 @@ func _step_over(motion: Vector3) -> void:
 	var res := PhysicsTestMotionResult3D.new()
 	if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
 		var rise := h + res.get_travel().y
+		if clamber and rise > STEP_UP * _scale:
+			var top := global_position + Vector3(reach.x, rise, reach.z)
+			var on := NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, top) - top
+			if Vector2(on.x, on.z).length() > 0.2 or absf(on.y) > 1.1:
+				return
 		if rise > 0.03:
 			global_position += Vector3(reach.x, rise, reach.z)
 			velocity.y = 0.0
@@ -3094,6 +3126,7 @@ func _step_over(motion: Vector3) -> void:
 const UNJAM_WAIT := 0.8
 const UNJAM_GAIN := 0.3
 const UNJAM_STEP := 0.5
+const UNJAM_SAME := 1.0
 
 func _unjam(dir: Vector3, delta: float) -> Vector3:
 	var f := Engine.get_physics_frames()
@@ -3114,17 +3147,145 @@ func _unjam(dir: Vector3, delta: float) -> Vector3:
 	_prog_t += delta
 	if _prog_t < UNJAM_WAIT:
 		return dir
-	if _side_tried:
+	# Back where he jammed before: the sidestep took him clear and his road
+	# brought him straight back to the same door jamb, which counted as headway,
+	# and he went on stepping to his right and walking into it (2026-12-22). So
+	# the other hand each time, and further.
+	_jam_n = _jam_n + 1 if global_position.distance_squared_to(_jam_at) < UNJAM_SAME * UNJAM_SAME else 0
+	_jam_at = global_position
+	if _side_tried or _jam_n > 0:
 		_side_sign = -_side_sign          # (the last sidestep got him nowhere: the other hand)
+		_squeeze_by(dir)                  # (and if it is a man who has him pinned, past him)
 	var side := Vector3(-dir.z, 0.0, dir.x) * _side_sign     # (his right, facing along dir)
 	if not _ground_ahead(side):
 		side = -side
 		if not _ground_ahead(side):
 			side = Vector3.ZERO
 	_side_dir = (side * 0.95 + dir * 0.3).normalized() if side != Vector3.ZERO else -dir
-	_side_t = UNJAM_STEP
+	_side_t = UNJAM_STEP * (1.0 + 0.5 * float(mini(_jam_n / 2, 3)))
+	if _side_tried or _jam_n > 0:
+		_squeeze_by(_side_dir)            # (or a man beside him: a crate before him, a sentry at his elbow)
 	_side_tried = true
 	return _side_dir
+
+# The next point of his road that he is not standing at already. The agent
+# passes a point when he comes within a metre of it, height and all, and the
+# navmesh lies up to a metre over a heap of rubble: put down there, his road's
+# first point was straight over his head, never passed, with no way to walk
+# toward it, and he stood under it for good (a signalman on the Stronghold's
+# breach, 2026-12-22; standwatch.gd). A point he is under or over is behind him.
+const POINT_AT := 0.5
+const POINT_UP := 1.6
+
+func _next_point() -> Vector3:
+	var next := _agent.get_next_path_position()
+	var i := _agent.get_current_navigation_path_index()
+	if i != _skip_i or next != _skip_at:
+		_skip_i = i
+		_skip_at = next
+		_skip_n = 0
+	if _skip_n == 0 and not _at_point(next):
+		return next
+	var path := _agent.get_current_navigation_path()
+	while i + _skip_n < path.size() - 1 and _at_point(path[i + _skip_n]):
+		_skip_n += 1
+	return path[i + _skip_n] if i + _skip_n < path.size() else next
+
+func _at_point(p: Vector3) -> bool:
+	var d := p - global_position
+	return d.x * d.x + d.z * d.z < POINT_AT * POINT_AT and absf(d.y) < POINT_UP
+
+# Off a perch (2026-12-22). Men drop from E's upper roof on the Rooftops onto
+# the tin awning beside it, which is no part of the navmesh: a drop of three
+# metres on every side, more than `_ground_ahead` calls floor, so he stood on it
+# all wave. Stood still over PERCH_WAIT with the navmesh PERCH_OVER or more
+# under him, he steps off whichever side has floor within PERCH_DROP and room to
+# go. (The posts, some of them off the navmesh on purpose, are sentries' and
+# marksmen's: they never come here.)
+const PERCH_WAIT := 2.0
+const PERCH_OVER := 1.2
+const PERCH_DROP := 8.0
+var _perch_t := 0.0              # how long he has stood up there; under 0, stepping off
+var _perch_cd := 0.0
+var _perch_dir := Vector3.ZERO
+
+func _step_off(delta: float) -> bool:
+	if _perch_t < 0.0:
+		_perch_t = minf(0.0, _perch_t + delta)
+		if is_on_floor():
+			velocity.x = _perch_dir.x * MOVE_SPEED * 0.7
+			velocity.z = _perch_dir.z * MOVE_SPEED * 0.7
+		return true
+	if not is_on_floor() or velocity.x * velocity.x + velocity.z * velocity.z > 0.1:
+		_perch_t = 0.0
+		return false
+	_perch_t += delta
+	_perch_cd -= delta
+	if _perch_t < PERCH_WAIT or _perch_cd > 0.0:
+		return false
+	_perch_cd = 1.0
+	var map := get_world_3d().navigation_map
+	var on := NavigationServer3D.map_get_closest_point(map, global_position)
+	if global_position.y - on.y < PERCH_OVER:
+		# (or up on a scrap of navmesh of its own, a ledge of the Stronghold's wall:
+		# his road ends under his feet and you are nowhere near)
+		var end := _agent.get_final_position()
+		if not _agent.is_navigation_finished() or end.distance_to(global_position) > 1.5 or global_position.distance_to(_agent.target_position) < 6.0:
+			return false
+	var space := get_world_3d().direct_space_state
+	var to := Vector3(on.x - global_position.x, 0.0, on.z - global_position.z)
+	to = to.normalized() if to.length() > 0.1 else -global_transform.basis.z
+	for i in 8:
+		var d := to.rotated(Vector3.UP, TAU / 8.0 * float((i + 1) / 2) * (1.0 if i % 2 == 0 else -1.0))
+		if test_move(global_transform.translated(Vector3.UP * 0.15), d * 1.2):
+			continue
+		var from := global_position + d * 1.7 + Vector3.UP * 0.5
+		var q := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * (PERCH_DROP + 0.5), 1)
+		var hit := space.intersect_ray(q)
+		if hit.is_empty() or (hit.normal as Vector3).y < 0.7 or hit.collider is CharacterBody3D or global_position.y - (hit.position as Vector3).y < 0.6:
+			continue
+		if NavigationServer3D.map_get_closest_point(map, hit.position).distance_to(hit.position) > 1.5:
+			continue
+		_perch_dir = d
+		_perch_t = -0.9
+		return true
+	return false
+
+# Squeezing by (2026-12-22): on a catwalk a sentry stood at his post and a
+# rifleman, coming past, was pinned between him and the rail, his sidesteps
+# taking him into one or the other, for as long as the sentry stood there. Two
+# sidesteps gone for nothing, whichever comrade is in his way stops being solid
+# to him, and he to that man, for SQUEEZE_FOR ticks and until they are clear of
+# each other (SQUEEZE_MOST at once: a crowd packed in a bridge's mouth).
+const SQUEEZE_MOST := 3
+const SQUEEZE_FOR := 180
+
+func _squeeze_by(dir: Vector3) -> void:
+	if _squeeze.size() >= SQUEEZE_MOST:
+		return
+	var kc := KinematicCollision3D.new()
+	if not test_move(global_transform, dir * 0.4, kc, 0.001, false, 4):
+		return
+	for c in kc.get_collision_count():
+		var o := kc.get_collider(c) as Node3D
+		if o != null and o != self and o.get_script() == get_script() and not get_collision_exceptions().has(o):
+			_squeeze.append([o, Engine.get_physics_frames() + SQUEEZE_FOR])
+			add_collision_exception_with(o)
+			(o as PhysicsBody3D).add_collision_exception_with(self)
+			return
+
+func _squeeze_tick() -> void:
+	for i in range(_squeeze.size() - 1, -1, -1):
+		if Engine.get_physics_frames() < int(_squeeze[i][1]):
+			continue
+		var o = _squeeze[i][0]        # (untyped: he may have been freed since)
+		if is_instance_valid(o):
+			var d: Vector3 = o.global_position - global_position
+			if Vector2(d.x, d.z).length() < 0.4 * (_scale + float(o._scale)) + 0.1 and absf(d.y) < 2.0 * _scale:
+				continue
+			remove_collision_exception_with(o)
+			o.remove_collision_exception_with(self)
+		_squeeze.remove_at(i)
 
 func _decel(delta: float) -> void:
 	var d := 1.0 - exp(-9.0 * delta)
@@ -3133,6 +3294,9 @@ func _decel(delta: float) -> void:
 
 # Combat jockeying: hold a preferred band around the player, strafing sideways
 # and periodically reversing; plants briefly after each shot (move-shoot-move).
+const BOXED_WAIT := 1.5
+const BOXED_ROAD := 2.5
+
 func _combat_jockey(delta: float, ppos: Vector3, dist: float, band: float) -> void:
 	_strafe_t -= delta
 	if _strafe_t <= 0.0:
@@ -3152,11 +3316,23 @@ func _combat_jockey(delta: float, ppos: Vector3, dist: float, band: float) -> vo
 		radial = -0.9       # too close: give ground
 	var wish := (side * 0.85 + to_p * radial).normalized()
 	if not _ground_ahead(wish):
-		_strafe_dir = -_strafe_dir     # ledge ahead: reverse the orbit
-		side = -side
-		wish = (side * 0.85 + to_p * radial).normalized()
-		if not _ground_ahead(wish):
-			wish = Vector3.ZERO        # boxed in on both sides: hold here
+		var other := (to_p * radial - side * 0.85).normalized()
+		if _ground_ahead(other):
+			wish = other               # ledge ahead: reverse the orbit
+			_strafe_dir = -_strafe_dir
+		elif radial != 0.0 and _ground_ahead(side):
+			wish = side                # a drop between him and where he wants to be: along its edge
+		elif radial != 0.0 and _ground_ahead(-side):
+			wish = -side
+			_strafe_dir = -_strafe_dir
+		else:
+			wish = Vector3.ZERO        # boxed in on both sides: hold here...
+	if wish != Vector3.ZERO or radial < 0.0:
+		_boxed_t = 0.0
+	else:
+		_boxed_t += delta
+		if _boxed_t > BOXED_WAIT:
+			_boxed_t = -BOXED_ROAD     # ...but not for good: by his road for a while (_engage)
 	var spd := MOVE_SPEED * _spd_var * (0.45 if _settle_t > 0.0 else 0.8)
 	var acc := 1.0 - exp(-6.0 * delta)
 	velocity.x = lerpf(velocity.x, wish.x * spd, acc)
@@ -4477,19 +4653,23 @@ func _engage(delta: float) -> void:
 		# his post can't see), he goes to find you along the navmesh, and holds
 		# wherever he has you again.
 		_blind_t = 0.0 if _can_see else _blind_t + delta
-		if _blind_t > SENTRY_BLIND:
+		# (off it, as a marksman: a glimpse of you parked him another 20 s wherever
+		# he was, on Breachsite's stair as often as not, and never on a flight)
+		if _blind_t > (SNIPER_BLIND_ON if _sn_left else SENTRY_BLIND) or (_sn_left and _on_flight()):
+			_sn_left = true
 			_repath_t -= delta
 			_path_age += delta
 			if _repath_t <= 0.0:
 				_repath_t = REPATH_TIME
 				_resubmit(ppos)
-			var go := _agent.get_next_path_position() - global_position
+			var go := _next_point() - global_position
 			go.y = 0.0
 			if go.length() > 0.1:
 				go = _unjam(go.normalized(), delta)
 				var acc := 1.0 - exp(-6.0 * delta)
 				velocity.x = lerpf(velocity.x, go.x * MOVE_SPEED * 0.8, acc)
 				velocity.z = lerpf(velocity.z, go.z * MOVE_SPEED * 0.8, acc)
+				_road(go * MOVE_SPEED * 0.8, acc)
 				rotation.y = lerp_angle(rotation.y, atan2(-go.x, -go.z), 1.0 - exp(-6.0 * delta))
 				return
 		velocity.x = 0.0
@@ -4549,7 +4729,9 @@ func _engage(delta: float) -> void:
 	var tdist := global_position.distance_to(target)
 	var basic := not (is_brute or _rush or is_warden or is_signalman or is_artillery)
 	var stepping := _on_flight()             # (on a flight he never plants: he walks on to its landing first)
-	if basic and _can_see and dist < FIRE_RANGE * 1.05 and not stepping:
+	if _step_off(delta):
+		pass                       # (stranded up on something: he is on his way off it)
+	elif basic and _can_see and dist < FIRE_RANGE * 1.05 and not stepping and _boxed_t >= 0.0:
 		# basic riflemen in an open firefight jockey — strafing a preferred band
 		# around the player instead of planting like turrets
 		_combat_jockey(delta, ppos, dist, stop * _aggr)
@@ -4557,6 +4739,8 @@ func _engage(delta: float) -> void:
 		_lunge_t -= delta          # mid-leap: the leap carries him, nothing steers
 	else:
 		_lunge_t = maxf(0.0, _lunge_t - delta)
+		if _boxed_t < 0.0:
+			_boxed_t = minf(0.0, _boxed_t + delta)
 		var should_move := (dist > stop) if _can_see else (tdist > SEARCH_REACH)
 		if stepping and not _agent.is_navigation_finished():
 			should_move = true
@@ -4565,7 +4749,7 @@ func _engage(delta: float) -> void:
 		if is_warden and (_stun_t > 0.0 or _bash_t >= 0.0):
 			should_move = false
 		if should_move:
-			var next := _agent.get_next_path_position()
+			var next := _next_point()
 			var dir := next - global_position
 			dir.y = 0.0
 			var stranded := tdist > SEARCH_REACH + 3.0 and _path_age > 1.0 and _agent.is_navigation_finished()
@@ -4594,9 +4778,7 @@ func _engage(delta: float) -> void:
 				var acc := 1.0 - exp(-(12.0 if _rush else 7.0) * delta)   # ease up to speed instead of snapping
 				velocity.x = lerpf(velocity.x, dir.x * spd * _spd_var, acc)
 				velocity.z = lerpf(velocity.z, dir.z * spd * _spd_var, acc)
-				_road_v = Vector3(dir.x, 0.0, dir.z) * spd * _spd_var     # (THE CROWD: where he means to go, at his pace)
-				_road_k = acc
-				_road_f = Engine.get_physics_frames()
+				_road(dir * spd * _spd_var, acc)
 				# runners vault genuinely tall obstacles, and from a few metres out
 				# they leap at you, low and fast, blade up
 				if _rush and is_on_floor() and _jump_cd <= 0.0:
@@ -4860,7 +5042,7 @@ func _so_move(delta: float, ppos: Vector3, dist: float) -> void:
 		if _repath_t <= 0.0:
 			_repath_t = REPATH_TIME
 			_resubmit(_so_goal)
-		var next := _agent.get_next_path_position()
+		var next := _next_point()
 		var dir := next - global_position
 		dir.y = 0.0
 		if _path_age > 0.8 and _agent.is_navigation_finished() and global_position.distance_to(_so_goal) > 3.0:
@@ -5789,7 +5971,7 @@ func _foe_road(delta: float) -> Vector3:
 			_foe_no_t = FOE_NO
 			_foe = null
 			return Vector3.ZERO
-	var go := _agent.get_next_path_position() - global_position
+	var go := _next_point() - global_position
 	go.y = 0.0
 	return _unjam(go.normalized(), delta) if go.length() > 0.1 else Vector3.ZERO
 
@@ -6518,14 +6700,17 @@ func _sniper_engage(delta: float, ppos: Vector3, dist: float) -> void:
 	var wish := Vector3.ZERO
 	if _can_see and dist < SNIPER_STOP:
 		wish = global_position - ppos                    # retreat (slowly)
-	elif _blind_t > (SNIPER_BLIND_ON if _sn_left else SNIPER_BLIND):
+	elif _blind_t > (SNIPER_BLIND_ON if _sn_left else SNIPER_BLIND) or (_sn_left and _on_flight()):
 		_sn_left = true      # (off his spot: a glimpse of you no longer parks him for long, on a flight among men walking it)
 		_repath_t -= delta
 		_path_age += delta
 		if _repath_t <= 0.0:
 			_repath_t = REPATH_TIME
 			_resubmit(ppos)
-		wish = _agent.get_next_path_position() - global_position
+		wish = _next_point() - global_position
+		wish.y = 0.0
+		if wish.length() > 0.1:
+			wish = _unjam(wish.normalized(), delta)
 	elif dist > SNIPER_FIRE_RANGE * 0.85:
 		wish = ppos - global_position                    # edge into range
 	wish.y = 0.0
@@ -6534,6 +6719,7 @@ func _sniper_engage(delta: float, ppos: Vector3, dist: float) -> void:
 		var spd := SNIPER_MOVE_SPEED
 		velocity.x = lerpf(velocity.x, wish.normalized().x * spd, acc)
 		velocity.z = lerpf(velocity.z, wish.normalized().z * spd, acc)
+		_road(wish.normalized() * spd, acc)
 	else:
 		_decel(delta)
 	if not is_on_floor():
@@ -6671,9 +6857,11 @@ func _artillery_engage(delta: float, ppos: Vector3, dist: float) -> void:
 		if _repath_t <= 0.0:
 			_repath_t = REPATH_TIME
 			_resubmit(target)
-		dir = _agent.get_next_path_position() - global_position
+		dir = _next_point() - global_position
 		dir.y = 0.0
 		want_move = dir.length() > 0.1
+		if want_move:
+			dir = _unjam(dir.normalized(), delta)
 	if want_move:
 		dir = dir.normalized()
 		var s := ARTILLERY_MOVE_SPEED * _spd_var

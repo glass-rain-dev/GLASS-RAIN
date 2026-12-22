@@ -23348,8 +23348,10 @@ func _br_bottom() -> void:
 	_box_at(Vector3(4.5, 8.0, 0.7), Transform3D(Basis(Vector3.UP, 0.12) * Basis(Vector3.RIGHT, -PI * 0.5 + 0.06), Vector3(-9.55, 0.45, -7.4)), s, true)
 	# what came down the shaft after it: slabs off the headhouse's roof, rubble by the door
 	_add_box3(Vector3(3.2, 0.6, 2.4), Vector3(8.4, 0.3, 11.0), Vector3(8.0, 25.0, -6.0), c)
+	# (stood up past what the navmesh climbs: at half a metre and more, tilted, it
+	# ran the garrison over them, a step too tall for a man, and they stuck there)
 	for i in 7:
-		_add_box3(Vector3(_rng.randf_range(0.5, 1.2), _rng.randf_range(0.4, 0.9), _rng.randf_range(0.5, 1.1)),
+		_add_box3(Vector3(_rng.randf_range(0.5, 1.2), _rng.randf_range(0.4, 0.9) + 0.45, _rng.randf_range(0.5, 1.1)),
 			Vector3(_rng.randf_range(-3.5, 3.5), 0.3, _rng.randf_range(9.0, 11.4)),
 			Vector3(_rng.randf_range(-20.0, 20.0), _rng.randf() * 90.0, _rng.randf_range(-20.0, 20.0)), c)
 	_br_prop("crates", Vector3(-8.2, 0.0, 10.8), 0.2)

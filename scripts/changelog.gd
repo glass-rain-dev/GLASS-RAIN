@@ -10,7 +10,10 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["22 DEC 2026", "FRAME RATE, FIXES", [
+	["22 DEC 2026", "FRAME RATE, STUCK SOLDIERS, FIXES", [
+		"Fixed soldiers getting stuck: on rubble, in doorways, on awnings and ledges, and pinned against a rail by another soldier.",
+		"The Breachsite, The Fallback, The Emplacement, The Dam: marksmen no longer crawl when they leave their post, and wardens reach the soldier they cover.",
+		"The Behemoth's beam deals at most 150 damage, down from about 210.",
 		"Big fights run much faster when there are a lot of enemies near you. A crowded wave 14 on The Breachsite went from about 15 to 41 frames a second.",
 		"Fixed a fault while the game loads that could put wrong notes in some of the music and might have caused a crash.",
 		"Fixed drones starting a wave, or arriving with reinforcements, hundreds of metres up in the sky. Two that appeared close together launched each other upward.",

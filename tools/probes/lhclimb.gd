@@ -7,7 +7,7 @@ extends SceneTree
 # 0.6 m/s over the last second, not seeing you). At the end, each man who went
 # in: the highest he got, his time inside, how much of it crawling, and where
 # he is; and how many reached you.
-const AXIS := Vector3(-48.0, 13.3, 60.5)
+const AXIS := Vector3(-36.0, 13.3, 60.5)
 var _t0 := 0
 var _p: Node3D = null
 var _last := {}
@@ -17,7 +17,7 @@ var _crawl_t := {}
 var _top := {}
 var _tick := 0.0
 var _print := 0.0
-var _at := Vector3(-48.0, 37.3, 58.5)
+var _at := Vector3(-36.0, 37.3, 58.5)
 var _done := false
 
 func _initialize() -> void:
