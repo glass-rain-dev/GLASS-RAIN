@@ -646,6 +646,7 @@ var _er_shown := -1.0                # ...the lock its optic last showed
 var _g_eye := DRONE_EYE              # the optic's colour (THE ERILIM's amber)
 var _g_gun_at := Drone.GUN_AT        # where the gun hangs under the head
 var _g_mass := 1.0                   # how far a round knocks it about
+var _g_girth := 1.3                  # half the room it keeps to itself among the others (_g_apart)
 var _ml_age := 0.0                   # ...and how long it has been going for it
 var _g_orb: MeshInstance3D           # the heat at the muzzle as the barrels spin up
 var _g_halo: MeshInstance3D          # the optic's glow, so it reads at range
@@ -2105,6 +2106,13 @@ func _build_gargoyle() -> void:
 	_shape.shape = bs
 	_shape.position.y = (DRONE_CENTRE - (0.12 if is_erilim else 0.09)) * _scale
 	add_child(_shape)
+	_g_girth = bs.size.x * 0.7
+	# the others in the air: kept off by steering (_g_apart), never by the physics
+	for o in get_tree().get_nodes_in_group("flyer"):
+		if o is PhysicsBody3D:
+			add_collision_exception_with(o)
+			(o as PhysicsBody3D).add_collision_exception_with(self)
+	add_to_group("flyer")
 	_eyes = Marker3D.new()
 	_eyes.position = Vector3(0.0, DRONE_CENTRE * _scale, -0.42 * _scale)
 	if is_erilim:
@@ -2658,6 +2666,7 @@ func _physics_process(delta: float) -> void:
 		_can_see = false
 		if is_gargoyle:
 			velocity = velocity.lerp(Vector3.ZERO, 1.0 - exp(-3.0 * delta))
+			_g_apart(delta)
 			move_and_slide()
 			_animate_lod(delta)
 		else:
@@ -2894,12 +2903,29 @@ const LOD_MOVE := [[3025.0, 4], [900.0, 3], [324.0, 2]]
 # fight from out there: the aim line, the glint and the tells stay smooth), not
 # mid-burst, and never more than a tenth of a second behind.
 const LOD_THINK := [[12100.0, 3], [3600.0, 2]]
+# And when the game falls behind (2026-12-22): it then runs several ticks to a
+# drawn frame, up to eight, and every man near you was posed, slid and thought
+# through in each of them, for one picture. That work was what kept it behind:
+# wave 14 at Breachsite, the garrison round you, sat at 15 frames a second with
+# four ticks to each. So he is posed once a drawn frame, and slides and thinks
+# once a frame or every CATCH_UP ticks, the time between banked as it is at
+# range. At one tick a frame or fewer nothing changes.
+const CATCH_UP := 3
+var _anim_f := -1            # the drawn frame he was last posed in...
+var _move_f := -1            # ...slid in...
+var _think_f := -1           # ...and thought in
 
 func _think_now() -> bool:
 	if _player == null or is_sniper or is_subop or _kind == "artillery" or _burst_left > 0 or _think_acc > 0.1:
 		return true
 	var every := _lod_every(global_position.distance_squared_to(_player.global_position), LOD_THINK)
-	return every <= 1 or (Engine.get_physics_frames() + _anim_phase + 1) % every == 0
+	if every > 1 and (Engine.get_physics_frames() + _anim_phase + 1) % every != 0:
+		return false
+	var f := Engine.get_process_frames()
+	if f == _think_f and _think_acc < (float(CATCH_UP) - 0.5) / Engine.physics_ticks_per_second:
+		return false
+	_think_f = f
+	return true
 
 static func _lod_every(d2: float, table: Array) -> int:
 	for row in table:
@@ -3010,6 +3036,10 @@ func _move_lod(delta: float) -> void:
 		every = _lod_every(global_position.distance_squared_to(_player.global_position), LOD_MOVE)
 	if every > 1 and (Engine.get_physics_frames() + _anim_phase) % every != 0:
 		return
+	var f := Engine.get_process_frames()
+	if f == _move_f and _move_acc < delta * (float(CATCH_UP) - 0.5) and not is_subop:
+		return
+	_move_f = f
 	var k := _move_acc / delta
 	_move_acc = 0.0
 	var want := Vector3(velocity.x, 0.0, velocity.z) * maxf(k, 1.0) * _shock_k()
@@ -3347,6 +3377,10 @@ func _animate_lod(delta: float) -> void:
 		every = 1        # (a SubOperative in view: his somersaults and dashes are seen whole)
 	if every > 1 and (Engine.get_physics_frames() + _anim_phase) % every != 0:
 		return
+	var f := Engine.get_process_frames()
+	if f == _anim_f:
+		return           # (posed for this picture already: CATCH_UP)
+	_anim_f = f
 	_animate(_anim_acc)
 	_anim_acc = 0.0
 
@@ -5969,6 +6003,7 @@ func _fly_engage(delta: float) -> void:
 		# pace from you sprinting at it, it still keeps its height over you)
 		want = Vector3(steer.x, 0.0, steer.z).limit_length(ERILIM_SPEED) + Vector3(0.0, clampf(steer.y, -3.0, 4.5), 0.0)
 	velocity = velocity.lerp(want, 1.0 - exp(-(1.8 if is_erilim else 5.0) * delta))
+	_g_apart(delta)
 	var look := ppos - global_position
 	if is_minelayer and Vector2(velocity.x, velocity.z).length() > 2.0:
 		look = velocity                         # (it faces its way; its optic still turns to you)
@@ -6001,6 +6036,28 @@ func _fly_engage(delta: float) -> void:
 	elif _fire_t <= GARGOYLE_GATHER and _can_see and dist < GARGOYLE_FIRE_RANGE:
 		_g_gather = 0.001
 		Sfx.play_3d(self, _muzzle.global_position, "drone_lock", -5.0, randf_range(0.95, 1.05))
+
+# Drones keep off one another by steering (2026-12-22). Until then they collided,
+# and two set down into one another were each shoved clear of where the other had
+# been a tick before, both the same way (up, the airframe's thin side): they went
+# up together at 45 m/s for as long as the garrison was held, and began the wave
+# 200 m over it. Two at the very same place part along a line both work out alike,
+# one each way.
+const G_APART := 45.0
+func _g_apart(delta: float) -> void:
+	var push := Vector3.ZERO
+	for o in get_tree().get_nodes_in_group("flyer"):
+		if o == self or o._dead:
+			continue
+		var r: float = _g_girth + o._g_girth
+		var d: Vector3 = global_position - o.global_position
+		var l := d.length()
+		if l >= r:
+			continue
+		if l < 0.2:
+			d = Vector3.RIGHT.rotated(Vector3.UP, float((get_instance_id() + o.get_instance_id()) % 628) * 0.01) * (1.0 if get_instance_id() > o.get_instance_id() else -1.0)
+		push += d.normalized() * (1.0 - l / r)
+	velocity += push * G_APART * delta
 
 # The ceiling over a point (anything solid up to 30 m over it), or 30 m up.
 # Only what faces down counts: the ground seen from under it is no roof. (Cast

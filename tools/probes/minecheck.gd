@@ -1,5 +1,6 @@
 extends SceneTree
-# THE MINELAYER and its mines, checked (headless; LVL default 8, the Shoreline's
+# THE MINELAYER and its mines, checked (headless; LVL default 8 (13, the City, for
+# MODE=unit: it wants level ground), the Shoreline's
 # open ground). MODE=unit (default) clears the garrison and, mine by mine:
 #  1. a mine dropped 5 m ahead, armed, and you walked onto it through the real
 #     move key: when it clicked, when it went, what you took;
@@ -36,7 +37,7 @@ func _env(k: String, d: String) -> String:
 func _init() -> void:
 	_mode = _env("MODE", "unit")
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", int(_env("LVL", "8")))
+	ms.set("_level", int(_env("LVL", "13" if _mode == "unit" else "8")))
 	ms.set("_stage", int(_env("STG", "13" if _mode == "behe" else "5")))
 	ms.set("_dbg_boss", "behemoth" if _mode == "behe" else "none")
 	ms.set("_debug_run", true)

@@ -10,6 +10,13 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["22 DEC 2026", "FRAME RATE, FIXES", [
+		"Big fights run much faster when there are a lot of enemies near you. A crowded wave 14 on The Breachsite went from about 15 to 41 frames a second.",
+		"Fixed a fault while the game loads that could put wrong notes in some of the music and might have caused a crash.",
+		"Fixed drones starting a wave, or arriving with reinforcements, hundreds of metres up in the sky. Two that appeared close together launched each other upward.",
+		"Closing the game while it is loading now closes it at once. It used to freeze for 15 seconds or more, then crash.",
+		"Fixed a rare case where a Mangler raised in MISSION's fight could be lost off the map and still be counted as alive, so the wave could not end.",
+	]],
 	["21 DEC 2026", "RIFLEMEN, REACTIVE ARMOR, MAP ROTATION, C4 LAG, FIXES, BALANCE", [
 		"Wynard’s reactive armor caps each shot at about 150 damage until it breaks. His health bar flashes white to show how much damage the armor absorbed.",
 		"Wynard fights alone: no more riflemen or runners called in during his fight.",

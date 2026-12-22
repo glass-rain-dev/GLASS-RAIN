@@ -1295,13 +1295,18 @@ func _compose_homestead() -> AudioStreamWAV:
 # Its notes, kept as consts so THE RAIN (16 / 17) can play them drowned: Am,
 # F, Dm, E, a bar each; the box's arpeggio tones, the bass roots, the strings;
 # and the lullaby, two phrases of four bars, [Hz, beats].
-const GR_ARPS := [[440.0, 523.25, 659.26, 880.0], [349.23, 440.0, 523.25, 698.46],
+# The tables more than one track is written from are `var`, not `const`, so each
+# composer has its own: a constant table is one array for every thread, and Godot
+# 4.4 corrupts one that several read at once (rows of it came out empty, memory
+# freed twice: the "array.cpp:61" errors some launches printed, and a chance of a
+# crash), as the title's warm-up composes every track side by side (2026-12-22).
+var GR_ARPS := [[440.0, 523.25, 659.26, 880.0], [349.23, 440.0, 523.25, 698.46],
 	[349.23, 440.0, 587.33, 698.46], [329.63, 415.3, 493.88, 659.26]]
-const GR_ROOTS := [55.0, 43.65, 73.42, 41.2]
-const GR_PADS := [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [146.83, 174.61, 220.0], [164.81, 207.65, 246.94]]
-const GR_MEL_A := [[659.26, 2.0], [587.33, 1.0], [523.25, 1.0], [523.25, 1.5], [493.88, 0.5], [440.0, 2.0],
+var GR_ROOTS := [55.0, 43.65, 73.42, 41.2]
+var GR_PADS := [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [146.83, 174.61, 220.0], [164.81, 207.65, 246.94]]
+var GR_MEL_A := [[659.26, 2.0], [587.33, 1.0], [523.25, 1.0], [523.25, 1.5], [493.88, 0.5], [440.0, 2.0],
 	[587.33, 1.0], [698.46, 1.0], [659.26, 1.0], [587.33, 1.0], [493.88, 2.0], [415.3, 1.0], [493.88, 1.0]]
-const GR_MEL_B := [[880.0, 1.0], [659.26, 1.0], [523.25, 1.0], [659.26, 1.0], [698.46, 2.0], [659.26, 1.0], [523.25, 1.0],
+var GR_MEL_B := [[880.0, 1.0], [659.26, 1.0], [523.25, 1.0], [659.26, 1.0], [698.46, 2.0], [659.26, 1.0], [523.25, 1.0],
 	[587.33, 1.5], [659.26, 0.5], [698.46, 1.0], [880.0, 1.0], [830.61, 2.0], [987.77, 1.0], [659.26, 1.0]]
 
 # The penthouse, and the game's title track: a snow globe in a storm, with a
@@ -1869,7 +1874,7 @@ func _tabp(t: PackedFloat32Array, ph: float) -> float:
 # A choir "ah" (or another vowel's [Hz, width, gain] formants): the harmonic
 # series of the pitch shaped by three vowel formants, so the same table sings
 # the right vowel whatever note it is built for.
-const VOWEL_AH := [[700.0, 130.0, 1.0], [1150.0, 170.0, 0.55], [2650.0, 220.0, 0.22]]
+var VOWEL_AH := [[700.0, 130.0, 1.0], [1150.0, 170.0, 0.55], [2650.0, 220.0, 0.22]]
 
 func _choir_table(f0: float, forms: Array = VOWEL_AH) -> PackedFloat32Array:
 	var harm := []
@@ -4170,13 +4175,13 @@ func _compose_cutscene() -> AudioStreamWAV:
 # 92, the drum driving and stepping up into every bar, the tick in
 # sixteenths, the bell and a braam at the head of every phrase, and her voice
 # as loud as his.
-const HOST_OO := [[320.0, 80.0, 1.0], [800.0, 120.0, 0.4], [2400.0, 220.0, 0.12]]     # his "oo", closed
-const HOST_EE := [[480.0, 100.0, 0.55], [1950.0, 190.0, 0.6], [2950.0, 260.0, 0.35]]  # hers, thin and bright
+var HOST_OO := [[320.0, 80.0, 1.0], [800.0, 120.0, 0.4], [2400.0, 220.0, 0.12]]     # his "oo", closed
+var HOST_EE := [[480.0, 100.0, 0.55], [1950.0, 190.0, 0.6], [2950.0, 260.0, 0.35]]  # hers, thin and bright
 # the tune: [semitones over C-sharp, beats], two phrases of four bars
-const HOST_MEL_A := [[7, 2.0], [3, 1.0], [5, 1.0], [7, 1.5], [8, 0.5], [7, 1.0], [3, 1.0], [5, 2.0], [2, 1.0], [-2, 1.0], [0, 4.0]]
-const HOST_MEL_B := [[3, 2.0], [5, 1.0], [7, 1.0], [10, 1.5], [8, 0.5], [7, 1.0], [5, 1.0], [3, 1.0], [2, 1.0], [3, 1.0], [5, 1.0], [7, 4.0]]
-const HOST_ROOTS := [69.3, 55.0, 61.74, 69.3, 69.3, 55.0, 46.25, 51.91]          # c#m A B c#m | c#m A f#m G#
-const HOST_PADS := [[138.59, 164.81, 207.65], [138.59, 164.81, 220.0], [123.47, 155.56, 185.0], [138.59, 164.81, 207.65],
+var HOST_MEL_A := [[7, 2.0], [3, 1.0], [5, 1.0], [7, 1.5], [8, 0.5], [7, 1.0], [3, 1.0], [5, 2.0], [2, 1.0], [-2, 1.0], [0, 4.0]]
+var HOST_MEL_B := [[3, 2.0], [5, 1.0], [7, 1.0], [10, 1.5], [8, 0.5], [7, 1.0], [5, 1.0], [3, 1.0], [2, 1.0], [3, 1.0], [5, 1.0], [7, 4.0]]
+var HOST_ROOTS := [69.3, 55.0, 61.74, 69.3, 69.3, 55.0, 46.25, 51.91]          # c#m A B c#m | c#m A f#m G#
+var HOST_PADS := [[138.59, 164.81, 207.65], [138.59, 164.81, 220.0], [123.47, 155.56, 185.0], [138.59, 164.81, 207.65],
 	[138.59, 164.81, 207.65], [138.59, 164.81, 220.0], [138.59, 185.0, 220.0], [130.81, 155.56, 207.65]]
 
 var _host_tabs := {}

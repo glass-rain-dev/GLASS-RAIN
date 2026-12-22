@@ -5286,6 +5286,11 @@ func _stat_loadout() -> Array:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_stat_end("quit")
+		if _level == -1 and _warm_on():
+			# shut under the title's LOADING card: there is nothing to save, so it goes at
+			# once. Left to close itself it froze until every music track was composed (15 s
+			# and more), then crashed on the warm-up's half-made looks (2026-12-22).
+			OS.kill(OS.get_process_id())
 
 # A card that holds a few seconds and fades; a new one takes the old one's place.
 var _center_layer: CanvasLayer = null

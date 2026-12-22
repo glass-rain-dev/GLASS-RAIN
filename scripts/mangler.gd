@@ -861,7 +861,7 @@ func shellshock(secs: float) -> void:
 	Bot.shock_overlay(_root, true)
 
 func take_damage(amount: float, point: Vector3) -> void:
-	if _dead or _rise > RISE * 0.5:
+	if _dead or (_rise > RISE * 0.5 and amount < 99999.0):   # (what takes everything takes it rising too: the void, and the queen as she dies; let off, it was gone but never counted, and the wave could not end)
 		return
 	if Main._src != "":
 		_last_src = Main._src           # (what of yours struck it, for player.gd on_kill)
