@@ -8,7 +8,7 @@ extends Node
 # happen.", and again, and again, over and over, faster each time, while the
 # rain slows, stops, hangs, and begins to go back up, faster and faster, until
 # it is going up too fast to see. Then it is the title again (with ACT II on
-# it: settings.gd act_two, set as the light took you, ending.gd).
+# it: settings.gd act_two, set as THE RAIN fell, main.gd rain_felled).
 #
 # The rain is one MultiMesh of streaks in a box that rides round your eye,
 # drawn by RAIN_SHADER from a single number, how far it has fallen (`_fall`),

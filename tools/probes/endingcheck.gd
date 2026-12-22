@@ -33,6 +33,7 @@ var _vlog := 0.0
 var _done_menu := false
 var _track_t := 0.0
 var _quiet := false
+var _told := false
 var _line_i := -1
 var _line_t := 0.0
 var _tapped := false
@@ -42,6 +43,7 @@ func _init() -> void:
 	var st: Script = load("res://scripts/settings.gd")
 	st.call("load_and_apply")
 	_was_act2 = bool(st.get("act_two"))
+	st.set("act_two", false)              # (as a copy that has not finished: it must be set as he falls)
 	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", 8)
 	ms.set("_stage", 24)
@@ -138,6 +140,9 @@ func _process(_d: float) -> bool:
 					_e = c
 			var es := str(_e.get("_st")) if _e != null else "-"
 			var line := "rain %s/%s  ending %s" % [str(_r.get("_st")), str(_r.get("_pose")), es]
+			if _e != null and not _told:
+				_told = true
+				print("END ACT II unlocked as he falls: %s (should be true)" % str(load("res://scripts/settings.gd").get("act_two")))
 			if line != _last:
 				_last = line
 				var me := _p.global_position

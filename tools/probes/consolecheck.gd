@@ -62,7 +62,7 @@ func _title() -> bool:
 			if t > _at + 0.3:
 				print("CON ~ on the title: open %s, paused %s" % [str(c.get("_open")), str(paused)])
 				_type(c, "help")
-				print("CON help names debug: %s (should be false)" % str("debug" in (c.get("_out") as Label).text))
+				print("CON help:\n" + (c.get("_out") as Label).text)
 				_type(c, "debug")
 				_step = 3
 				_at = t

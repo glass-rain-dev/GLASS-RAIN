@@ -7,8 +7,8 @@ extends CanvasLayer
 #   noclip 1/0      you fly where you look, through anything (player.gd _fly)
 #   wallhacks 1/0   your rounds go through anything to the enemy (Main.shot_ray)
 #   debug 1/0       the title's DEBUG MENU, locked away until this is typed
-#                   (main.gd debug_menu); `help` says nothing of it
-#   help            the list
+#                   (main.gd debug_menu)
+#   help            the list, all of them (COMMANDS: a new one gets its line there)
 #
 # A bare `noclip` or `wallhacks` flips it; a bare `debug` unlocks. All are statics
 # on main.gd, so they hold from map to map until the game is shut. main.gd adds
@@ -21,7 +21,8 @@ const Build = preload("res://scripts/build.gd")
 const COMMANDS := {
 	"noclip": "noclip 1/0     fly, through anything (WASD where you look, JUMP up, CROUCH down, SPRINT faster)",
 	"wallhacks": "wallhacks 1/0  your rounds pass through anything to hit the enemy",
-	"help": "help           this list",
+	"debug": "debug 1/0      unlock the debug menu and open it (it is on the title screen)",
+	"help": "help           every command",
 }
 const KEEP := 9                     # lines of the log shown
 

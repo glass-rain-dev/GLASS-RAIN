@@ -4831,6 +4831,7 @@ func rain_felled(rain: Node3D) -> void:
 	_record_score(true)
 	RunStats.kill("THE RAIN", _dealt_src)   # (RUN HISTORY: he is never killed, only felled)
 	_stat_end("won")
+	Settings.unlock_act_two()      # (now, not at the end of the ending: shut the game during it and you have still finished)
 	_ending_node = load("res://scripts/ending.gd").new()
 	_ending_node.set("main", self)
 	_ending_node.set("rain", rain)

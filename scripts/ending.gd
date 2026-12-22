@@ -20,15 +20,14 @@ extends Node
 #
 # Then the two of you bleed, fast, and are drawn in, closer and closer, while
 # the light comes up out of the wound and takes everything. At white it holds,
-# silent, and goes on to the void (main.gd _goto_void, voidend.gd), and ACT II
-# is open from then on (settings.gd).
+# silent, and goes on to the void (main.gd _goto_void, voidend.gd). ACT II has been
+# open since he fell (main.gd rain_felled).
 
 const Build = preload("res://scripts/build.gd")
 const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Hands = preload("res://scripts/hands.gd")
-const Settings = preload("res://scripts/settings.gd")
 const Cutscene = preload("res://scripts/cutscene.gd")
 
 const REFUSED := "your body is no longer yours."
@@ -299,7 +298,6 @@ func _physics_process(delta: float) -> void:
 		"white":
 			_white.color.a = 1.0
 			if _t >= WHITE_HOLD:
-				Settings.unlock_act_two()
 				main.call("_goto_void")
 				_go("gone")
 

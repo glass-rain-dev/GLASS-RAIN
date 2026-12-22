@@ -6,8 +6,8 @@ extends RefCounted
 # doubles the CPU load (measured: 1.18 cores uncapped against 0.68 capped at
 # 60), which is what heats the machine until it throttles. Changed from the
 # pause menu (pausemenu.gd); applied at boot by main.gd. And how far the story
-# has been seen: `act_two`, set once the first run's ending has played to its
-# end (ending.gd), which puts STORY MODE - ACT II on the title menu. And the
+# has been seen: `act_two`, set as THE RAIN falls at the end of the
+# first run (main.gd rain_felled), which puts STORY MODE - ACT II on the title menu. And the
 # graphics, `hifi` (2026-11-21, asked for: the high render quality made a switch,
 # not a few maps'): main.gd `_render_quality` and `_hifi_scene`, about three
 # times the GPU's work; off by default, switched from the title menu's GRAPHICS
@@ -65,7 +65,7 @@ static func toggle_sound() -> void:
 static func sound_text() -> String:
 	return "SOUND: %s" % ("ON" if sound else "OFF")
 
-# The first run's ending has been seen through: ACT II is open, from now on.
+# THE RAIN has fallen and the first run is over: ACT II is open, from now on.
 static func unlock_act_two() -> void:
 	act_two = true
 	save()
