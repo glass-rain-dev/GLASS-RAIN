@@ -20,6 +20,11 @@ const CUES := {
 	"rain_slam": [1.36, -9], "rain_lance": [.54, -12], "rain_break": [.59, -12],
 	"rain_cast": [.79, -14], "rain_shard": [.38, -19], "rain_bolt": [.17, -17],
 	"rain_sheet": [1.92, -11],
+	# his TYPHOON stage, and the hospital it is fought with
+	"rain_point": [2.9, -8], "rain_lift": [1.15, -14], "rain_hurl": [.68, -12],
+	"rain_wreck": [1.6, -9], "rain_flood": [3.9, -11], "rain_draw": [1.0, -15],
+	"rain_claw": [1.35, -11], "rain_grab": [.62, -12], "rain_fling": [.85, -11],
+	"hos_crack": [1.15, -11], "hos_glass": [1.4, -14], "hos_fall": [3.3, -10], "hos_thud": [1.05, -11],
 }
 var _rng := RandomNumberGenerator.new()
 var _a := PackedFloat32Array()
@@ -355,6 +360,120 @@ func _render(key: String) -> void:
 			_plate(0, 479, .087, .21)
 			_gust(0, .157, .12)
 			_scatter(.01, .6, 21, .31, "ice")
+		"rain_point":
+			# Lightning on top of you: the rip of it, the clap, then the
+			# sky rolling away in six or seven great pieces.
+			for i in 8:
+				_air(i * .016 + _rng.randf_range(0, .007), .0005, .013, 520, 10400, 1.15 - .1 * i)
+			_blow(.028, 38, .29)
+			_blow(.115, 53, .19, .82)
+			_air(.02, .018, .27, 46, 940, .95)
+			for i in 7:
+				var t := .34 + i * .33 + _rng.randf_range(-.05, .05)
+				_air(t, .085, .24, 31, 310, .62 * (1.0 - .11 * i))
+				_mode(t + .05, 43 - 1.6 * i, .19, .27 * (1.0 - .1 * i), .2)
+		"rain_lift":
+			# Stone coming off wet tile, and the water climbing it.
+			_scatter(0, .33, 13, .42, "stone")
+			_mode(0, 57, .31, .42, -.32)
+			_air(0, .48, .1, 128, 1180, .5)
+			_air(.1, .56, .08, 880, 5300, .21)
+			for i in 17:
+				var u := i / 17.0
+				_mode(.04 + u * .84, 188 + 430 * u, .021, .13, -.42)
+			_scatter(.02, .95, 40, .24, "wet")
+		"rain_hurl":
+			_gust(0, .115, .092)
+			_blow(.046, 69, .071, .52)
+			_air(.018, .1, .13, 76, 520, .72)
+			_scatter(.02, .42, 22, .3, "wet")
+		"rain_wreck":
+			# Tonnes of it, all at once: the hit, its bars, the pieces.
+			_blow(0, 42, .16)
+			_blow(.052, 63, .1, .62)
+			_air(0, .0008, .046, 290, 7700, .82)
+			_air(.018, .03, .21, 88, 1320, .56)
+			_plate(.011, 208, .09, .19)
+			_plate(.13, 291, .07, .11)
+			_scatter(.018, 1.25, 52, .43, "stone")
+			_scatter(.05, .62, 20, .21, "wet")
+		"rain_flood":
+			# A wall of water let go. It leaves with a blow, then roars
+			# the length of the plaza, never twice at the same strength.
+			_blow(0, 45, .21, .74)
+			_air(0, .27, 1.55, 44, 470, .92)
+			_air(.05, .34, 1.35, 390, 3250, .47)
+			_air(.1, .42, 1.15, 2300, 9300, .19)
+			for i in _a.size():
+				var t := float(i) / RATE
+				_a[i] *= .8 + .13 * sin(TAU * 5.3 * t + 2.0 * sin(TAU * .7 * t)) + .09 * sin(TAU * 11.9 * t)
+			_scatter(0, 3.3, 130, .24, "wet")
+		"rain_draw":
+			# The water going the wrong way, into his arm.
+			_air(0, .83, .03, 250, 2700, .41)
+			_air(.1, .76, .028, 1750, 8100, .16)
+			for i in 23:
+				var u := i / 23.0
+				_mode(.03 + .87 * u, 146 + 660 * u * u, .019, .1 + .15 * u, -.36)
+			_scatter(0, .9, 26, .19, "wet")
+		"rain_claw":
+			_blow(0, 57, .115, .84)
+			_gust(0, .185, .2)
+			_air(.028, .12, .34, 68, 640, .74)
+			_rupture(.02, .42, .4)
+			_scatter(.02, 1.05, 44, .29, "wet")
+		"rain_grab":
+			_blow(0, 82, .062)
+			_rupture(.004, .2, .62)
+			_air(.005, .02, .082, 158, 1950, .52)
+			_mode(.02, 65, .12, .52, -.31)
+			_scatter(0, .32, 18, .4, "wet")
+		"rain_fling":
+			_gust(0, .16, .1)
+			_air(.155, .0005, .019, 510, 9600, 1.0)
+			_blow(.158, 59, .1, .84)
+			_air(.1, .1, .21, 58, 620, .62)
+			_scatter(.16, .42, 20, .3, "wet")
+
+		# The hospital. A wall splits and its bars let go one by one;
+		# storey after storey comes down on the one under it.
+		"hos_crack":
+			_blow(0, 60, .092, .82)
+			_air(0, .0005, .018, 610, 8300, .84)
+			for i in 10:
+				var t := .045 + .66 * pow(i / 10.0, 1.4)
+				_air(t, .0006, .011, 480, 7000, _rng.randf_range(.24, .58))
+				_mode(t, 236 * _rng.randf_range(.7, 1.5), .021, .36, .5)
+			_plate(.12, 129, .12, .2)
+			_plate(.42, 173, .09, .16)
+			_air(.09, .39, .19, 37, 270, .55)
+			_scatter(.08, .95, 27, .26, "stone")
+		"hos_glass":
+			_air(0, .001, .031, 1750, 11200, .82)
+			_plate(0, 1610, .072, .2)
+			for at: float in [.09, .2, .36]:
+				_plate(at, _rng.randf_range(1050, 2100), .06, .15)
+				_air(at, .0008, .02, 2100, 11000, .4)
+			_air(.03, .05, .22, 2600, 10200, .17)
+			_scatter(0, 1.25, 66, .38, "ice")
+		"hos_fall":
+			_air(0, .36, .62, 38, 340, .92)
+			_air(.1, .52, .72, 210, 2450, .33)
+			for i in 7:
+				var t := .24 + .27 * i + _rng.randf_range(-.05, .05)
+				_blow(t, 42 + _rng.randf_range(0, 15), .13, .46 + .1 * i)
+				_air(t, .001, .03, 250, 4600, .3)
+			_plate(.7, 118, .12, .15)
+			_plate(1.46, 141, .11, .13)
+			_scatter(.16, 2.8, 92, .3, "stone")
+			_air(1.7, .2, .55, 84, 930, .42)
+		"hos_thud":
+			_blow(0, 46, .135)
+			_air(0, .001, .038, 236, 4000, .52)
+			_air(.018, .05, .16, 58, 720, .42)
+			_rupture(.012, .16, .3)
+			_scatter(.02, .52, 24, .35, "wet")
+			_scatter(.03, .72, 17, .29, "stone")
 
 func _finish(db: float, loop: bool) -> AudioStreamWAV:
 	var n := _a.size()

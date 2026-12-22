@@ -50,6 +50,9 @@ const WARM := [
 	"fortress_ignite", "fortress_vent", "host_pounce", "host_splash", "host_bite", "queen_tension",
 	"queen_sweep", "queen_drop", "queen_slam", "queen_pulse", "rain_lance", "rain_break",
 	"rain_cast", "rain_shard", "rain_sheet",
+	# His TYPHOON stage, and the hospital coming down
+	"rain_stagger", "rain_cry", "rain_point", "rain_lift", "rain_hurl", "rain_wreck", "rain_flood", "rain_draw",
+	"rain_claw", "rain_grab", "rain_fling", "hos_crack", "hos_glass", "hos_fall", "hos_thud",
 ]
 
 static func prewarm(tree: SceneTree) -> void:
@@ -316,6 +319,8 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"rain_hail_form": s = _make_rain_hail_form()
 		"rain_hail": s = _make_rain_hail()
 		"rain_death": s = _make_rain_death()
+		"rain_stagger": s = _make_rain_stagger()
+		"rain_cry": s = _make_rain_cry()
 		_: s = _make_impact()
 	if LEVEL.has(name):
 		s = _level(s, float(LEVEL[name]))
@@ -3883,6 +3888,128 @@ static func _make_rain_scream() -> AudioStreamWAV:
 		sub += lerpf(90.0, 40.0, clampf(t / 0.3, 0.0, 1.0)) / RATE
 		var s := voice + wind + sin(TAU * sub) * exp(-t * 5.0) * 0.5
 		buf[i] = tanh(s * 1.25)
+	_dc_block(buf)
+	_norm(buf, 0.95)
+	return _wav(buf)
+
+# The throat of that scream again, led along curves of [seconds, value]: the
+# shriek's pitch (Hz), how loud he is, how much water is in it (0 to 1) and how
+# much of it is the roar underneath (0 to 1).
+static func _rain_throat(dur: float, pitch: Array, loud: Array, water: Array, depth: Array) -> PackedFloat32Array:
+	var n := int(RATE * dur)
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	var ratios := [1.0, 1.013, 0.987, 1.414]
+	var gains := [0.9, 0.8, 0.8, 0.4]
+	var ph := PackedFloat32Array([0.0, 0.31, 0.62, 0.17])
+	var rp := 0.0
+	var gp := 0.0
+	var jit := 0.0
+	var wob := 0.0
+	var l1 := 0.0
+	var b1 := 0.0
+	var l2 := 0.0
+	var b2 := 0.0
+	var l3 := 0.0
+	var b3 := 0.0
+	var l4 := 0.0
+	var b4 := 0.0
+	var hp := 0.0
+	var st := PackedFloat32Array([0.0, 0.0])
+	var f_at := 0.0
+	var a_at := 0.0
+	var w_at := 0.0
+	var d_at := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		if i % 32 == 0:
+			f_at = _along(pitch, t)
+			a_at = _along(loud, t)
+			w_at = _along(water, t)
+			d_at = _along(depth, t)
+		var x := _rng.randf_range(-1.0, 1.0)
+		jit = (jit + _rng.randf_range(-1.0, 1.0) * 0.6) * 0.995
+		wob += 0.002 * (x - wob)
+		gp += (15.0 + 11.0 * clampf(0.5 + wob * 28.0, 0.0, 1.0)) / RATE
+		var garg := 1.0 - w_at * (0.5 - 0.5 * sin(TAU * gp))
+		rp += (f_at * 0.115 + jit) * (1.0 + 0.03 * sin(TAU * 5.7 * t)) / RATE
+		var saw := 2.0 * fposmod(rp, 1.0) - 1.0
+		var src := saw * 0.8 + x * 0.3
+		var fa := 2.0 * sin(PI * (560.0 + 260.0 * garg) / RATE)
+		l1 += fa * b1
+		b1 += fa * (src - l1 - 0.12 * b1)
+		var fb := 2.0 * sin(PI * (1100.0 + 200.0 * garg) / RATE)
+		l2 += fb * b2
+		b2 += fb * (src - l2 - 0.15 * b2)
+		var roar := tanh((b1 * 0.3 + b2 * 0.18 + saw * 0.2) * 2.4) * (0.3 + 0.7 * garg)
+		var wet := _bp(x, 700.0 + 500.0 * garg, 0.95, st) * garg * garg * w_at
+		var f0 := f_at * (1.0 + jit * 0.004 + sin(TAU * 5.4 * t) * 0.022)
+		var v := 0.0
+		for k in 4:
+			var p: float = ph[k] + f0 * float(ratios[k]) / RATE
+			p -= floorf(p)
+			ph[k] = p
+			v += (2.0 * p - 1.0) * float(gains[k])
+		var fc := 2.0 * sin(PI * clampf(f_at * 1.45, 700.0, 1500.0) / RATE)
+		var fd := 2.0 * sin(PI * 3000.0 / RATE)
+		l3 += fc * b3
+		b3 += fc * (v - l3 - 0.22 * b3)
+		l4 += fd * b4
+		b4 += fd * (v - l4 - 0.18 * b4)
+		hp += 0.5 * (x - hp)
+		var shriek := tanh((b3 * 0.9 + b4 * 0.6 + v * 0.15 + (x - hp) * 0.8) * 0.32)
+		var rough := 1.0 - 0.42 * (0.5 + 0.5 * sin(TAU * 74.0 * t))
+		buf[i] = (roar * d_at + wet * 0.9 + shriek * (1.0 - 0.6 * d_at)) * rough * a_at
+	return buf
+
+static func _along(c: Array, t: float) -> float:
+	for k in range(1, c.size()):
+		if t < float(c[k][0]):
+			return lerpf(float(c[k - 1][1]), float(c[k][1]), smoothstep(float(c[k - 1][0]), float(c[k][0]), t))
+	return float(c.back()[1])
+
+# Hurt, his first bar gone: two breaths he can't get, choking on what he is
+# made of.
+static func _make_rain_stagger() -> AudioStreamWAV:
+	var buf := _rain_throat(0.95,
+		[[0.0, 520.0], [0.09, 640.0], [0.3, 330.0], [0.44, 460.0], [0.9, 210.0]],
+		[[0.0, 0.0], [0.03, 1.0], [0.24, 0.55], [0.33, 0.05], [0.42, 0.7], [0.62, 0.4], [0.93, 0.0]],
+		[[0.0, 0.5], [0.3, 1.0], [0.95, 1.0]], [[0.0, 0.5], [0.3, 0.85], [0.95, 0.95]])
+	for k in 16:
+		_drop(buf, int((0.18 + 0.7 * _rng.randf()) * RATE), _rng.randf_range(500.0, 1700.0), _rng.randf_range(0.06, 0.2))
+	_dc_block(buf)
+	_norm(buf, 0.9)
+	return _wav(buf)
+
+# The end of him, as anyone would take it (rain.gd _cry_out: 5.1 s, and then he
+# drops): one great open cry over all the ruin of the place, up and up, a catch
+# in it, and up again past where it broke; shaking itself to bits at the top;
+# and cut off in the middle, on a wet click, as if someone had shut a door.
+static func _make_rain_cry() -> AudioStreamWAV:
+	var dur := 5.2
+	var buf := _rain_throat(dur,
+		[[0.0, 300.0], [0.35, 560.0], [1.3, 690.0], [2.05, 800.0], [2.2, 520.0], [2.45, 760.0], [3.4, 960.0], [4.2, 1080.0], [4.75, 1010.0], [5.08, 760.0]],
+		[[0.0, 0.0], [0.12, 0.85], [1.0, 0.95], [2.0, 1.0], [2.17, 0.28], [2.36, 0.95], [3.6, 1.0], [4.6, 1.0], [5.06, 0.85], [5.085, 0.0]],
+		[[0.0, 0.7], [0.6, 0.25], [2.0, 0.3], [2.2, 0.9], [2.6, 0.2], [4.0, 0.35], [5.0, 0.95]],
+		[[0.0, 0.9], [0.7, 0.55], [2.1, 0.45], [3.0, 0.5], [4.4, 0.35], [5.1, 0.6]])
+	var n := buf.size()
+	var st := PackedFloat32Array([0.0, 0.0])
+	var lo := 0.0
+	var lo2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		# it shakes, wider and quicker the higher he goes
+		var shake := smoothstep(2.6, 4.7, t)
+		var s := buf[i] * (1.0 - 0.5 * shake * (0.5 + 0.5 * sin(TAU * (7.0 + 5.0 * shake) * t)))
+		# the gale crying with him, and the ground under it
+		var on := smoothstep(0.1, 2.6, t) * (1.0 - smoothstep(5.0, 5.12, t))
+		lo += 0.03 * (x - lo)
+		lo2 += 0.02 * (lo - lo2)
+		s += _bp(x, 420.0 * pow(4.0, t / dur), 0.92, st) * 0.85 * on
+		s += (lo2 * 3.4 + sin(TAU * 41.0 * t) * 0.2) * on
+		buf[i] = tanh(s * 1.2)
+	_drop(buf, int(5.09 * RATE), 640.0, 0.5)
 	_dc_block(buf)
 	_norm(buf, 0.95)
 	return _wav(buf)

@@ -1,8 +1,8 @@
 extends Node
 # The end of the story's first run (2026-11-17, asked for).
 #
-# THE RAIN's second bar is gone. He came apart and was thrown down at the place
-# it ends (main.gd ENDING_AT, the middle of the Shoreline's beach), and lies
+# THE RAIN's last bar is gone. He came apart and was thrown down at the place
+# it ends (main.gd ENDING_AT, before the statue at the Hospital), and lies
 # there on his face trying to get up (rain.gd "felled"). Main hands it to this
 # (rain_felled), and you still have yourself. You go up to him (or, if you hang
 # back, Daybreak walks up on his own: WAIT), and within TALK_NEAR he speaks to

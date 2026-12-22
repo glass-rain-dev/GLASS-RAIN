@@ -28,12 +28,12 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 static var _level := -1
 static var _input_done := false
 const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16, 17]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice) and the Plant (15: THE HOST's)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice), the Plant (15: THE HOST's) and the Hospital (18: THE RAIN's)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27, 18: 16}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
 const SKY_MAPS := [0, 2, 4, 8, 10, 16, 17]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0), 18: Vector3(0.0, 0.6, 5.4)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss but Wynard (he fights alone) calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -58,12 +58,14 @@ const SHELL_STAGES := [10, 11, 12, 13]
 # The end of the story's first run (2026-11-17): where THE RAIN is thrown down
 # at the last (the middle of the Shoreline's beach), and where the walk up to
 # him starts if you are too far off to walk it from where you stand (ending.gd),
-# by map (x, z; the ground found under it). THE RAIN is always met on the
-# Shoreline (_map_pool), so the walk is the same one.
-const ENDING_AT := {8: Vector2(2.0, 13.0)}
-const ENDING_FROM := {8: Vector2(1.5, 1.0)}
+# by map (x, z; the ground found under it). THE RAIN is always met at the
+# Hospital (_map_pool; on the Shoreline until 2026-12-22), so the walk is the
+# same one.
+const ENDING_AT := {8: Vector2(2.0, 13.0), 18: Vector2(0.0, 9.0)}
+const ENDING_FROM := {8: Vector2(1.5, 1.0), 18: Vector2(0.0, 21.0)}
 const LEVEL_VOID := 11                # the void after it (_build_void_level)
 const LEVEL_PLANT := 15               # THE HOST's arena, the geothermal plant (2026-12-09, QUEEN OF CORPSES: _build_plant_level)
+const LEVEL_HOSPITAL := 18            # THE RAIN's own ground (2026-12-22: _build_hospital_level, hospital.gd)
 static var _intro_shop := false    # in the opening shop: leaving it deploys stage 1, not 2
 static var _first_landing := false # a run (or a debug deploy) has yet to touch down: that touchdown is made without the hull's thud
 static var _briefed := false       # the story's opening scene (Magdelaine's briefing) has played this run
@@ -139,9 +141,10 @@ static func water_height(p: Vector3) -> float:
 	return -INF
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
+static var _surge_push := Vector3.ZERO   # THE RAIN's flood on the player, stood in it (m/s; rain_flood.gd sets it)
 static var _storm_sight := 9999.0        # how far anyone sees through it
 const SNOW_MAPS := [4, 16]       # (where the storm is snow: the Homestead, the Emplacement)
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 1}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -152,6 +155,8 @@ static func storm_state(level: int) -> int:
 		return -1
 	if _typhoon and level in TYPHOON_MAPS:
 		return 4                     # (a typhoon: the gale at its worst, whatever the run's storm)
+	if level == LEVEL_HOSPITAL and OS.get_environment("STORM") == "":
+		return 1                     # (the eye of it: quiet, until THE RAIN has the gale in, rain.gd)
 	return storm_level()
 
 # The run's storm, wherever you are (the Penthouse's glass shows it: _pent_weather).
@@ -169,7 +174,7 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE CAUSEWAY", 5: "THE AUDITORIUM",
-	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT", 17: "THE DAM",
+	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT", 17: "THE DAM", 18: "THE HOSPITAL",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
@@ -193,6 +198,7 @@ const POD_SITES := {
 	16: [[Vector3(0.0, 0.0, 33.0), false], [Vector3(33.0, 0.0, 32.0), false], [Vector3(-33.0, 0.0, 33.0), false], [Vector3(-33.0, 0.0, -34.0), false],
 		[Vector3(33.0, 0.0, -34.0), false]],   # inside the wire: the south side, the four corners
 	17: [[Vector3(-99.54, 0, 72.51), false], [Vector3(-42.21, 0, 7.17), false], [Vector3(48.72, 0, 10.35), false], [Vector3(98.73, 0, 69.93), false]],
+	18: [[Vector3(0.0, 0.0, 19.0), false], [Vector3(-17.0, 0.0, -14.0), false], [Vector3(17.0, 0.0, -14.0), false]],   # the plaza (his fight ends in the ending, not a pod: for a deploy with no boss, or another's)
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
@@ -214,6 +220,7 @@ const POD_ARRIVE := {
 	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
 	16: [Vector3(0.0, 0.0, 33.0), 0.0, false],                  # inside the wire on the south side, hatch to the gun
 	17: [Vector3(-99.54, 0, 72.51), -0.288, false],            # along the crest from the west abutment
+	18: [Vector3(0.0, 0.0, 19.0), 0.0, false],                  # the plaza's south side, hatch to the statue (and him before it)
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
 	["THE BEHEMOTH", "behemoth"], ["THE BAD MAN", "badman"], ["WYNARD", "wynard"], ["THE RAIN", "rain"], ["THE HOST", "host"]]
@@ -757,6 +764,7 @@ func _ready() -> void:
 	add_to_group("game")
 	_wind_push = Vector3.ZERO
 	_wind_drift = Vector3.ZERO
+	_surge_push = Vector3.ZERO
 	_storm_sight = 9999.0
 	flights.clear()
 	spirals.clear()
@@ -799,6 +807,8 @@ func _ready() -> void:
 			_build_dam_level()
 		LEVEL_PLANT:
 			_build_plant_level()
+		LEVEL_HOSPITAL:
+			_build_hospital_level()
 		MAP_SHOP:
 			_build_shop_level()
 		LEVEL_VOID:
@@ -891,6 +901,8 @@ func _rehearse_fx() -> void:
 	Fx.explosion(root, at + Vector3(0.0, 0.12, 0.0), 2.6, Color(1.0, 0.6, 0.22), Vector3.UP, float(C4.REACH), float(C4.DMG_EDGE) / float(C4.DMG))
 	Fx.gibs(root, at + Vector3(2.0, 1.2, 0.0), 1.2, Color(0.25, 0.25, 0.24), true)
 	Fx.blood(root, at + Vector3(-2.0, 1.2, 0.0), Vector3.UP, 1.0)
+	if _level == LEVEL_HOSPITAL:
+		get_tree().call_group("hospital", "rehearse", root, at)      # (THE RAIN's water)
 	var Loot := load("res://scripts/loot.gd")
 	var x := -3.0
 	for m: Mesh in [Loot.ammo(), Loot.medkit(), Loot.c4()]:
@@ -930,7 +942,7 @@ func _rehearse_fx() -> void:
 # puts the project's own settings back (_render_quality(false)); switched in
 # play it goes on or comes off at once (apply_graphics).
 const HIFI_SSR := []          # (maps with floors or water worth reflecting that do not reflect already)
-const HIFI_NO_SDFGI := [4]     # (sky-lit, but half indoors since 2026-11-26: the Homestead's house would go black round you as you ran through it, as the Catacombs did)
+const HIFI_NO_SDFGI := [4, 18]     # (the Hospital comes down: SDFGI would go on lighting round walls that are not there) (sky-lit, but half indoors since 2026-11-26: the Homestead's house would go black round you as you ran through it, as the Catacombs did)
 # SDFGI's reach: its cascades, and the nearest one's cell in m. It reaches cell
 # x 64 x 2^cascades from the eye (46 m) and the plain ambient takes over past
 # that, which on the open maps is the sky's light anyway (HF_CASC, HF_CELL to try more)
@@ -1445,6 +1457,7 @@ const GRADE := {
 	15: [Color(0.94, 0.98, 1.06), Color(1.06, 1.0, 0.92), 1.05, 1.02],   # the Plant: the storm's grey outside, the heaters' amber in
 	16: [Color(0.92, 0.98, 1.1), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Emplacement: last light on snow, the trenches' red lamps
 	17: [Color(0.93, 0.99, 1.07), Color(0.99, 1.0, 1.035), 1.04, 0.92],   # the Dam, overcast
+	18: [Color(0.96, 0.97, 1.06), Color(1.03, 1.0, 0.985), 1.05, 0.98],   # the Hospital: a pale light, violet in the shade
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 
@@ -1791,9 +1804,23 @@ func _bake_nav() -> void:
 	_nav_baking = true
 	_navregion.bake_navigation_mesh(true)   # on a worker thread: the load never blocks on the bake
 
+# The map has changed (the Hospital coming down): the navmesh made again, once
+# more if it changes while that is being done.
+var _rebake_due := false
+func _rebake() -> void:
+	if _navregion == null:
+		return
+	if _navregion.is_baking():
+		_rebake_due = true
+		return
+	_navregion.bake_navigation_mesh(true)
+
 func _on_nav_baked() -> void:
 	var initial := _nav_baking
 	_nav_baking = false
+	if _rebake_due:
+		_rebake_due = false
+		_rebake.call_deferred()
 	if initial:   # Rebuilding after a dam collapse mustn't rescue anyone falling.
 		_settle_spawns()
 
@@ -4218,14 +4245,14 @@ func _goto_random_map() -> void:
 # gale has them. The story fixes its bosses' grounds, which neither use a map up
 # nor are kept off one already had: the Bad Man is always met in the Penthouse, Wynard in the
 # Auditorium (it is his and nobody else's), the Behemoth over the Rooftops
-# (even straight after a stage there), THE HOST in the Plant. And THE RAIN on the Shoreline (2026-11-17:
-# the ending is walked out there, ENDING_AT).
+# (even straight after a stage there), THE HOST in the Plant. And THE RAIN at the Hospital (2026-12-22; the
+# ending is walked out there, ENDING_AT; it was the Shoreline).
 const BOSS_GROUND := {
 	"badman": 6,                     # (the Penthouse)
 	"wynard": 5,                     # (his ring: the Auditorium)
 	"behemoth": 2,                   # (the Rooftops)
 	"host": LEVEL_PLANT,             # (the Plant: THE HOST's own ground since QUEEN OF CORPSES)
-	"rain": 8,                       # (the Shoreline, so the ending's walk is always the same one)
+	"rain": LEVEL_HOSPITAL,          # (the Hospital, built for him 2026-12-22; the Shoreline before it. The ending's walk is always the same one)
 }
 func _map_pool() -> Array:
 	var ground := _boss_ground()
@@ -4819,6 +4846,19 @@ func _ground_under(p: Vector3) -> Vector3:
 func boss_bar_hide() -> void:
 	if _boss_bar_layer != null:
 		_boss_bar_layer.visible = false
+
+# THE RAIN's second bar is gone and he is down (rain.gd _hush): everything says
+# that it is over, as it says it of every boss. It is not (2026-12-22, asked
+# for: "my hope is to psych people out when he does rise again").
+func rain_feint(on: bool) -> void:
+	if _ending or _cleared:
+		return
+	if on:
+		_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
+	if _enemy_label != null:
+		_enemy_caption.text = "HOSTILES PACIFIED" if on else "HOSTILES"
+		_enemy_caption.add_theme_color_override("font_color", Hud.AMBER if on else Hud.DIM)
+		(_enemy_label.get_parent() as Control).visible = not on
 
 # He is down at the place it ends: the run is won, and nothing else can end it.
 func rain_felled(rain: Node3D) -> void:
@@ -7289,7 +7329,7 @@ func _roof_shelters() -> void:
 func _roof_shelter(at: Vector3, w: float, d: float, yaw: float, kind: int, roof: StandardMaterial3D, frame: StandardMaterial3D) -> void:
 	var tilt := 5.0 if kind == 0 else 3.0          # (+z end down: _euler_xf)
 	var high := 3.2                                  # the deck's middle over the roof: its low edge clears
-	                                                 # the tallest of the garrison (a signalman, 2.76 m)
+													 # the tallest of the garrison (a signalman, 2.76 m)
 	var yb := Basis(Vector3.UP, yaw)
 	var deck_xf := _euler_xf(Vector3(tilt, rad_to_deg(yaw), 0.0), at + Vector3(0.0, high, 0.0))
 	_box_node(Vector3(w, 0.08 if kind == 0 else 0.06, d), deck_xf, roof, true, self)
@@ -9531,7 +9571,7 @@ func _aurora() -> void:
 const SNOW_FLAT := [[Vector2(-36, 0), 34.0], [Vector2(-40, 34), 24.0], [Vector2(-34, -32), 16.0],
 	[Vector2(40, -8), 7.0], [Vector2(30, 52), 7.0], [Vector2(-16, 40), 6.0]]
 const SNOW_EDGE := 95.0           # (the unseen walls stand at 94: brought in from 120, 2026-11-15, with the hills
-                                  # and the mountains, so there is less country to run off into)
+								  # and the mountains, so there is less country to run off into)
 var _snow_nz: FastNoiseLite
 
 func _snow_h(x: float, z: float) -> float:
@@ -16011,7 +16051,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -27375,3 +27415,83 @@ func _emplacement_typhoon() -> void:
 	var tip := fell + along * 11.0
 	along.y = (_em_h(tip.x, tip.z) - fell.y) / 11.0
 	_lay_fallen([[fell, 0, 1.0, along.normalized()]], [FortKit.pine(1641, 14.0, bark, _snowy("pine", Color(0.035, 0.085, 0.07), Color(0.08, 0.14, 0.11), 0.62, 0.9), 0.16)], [14.0], _navregion, art.m["earth"])
+
+# ============================ LEVEL 18: THE HOSPITAL ==============================
+# THE RAIN's own ground (2026-12-22, asked for: "our own, evolving map, that
+# enhances and develops each stage of this boss ... in the center of a hospital
+# complex, surrounded by sleek, modern hospital buildings", a statue of a
+# mother hugging her daughter and waving to her son in the middle, pink tile,
+# a little water over it, two slabs of stone either side of the statue and
+# shallow ways in to the buildings for cover). Never in the rotation: only he
+# is met there (BOSS_GROUND). Everything on it is hospital.gd's, which builds
+# it, and brings it down round you in his second stage (the one map that can
+# be broken: by him and by the gale, never by your guns). Here: its light, its
+# sky (the eye of the typhoon) and who stands on it if he does not.
+func _build_hospital_level() -> void:
+	_setup_input()
+	_build_materials()
+	_rng.seed = 18018
+	var sky := _hos_env()
+	_new_navregion(AABB(Vector3(-41.0, -1.0, -30.0), Vector3(82.0, 4.0, 60.0)))
+	var hos: Node3D = load("res://scripts/hospital.gd").new()
+	add_child(hos)
+	hos.call("build", self, _navregion, sky)
+	_flood_y = 0.05                               # (the water over the tiles: hospital.gd moves it)
+	_play_rect = Rect2(-41.0, -36.5, 82.0, 69.0)
+	_bake_nav()
+	_spawn_player(Vector3(0.0, 0.6, 19.0))
+	_spawn_hospital_bots()
+	_build_hud()
+	_start_music()
+
+func _hos_env() -> ShaderMaterial:
+	var sun := DirectionalLight3D.new()
+	Build.props(sun, {
+		rotation = Vector3(deg_to_rad(-54.0), deg_to_rad(34.0), 0.0), light_color = Color(1.0, 0.93, 0.89), light_energy = 1.05,
+		shadow_enabled = true, directional_shadow_max_distance = 130.0, light_angular_distance = 2.6, light_volumetric_fog_energy = 0.7,
+		light_specular = 0.0,                     # (it comes through haze: no sun to see in the water, or in the reflection probe, where its glint lit everything)
+	})
+	sun.name = "HosSun"                    # (hospital.gd storm_on)
+	add_child(sun)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://scripts/hospital_sky.gdshader")
+	var n := FastNoiseLite.new()
+	Build.props(n, {seed = 9137, noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH, frequency = 0.012, fractal_octaves = 5})
+	var nt := NoiseTexture2D.new()
+	Build.props(nt, {width = 512, height = 512, seamless = true, noise = n})
+	mat.set_shader_parameter("cloud_noise", nt)
+	# (set as well as defaulted: the weather greys only what it can read back)
+	for k: Array in [["zenith", Color(0.60, 0.65, 0.73)], ["horizon", Color(0.30, 0.32, 0.37)], ["glow", Color(0.90, 0.80, 0.79)], ["cloud_lit", Color(0.74, 0.72, 0.75)],
+			["cloud_dark", Color(0.15, 0.16, 0.21)], ["coverage", 0.5], ["sun_amt", 1.0], ["eye", 1.0]]:
+		mat.set_shader_parameter(k[0], k[1])
+	var sky := Sky.new()
+	sky.sky_material = mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color(0.62, 0.65, 0.75), ambient_light_energy = 0.62, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.8, ssao_intensity = 1.7,
+		ssr_enabled = true, ssr_max_steps = 160, ssr_fade_in = 0.05, ssr_fade_out = 1.4, ssr_depth_tolerance = 0.6,
+		glow_enabled = true, glow_intensity = 0.7, glow_bloom = 0.05, glow_hdr_threshold = 1.0,
+		fog_enabled = true, fog_density = 0.0018, fog_light_color = Color(0.62, 0.61, 0.66), fog_light_energy = 0.7, fog_sky_affect = 0.08, fog_aerial_perspective = 0.3,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.0028, volumetric_fog_albedo = Color(0.93, 0.9, 0.9), volumetric_fog_length = 60.0,
+		volumetric_fog_ambient_inject = 0.25, adjustment_enabled = true, adjustment_saturation = 1.0, adjustment_contrast = 1.03,
+	})
+	_add_env(env)
+	return mat
+
+func _spawn_hospital_bots() -> void:
+	if _boss_stage_setup(Vector3(0.0, 16.0, 0.0)):
+		return
+	# (only THE RAIN is met here in the story; a deploy with no boss still gets a garrison)
+	_pool("rifle", [Vector3(-14.0, 0.6, -14.0), Vector3(14.0, 0.6, -14.0), Vector3(0.0, 0.6, -20.0), Vector3(-26.0, 0.6, 8.0), Vector3(26.0, 0.6, -8.0)])
+	_pool("runner", [Vector3(-24.0, 0.6, -6.0), Vector3(24.0, 0.6, 6.0), Vector3(-8.0, 0.6, -24.0), Vector3(8.0, 0.6, -24.0)])
+	_pool("brute", [Vector3(-6.0, 0.6, -12.0), Vector3(20.0, 0.6, -2.0)])
+	var field := []
+	for x: float in [-26.0, -18.0, -8.0, 0.0, 8.0, 18.0, 26.0]:
+		for z: float in [-23.0, -15.0, -7.0, 6.0]:
+			if load("res://scripts/hospital.gd").on_tiles(Vector3(x, 0.0, z), 3.0):
+				field.append(Vector3(x, 0.6, z))
+	_pool("field", field)
+	_muster()

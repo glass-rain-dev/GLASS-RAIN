@@ -1,13 +1,14 @@
 extends SceneTree
 # The end of the story's first run, start to finish (ending.gd, voidend.gd):
-# THE RAIN's fight on the Shoreline, his second bar taken at once (rain.gd
-# _die), then every state of his and of the ending as it changes, with the
+# THE RAIN's fight at the Hospital, broken out of his second bar at once and let
+# rise (rain.gd _break; QUICK=1: killed where he stands instead, with all of it
+# still up), his last bar taken (_die), then every state of his and of the ending as it changes, with the
 # time, where you are and how far from him; a key pressed while the ending has
 # you (it must bring up the corner line, not do anything); the void (the
 # rain's speed, the lines in the box); and the title after it, with what its
 # story buttons say. Headless, or windowed (--resolution 1280x720) for SHOTS.
-# NEAR=1 stands you 9 m from where he falls (no blink); otherwise you start at
-# the surf, too far off, and it blinks you to the walk's start. Left there you
+# NEAR=1 stands you 9 m from where he falls (no blink); otherwise you stand in
+# the far corner, too far off, and it blinks you to the walk's start. LVL another map. Left there you
 # hang back and Daybreak walks up by himself; OWN=1 (with NEAR=1) goes up to
 # him on the real key. His scene (Cutscene.rain_defeat) is read line by line,
 # each printed, a silence as (nothing), SPACE a second after it is typed.
@@ -38,6 +39,7 @@ var _line_i := -1
 var _line_t := 0.0
 var _tapped := false
 var _walking := false
+var _broken := false
 
 func _init() -> void:
 	var st: Script = load("res://scripts/settings.gd")
@@ -45,7 +47,7 @@ func _init() -> void:
 	_was_act2 = bool(st.get("act_two"))
 	st.set("act_two", false)              # (as a copy that has not finished: it must be set as he falls)
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", 8)
+	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 18)
 	ms.set("_stage", 24)
 	ms.set("_dbg_boss", "rain")
 	ms.set("_debug_run", true)
@@ -119,10 +121,27 @@ func _process(_d: float) -> bool:
 				return false
 			_p.set("_hp", 99999.0)
 			var at: Vector3 = _m.call("ending_spot", _r.global_position)
+			var hos := get_first_node_in_group("hospital")
+			if not _broken and hos != null and OS.get_environment("QUICK") != "1":
+				_broken = true
+				_r.call("_fight_on")
+				_r.set("_bar", 1)
+				_r.set("_ph", 1)
+				_r.call("_storm_to", 4)
+				hos.call("storm_on")
+				_r.call("_break")
+				print("END he breaks at %.1f s" % t)
+			if _broken and (str(_r.get("_st")) == "break" or int(_r.get("_bar")) < 2):
+				return false
 			if OS.get_environment("NEAR") != "":
-				_p.global_position = at + Vector3(0.0, 1.0, -9.0)
+				var way: Vector3 = _m.call("ending_from", at, _p.global_position) - at
+				way.y = 0.0
+				_p.global_position = at + way.normalized() * 9.0 + Vector3(0.0, 1.0, 0.0)
+			elif hos != null:
+				_p.global_position = Vector3(-26.0, 0.3, -12.0)
 			print("END RAIN will fall at %s; you at %s (%.1f m)" % [str(at), str(_p.global_position), Vector2(at.x - _p.global_position.x, at.z - _p.global_position.z).length()])
 			_r.set("_ph", 1)
+			_r.set("_bar", 2)
 			_r.call("_die")
 			_killed_at = t
 			_phase = 1

@@ -1,15 +1,16 @@
 extends SceneTree
-# THE RAIN's scene in the story (headless; env LVL, default 8, the Shoreline,
+# THE RAIN's scene in the story (headless; env LVL, default 18, the Hospital,
 # where the story meets him): boots his story wave (25) and reports the scene
 # coming up as he first moves (its lines, the game held, how far off he
 # was), then skips it and reports the fight going on. SHOT=1 (windowed) saves
 # the scene's first line, typed, to out/rainbrief.png.
 var _t0 := 0
 var _seen := false
+var _near := false
 var _skip := -1.0
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 8)
+	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 18)
 	ms.set("_story", true)
 	ms.set("_stage", 24)
 	ms.set("_dbg_boss", "auto")
@@ -28,6 +29,11 @@ func _process(_d: float) -> bool:
 	if _t0 == 0:
 		_t0 = Time.get_ticks_msec()
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	if t > 6.0 and not _near and not _seen:
+		_near = true                  # (at the Hospital he stands at the statue until you come up to him)
+		for b in get_nodes_in_group("the_rain"):
+			p.global_position = (b as Node3D).global_position + Vector3(0.0, 0.2, 10.0)
+			print("RAINB you walk up to him")
 	p.set("_hp", 99999.0)
 	var b: Node3D = null
 	for n in get_nodes_in_group("bots"):

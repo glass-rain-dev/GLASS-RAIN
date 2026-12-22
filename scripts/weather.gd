@@ -916,8 +916,13 @@ func _strike() -> void:
 	_strikes = _strikes.filter(func(t: Tween) -> bool: return t.is_valid() and t.is_running())
 	if _strikes.is_empty():
 		_strike_from = [_sun.light_energy if _sun != null else 0.0, _env.background_energy_multiplier if _env != null else 0.0]
+	# (one on top of another goes back to the light there was before the first:
+	# each going back to the last one's flash, THE RAIN's cry left the sky white)
+	for t in _strikes:
+		(t as Tween).kill()
+	_strikes.clear()
 	if _sun != null:
-		var e := _sun.light_energy
+		var e := float(_strike_from[0])
 		var tw := create_tween()
 		_strikes.append(tw)
 		tw.tween_property(_sun, "light_energy", e + 2.4 * power, 0.04)
@@ -925,7 +930,7 @@ func _strike() -> void:
 		tw.tween_property(_sun, "light_energy", e + 1.6 * power, 0.05)
 		tw.tween_property(_sun, "light_energy", e, 0.45)
 	if _env != null:
-		var bg := _env.background_energy_multiplier
+		var bg := float(_strike_from[1])
 		var tb := create_tween()
 		_strikes.append(tb)
 		tb.tween_property(_env, "background_energy_multiplier", bg * (1.0 + 2.5 * power), 0.05)

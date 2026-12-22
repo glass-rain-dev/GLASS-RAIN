@@ -40,14 +40,14 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
 
 # Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
 # asked for: what would be warmed in play warmed there instead). One at a time
 # they take about a minute on this laptop; spread over the worker pool, about
 # as long as the slowest (the Cathedral's, 7 s). Each is composed on a
 # detached instance of its own, so no two share an _rng; the slowest first.
-const SLOWEST := [9, 1, 26, 20, 19, 16, 22, 24, 17, 15, 6, 13, 4]
+const SLOWEST := [9, 1, 26, 20, 28, 19, 16, 22, 24, 17, 15, 6, 13, 4]
 static var _batch_task := -1
 static var _batch_ids: Array = []
 static var _batch_with: Array = []   # the instance composing each
@@ -114,10 +114,12 @@ static func _queue_first(id: int) -> void:
 	_queue.erase(id)
 	if id != _busy_id:
 		_queue.push_front(id)
-	# THE RAIN rises mid-fight: his second theme composes right behind his
-	# first, so it is there when he screams
-	if id == 16 and not _cache.has(17) and _busy_id != 17:
-		_queue.append(17)
+	# THE RAIN breaks and rises mid-fight: his next two themes compose right
+	# behind his first, so each is there when he screams
+	if id == 16:
+		for next: int in [28, 17]:
+			if not _cache.has(next) and _busy_id != next and not _queue.has(next):
+				_queue.append(next)
 	if not calm:
 		return
 	var rest := [18, 9]    # (18 first, so a cutscene is never silent: the story opens on one; then the slow one)
@@ -250,6 +252,7 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		15: return _compose_behemoth(true)
 		16: return _compose_rain(false)
 		17: return _compose_rain(true)
+		28: return _compose_rain_gale()
 		18: return _compose_cutscene()
 		19: return _compose_host(false)
 		20: return _compose_host(true)
@@ -329,6 +332,7 @@ func _vol_for(id: int) -> float:
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)
 		25: return -12.0     # (its frantic remix, hotter still)
+		28: return -10.2     # (a little hotter than his other two)
 		_: return -9.5
 
 func _saw(ph: float) -> float:
@@ -4034,6 +4038,243 @@ func _compose_rain(hot: bool) -> AudioStreamWAV:
 		var wr := wet[i - hw] if i >= hw else wet[n - hw + i]
 		L[i] = tanh((L[i] + wl * 0.6) * drive)
 		R[i] = tanh((R[i] + wr * 0.6) * drive)
+	var peak := 0.0
+	for i in n:
+		peak = maxf(peak, maxf(absf(L[i]), absf(R[i])))
+	var gn := 0.9 / maxf(peak, 0.05)
+	for i in n:
+		L[i] *= gn
+		R[i] *= gn
+	return _wav_loop_stereo(L, R)
+
+# 28: THE RAIN - TYPHOON (2026-12-22, his second bar at the Hospital). Between
+# the drowned tune and the risen one, the same chords and the same lullaby out
+# in open sea: a heaving 12/8 at 126. Low strings roll up and over each bar like
+# a swell, a choir comes and goes with them, war drums gallop under it, and
+# every second bar a wave gathers, breaks on the downbeat and runs back. Horns
+# carry the lullaby at half its pace, so it takes eight bars to say what it said
+# in four; the second time trombones and glass are with them. Then the eye: two
+# bars with nothing in them but the music box, a heart, and the wind going
+# round. And then all of it again, climbing, into the top. 24 bars, 46 s.
+func _compose_rain_gale() -> AudioStreamWAV:
+	var bar := 60.0 / 126.0 * 4.0
+	var bars := 24
+	var bar_n := int(RATE * bar)
+	var n := bar_n * bars
+	var loop_t := float(n) / RATE
+	var e8 := float(bar_n) / 12.0                       # an eighth of the 12/8
+	var L := PackedFloat32Array(); L.resize(n)
+	var R := PackedFloat32Array(); R.resize(n)
+	var W := PackedFloat32Array(); W.resize(n)
+
+	# ---- [bass root, the choir's four voices, the box's arpeggio]; two bars to a
+	# chord under the tune, one once it is climbing, its last D minor the B-flat ----
+	var Am := [55.0, [110.0, 164.81, 220.0, 261.63], GR_ARPS[0]]
+	var F := [43.65, [87.31, 130.81, 174.61, 220.0], GR_ARPS[1]]
+	var Dm := [36.71, [73.42, 110.0, 146.83, 174.61], GR_ARPS[2]]
+	var E := [41.2, [82.41, 123.47, 164.81, 207.65], GR_ARPS[3]]
+	var Bb := [58.27, [116.54, 174.61, 233.08, 293.66], [349.23, 466.16, 587.33, 698.46]]
+	var prog := [Am, Am, F, F, Dm, Dm, E, E, Am, Am, F, F, Dm, Dm, E, E, Am, F, Dm, E, Am, F, Bb, E]
+	const EYE := 16                                     # (two bars from here)
+	const CLIMB := 18
+
+	# ---- the strings: up through the chord and down again twice a bar, loudest
+	# at the top of the swell; at the last, each bar starts a step higher ----
+	var strs := {}
+	var turn := [0, 1, 2, 3, 2, 1]
+	for bi in bars:
+		if bi >= EYE and bi < CLIMB:
+			continue
+		var v: Array = prog[bi][1]
+		var up: int = 0 if bi < CLIMB else [0, 1, 2, 2, 3, 4][bi - CLIMB]
+		for k in 12:
+			var at: int = int(turn[k % 6]) + up + (1 if bi % 2 == 1 and k >= 6 and bi < CLIMB else 0)
+			var f: float = float(v[at % 4]) * pow(2.0, float(at / 4))
+			var swell := pow(sin(PI * (float(k) + 0.6) / 12.6), 1.4)
+			for oct: float in ([1.0, 2.0] if bi < 8 else [1.0, 2.0, 4.0]):
+				var key := "%.2f %d" % [f * oct, int(swell * 3.0)]
+				if not strs.has(key):
+					strs[key] = _em_string(f, 0.5 + 0.3 * int(swell * 3.0)) if oct == 1.0 else _wyn_pluck(f * oct)     # (the basses bow it, the rest bite)
+				var g := (0.13 + 0.17 * swell) * (1.0 if oct == 1.0 else (0.62 if oct == 2.0 else 0.3)) * (1.12 if k % 3 == 0 else 1.0)
+				_lay(L, R, W, strs[key], bi * bar_n + int(k * e8), g, (-0.5 if k % 2 == 0 else 0.5) * (1.0 if oct == 1.0 else -1.0), 0.3)
+
+	# ---- the choir, coming up under each bar and going down behind it ----
+	var pads := {}
+	var haas := int(RATE * 0.019)
+	for bi in bars:
+		var key := str(prog[bi][0])
+		if not pads.has(key):
+			var p := _wyn_pad(prog[bi][1], bar)
+			for i in p.size():
+				var u := float(i) / float(bar_n)
+				p[i] *= 0.22 + 0.78 * pow(sin(PI * clampf(u * 0.86, 0.0, 1.0)), 1.6)
+			pads[key] = p
+		var g := 0.2 if bi < 8 else (0.27 if bi < EYE else (0.13 if bi < CLIMB else 0.24 + 0.02 * (bi - CLIMB)))
+		_lay(L, R, W, pads[key], bi * bar_n, g, -0.6, 0.6)
+		_lay(L, R, W, pads[key], bi * bar_n + haas, g, 0.6, 0.6)
+
+	# ---- the bass and the low brass on it ----
+	var basses := {}
+	var growls := {}
+	for bi in bars:
+		var root: float = prog[bi][0]
+		var line: Array = [[0, 3, 1.0], [3, 2, 1.0], [5, 1, 2.0], [6, 3, 1.0], [9, 2, 2.0], [11, 1, 1.0]]
+		if bi >= EYE and bi < CLIMB:
+			line = [[0, 12, 1.0]]
+		for h: Array in line:
+			var f := root * float(h[2])
+			var secs: float = float(h[1]) * bar / 12.0 * 0.94
+			var key := "%.2f %.3f" % [f, secs]
+			if not basses.has(key):
+				basses[key] = _wyn_bass(f, secs)
+			var p := bi * bar_n + int(float(h[0]) * e8)
+			_lay(L, R, W, basses[key], p, 0.18, 0.0, 0.05)
+			if line.size() > 1 and (int(h[0]) % 6 == 0 or bi >= CLIMB):
+				var gk := snappedf(f * 2.0, 0.01)
+				if not growls.has(gk):
+					growls[gk] = _beh_stab(f * 2.0)
+				_lay(L, R, W, growls[gk], p, 0.14, 0.0, 0.25)
+
+	# ---- the lullaby at half its pace, on horns; its second half with trombones
+	# under them and glass over ----
+	var horns := {}
+	var bells := {}
+	for sec in 2:
+		var acc := 0.0
+		for nt: Array in (GR_MEL_A if sec == 0 else GR_MEL_B):
+			var f := float(nt[0]) * 0.5
+			var secs := float(nt[1]) * 2.0 * bar * 0.25
+			var p := int((float(sec * 8) * bar + acc) * RATE)
+			acc += secs
+			for o: float in ([1.0] if sec == 0 else [1.0, 0.5]):
+				var hk := "%.2f %.2f" % [f * o, secs]
+				if not horns.has(hk):
+					horns[hk] = _wyn_horn(f * o, secs * 0.97)
+				_lay(L, R, W, horns[hk], p, 0.46 if o == 1.0 else 0.26, 0.12 if o == 1.0 else -0.2, 0.6)
+			if sec == 1:
+				var gk := snappedf(f * 2.0, 0.01)
+				if not bells.has(gk):
+					bells[gk] = _glass(f * 2.0, 1.5)
+				_lay(L, R, W, bells[gk], p, 0.17, 0.2, 0.7)
+	# (and over the climb one note a bar, each higher than the last)
+	for k in 6:
+		var f: float = [349.23, 415.3, 440.0, 523.25, 587.33, 659.26][k]
+		var p := (CLIMB + k) * bar_n
+		_lay(L, R, W, _wyn_horn(f, bar * 0.97), p, 0.4 + 0.03 * k, 0.1, 0.6)
+		_lay(L, R, W, _wyn_horn(f * 0.5, bar * 0.97), p, 0.26, -0.25, 0.6)
+		_lay(L, R, W, _glass(f * 2.0, 1.6), p, 0.15, 0.3, 0.7)
+
+	# ---- the box: by itself in the eye, dragging; then an octave up over the climb ----
+	var tines := {}
+	for bi in range(EYE, bars):
+		var arp: Array = prog[bi][2]
+		for k in 12:
+			var f := float(arp[turn[k % 6]]) * (1.0 if bi < CLIMB else 2.0)
+			var at := float(k) * e8
+			if bi == CLIMB - 1 and k >= 6:
+				var j := float(k - 5) / 6.0
+				at += e8 * 0.7 * j * j
+				f *= 1.0 - 0.02 * j
+			var key := "%.2f" % f
+			if not tines.has(key):
+				tines[key] = _tine(f, 0.6)
+			_lay(L, R, W, tines[key], bi * bar_n + int(at), 0.24 if bi < CLIMB else 0.1, 0.6 * sin(float(k) * 0.9 + float(bi) * 1.7), 0.6)
+
+	# ---- the drums ----
+	var taiko := _tom_cata(62.0)
+	var kick := _kick_cata()
+	var snare := _snare_cata()
+	var thump := _thump()
+	var crash := _crash()
+	var braam := _rain_braam(55.0)
+	var braam_f := _rain_braam(43.65)
+	var toms := [_tom_cata(150.0), _tom_cata(112.0), _tom_cata(84.0), _tom_cata(62.0)]
+	for bi in bars:
+		var b0 := bi * bar_n
+		if bi >= EYE and bi < CLIMB:
+			for k: int in [0, 1, 6, 7]:
+				_lay(L, R, W, thump, b0 + int(k * e8), 0.5 if k % 6 == 0 else 0.32, 0.0, 0.2)
+			continue
+		var gallop: Array = [0, 3, 5, 6, 9, 11] if bi < 8 else ([0, 2, 3, 5, 6, 8, 9, 11] if bi < EYE else [0, 2, 3, 5, 6, 8, 9, 10, 11])
+		for k: int in gallop:
+			_lay(L, R, W, taiko, b0 + int(k * e8), (0.4 if k % 6 == 0 else (0.32 if k % 3 == 0 else 0.22)), _rng.randf_range(-0.25, 0.25), 0.32)
+		for k: int in ([0, 6] if bi < 8 else ([0, 5, 6] if bi < EYE else [0, 3, 6, 9])):
+			_lay(L, R, W, kick, b0 + int(k * e8), 0.4, 0.0, 0.05)
+		for k: int in ([6] if bi < 8 else [3, 9]):
+			_lay(L, R, W, snare, b0 + int(k * e8), 0.46, 0.0, 0.6)
+		if bi == 7 or bi == 15:
+			for k in 4:
+				_lay(L, R, W, toms[k], b0 + int((8 + k) * e8), 0.36, [0.4, 0.15, -0.15, -0.4][k], 0.35)
+		if bi >= 22:
+			for j in 24:
+				var u := (float(bi - 22) + float(j) / 24.0) * 0.5
+				_lay(L, R, W, snare, b0 + int(j * e8 * 0.5), 0.03 + 0.2 * u * u, 0.2 * sin(j * 1.3), 0.4)
+	for e: Array in [[0, 0.36], [8, 0.34], [18, 0.3], [20, 0.28], [22, 0.3]]:
+		_lay(L, R, W, braam if int(e[0]) != 22 else braam_f, int(e[0]) * bar_n, float(e[1]), 0.0, 0.45)
+	for b: int in [0, 4, 8, 12, 18, 22]:
+		_lay(L, R, W, crash, b * bar_n, 0.17, 0.25 if b % 8 == 0 else -0.25, 0.5)
+	for e: Array in [[0, 1.0, -0.2], [6, 0.6, 0.6], [8, 0.9, 0.3], [13, 0.6, -0.6], [18, 1.0, 0.0], [21, 0.7, 0.5]]:
+		_lay(L, R, W, _thunder(float(e[1])), int(e[0]) * bar_n, 1.0, float(e[2]), 0.05)
+
+	# ---- the sea and the wind, sample by sample. A wave to every two bars: it
+	# gathers low, stands up, breaks on the downbeat in foam, and hisses back.
+	# The wind is one band of noise that climbs as the wave does. The loop's last
+	# stretch runs first, unheard, so the filters meet at the seam ----
+	const NM := 131071
+	const RQ := 0.985
+	var nz := PackedFloat32Array()
+	nz.resize(NM + 1)
+	for k in NM + 1:
+		nz[k] = _rng.randf_range(-1.0, 1.0)
+	var rl := 0.0; var rr := 0.0; var hl := 0.0; var hr := 0.0
+	var y1 := 0.0; var y2 := 0.0; var c := 0.0; var gw := 0.0
+	var low := 0.0; var high := 0.0; var pl := 1.0; var pr := 1.0
+	for ii in range(-4096, n):
+		var i := ii + n if ii < 0 else ii
+		if (i & 0xFFFF) == 0 and _abort:
+			return null                                    # the game is quitting
+		if (i & 31) == 0:
+			var u := float(i % (bar_n * 2)) / float(bar_n * 2)
+			var eye := i >= EYE * bar_n and i < CLIMB * bar_n
+			var gather := pow(u, 3.0)
+			var foam := exp(-u * 8.0)
+			var much := 0.45 if eye else 1.0
+			low = (0.05 + 0.17 * gather + 0.1 * foam) * much
+			high = (0.022 + 0.06 * gather * gather + 0.24 * foam) * much
+			var side := sin(TAU * float(i) / float(bar_n * 4)) * 0.5 * gather
+			pl = 1.0 - side
+			pr = 1.0 + side
+			var hz := 260.0 + 620.0 * (gather if not eye else 0.5 + 0.5 * sin(PI * float(i - EYE * bar_n) / float(bar_n * 2)))
+			var w := TAU * hz / RATE
+			c = 2.0 * RQ * cos(w)
+			gw = (1.0 - RQ) * 2.0 * sin(w) * (0.5 + 1.1 * gather if not eye else 1.7)
+		var xl := nz[(i * 3 + 23011) & NM]
+		var xr := nz[(i * 13 + 4441) & NM]
+		rl += 0.09 * (xl - rl)
+		rr += 0.09 * (xr - rr)
+		hl += 0.5 * (xl - hl)
+		hr += 0.5 * (xr - hr)
+		var y0 := nz[(i * 7 + 9001) & NM] * gw + c * y1 - RQ * RQ * y2
+		y2 = y1
+		y1 = y0
+		if ii >= 0:
+			L[i] += (rl * low + (xl - hl) * high) * pl + y0 * 0.5
+			R[i] += (rr * low + (xr - hr) * high) * pr + y0 * 0.5
+			W[i] += y0 * 0.35 + (rl + rr) * low * 0.12
+
+	# ---- the hall, run over the loop's tail first so the seam rings true ----
+	var pre := int(RATE * 4.0)
+	var src := PackedFloat32Array()
+	src.resize(pre + n)
+	for i in pre:
+		src[i] = W[n - pre + i]
+	for i in n:
+		src[pre + i] = W[i]
+	var wet := _reverb(src, 3.2, 0.3).slice(pre)
+	var hw := int(RATE * 0.013)
+	for i in n:
+		L[i] = tanh((L[i] + wet[i] * 0.6) * 1.25)
+		R[i] = tanh((R[i] + (wet[i - hw] if i >= hw else wet[n - hw + i]) * 0.6) * 1.25)
 	var peak := 0.0
 	for i in n:
 		peak = maxf(peak, maxf(absf(L[i]), absf(R[i])))

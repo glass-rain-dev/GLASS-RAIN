@@ -16,6 +16,7 @@ extends Node3D
 
 const Sfx = preload("res://scripts/sfx.gd")
 const Build = preload("res://scripts/build.gd")
+const Fx = preload("res://scripts/fx.gd")
 
 const BOX := 18.0             # half the width of the column that rides with the player
 const TOP := 16.0             # how high over the player the drops start, under open sky
@@ -60,18 +61,33 @@ func _ready() -> void:
 			w.emitting = false
 			w.visible = false
 
+# A streak: soft across, drawn out to nothing at both ends (a plain quad near
+# the eye was a pane of glass going by).
+static var _streak_img: ImageTexture
+static func _streak_tex() -> ImageTexture:
+	if _streak_img == null:
+		var img := Image.create(16, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 16:
+				var u := (x + 0.5) / 8.0 - 1.0
+				var v := (y + 0.5) / 32.0 - 1.0
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, clampf(pow(1.0 - u * u, 1.5) * (1.0 - pow(absf(v), 2.5)), 0.0, 1.0)))
+		img.generate_mipmaps()
+		_streak_img = ImageTexture.create_from_image(img)
+	return _streak_img
+
 func _streak_mat() -> StandardMaterial3D:
 	var mat := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.62, 0.7, 0.84, 0.3), billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y,
+		albedo_color = Color(0.62, 0.7, 0.84, 0.42), billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y, albedo_texture = _streak_tex(),
 		distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA,   # a streak past the eye is a white bar, not rain
-		distance_fade_min_distance = 0.6, distance_fade_max_distance = 2.4,
+		distance_fade_min_distance = 0.8, distance_fade_max_distance = 3.2,
 	})
 	return mat
 
 func _drops(amount: int, life: float, length: float) -> GPUParticles3D:
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.03, length)
+	qm.size = Vector2(0.036, length)
 	qm.material = _streak_mat()
 	var pm := ParticleProcessMaterial.new()
 	Build.props(pm, {
@@ -97,10 +113,10 @@ func _build() -> void:
 	# splashes jumping off the floor round the player's feet
 	var sm := Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.72, 0.78, 0.88, 0.32), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
+		albedo_color = Color(0.72, 0.78, 0.88, 0.5), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, albedo_texture = Fx.soft_dot(),
 	})
 	var dq := QuadMesh.new()
-	dq.size = Vector2(0.05, 0.05)
+	dq.size = Vector2(0.07, 0.07)
 	dq.material = sm
 	_splash_pm = ParticleProcessMaterial.new()
 	Build.props(_splash_pm, {

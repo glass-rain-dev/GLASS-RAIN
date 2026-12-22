@@ -1160,6 +1160,36 @@ func blast_push(v: Vector3) -> void:
 	_was_on_floor = false
 	add_shake(0.06)
 
+# HELD (2026-12-22): something has hold of you (THE RAIN's claw, rain_claw.gd; a
+# building coming down round you, hospital.gd hold_in). You are where it says
+# (`held_at`, your feet) until it lets go; you can still look round, shoot and
+# heal. One holder at a time: the next takes you off the last.
+var held_by: Node = null
+var held_at := Vector3.ZERO
+
+func hold(by: Node) -> void:
+	held_by = by
+	held_at = global_position
+	velocity = Vector3.ZERO
+	_sliding = false
+	_blast_t = 0.0
+
+func let_go(vel: Vector3) -> void:
+	held_by = null
+	velocity = vel
+	_jumps_left = _max_jumps
+	_air_refills = 0
+	_coyote = 0.0
+	_was_on_floor = false
+
+func _held_tick(delta: float) -> void:
+	global_position = held_at
+	velocity = Vector3.ZERO
+	_jump_buf = 0.0
+	_was_on_floor = false
+	_air_t += delta
+	_after_move(delta, false)
+
 # Jumps given back in the air: never past the most you hold, nor past
 # AIR_REFILLS in one flight.
 func _refill_jumps(n: int) -> void:
@@ -1639,6 +1669,11 @@ func _physics_process(delta: float) -> void:
 	_update_sky()
 	_update_lock(delta)
 	_tick_perks(delta)
+	if held_by != null:
+		if is_instance_valid(held_by) and not _dying and not Main._noclip:
+			_held_tick(delta)
+			return
+		held_by = null
 	if Main._noclip:
 		_fly(delta)
 		_after_move(delta, false)
@@ -1708,7 +1743,7 @@ func _physics_process(delta: float) -> void:
 	var fall_v := velocity.y
 	# THE STORM: out in a downpour or a typhoon the wind leans on you (a wall
 	# at your back against it shelters you: weather.gd)
-	var wind := Main._wind_push
+	var wind := Main._wind_push + Main._surge_push     # (and THE RAIN's flood, while you stand in it: rain_flood.gd)
 	velocity.x += wind.x
 	velocity.z += wind.z
 	var now_floor := _move_and_step(get_physics_process_delta_time())
