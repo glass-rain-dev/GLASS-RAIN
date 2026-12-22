@@ -7,8 +7,12 @@ extends SceneTree
 # rain's speed, the lines in the box); and the title after it, with what its
 # story buttons say. Headless, or windowed (--resolution 1280x720) for SHOTS.
 # NEAR=1 stands you 9 m from where he falls (no blink); otherwise you start at
-# the surf, too far off, and it blinks you to the walk's start.
-# SHOTS=state@sec,... pictures as the ending reaches a state (watch, blink,
+# the surf, too far off, and it blinks you to the walk's start. Left there you
+# hang back and Daybreak walks up by himself; OWN=1 (with NEAR=1) goes up to
+# him on the real key. His scene (Cutscene.rain_defeat) is read line by line,
+# each printed, a silence as (nothing), SPACE a second after it is typed.
+# SHOTS=state@sec,... pictures as the ending reaches a state (talk<n>, the
+# scene's line n from 0; watch, blink,
 # turn, walk, stand, arm, blade, draw, thrust, bleed, white) that many seconds
 # in; void@sec and menu@sec for the void and the title.
 # Files: out/end_<state>_<sec>.png. Settings' act_two is put back as it was.
@@ -28,6 +32,11 @@ var _menu_t0 := -1.0
 var _vlog := 0.0
 var _done_menu := false
 var _track_t := 0.0
+var _quiet := false
+var _line_i := -1
+var _line_t := 0.0
+var _tapped := false
+var _walking := false
 
 func _init() -> void:
 	var st: Script = load("res://scripts/settings.gd")
@@ -62,6 +71,33 @@ func _check_shots(state: String, secs: float) -> void:
 		if not s[2] and s[0] == state and secs >= float(s[1]):
 			s[2] = true
 			_shot(state, float(s[1]))
+
+func _key(code: Key, down: bool) -> void:
+	var k := InputEventKey.new()
+	k.physical_keycode = code
+	k.keycode = code
+	k.pressed = down
+	Input.parse_input_event(k)
+
+# His scene: each line as it comes up, and on.
+func _read(t: float) -> void:
+	for n in root.find_children("*", "CanvasLayer", true, false):
+		var s: Script = n.get_script()
+		if s == null or not s.resource_path.ends_with("cutscene.gd") or n.is_queued_for_deletion():
+			continue
+		var i := int(n.get("_i"))
+		var said: Label = n.get("_text")
+		if i != _line_i:
+			_line_i = i
+			_line_t = t
+			_tapped = false
+			print("TALK %6.2f s  %2d  %-9s %s   (hp %.0f, paused %s)" % [t - _killed_at, i, (n.get("_name") as Label).text, said.text if said.text != "" else "(nothing)", float(_p.get("_hp")), str(paused)])
+		_check_shots("talk%d" % i, t - _line_t)
+		var typed := said.visible_characters < 0 or said.visible_characters >= said.text.length()
+		if typed and t - _line_t > 1.0 + said.text.length() / 52.0 and not _tapped:
+			_tapped = true
+			_key(KEY_SPACE, true)
+			_key(KEY_SPACE, false)
 
 func _process(_d: float) -> bool:
 	var t := _now()
@@ -106,6 +142,15 @@ func _process(_d: float) -> bool:
 				_last = line
 				var me := _p.global_position
 				print("END %6.2f s  %-40s you %.1f m off him, puppet %s" % [u, line, Vector2(me.x - _r.global_position.x, me.z - _r.global_position.z).length(), str(_p.get("puppet"))])
+			if es == "talk":
+				if _walking:
+					_walking = false
+					_key(KEY_W, false)
+				_read(t)
+			if es == "watch" and OS.get_environment("OWN") != "" and not _walking and float(_e.get("_t")) > 1.0:
+				_walking = true
+				_p.call("force_look", _r.global_position + Vector3.UP)
+				_key(KEY_W, true)
 			if _e != null:
 				_check_shots(es, float(_e.get("_t")))
 				if OS.get_environment("TRACK") != "" and es in ["stand", "arm", "blade", "draw", "thrust", "bleed"] and t - _track_t >= 0.2:
@@ -122,21 +167,28 @@ func _process(_d: float) -> bool:
 						off = Geometry3D.get_closest_point_to_segment(hp, a, b).distance_to(hp)
 					loc.y = off                  # (y: in the bleed, how far the blade passes from his heart)
 					print("TRACK %-6s %.2f  heart on screen x %.2f y %.2f  his yaw %.2f  your yaw %.2f  heart in his space (y: blade off it) %s  eye to heart %.2f" % [es, float(_e.get("_t")), sp.x, sp.y, _r.rotation.y, _p.rotation.y, str(loc.snapped(Vector3.ONE * 0.01)), cam.global_position.distance_to(hp)])
-				if es == "walk" and not _pressed and float(_e.get("_t")) > 1.0:
+				# a key while he walks up of himself says nothing; after he has been stopped, it does
+				var stopped := bool(_e.get("_talked"))
+				if es == "walk" and not stopped and not _quiet and float(_e.get("_t")) > 1.0:
+					_quiet = true
+					_key(KEY_W, true)
+					_key(KEY_W, false)
+				if es == "talk" and _quiet and _line_i == 0:
+					_quiet = false
+					print("END a key as he walked up: the corner line's timer %.2f (should be 0)" % float(_e.get("_msg_t")))
+				if es == "walk" and stopped and not _pressed and float(_e.get("_t")) > 0.2:
 					_pressed = true
-					var k := InputEventKey.new()
-					k.physical_keycode = KEY_W
-					k.keycode = KEY_W
-					k.pressed = true
-					Input.parse_input_event(k)
-					print("END pressed W while walked: the line's timer %.2f (should be > 0 next frame)" % float(_e.get("_msg_t")))
-				if es == "walk" and _pressed and float(_e.get("_t")) > 1.1 and float(_e.get("_t")) < 1.2:
-					print("END ...and the line: %.2f s left, alpha %.2f" % [float(_e.get("_msg_t")), float((_e.get("_msg") as Control).modulate.a)])
+					_track_t = t
+					_key(KEY_W, true)
+					_key(KEY_W, false)
+				if _pressed and _track_t > 0.0 and t - _track_t > 0.4 and OS.get_environment("TRACK") == "":
+					_track_t = -1.0
+					print("END a key after it: the corner line %.2f s left, alpha %.2f (should be up)" % [float(_e.get("_msg_t")), float((_e.get("_msg") as Control).modulate.a)])
 			if scene != _m:
 				_phase = 2
 				_void_t0 = t
 				print("END %6.2f s  to the void (level %d)" % [u, int(load("res://scripts/main.gd").get("_level"))])
-			if u > 90.0:
+			if u > 120.0:
 				print("END timed out in %s" % line)
 				return _finish()
 		2:

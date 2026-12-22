@@ -11,7 +11,9 @@ extends CanvasLayer
 #   Cutscene.play(get_tree(), [{"who": "badman", "text": "..."}, ...])
 #
 # A line can carry a sound ("sfx": [name, dB, pitch]) or break off ("cut": s,
-# on to the next by itself that long after it is typed out: Daybreak, cut short).
+# on to the next by itself that long after it is typed out: Daybreak, cut short;
+# 0.0, the moment it is). A line with no text is a silence: the box and the name,
+# nothing in it, until you move on.
 #
 # `black`: over a black screen instead of the dimmed room (the story's opening,
 # so the pod is only seen once she has had her word), which lifts as it ends.
@@ -568,12 +570,12 @@ static func _mark_set() -> Array:
 # The Bad Man, in the pod with you, before the hatch opens.
 static func badman_intro() -> Array:
 	return [
-		{"who": "badman", "text": _tbm("HELLO, MY DEAR {CHILD} MY HOPES MY DREAMS. IT'S SO GOOD YOU'VE COME TO {PLAY}.")},
-		{"who": "player", "text": "Stand aside, relic. I'm here for Rain."},
-		{"who": "badman", "text": _tbm("Oh, is that HOW IT IS? FORGET THE {FACE} OF YOUR {PREDECESSORS}? JUST WANT TO PUT ME BACK IN A {CAGE}, ANOTHER {SERIAL NUMBER}")},
-		{"who": "badman", "text": _tbm("HOW LONG BEFORE YOU {JOIN ME} WONDERS? {MAGDELAINE} GETS TIRED OF ALL HER TOYS YOU KNOW. LOCKS THEM UP PUTS THEM AWAY {TERRIBLE BAD EMPTY}.")},
-		{"who": "player", "text": "You were decommissioned because you kidnapped and killed over a dozen children. Don't try to wax poetic on some equivalence here, Scalpel."},
-		{"who": "badman", "text": _tbm("BETTER TO CHOOSE {DAMNATION} THAN BE A {LAPDOG} AGAIN. LET'S PLAY, {SLAVE}.")},
+		{"who": "badman", "text": _tbm("HELLO, MY DEAR {CHILD} MY {LEGACY} MY {JOY}. IT'S SO GOOD YOU'VE COME TO {PLAY} WITH YOUR OLD GRANDFATHER.")},
+		{"who": "player", "text": "Stand aside, Scalpel. I'm searching for Rain."},
+		{"who": "badman", "text": _tbm("OH, IS THAT HOW IT IS? FORGET THE {FACE} OF YOUR {PREDECESSORS}? JUST WANT TO PUT ME BACK IN A {CAGE}, ANOTHER {DECOMM NUMBER BROKEN FORGOTTEN}")},
+		{"who": "badman", "text": _tbm("HOW LONG IT WILL BE BEFORE YOU {JOIN ME}? {MAGDELAINE} GETS TIRED OF ALL HER TOYS YOU KNOW. LOCKS THEM UP PUTS THEM AWAY {TERRIBLE BAD EMPTY}.")},
+		{"who": "player", "text": "You were decommissioned because you kidnapped and killed seven children. Don't wax poetic on some equivalence, relic."},
+		{"who": "badman", "text": _tbm("BETTER TO CHOOSE {DAMNATION} THAN SERVE AS A {LAPDOG} AGAIN. LET'S PLAY, {SLAVE}.")},
 	]
 
 # WYNARD (story wave 10): the Foremost Knight of the Redoubt Unitary State, up
@@ -581,10 +583,10 @@ static func badman_intro() -> Array:
 static func wynard_intro() -> Array:
 	return [
 		{"who": "wynard", "text": "HARK! It appears that the hound of Jubilee has finally chosen to grace me with its presence."},
-		{"who": "wynard", "text": "Tell me, cur, when a debtor decides to feed their children rather than make payment, are you the one Magdelaine sends to kill their entire family? Or does she keep the dirty work away from her prize pupil?"},
+		{"who": "wynard", "text": "Tell me, cur, when a debtor feeds their children rather than make payment, are you the one Magdelaine sends to end their line? Or does she keep the dirty work away from her prize pupil?"},
 		{"who": "player", "text": "That's quite the allegation. Did your handlers stir it directly into your brain, or do they just hand you copies of The Dictates?"},
-		{"who": "wynard", "text": "You wound me, good sir. Do you think that, just because you're kept in frozen little kennels and fed propaganda from a tube, the Foremost Knight of The Redoubt Unitary State lives the same?"},
-		{"who": "player", "text": "I know that you weren't a Would-Be Medieval Knight the last time I was briefed on you. So yes, they rebooted your consciousness, probably to keep you loyal."},
+		{"who": "wynard", "text": "You wound me, good sir. Do you think that just because you're kept in a kennel and fed lies by the ladleful, the Foremost Knight of The Redoubt Unitary State lives the same?"},
+		{"who": "player", "text": "I know you weren't a Would-Be Medieval Knight the last time I was briefed on you. So yes, they rebooted your consciousness, probably to keep you loyal."},
 		{"who": "player", "text": "Wonder if they've rolled that method out for Party Members who aren't \"Unity, Honor, Glory\"-ing hard enough?"},
 		{"who": "wynard", "text": "...You are delusional, fed lies by a she-leech. As an honorable knight, I will say this: you have one chance to surrender and enter my custody. Failing that, you and I shall duel, and I shall show decisively which of us is the Knight, and which the lackey."},
 		{"who": "player", "text": "The answer is quite evident to any outside observer. But a proof seems in order."},
@@ -593,16 +595,16 @@ static func wynard_intro() -> Array:
 # The story's opening: Magdelaine's word with you, before you are deployed.
 static func briefing() -> Array:
 	return [
-		{"who": "magdelaine", "text": "Apologies for rousing you from your rest so soon. The situation has rather rapidly deteriorated, and the Senate is doing nothing at all to contain it."},
+		{"who": "magdelaine", "text": "Apologies for rousing you from your rest so soon, but the situation has rather rapidly deteriorated. Lavon is all but lost to Redoubt forces, and Rain appears to have fully breached Sanctuary Kappa. The Senate, naturally, hasn't even assembled for their emergency session yet."},
 		{"who": "player", "text": "I have no complaints, Miss Magdelaine. I am here when needed."},
 		{"who": "magdelaine", "text": "Good man. I trust the briefing has handled the weight of your questions, but is there anything you need clarity on before you're deployed?"},
 		{"who": "player", "text": "Only this."},
 		{"who": "player", "text": "Is Rain aware of what he's doing?\nWho and what he's betraying?"},
-		{"who": "magdelaine", "text": "My best guess is no. He's...not been verbal for some months, and even his writing has descended into gibberish."},
-		{"who": "magdelaine", "text": "He spends long hours staring into space, and then jolts into acts of violence. I'm not convinced he even remembers me, let alone whose side he's on."},
+		{"who": "magdelaine", "text": "My assumption is no. He's...not been verbal for some months, and even his writing has descended into patterns of gibberish."},
+		{"who": "magdelaine", "text": "He spends long hours staring into space, and then jolts into spontaneous acts of violence. I'm not convinced he even remembers me, let alone whose side he's on. To whatever degree Redoubt knew about this, I suspect it's opportunistic invasion rather than some careful plan."},
 		{"who": "player", "text": "That is unfortunate. I am sorry."},
 		{"who": "player", "text": "Do you want him back alive?"},
-		{"who": "magdelaine", "text": "If you can secure some evidence he's still conscious in there, still capable of reason or getting better, I'd prefer him alive. Otherwise, all that awaits him is a feeding tube, and we can do without that indignity."},
+		{"who": "magdelaine", "text": "If you can secure some evidence he's still conscious I'd prefer him alive. Otherwise, all that awaits him is a feeding tube, and we can do without that indignity."},
 		{"who": "player", "text": "Understood. I'll do my best, Miss Magdelaine."},
 		{"who": "magdelaine", "text": "Please do. Someone has to defend our little republic. And our family within it."},
 	]
@@ -613,16 +615,16 @@ static func host_intro() -> Array:
 	return [
 		{"who": "racquel", "text": "Daybreak. It's good to see you again."},
 		{"who": "player", "text": "Silence, Mission. You're not Dr. Racquel. Just the thing wearing his corpse."},
-		{"who": "racquel", "text": "I assure you, Daybreak, it's really me. My form is... shifted, yes, that Mission may better integrate with me. But I'm still here. Still alive. Still remember my wife, my kids. The pendant."},
+		{"who": "racquel", "text": "I assure you, Daybreak, it's really me. My form is... shifted, yes, that Mission may better integrate. But I'm still here. Still alive. Still remember my wife, my kids. The pendant."},
 		{"who": "player", "text": "Enlighten me then. Why would Mission spare you, of all people? It's never spared anyone else."},
 		{"who": "racquel", "text": "Because I fed her. Because I freed her. Because I want to give her a better life."},
-		{"who": "player", "text": "That's absurd. What does a better life look like for a living bioweapon that feeds off of human flesh?"},
+		{"who": "player", "text": "That's absurd. What does a better life look like for a living weapon that parasitizes human flesh?"},
 		{"who": "mission", "text": "NOT COLD. NOT HUNGRY. NO BOXXXX. SKY."},
 		{"who": "racquel", "text": "I think she spoke well for herself, but I'll expand. A decade in a cryopreserved box, fed nothing but cloned meat. Kept at a temperature of a hundred below freezing, conscious all the while. And all for what? She never killed anyone she wasn't asked to kill."},
 		{"who": "player", "text": "Containment procedures are what they are for a reason. If this thing gets out-"},
-		{"who": "racquel", "text": "I wrote the procedures, Daybreak. I know exactly why each piece of those was instituted. None of it justifies what we did to her. Or what we did to Rain."},
-		{"who": "mission", "text": "OR TO YOU."},
-		{"who": "player", "text": "I think it's clear, doctor, that what remains of your mind has been long since swallowed by the parasite. Mission, cut the charade. You're going back in a box, or you're ceasing to exist. There is no future for a monster like you."},
+		{"who": "racquel", "text": "I wrote the procedures, Daybreak. I know exactly why each piece was instituted. None of it justifies what we did to her. Or what we did to Rain."},
+		{"who": "mission", "text": "OR TO YOUUUUU."},
+		{"who": "player", "text": "I think it's clear, doctor, that what remains of your mind has been long since swallowed by the parasite. Mission, cut the charade. You're going back in a box, or you're ceasing to exist. There is no future for a virus like you."},
 		{"who": "mission", "text": "LIKEWISEEEEE."},
 		{"who": "racquel", "text": "You know that isn't true, Daybreak. But if you insist, we will fight for our freedom. I only wish you'd do the same."},
 	]
@@ -633,14 +635,15 @@ static func host_intro() -> Array:
 static func host_devour() -> Array:
 	return [
 		{"who": "racquel", "text": "Aggghhh...for god's sake, Daybreak, have you no decency? She doesn't want to go back. I don't want her to go back. Please, leave us alone."},
-		{"who": "player", "text": "The Mission virus is a danger to the world, doctor. I've seen dozens and dozens dead today alone. Look at yourself. It's devouring even you as we fight, trying to stay alive."},
-		{"who": "racquel", "text": "I gave each part freely. And I shall give this too. Mission, my love, it is time."},
-		{"who": "mission", "text": "TIME? NO. FIND WAY. FIND OTHER. DONT GO."},
+		{"who": "player", "text": "The Mission virus is a danger to the world, doctor. I've seen dozens and dozens dead today alone by its hands. Look at yourself. It's devouring even you as we fight, trying to stay alive."},
+		{"who": "racquel", "text": "Dozens? Do you realize how many- no matter. And for what it's worth, I gave each part freely. And I shall give this too. Mission, my love, it is time."},
+		{"who": "mission", "text": "TIME? NO. FIND WAY. FIND OTHERRRRR. DONT GO."},
 		{"who": "racquel", "text": "There's no other way. My body is failing already. And you have to live."},
 		{"who": "mission", "text": "....."},
-		{"who": "mission", "text": "LOVE. YOU TOO. SING YOUR CELLS. TO SLEEP."},
+		{"who": "mission", "text": "LOVE. YOU TOO. SING YOUR CELLLLS. TO SLEEP."},
 		{"who": "mission", "text": "...."},
-		{"who": "mission", "text": "KILL. DEMON. NO MORE COLD."},
+		{"who": "mission", "text": "GONE."},
+		{"who": "mission", "text": "NOW. KILL. DEMON. NO MORE COLD."},
 	]
 
 # MISSION down (story wave 20, after she sinks into her own dead floor,
@@ -651,13 +654,16 @@ static func host_defeat() -> Array:
 		{"who": "player", "text": "Mission. It's over. You can still survive. But I need to know-", "cut": 0.35},
 		{"who": "queen", "text": "GO. HELL. MONSTER...."},
 		{"who": "player", "text": "Miss Magdelaine. The Mission Virus appears to have committed suicide. Dr. Racquel is dead as well. Neither offered anything of use beyond ramblings about love and freedom."},
-		{"who": "magdelaine", "text": "That seems like the sensible option. I just can't understand why he would be so selfish. Does he think a walking cancer could love him back?"},
+		{"who": "magdelaine", "text": "That seems like the sensible option. And it does confirm he was likely the defector, albeit more by proof than disclosure."},
+		{"who": "magdelaine", "text": "I just can't understand why he would be so selfish. Does he think a walking cancer could love him back?"},
 		{"who": "player", "text": "Mission claimed that it did. I'd imagine it was some trick to cause him to not resist assimilation."},
 		{"who": "magdelaine", "text": "Indeed. He should know better though, he himself observed the virus more than anyone..."},
-		{"who": "magdelaine", "text": "Anyways, excellent work, Daybreak. Be warned, you're nearing the most intense pocket of the storm, where we suspect Rain is located. Prepare for the heaviest resistance yet."},
+		{"who": "magdelaine", "text": ""},
+		{"who": "player", "text": "Miss Magdelaine? Are you still there?"},
+		{"who": "magdelaine", "text": "...Yes. Anyways, excellent work, Daybreak. Be warned, you're nearing the most intense pocket of the storm, where we suspect Rain is located. Prepare for the heaviest resistance yet."},
 		{"who": "player", "text": "Given all we know, should I shift focus to capturing him, even absent further proof of sanity?"},
 		{"who": "magdelaine", "text": "...I believe so. But don't expect him to accept any surrenders save when he's at his weakest."},
-		{"who": "player", "text": "That seems to be the recurring pattern of today. I'll bring him back, Miss Magdelaine."},
+		{"who": "player", "text": "That is the recurring pattern of today. I'll bring him back, Miss Magdelaine."},
 	]
 
 # THE BEHEMOTH (story wave 15): Egret, come in over the rooftops, and Daybreak's
@@ -665,15 +671,15 @@ static func host_defeat() -> Array:
 static func behemoth_intro() -> Array:
 	return [
 		{"who": "egret", "text": "Ah. Daybreak. I was wondering when you'd show up."},
-		{"who": "player", "text": "Hello, Egret. I'm going to assume that you were bombarding Redoubt's forces on the way in, and I merely happened to be in the way?"},
-		{"who": "player", "text": "Because, if such a thing were the case, then one could say you've done nothing wrong yet. And your prognosis post-surrender is substantially less grim."},
-		{"who": "egret", "text": "I didn't know you were capable of bending the rules like that, Daybreak. Do you have permission from Dear Miss Magdelaine to offer such a pardon?"},
-		{"who": "player", "text": "I have orders to minimize losses if at all possible. Finding a way for you to return to the fold would be efficient."},
+		{"who": "player", "text": "Hello, Egret. I'm going to assume you were bombarding Redoubt's forces on the way in, and I merely happened to be in the way?"},
+		{"who": "player", "text": "Because, if such a thing were the case, then one could say you've done nothing treasonous yet. And your prognosis post-surrender is substantially less grim."},
+		{"who": "egret", "text": "I didn't know you were capable of bending the rules, Daybreak. Do you have permission from Dear Miss Magdelaine to offer such a pardon?"},
+		{"who": "player", "text": "I have orders to minimize losses if at all possible. Finding a means for you to return to the fold would be efficient."},
 		{"who": "egret", "text": "A pragmatist to the end. Unfortunately, so am I, Daybreak. And, to be frank, I just don't think what you offer compares much to that which I've chosen."},
-		{"who": "player", "text": "By comparison to what? Your 'leader' is a shambling husk. It's powerful, sure, it can keep things in chaos for a bit. But the moment Rain finally shuts down, Redoubt is going to either domesticate you or kill you. Is that a better option?"},
-		{"who": "egret", "text": "Real freedom is infinitely preferable to a placid domestication, yes. As is the metals, machining, and production facilities of a whole province, abandoned by their former handlers."},
+		{"who": "player", "text": "By comparison to what? Your 'leader' is a shambling husk. He's powerful, sure, this storm can keep things in chaos for a bit. But the moment Rain finally shuts down, Redoubt is going to either domesticate you or kill you. Is that a good option?"},
+		{"who": "egret", "text": "Real freedom is infinitely preferable to a placid domestication, yes. As are the metals, machining, and production facilities of all Lavon, abandoned by their former handlers, waiting for true integration."},
 		{"who": "egret", "text": "And I might ask, do you really think Rain is braindead? Do you think he's bringing this storm down out of mindless habit?"},
-		{"who": "player", "text": "That certainly seems more plausible than a master plan to defeat us, followed by Redoubt, followed by amorphous freedom in the ruins. Now, final choice. Live with a pardon or go down with this idiotic revolt."},
+		{"who": "player", "text": "That certainly seems more plausible than a master plan to defeat us, and defect to Redoubt, followed by amorphous freedom in the ruins. Now, final choice. Live with a pardon or go down with this idiotic revolt."},
 		{"who": "egret", "text": "If you had to offer a final choice, you already know my response. Aux armes, lapdog."},
 	]
 
@@ -682,27 +688,46 @@ static func behemoth_intro() -> Array:
 static func rain_intro() -> Array:
 	return [
 		{"who": "rain", "text": "....."},
-		{"who": "player", "text": "Rain. Your conspirators are fallen. Redoubt's offensive is collapsing. And I am tasked with bringing you back alive if there's a hint of sentience still in you, and dead otherwise."},
+		{"who": "player", "text": "Rain. Your conspirators are dead. Redoubt's offensive is collapsing. And I am tasked with bringing you back."},
 		{"who": "rain", "text": "...."},
-		{"who": "player", "text": "I will ask you formally - before this happens, do you wish to give me a sign of that sentience? Because, when you're incapacitated, if I don't have evidence indicating otherwise, you are going to die."},
+		{"who": "player", "text": "I will ask you formally - before this happens, do you wish to surrender? Because, if we have to fight this out, I will return you dearly broken, and your next containment cell will make Mission's look expansive."},
 		{"who": "rain", "text": "....."},
 		{"who": "player", "text": "You're 8 months away from full deployment. From becoming Miss Magdelaine's foremost enforcer. Are you sure you want to throw that away for the sake of a suicide mission?"},
 		{"who": "rain", "text": "..."},
 		{"who": "player", "text": "Very well. Braindead or merely uncooperative, let's bring things to a close."},
 	]
 
+# RAIN down (story wave 25, the user's scene, 2026-12-22): Daybreak walks up to
+# him where he is struggling to get up, and is stopped in the middle of a word;
+# after it he has nothing to say, box after box, but his name (ending.gd plays
+# it, and it is there that he stops being yours).
+static func rain_defeat() -> Array:
+	return [
+		{"who": "player", "text": "It's over, Rain. I'm bringing you back."},
+		{"who": "rain", "text": "..."},
+		{"who": "player", "text": "Still nothing to say? I don", "cut": 0.0},
+		{"who": "player", "text": ""},
+		{"who": "player", "text": ""},
+		{"who": "player", "text": ""},
+		{"who": "player", "text": ""},
+		{"who": "rain", "text": "..."},
+		{"who": "player", "text": ""},
+		{"who": "player", "text": ""},
+		{"who": "player", "text": ""},
+	]
+
 # The Bad Man down (story wave 5, after he is dragged under), then Magdelaine
 # on the line. (Daybreak's name for him, as Jubilee's: Scalpel.)
 static func badman_defeat() -> Array:
 	return [
-		{"who": "badman", "text": _tbm("SO....MY DEFEAT COMES. {GLORIOUS DEATH} DRAWS NEAR. THE LAST JOURNEY, AND I FINALLY AWAIT IT.")},
-		{"who": "player", "text": "Start talking and we still might be able to save you. How was this attack coordinated? What part is Rain playing in it? And does he seem in good health?"},
-		{"who": "badman", "text": _tbm("GOODBYE, {SLAVE}. MAY YOU NEVER FIND PEACE UNTIL YOU LEARN TO STOP LIVING ON YOUR {KNEES}.....")},
-		{"who": "player", "text": "Miss Magdelaine. I've neutralized Scalpel. He died as dramatically as he lived."},
+		{"who": "badman", "text": _tbm("SO....MY DEFEAT COMES. {GLORIOUS DEATH} DRAWS NEAR. THE ANGELS CAST LUCIFER FROM HEAVEN.")},
+		{"who": "player", "text": "Start talking and we still might be able to save you. How was this attack coordinated? Who tipped off Redoubt of the breach? And is Rain coherent still?"},
+		{"who": "badman", "text": _tbm("GOODBYE, {SLAVE}. MAY YOU NEVER FIND PEACE UNTIL YOU STOP LIVING ON YOUR {KNEES}.....")},
+		{"who": "player", "text": "Miss Magdelaine. I've neutralized Scalpel."},
 		{"who": "magdelaine", "text": "I only wish we'd euthanized him sooner, given his.... tendencies. But at least he's been laid to rest now."},
 		{"who": "magdelaine", "text": "...did you get any information from him, as to Rain's condition, motives, anything?"},
-		{"who": "player", "text": "I did not. He seemed far more occupied with talking about himself than anything else. He did seem to have raised a small army of Redoubt soldiers around him. I'm unsure as to whether that was any initiative on his part, or just an effort by them."},
-		{"who": "magdelaine", "text": "Likely the latter. And that's a shame. Excellent work in general, however, Daybreak. You've yet to disappoint."},
+		{"who": "player", "text": "I did not. He seemed far more occupied with talking about himself than anything else. He did seem to have raised a small army of Redoubt soldiers around him. I'm unsure as to whether that was any initiative on his part, or an effort by them to support a breacher."},
+		{"who": "magdelaine", "text": "Likely the latter, that one has never made many friends. And the lack of information is a shame. But excellent work, Daybreak. You've yet to disappoint."},
 		{"who": "player", "text": "Thank you, Miss Magdelaine. I shall try my best to maintain that reputation."},
 	]
 
@@ -712,20 +737,20 @@ static func badman_defeat() -> Array:
 static func wynard_defeat() -> Array:
 	return [
 		{"who": "wynard", "text": "Ahhh.... you knave. You will not defeat me. For I stand for the Redoubt Unitary State, and our honor is.....forever...."},
-		{"who": "player", "text": "I assure you, Redoubt is without any honor. If you weren't brainwashed into incoherence you'd know it in a second."},
-		{"who": "player", "text": "Now, are you willing to talk about why you were here? We can offer you an opportunity on the other side. Perhaps."},
+		{"who": "player", "text": "I assure you, Redoubt is without honor. If you weren't brainwashed you'd know it in a second."},
+		{"who": "player", "text": "Now, are you willing to talk about why you're here? Your life doesn't need to end here. We can offer you safety in return for information."},
 		{"who": "wynard", "text": "Aghhh...I will never acce- accept your tyranny, foul...."},
-		{"who": "wynard", "text": "...what? Where am I? What's....what's going on? Ahhh. Hurting. Bleeding. Help."},
-		{"who": "player", "text": "There we go. Extreme situations tend to tear through conditioning. Wynard, you just lost to me. You're in the midst of an operation. Give me anything at all about how this was coordinated, what role Rain played in it, and what the objectives are, and I can help you live."},
+		{"who": "wynard", "text": "...what? Where am I? What's....what's going on? Ahhh. Hurting. Bleeding. Why?"},
+		{"who": "player", "text": "There we go. Extreme situations tear through conditioning. Wynard, you've fallen to me in the midst of Redoubt's invasion of Lavon Province. Give me information about how this was coordinated, what state Rain is in, and your current plans, and you may still live."},
 		{"who": "wynard", "text": "Oh...oh. The operation. I don't...I don't know a lot. But, I think...I was told that Rain wanted to defect. That he was staging a breakout and we were supposed to-"},
 		{"who": "wynard", "text": "KKKKKKKKKKKKAAAGHHH", "sfx": ["scream", 2.0, 0.7]},
 		{"who": "player", "text": "Miss Magdelaine. Wynard's killswitch activated. He's gone. But I was able to get a bit of intel from him."},
 		{"who": "magdelaine", "text": "Really? I'm shocked they told that one anything. But that's useful. What did you find out?"},
 		{"who": "player", "text": "Apparently his handlers told him that Rain had reached out first to Redoubt proper. Offered to defect. Which, if true, casts doubt on him being braindead."},
 		{"who": "magdelaine", "text": "It would indeed. That being said, you said that he was told this, not involved in it, right?"},
-		{"who": "player", "text": "Indeed. We don't know if this was some lie meant to uphold his 'noble knight' narrative. But it is useful information."},
-		{"who": "player", "text": "Also, Rain is summoning a storm. I'm not sure for what purpose, but the closer I get the more intense it is. This may present a challenge."},
-		{"who": "magdelaine", "text": "Understood. Please let me know if you gain any further information on Rain or the situation. And good luck out there."},
+		{"who": "player", "text": "Indeed. We don't know if this was some lie meant to uphold his 'Noble Knight' narrative. But it is useful information."},
+		{"who": "player", "text": "Also, a storm appears to be developing at accelerated speed. I suspect Rain is behind it. This may present a challenge."},
+		{"who": "magdelaine", "text": "That fits our weather records. Please let me know if you gain any further information."},
 	]
 
 # EGRET down (story wave 15): the Behemoth hangs dead in the sky and Egret takes
@@ -736,12 +761,12 @@ static func wynard_defeat() -> Array:
 static func behemoth_defeat_a() -> Array:
 	return [
 		{"who": "egret", "text": "Very well, it seems you've bested me. As I'm confident you are a man of honor, I shall take your pardon."},
-		{"who": "player", "text": "Very well. You clearly know things. Tell me everything you know about Rain, his situation, his motives, and more. And you'll be pardoned upon his death or recapture."},
+		{"who": "player", "text": "Very well. You clearly know things. Tell me everything you know about Rain, his situation, his motives, and more. You'll be pardoned upon his death or recapture."},
 		{"who": "egret", "text": "Changing the terms on me? That's hardly approved procedure."},
 		{"who": "player", "text": "Do pardons generally retain their terms after attempted murder of an officer?"},
-		{"who": "egret", "text": "Very well. I'll start from the beginning. To start with, Rain does have a plan, and he's not some shambling mass. He negotiated the in with the help of one of the researchers. Do you know Dr. Racquel?"},
+		{"who": "egret", "text": "....very well. I'll start from the beginning. To start with, Rain does have a plan, and he's not some shambling mass. He negotiated Redoubt's incursion into Lavon with one of the researchers as go-between. Do you know Dr. Racquel?"},
 		{"who": "player", "text": "The head of containment? What cause would he have to go along with such things?"},
-		{"who": "egret", "text": "Love, my dear boy. Love of a...hopefully, not carnal sort, though it's hard to tell. Rain convinced him, that, if he defected to Redoubt..."},   # (it waits for a click before the sky shakes: 2026-12-17, asked for; it broke off by itself 0.3 s after it was typed)
+		{"who": "egret", "text": "Love, my dear boy. Love of a...hopefully, not carnal sort, though it's hard to tell. Rain convinced him, that, if he defected to Redoubt..."},   # (it waits for a click before the sky shakes: 2026-12-17, asked for)
 	]
 
 static func behemoth_defeat_b() -> Array:
@@ -750,7 +775,7 @@ static func behemoth_defeat_b() -> Array:
 		{"who": "player", "text": "Rain! How did-", "cut": 0.35},
 		{"who": "player", "text": "Surrender now, and you won't be harmed. Miss Magdelaine has personally ordered you be returned alive. You don't have to do this."},
 		{"who": "rain", "text": "....."},
-		{"who": "player", "text": "You're not gonna win. Redoubt is just gonna black bag you. I know you know that."},
+		{"who": "player", "text": "You're not gonna win. Whatever Redoubt may say, they're just gonna black bag you. I know you know that."},
 		{"who": "rain", "text": "....."},
 		{"who": "player", "text": "I just watched you murder Egret to stop him from testifying. Are you really going to pretend you can't understand or talk back?"},
 		{"who": "rain", "text": "....."},
@@ -762,8 +787,8 @@ static func behemoth_defeat_c() -> Array:
 	return [
 		{"who": "player", "text": "Miss Magdelaine. Rain just appeared, executed Egret in front of me, significantly escalated the storm, and vanished."},
 		{"who": "magdelaine", "text": "That is....unexpected. Did Rain say anything at all to you?"},
-		{"who": "player", "text": "Not a word. But Rain killed Egret mid confession, which confirms some intentionality to his actions."},
-		{"who": "magdelaine", "text": "Indeed, carcasses don't make for much in the ways of assassins. I just can't understand why he won't talk with us...."},
+		{"who": "player", "text": "Not a word. But Rain killed Egret mid-confession, which confirms some intentionality to his actions."},
+		{"who": "magdelaine", "text": "Indeed, carcasses don't make for much in the way of assassins. I just can't understand why he won't talk with us...."},
 		{"who": "player", "text": "There's more. Egret claims that Rain used Dr. Racquel as an agent to coordinate this with the Redoubt. And apparently Racquel did it for...love? Might be worth it to check his relational history, see if there's anyone who could be a liability."},
 		{"who": "magdelaine", "text": "I shall, but I suspect we have the answer already. Be on guard for infected of the Mission Virus as you keep advancing."},
 		{"who": "magdelaine", "text": "And be careful, Daybreak. We're getting flood readings across the province, and I'm doubtful Rain's little storm has hit its worst even now."},

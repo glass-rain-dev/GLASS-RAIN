@@ -4,7 +4,10 @@ extends Node
 # THE RAIN's second bar is gone. He came apart and was thrown down at the place
 # it ends (main.gd ENDING_AT, the middle of the Shoreline's beach), and lies
 # there on his face trying to get up (rain.gd "felled"). Main hands it to this
-# (rain_felled), and for a moment you still have yourself, watching him.
+# (rain_felled), and you still have yourself. You go up to him (or, if you hang
+# back, Daybreak walks up on his own: WAIT), and within TALK_NEAR he speaks to
+# him (Cutscene.rain_defeat, 2026-12-22, the user's scene), is stopped in the
+# middle of a word, and has nothing more to say.
 #
 # Then you don't. Daybreak is no longer yours: whatever you press only brings
 # up, small in the corner, "your body is no longer yours." (player.gd puppet,
@@ -26,9 +29,12 @@ const Fx = preload("res://scripts/fx.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Hands = preload("res://scripts/hands.gd")
 const Settings = preload("res://scripts/settings.gd")
+const Cutscene = preload("res://scripts/cutscene.gd")
 
 const REFUSED := "your body is no longer yours."
-const TAKE_AT := 2.6          # watching him struggle, still yours, before it takes you
+const LAND := 1.6             # he is down, and struggling, this long before anything is said
+const TALK_NEAR := 4.0        # Daybreak speaks to him once he is within this of him (level)...
+const WAIT := 7.0             # ...and goes to him by himself if you have not by now
 const WALK_SPEED := 2.1       # an even walk, a little slower than your own
 const WALK_MAX := 24.0        # further than this to walk (or no way to him), it blinks you to ENDING_FROM
 const STOP := 1.3             # where you stand: this far short of him (level, from his centre)...
@@ -109,6 +115,7 @@ var _t := 0.0
 var _path := PackedVector3Array()
 var _pi := 0
 var _stop_at := Vector3.ZERO
+var _talked := false                  # Daybreak has had his say, and been stopped: from here he is not yours
 var _knelt := false
 var _looked := false
 var _blinked := false
@@ -195,9 +202,11 @@ static func _vignette() -> ImageTexture:
 func _exit_tree() -> void:
 	AudioServer.set_bus_volume_db(0, _bus_db)     # (the white was silence; the void has its own)
 
-# You tried: it says so, small, in the corner.
+# You tried: it says so, small, in the corner. (Not while he is only walking up
+# to say his piece: that is still Daybreak.)
 func refused() -> void:
-	_msg_t = 1.9
+	if _talked:
+		_msg_t = 1.9
 
 func _go(st: String) -> void:
 	_st = st
@@ -214,13 +223,19 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	match _st:
 		"watch":
-			if _t >= TAKE_AT:
+			if _t >= LAND and _off() < TALK_NEAR:
+				_talk()
+			elif _t >= WAIT:
 				_take()
 		"blink":
 			_blink()
 		"turn":
 			_p.call("look_toward", _head(), 5.0, delta)
 			if _t >= 0.9:
+				var on := _route(_p.global_position, _stop_at)     # (from where you stand now)
+				if not on.is_empty():
+					_path = on
+					_pi = 0
 				_go("walk")
 		"walk":
 			_walk(delta)
@@ -288,6 +303,23 @@ func _physics_process(delta: float) -> void:
 				main.call("_goto_void")
 				_go("gone")
 
+# How far you are from him, level.
+func _off() -> float:
+	return Vector2(_p.global_position.x - rain.global_position.x, _p.global_position.z - rain.global_position.z).length()
+
+# What Daybreak has to say to him, and how it stops. The game is held under it;
+# when it is done he is not yours, wherever he is standing.
+func _talk() -> void:
+	_talked = true
+	_go("talk")
+	_p.set("puppet_go", Vector3.ZERO)
+	_p.velocity = Vector3.ZERO             # (come up at a run, you would slide on past him after it)
+	Cutscene.play(get_tree(), Cutscene.rain_defeat()).connect("finished", func() -> void:
+		if bool(_p.get("puppet")):
+			_go("turn")                    # (he walked up by himself: on, the rest of the way)
+		else:
+			_take(), CONNECT_ONE_SHOT)
+
 # ---- it takes you ----
 
 func _take() -> void:
@@ -335,8 +367,10 @@ func _blink() -> void:
 func _walk(delta: float) -> void:
 	_p.call("look_toward", _head().lerp(_heart(), 0.4), 4.0, delta)
 	var me := _p.global_position
-	var flat := Vector2(me.x - rain.global_position.x, me.z - rain.global_position.z).length()
-	if not _knelt and flat < KNEEL_AT:
+	if not _talked and _off() < TALK_NEAR:
+		_talk()
+		return
+	if _talked and not _knelt and _off() < KNEEL_AT:
 		_knelt = true
 		rain.call("rise_to_knees")
 	while _pi < _path.size() and Vector2(_path[_pi].x - me.x, _path[_pi].z - me.z).length() < 0.35:
@@ -344,6 +378,9 @@ func _walk(delta: float) -> void:
 	var done := _pi >= _path.size() or Vector2(_stop_at.x - me.x, _stop_at.z - me.z).length() < 0.3 or _t > 30.0
 	if done:
 		_p.set("puppet_go", Vector3.ZERO)
+		if not _talked:
+			_talk()
+			return
 		if not _knelt:
 			_knelt = true
 			rain.call("rise_to_knees")
