@@ -13,6 +13,7 @@ const NOTES := [
 	["22 DEC 2026", "STORY SCENES, FRAME RATE, STUCK SOLDIERS, FIXES", [
 		"The opening briefing and every boss scene have rewritten dialogue.",
 		"New scene after Rain's defeat: walk up to him to start it. If you wait 7 seconds, Daybreak walks up on his own. The ending follows it.",
+		"The debug menu is no longer shown on the title screen.",
 		"Fixed soldiers getting stuck: on rubble, in doorways, on awnings and ledges, and pinned against a rail by another soldier.",
 		"The Breachsite, The Fallback, The Emplacement, The Dam: marksmen no longer crawl when they leave their post, and wardens reach the soldier they cover.",
 		"The Behemoth's beam deals at most 150 damage, down from about 210.",

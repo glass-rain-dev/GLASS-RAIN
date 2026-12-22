@@ -3,6 +3,8 @@ extends SceneTree
 # held), commands typed and run, ~ shuts it (the game back); then NOCLIP flown
 # (JUMP held: you rise, nothing under you), and WALLHACKS: a ray from your eye
 # at a soldier behind cover is stopped by the stone without, and finds him with.
+# TITLE=1: on the title instead: ~ does nothing under the LOADING card, DEBUG MENU
+# is hidden until `debug` is typed (which opens it), and `debug 0` hides it again.
 const Main = preload("res://scripts/main.gd")
 var _t0 := 0
 var _step := 0
@@ -10,7 +12,7 @@ var _at := 0.0
 var _y0 := 0.0
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
-	ms.set("_level", int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 0)
+	ms.set("_level", -1 if OS.get_environment("TITLE") != "" else (int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 0))
 	ms.set("_stage", 3)
 	ms.set("_dbg_boss", "none")
 	ms.set("_debug_run", true)
@@ -34,7 +36,50 @@ func _type(c: Node, text: String) -> void:
 	var le: LineEdit = c.get("_line")
 	le.text = text
 	le.text_submitted.emit(text)
+func _title() -> bool:
+	var m := current_scene
+	var c := _console()
+	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	var item: Control = m.get("_dbg_item")
+	var panel: Control = m.get("_dbg_panel")
+	match _step:
+		0:
+			_t0 = Time.get_ticks_msec()
+			_key(KEY_QUOTELEFT, true)
+			_key(KEY_QUOTELEFT, false)
+			_step = 1
+		1:
+			if t > 1.0 and m.get("_menu_loading") != null and _at == 0.0:
+				_at = t
+				print("CON under the LOADING card, ~ pressed: open %s (should be false)" % str(c.get("_open")))
+			if m.get("_menu_loading") == null:
+				print("CON title up: DEBUG MENU shown %s, panel %s (should be false, false)" % [str(item.is_visible_in_tree()), str(panel.visible)])
+				_key(KEY_QUOTELEFT, true)
+				_key(KEY_QUOTELEFT, false)
+				_step = 2
+				_at = t
+		2:
+			if t > _at + 0.3:
+				print("CON ~ on the title: open %s, paused %s" % [str(c.get("_open")), str(paused)])
+				_type(c, "help")
+				print("CON help names debug: %s (should be false)" % str("debug" in (c.get("_out") as Label).text))
+				_type(c, "debug")
+				_step = 3
+				_at = t
+		3:
+			if t > _at + 0.4:
+				print("CON after `debug`: console open %s, paused %s, panel %s, mouse %d" % [str(c.get("_open")), str(paused), str(panel.is_visible_in_tree()), Input.mouse_mode])
+				panel.visible = false
+				print("CON panel closed: DEBUG MENU shown %s (should be true)" % str(item.is_visible_in_tree()))
+				_type(c, "debug 0")
+				print("CON after `debug 0`: DEBUG MENU shown %s, panel %s (should be false, false)" % [str(item.visible), str(panel.visible)])
+				quit()
+				return true
+	return false
+
 func _process(_d: float) -> bool:
+	if OS.get_environment("TITLE") != "":
+		return _title() if current_scene != null and _console() != null else false
 	var p := get_first_node_in_group("player") as Node3D
 	if p == null:
 		return false
@@ -56,6 +101,7 @@ func _process(_d: float) -> bool:
 			_type(c, "noclip 1")
 			_type(c, "wallhacks")
 			_type(c, "jump 3")
+			_type(c, "debug")
 			print("CON log:\n" + str((c.get("_out") as Label).text))
 			print("CON switches: noclip %s, wallhack %s" % [str(Main._noclip), str(Main._wallhack)])
 			_key(KEY_QUOTELEFT, true)

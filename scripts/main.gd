@@ -460,6 +460,7 @@ static var _blast_at := Vector3.INF
 # your rounds go through anything to the enemy (shot_ray).
 static var _noclip := false
 static var _wallhack := false
+static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the title (debug_menu; asked for 2026-12-22)
 
 # A ray cast for one of your rounds: as it is, or with WALLHACKS on, cast again
 # past whatever it met that is not the enemy (the map is one or two bodies, so
@@ -809,7 +810,7 @@ func _ready() -> void:
 		RunStats.wave_begin(_stage + 1, _map_title())
 	if _level != -1:
 		_add_kill_floor()
-		add_child(load("res://scripts/console.gd").new())   # the debug console (~)
+	add_child(load("res://scripts/console.gd").new())   # the debug console (~)
 	_add_storm()
 	if _level in FIGHT_MAPS or _level == MAP_SHOP:
 		add_child(Acoustics.new(_level, _typhoon))
@@ -5536,7 +5537,8 @@ func _build_menu() -> void:
 		Hud.style(lb, 15, Color(0.74, 0.77, 0.82), Hud.caption(2))
 		lb.add_theme_constant_override("line_spacing", 4)
 		layer.add_child(lb)
-	# debug: a panel that deploys into any map with any loadout, boss and round
+	# debug: a panel that deploys into any map with any loadout, boss and round;
+	# neither it nor its button is to be seen until `debug` is typed in the console
 	var panel := _build_debug_panel(layer)
 	var db := _menu_item("DEBUG MENU", 15, title_font)
 	db.anchor_top = 0.92
@@ -5544,8 +5546,11 @@ func _build_menu() -> void:
 	db.offset_right = 66.0 + 220.0
 	db.add_theme_color_override("font_color", Color(0.78, 0.5, 0.46))
 	db.pressed.connect(func() -> void: panel.visible = true)
-	panel.visibility_changed.connect(func() -> void: db.visible = not panel.visible)   # the panel has its own CLOSE
+	panel.visibility_changed.connect(func() -> void: db.visible = _debug_menu and not panel.visible)   # the panel has its own CLOSE
+	db.visible = _debug_menu
 	layer.add_child(db)
+	_dbg_item = db
+	_dbg_panel = panel
 	_start_music()
 	if _warm_on():
 		load("res://scripts/music.gd").warm_all()   # (every track, on the workers, while the scene is built)
@@ -6138,6 +6143,20 @@ func _menu_rain() -> void:
 		initial_velocity_min = 0.5, initial_velocity_max = 1.1, position = Vector3(-50.35, 0.22, 17.0),
 	})
 	add_child(sp)
+
+var _dbg_item: Control            # the title's DEBUG MENU, and the panel it opens
+var _dbg_panel: Control
+
+# `debug` in the console (console.gd): DEBUG MENU unlocked till the game is
+# shut, and on the title opened there and then; `debug 0` locks it again. Says
+# whether there was a title to show it on.
+func debug_menu(on: bool) -> bool:
+	_debug_menu = on
+	if _dbg_panel == null:
+		return false
+	_dbg_panel.visible = on
+	_dbg_item.visible = false        # (CLOSE brings it up, if it is unlocked)
+	return true
 
 # The debug deploy panel: one screen to set up a test run and drop into it.
 #   RUN       the map, the boss, the storm, the wave, the cutscenes

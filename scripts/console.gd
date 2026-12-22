@@ -1,16 +1,18 @@
 extends CanvasLayer
 # The debug console: ~ (the key under ESC) drops it down from the top of the
-# screen in any map or up in the pod, and everything stops under it (the tree
+# screen in any map, in the pod or on the title, and everything stops under it (the tree
 # is paused) while you type; ~ again, or ESC, puts it away. ENTER runs what is
 # typed:
 #
 #   noclip 1/0      you fly where you look, through anything (player.gd _fly)
 #   wallhacks 1/0   your rounds go through anything to the enemy (Main.shot_ray)
+#   debug 1/0       the title's DEBUG MENU, locked away until this is typed
+#                   (main.gd debug_menu); `help` says nothing of it
 #   help            the list
 #
-# A bare `noclip` or `wallhacks` flips it. Both are statics on main.gd, so they
-# hold from map to map until the game is shut. main.gd adds one of these to
-# every level but the title screen.
+# A bare `noclip` or `wallhacks` flips it; a bare `debug` unlocks. All are statics
+# on main.gd, so they hold from map to map until the game is shut. main.gd adds
+# one of these to every level, the title too (2026-12-22, for `debug`).
 
 const Main = preload("res://scripts/main.gd")
 const Hud = preload("res://scripts/hud.gd")
@@ -80,8 +82,8 @@ func _input(e: InputEvent) -> void:
 
 func _show() -> void:
 	var game := get_tree().get_first_node_in_group("game")
-	if game != null and game.get("_ending"):
-		return
+	if game != null and (game.get("_ending") or game.get("_menu_loading") != null):
+		return                       # (nor while the title is still loading)
 	_open = true
 	add_to_group("pause_menu")       # a cutscene holds still under it, as under the pause menu
 	_was_paused = get_tree().paused
@@ -133,6 +135,19 @@ func _run(text: String) -> void:
 			else:
 				Main._wallhack = on
 			_say("  %s %s" % [cmd, "ON" if on else "OFF"])
+		"debug":
+			var game := get_tree().get_first_node_in_group("game")
+			if arg == "0" or arg == "off":
+				game.call("debug_menu", false)
+				_say("  debug menu LOCKED")
+			elif arg == "" or arg == "1" or arg == "on":
+				_say("  debug menu UNLOCKED")
+				if game.call("debug_menu", true):
+					_close()             # (on the title: it is open behind this)
+				else:
+					_say("  it is on the title screen")
+			else:
+				_say("  debug takes 1 or 0")
 		"help":
 			for c: String in COMMANDS:
 				_say("  " + str(COMMANDS[c]))
