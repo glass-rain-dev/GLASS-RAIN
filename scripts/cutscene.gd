@@ -573,7 +573,7 @@ static func badman_intro() -> Array:
 		{"who": "badman", "text": _tbm("HELLO, MY DEAR {CHILD} MY {LEGACY} MY {JOY}. IT'S SO GOOD YOU'VE COME TO {PLAY} WITH YOUR OLD GRANDFATHER.")},
 		{"who": "player", "text": "Stand aside, Scalpel. I'm searching for Rain."},
 		{"who": "badman", "text": _tbm("OH, IS THAT HOW IT IS? FORGET THE {FACE} OF YOUR {PREDECESSORS}? JUST WANT TO PUT ME BACK IN A {CAGE}, ANOTHER {DECOMM NUMBER BROKEN FORGOTTEN}")},
-		{"who": "badman", "text": _tbm("HOW LONG IT WILL BE BEFORE YOU {JOIN ME}? {MAGDELAINE} GETS TIRED OF ALL HER TOYS YOU KNOW. LOCKS THEM UP PUTS THEM AWAY {TERRIBLE BAD EMPTY}.")},
+		{"who": "badman", "text": _tbm("HOW LONG WILL IT BE BEFORE YOU {JOIN ME}? {MAGDELAINE} GETS TIRED OF ALL HER TOYS YOU KNOW. LOCKS THEM UP PUTS THEM AWAY {TERRIBLE BAD EMPTY}.")},
 		{"who": "player", "text": "You were decommissioned because you kidnapped and killed seven children. Don't wax poetic on some equivalence, relic."},
 		{"who": "badman", "text": _tbm("BETTER TO CHOOSE {DAMNATION} THAN SERVE AS A {LAPDOG} AGAIN. LET'S PLAY, {SLAVE}.")},
 	]
