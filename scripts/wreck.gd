@@ -41,6 +41,7 @@ var _skips := 0
 var _t := 0.0
 var _dur := 1.0
 var _from := Vector3.ZERO
+var _born := Vector3.INF         # the wall it came out of
 var _vy := 0.0
 var _rest: Basis
 var _spin := Vector3.ZERO
@@ -80,6 +81,8 @@ func drop(a: Vector3, b: Vector3, secs: float) -> void:
 	st = FLYING
 	goal = b
 	_from = a
+	if _born == Vector3.INF:
+		_born = a
 	global_position = a
 	_dur = secs
 	_t = 0.0
@@ -301,6 +304,24 @@ func burst(at: Vector3, normal: Vector3, hurts: bool) -> void:
 
 func _splash(at: Vector3, power: float) -> void:
 	Wet.burst(hos, at + Vector3(0.0, 0.2, 0.0), Vector3.UP, 1.4 * power, 58.0)
+
+# Up off the tiles and back into the wall it was thrown out of, `wait` seconds
+# from now (hospital_risen.gd).
+func go_back(secs: float, wait := 0.0) -> void:
+	if st == GONE:
+		return
+	st = GONE
+	_unmark()
+	remove_from_group("wreck")
+	_shape.set_deferred("disabled", true)
+	_cover_to = 0.0
+	var was := global_transform
+	var tw := create_tween()
+	tw.tween_interval(maxf(wait, 0.01))
+	tw.tween_method(func(u: float) -> void:
+		global_transform = Transform3D(Basis(Vector3(0.6, 0.3, -0.7).normalized(), -5.0 * u) * was.basis * Basis.from_scale(Vector3.ONE * (1.0 - 0.6 * smoothstep(0.85, 1.0, u))),
+			was.origin.lerp(_born, u) + Vector3.UP * sin(PI * u) * 3.5), 0.0, 1.0, secs).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(queue_free)
 
 # Under the water and gone (hospital.gd clear_lane).
 func go_under() -> void:

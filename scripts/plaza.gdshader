@@ -13,6 +13,7 @@ uniform float rise = 0.0;                          // 1: they leave it instead
 uniform float silt : hint_range(0, 1) = 0.0;       // what has come down into it
 uniform vec2 wind = vec2(0.8, 0.6);
 uniform vec2 half_size = vec2(32.0, 28.0);
+uniform vec4 frost = vec4(0.0);                    // the sky has come down on that fourth of it (+x+z, -x+z, -x-z, +x-z)
 uniform float now = 0.0;
 uniform vec4 rings[12];                            // [x, z, when, how hard]: feet, and whatever else falls in it
 
@@ -177,6 +178,19 @@ void fragment() {
 		foam = max(foam, smoothstep(0.66, 0.82, chop) * storm * 0.7);
 	}
 	col = mix(col, vec3(0.62, 0.6, 0.58), foam * 0.42);
+	float cold = 0.0;
+	if (dot(frost, vec4(1.0)) > 0.001) {
+		// (each fourth goes white and thaws in its own time, and runs a little way over into the next)
+		vec2 over = p + (vec2(texture(grain, p * 0.031).r, texture(grain, p.yx * 0.029 + 0.4).r) - 0.5) * 9.0 + (vec2(vnoise(p * 0.8), vnoise(p * 0.8 + 37.0)) - 0.5) * 2.5;
+		vec2 part = smoothstep(vec2(-3.2), vec2(3.2), over);
+		cold = mix(mix(frost.z, frost.w, part.x), mix(frost.y, frost.x, part.x), part.y);
+	}
+	if (cold > 0.001) {
+		float fern = texture(grain, p * 0.13).r * 0.45 + texture(grain, p * 0.41 + 0.3).g * 0.3 + fbm(p * 1.3) * 0.45;
+		float on = smoothstep(1.02 - cold, 1.16 - cold * 0.9, fern + 0.1);
+		col = mix(col, vec3(0.66, 0.76, 0.84) * (0.75 + 0.4 * fern), on * 0.9);
+		foam = max(foam, on);
+	}
 	// (rising: beads drawn up out of it, bright where each leaves)
 	if (rise > 0.01) {
 		vec2 c = p / 0.42;

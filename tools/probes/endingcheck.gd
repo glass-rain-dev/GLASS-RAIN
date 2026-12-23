@@ -16,6 +16,9 @@ extends SceneTree
 # scene's line n from 0; watch, blink,
 # turn, walk, stand, arm, blade, draw, thrust, bleed, white) that many seconds
 # in; void@sec and menu@sec for the void and the title.
+# SKY=ice, falling or bare: he dies with the sky (rain_sky.gd) most of the way
+# shut, on its way down, or gone. DIECAM=x,y,z:tx,ty,tz looks on from there for
+# his first DIEFOR s (6), for SHOTS=die (since he was killed).
 # Files: out/end_<state>_<sec>.png. Settings' act_two is put back as it was.
 var _t0 := 0
 var _m: Node
@@ -38,6 +41,8 @@ var _told := false
 var _line_i := -1
 var _line_t := 0.0
 var _tapped := false
+var _cam: Camera3D
+var _sky_t := 0.0
 var _walking := false
 var _broken := false
 
@@ -103,6 +108,23 @@ func _read(t: float) -> void:
 			_key(KEY_SPACE, true)
 			_key(KEY_SPACE, false)
 
+# The sky brought on to where it is wanted as he dies.
+func _sky_is(want: String) -> bool:
+	var sky: Node = _r.get("_over")
+	if want == "" or sky == null:
+		return true
+	var st := str(sky.get("st"))
+	if st == "freeze":
+		sky.set("f", maxf(float(sky.get("f")), 0.8 if want == "ice" else 0.999))
+		_sky_t = _now()
+		return want == "ice"
+	if st == "shut":
+		if _now() - _sky_t > 1.2:
+			sky.call("fall")
+			_sky_t = _now()
+		return false
+	return _now() - _sky_t > 1.7 if want == "falling" else st == "bare" and float(sky.get("_t")) > 1.5
+
 func _process(_d: float) -> bool:
 	var t := _now()
 	var scene := current_scene
@@ -133,6 +155,8 @@ func _process(_d: float) -> bool:
 				print("END he breaks at %.1f s" % t)
 			if _broken and (str(_r.get("_st")) == "break" or int(_r.get("_bar")) < 2):
 				return false
+			if not _sky_is(OS.get_environment("SKY")):
+				return false
 			if OS.get_environment("NEAR") != "":
 				var way: Vector3 = _m.call("ending_from", at, _p.global_position) - at
 				way.y = 0.0
@@ -145,6 +169,14 @@ func _process(_d: float) -> bool:
 			_r.call("_die")
 			_killed_at = t
 			_phase = 1
+			var dc := OS.get_environment("DIECAM")
+			if dc != "":
+				var v := Array(dc.replace(":", ",").split(",")).map(func(x: String) -> float: return float(x))
+				_cam = Camera3D.new()
+				_cam.fov = 78.0
+				_m.add_child(_cam)
+				_cam.look_at_from_position(Vector3(v[0], v[1], v[2]), Vector3(v[3], v[4], v[5]))
+				_cam.current = true
 		1:
 			if not is_instance_valid(_r) or not _r.is_inside_tree() or not _p.is_inside_tree():
 				if scene != _m:
@@ -154,6 +186,11 @@ func _process(_d: float) -> bool:
 				return false
 			_p.set("_hp", 99999.0)
 			var u := t - _killed_at
+			_check_shots("die", u)
+			if _cam != null and u > (float(OS.get_environment("DIEFOR")) if OS.get_environment("DIEFOR") != "" else 6.0):
+				_cam.current = false
+				_cam.queue_free()
+				_cam = null
 			for c in _m.get_children():
 				if c.has_method("refused"):
 					_e = c

@@ -53,6 +53,8 @@ const WARM := [
 	# His TYPHOON stage, and the hospital coming down
 	"rain_stagger", "rain_cry", "rain_point", "rain_lift", "rain_hurl", "rain_wreck", "rain_flood", "rain_draw",
 	"rain_claw", "rain_grab", "rain_fling", "hos_crack", "hos_glass", "hos_fall", "hos_thud",
+	"hos_rewind", "hos_open", "hos_wrath", "hos_shot", "hos_burst", "hos_recall", "hos_knit", "hos_topple", "hos_slam",
+	"sky_creak", "sky_shut", "sky_crack", "sky_fall", "sky_land", "air_out", "air_in",
 ]
 
 static func prewarm(tree: SceneTree) -> void:

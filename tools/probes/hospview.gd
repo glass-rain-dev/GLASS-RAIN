@@ -5,7 +5,10 @@ extends SceneTree
 #   SHOTS=name@s:x,y,z:tx,ty,tz;...  a picture s seconds after the start (out/hos_<name>.png)
 #   DO=what@s;...  storm (the gale in, weather and all), fall:<id> (that part of
 #      a building down; fall:-1 one of its own choosing), all:<secs> (all of
-#      it), lull, up (the rain turned over), level:<m> (the water)
+#      it), lull, up (the rain turned over), level:<m> (the water); his last stage: rewind (all of it back up),
+#      hung (the same, at once), volley:<n> (that one of hospital_risen.gd SETS thrown at you), topple:<building>.<group>
+#      (and .in: onto its doorway), letgo; and the sky (rain_sky.gd): ice (it begins), ice:<0..1> (that far on),
+#      drop (a fourth of it at a time), noice (he is dead: it comes down as snow)
 #   YOU=x,y,z  where you stand (default 0,0.2,19)      TWEAK= as pview.gd's, and
 #   spec (no glints off the water), noprobe (no reflection probe)
 #   FRAMES=1  every frame over 25 ms as it happens      IDS=1  each part: its number, where, how many rooms
@@ -20,6 +23,7 @@ var _due := ""
 var _wait := 0
 var _last := 0
 var _worst := 0.0
+var _ice: Node3D
 
 func _v3(s: String) -> Vector3:
 	var p := s.split(",")
@@ -56,6 +60,7 @@ func _process(d: float) -> bool:
 			b.queue_free()
 		var p := get_first_node_in_group("player") as Node3D
 		p.global_position = _v3(_env("YOU", "0,0.2,19"))
+		p.set("_hp", 99999.0)          # (a dead man is sent to the title, and the pictures with him)
 		p.set_physics_process(false)
 		p.set_process_unhandled_input(false)
 		for c in p.find_children("*", "Camera3D", true, false):
@@ -144,8 +149,35 @@ func _act(what: String) -> void:
 			_hos.call("last_fall", float(a[1]), Vector3(0, 0, 19))
 		"lull":
 			_hos.call("lull", 3.0)
+			for w in get_nodes_in_group("storm"):
+				w.call("step_up", 0)
 		"up":
 			_hos.call("turn_up")
+		"rewind":
+			print("  back up and hanging in %.1f s" % _hos.call("rewind"))
+		"hung":
+			_hos.call("rewind", true)
+		"volley":
+			print("  goes from %.2f s to %.2f s" % [(_hos.get("risen").call("volley", int(a[1])) as Vector2).x, (_hos.get("risen").get("_volleys").back().shots.size()) * 0.085 + 0.95])
+		"topple":
+			var g := a[1].split(".")
+			print("  down in %.1f s" % _hos.get("risen").call("topple", int(g[0]), int(g[1]), g.size() > 2))
+		"ice":
+			if _ice == null:
+				var dp: Node3D = load("res://scripts/downpour.gd").new()
+				current_scene.add_child(dp)
+				dp.call("set_upward", true)
+				_ice = load("res://scripts/rain_sky.gd").new()
+				current_scene.add_child(_ice)
+				_ice.call("set_up", _hos, dp)
+			if a.size() > 1:
+				_ice.set("f", float(a[1]))
+		"drop":
+			print("  all down in %.1f s" % _ice.call("fall"))
+		"noice":
+			_ice.call("let_go")
+		"letgo":
+			_hos.get("risen").call("let_go")
 		"level":
 			_hos.set("_level_to", float(a[1]))
 			_hos.set("_level_rate", 1.0)

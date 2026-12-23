@@ -50,6 +50,12 @@ var _lights: Array = []          # [light, its energy, its colour]
 var _muted: Array = []           # the map's own weather, paused while this falls
 var _ending := false
 var _restored := false
+# What the sky over his last stage (rain_sky.gd) leaves of the light, and
+# whether there is any air for the lightning to go through.
+var sun_k := 1.0
+var amb_k := 1.0
+var calm := false
+var _flashing := 0.0
 
 func _ready() -> void:
 	_player = get_tree().get_first_node_in_group("player") as Node3D
@@ -191,20 +197,21 @@ func set_speed(s: float, secs := 0.5) -> void:
 # Lightning: every light in the level spikes in a double flicker, and the
 # thunder rolls in a moment after.
 func flash(power := 1.0) -> void:
-	if _restored:
+	if _restored or calm:
 		return
+	_flashing = 0.7
 	for l in _lights:
 		var light: Light3D = l[0]
 		if not is_instance_valid(light):
 			continue
-		var base: float = float(l[1]) * DARK * 0.8
+		var base: float = float(l[1]) * DARK * 0.8 * sun_k
 		var tw := light.create_tween()
 		tw.tween_property(light, "light_energy", base + 2.6 * power, 0.04)
 		tw.tween_property(light, "light_energy", base + 0.5 * power, 0.09)
 		tw.tween_property(light, "light_energy", base + 1.9 * power, 0.05)
 		tw.tween_property(light, "light_energy", base, 0.45)
 	if _env != null and _store.has("amb"):
-		var amb: float = float(_store["amb"]) * 0.7
+		var amb: float = float(_store["amb"]) * 0.7 * amb_k
 		var et := create_tween()
 		et.tween_property(_env, "ambient_light_energy", amb + 1.6 * power, 0.04)
 		et.tween_property(_env, "ambient_light_energy", amb + 0.3 * power, 0.09)
@@ -213,6 +220,18 @@ func flash(power := 1.0) -> void:
 	get_tree().create_timer(randf_range(0.3, 1.1), false).timeout.connect(func() -> void:
 		if is_instance_valid(self):
 			Sfx.play_2d(self, "explosion", -9.0 + 3.0 * power, randf_range(0.3, 0.42)))
+
+# The light as the sky has it now (rain_sky.gd, every frame it is changing).
+func light_by(sun: float, amb: float) -> void:
+	sun_k = sun
+	amb_k = amb
+	if _restored or _ending or _flashing > 0.0:
+		return
+	for l in _lights:
+		if is_instance_valid(l[0]):
+			(l[0] as Light3D).light_energy = float(l[1]) * DARK * 0.8 * sun_k
+	if _env != null and _store.has("amb"):
+		_env.ambient_light_energy = float(_store["amb"]) * 0.7 * amb_k
 
 # He is gone: the rain thins away over `secs`, the light comes back, the map's
 # own weather resumes, and this goes.
@@ -339,6 +358,7 @@ func _process(delta: float) -> void:
 	_hiss_up.volume_db = loud + 1.0 if _up else -60.0
 	if _up and not _hiss_up.playing:
 		_hiss_up.play()
+	_flashing = maxf(0.0, _flashing - delta)
 	if _restored or _ending:
 		return
 	_flash_t -= delta

@@ -63,14 +63,26 @@ extends CharacterBody3D
 # air and lies still. The gale dies; the game says it is over. Then the rain
 # starts to leave the water, upward, and he gets up: THE RAIN  ·  RISEN.
 #
-# Risen, the rain has turned over and falls UP, and he has HAILFALL: the
-# rising rain freezes into a ceiling of ice over everything, the rain parts in
-# a few places (lit columns, rings on the floor), and three seconds later the
-# whole sky comes down. Be under one of the gaps. He hangs there in the storm,
-# solid, while it gathers.
+# Risen (2026-12-22), he screams and all of it goes back up, as it came down,
+# and hangs there in pieces with light between them (hospital_risen.gd). It is
+# his to use:
+#   - the volley (red): every room of a building thrown at you, one hard after
+#     another; then they go home and it is whole
+#   - and at any time, whatever else he is at: stand too near a wall and it is
+#     put over on top of you, and stands up again
+# And the rain is going up, and freezing up there (rain_sky.gd). When the whole
+# of the sky is shut he goes up over the statue and drops it on you, a fourth of
+# it at a time. Nothing marks where: look up. It has taken all he had, and he
+# comes down after it on his knees, in no air, under the stars, and can be hurt.
+# Then there is a sky again, and it begins to freeze.
 #
 # Anywhere else (a debug deploy, a probe) he has the two bars he always had, the
-# first and the last of those: he falls out of the air, gets up and screams.
+# first and the last of those: he falls out of the air, gets up and screams, the
+# rain turns over and falls UP, and he has HAILFALL: the rising rain freezes
+# into a ceiling of ice over everything, the rain parts in a few places (lit
+# columns, rings on the floor), and three seconds later the whole sky comes
+# down. Be under one of the gaps. He hangs there in the storm, solid, while it
+# gathers.
 #
 # Take the last and he seizes, comes apart, and is thrown down out of the
 # sky at the place it ends (main.gd ending_spot), where he lies trying to get
@@ -89,9 +101,10 @@ const Hitbox = preload("res://scripts/hitbox.gd")
 const Wet = preload("res://scripts/rain_fx.gd")
 const Flood = preload("res://scripts/rain_flood.gd")
 const Claw = preload("res://scripts/rain_claw.gd")
+const Dome = preload("res://scripts/rain_sky.gd")
 
 const PHASE_HP := 7000.0
-const BARS := [7000.0, 9000.0, 7000.0]     # on his own ground, all three
+const BARS := [7000.0, 9000.0, 9000.0]     # on his own ground, all three
 const HEADSHOT := 1.5
 const NAMES := ["THE RAIN", "THE RAIN  ·  TYPHOON", "THE RAIN  ·  RISEN"]
 const THEME := 16                  # music.gd: the drowned reprise of GLASS RAIN
@@ -149,7 +162,7 @@ const HAIL_PATCH := 2.6            # the radius of a gap in the hail
 const HAIL_GAPS := 3
 const HAIL_EVERY := Vector2(22.0, 28.0)
 # THE RAIN  ·  TYPHOON: what he does with the hospital
-const TELLS := {"point": 0.62, "hurl": 1.0, "flood": 1.5, "claw": 0.95}
+const TELLS := {"point": 0.62, "hurl": 1.0, "flood": 1.5, "claw": 0.95, "sky": 1.3}
 const HURL_SPEED := 37.0
 const HURL_GAP := 0.52             # (the second of two)
 const HURL_HIGH := 5.2             # how high over the floor he holds them
@@ -162,17 +175,27 @@ const POINT_CD := 4.0
 const HIDE_LONG := 4.0             # this long in a doorway, and that is the building he points at
 const GAP_GALE := Vector2(0.2, 0.6)     # (as GAP: he hardly lets up)
 const BLIND := 0.8                 # this long without sight of you on his own ground, and he goes through whatever is between
+const LOST := 2.5                  # ...and this long with nowhere to go that has you in sight, and he comes out for you
 const GALE_MEN := 4
+# THE RAIN  ·  RISEN, on his own ground: the place in pieces, and the sky
+const VOLLEY_CD := Vector2(6.5, 10.0)   # (two thirds of that once he is under half)
+const TOPPLE_CD := Vector2(4.5, 7.0)
+const TOPPLE_AFTER := 0.45         # this long too near a wall
+const SKY_BY := 0.4                # this much of a bar gone since it began to freeze, and it is shut, whatever the time
+const SKY_AT := Vector3(0.0, 7.6, 0.0)      # over the statue
+const SPENT_AT := 8.0              # and down on his knees this far out from it, on your side
 const VIGIL_NEAR := 13.0           # he stands at the statue until you are this near, or have shot him...
 const VIGIL_LATE := 40.0           # ...or this long
 const RECOVER := {"slam": [1.0, 0.75], "spear": [0.8, 0.6], "barrage": [0.6, 0.4], "summon": [0.8, 0.6],
-	"bolts": [0.5, 0.35], "hail": [1.6, 1.6], "point": [0.5, 0.45], "hurl": [0.6, 0.5], "flood": [0.9, 0.9], "claw": [0.6, 0.55]}
+	"bolts": [0.5, 0.35], "hail": [1.6, 1.6], "point": [0.5, 0.45], "hurl": [0.6, 0.5], "flood": [0.9, 0.9], "claw": [0.6, 0.55],
+	"volley": [0.7, 0.7], "sky": [4.6, 4.6]}
 const COL_ICE := Color(0.5, 0.72, 1.0)       # (the icy round fx.gd already warms)
 const ICE_TINT := Color(0.55, 0.78, 1.0)
 const EYE := Color(0.72, 0.9, 1.0)
 const TELL_COL := {"slam": Color(1.0, 1.0, 1.0), "spear": Color(0.3, 1.0, 1.0), "barrage": Color(0.25, 0.4, 1.0),
 	"summon": Color(0.3, 0.95, 0.55), "bolts": Color(0.7, 0.85, 1.0), "hail": Color(0.85, 0.97, 1.0),
-	"point": Color(1.0, 0.24, 0.16), "hurl": Color(1.0, 0.66, 0.2), "flood": Color(0.1, 0.95, 0.85), "claw": Color(0.66, 0.36, 1.0)}
+	"point": Color(1.0, 0.24, 0.16), "hurl": Color(1.0, 0.66, 0.2), "flood": Color(0.1, 0.95, 0.85), "claw": Color(0.66, 0.36, 1.0),
+	"volley": Color(1.0, 0.24, 0.16), "sky": Color(0.85, 0.97, 1.0)}
 const JOINTS := ["pelvis", "spine", "chest", "neck", "head", "jaw", "sh_r", "el_r", "wr_r", "sh_l", "el_l", "wr_l",
 	"hip_r", "kn_r", "an_r", "hip_l", "kn_l", "an_l"]
 const TWITCHY := ["neck", "head", "jaw", "sh_r", "el_r", "wr_r", "sh_l", "el_l", "wr_l", "kn_r", "kn_l", "chest"]
@@ -568,11 +591,18 @@ var _point_cd := 0.0
 var _spark := 0.0                  # ...until it crackles off his finger again
 var _flood_cd := 5.0
 var _claw_cd := 7.0
-var _hide_t := 0.0                  # how long you have been in a doorway
+var _hide_t := 0.0                  # how long you have been in a doorway, or anywhere else inside
 var _blind_t := 0.0                 # ...and out of his sight
 var _claw: Node3D
 var _roused := false                # (at the statue: he has been shot)
 var _vigil := 0.0
+var _over: Node3D                   # the sky, freezing (rain_sky.gd)
+var _volley_cd := 0.0
+var _topple_cd := 0.0
+var _close_t := 0.0                 # how long you have been too near a wall
+var _set := -1                      # the building he is about to throw (hospital_risen.gd SETS)
+var _goes := Vector2.ZERO           # ...when the first of it goes, and the last has
+var _sky_from := 1.0                # what he had left when it began to freeze
 var _beats: Array = []              # what is still to come of a break: [when, a pose or what happens]
 var _cry := false
 var _bolt_in := 0.0
@@ -705,6 +735,8 @@ func _physics_process(delta: float) -> void:
 		"act":
 			_act(delta)
 		"recover":
+			if _atk == "sky":
+				_spent()
 			if _t >= float(RECOVER[_atk][_ph]):
 				_end_attack()
 		"break":
@@ -804,8 +836,37 @@ func _drift(delta: float) -> void:
 	if _dart():
 		_set_pose("dart")
 		Sfx.play_3d(self, _chest_c(), "rain_dart", 2.0, randf_range(0.9, 1.15))
+	elif _hos != null and (_blind_t > LOST or not _hos.on_tiles(global_position, 0.3)):
+		_come_out()
 	else:
 		_hold_t = 0.2
+
+# Out of wherever that has left him (in at a doorway, up on what has come down,
+# the wrong side of a wall from you) and back over the tiles, in sight of you if
+# there is anywhere that is: as rain he goes through whatever is between.
+func _come_out() -> void:
+	var pp := _player.global_position
+	var mid := Vector3(-pp.x, 0.0, -pp.z)
+	mid = mid.normalized() if mid.length() > 2.0 else Vector3.BACK
+	var best := Vector3.INF
+	for i in 24:
+		var p := _land(pp + mid.rotated(Vector3.UP, randf_range(-1.3, 1.3)) * randf_range(NEAR, FAR))
+		if p == Vector3.INF:
+			continue
+		if _clear(p + Vector3.UP * (HOVER + 2.1), _player_c()):
+			best = p
+			break
+		if best == Vector3.INF:
+			best = p
+	if best == Vector3.INF:
+		best = _open_place()
+	_go(best + Vector3.UP * HOVER, float(DART_SPEED[_ph]))
+	_set_pose("dart")
+	Sfx.play_3d(self, _chest_c(), "rain_dart", 2.0, randf_range(0.9, 1.15))
+
+# There is always room for him here: before the statue, or behind it, whichever is your side of it.
+func _open_place() -> Vector3:
+	return _floor_under(Vector3(0.0, 2.0, 9.0 if _player.global_position.z >= 0.0 else -9.0))
 
 # Somewhere else, across your line of sight from where he is: a long cut most
 # of the time, a short hard jerk sometimes, always still in range of you and
@@ -869,15 +930,22 @@ func _move(delta: float) -> bool:
 # the second phase, when it is time, the hail over everything else.
 func _choose() -> String:
 	if _bar == 1 and _point_cd <= 0.0 and _hide_t > HIDE_LONG:
-		var in_way: int = _hos.way_at(_player.global_position)
+		var in_way: int = _hos.inside(_player.global_position)
 		if _hos.stands(in_way):
 			_point = in_way
 			return "point"          # (he knows which one you are in, in sight or not)
+	if _bar == 2 and _over != null:
+		if _over.call("is_shut"):
+			return "sky"
+		if _volley_cd <= 0.0 and float(_over.get("f")) < 0.93:
+			_set = _hos.risen.pick(_player.global_position, -_player.global_basis.z)
+			if _set >= 0:
+				return "volley"        # (nor does he have to see you for that)
 	if not _clear(_chest_c(), _player_c()):
 		_hold_t = 0.0
 		_next_atk = 0.05
 		return ""                   # (out of sight of you: he darts to where he can see you first)
-	if _bar == 2 and _hail_t <= 0.0:
+	if _bar == 2 and _hail_t <= 0.0 and _hos == null:
 		return "hail"
 	var dist := global_position.distance_to(_player.global_position)
 	if _bar == 1:
@@ -935,7 +1003,7 @@ func _begin(a: String) -> void:
 		"summon":
 			_set_pose("summon_tell")
 			_puddles = []
-			for p in _summon_spots(int(SUMMON_N[_ph]) if _bar != 1 else GALE_MEN):
+			for p in _summon_spots(int(SUMMON_N[_ph]) if _hos == null or _bar == 0 else GALE_MEN):
 				var disc := _disc(p, 1.1, _m_puddle)
 				disc.scale = Vector3(0.15, 1.0, 0.15)
 				_marks.append(disc)
@@ -962,6 +1030,8 @@ func _begin(a: String) -> void:
 			_hail_begin()
 		"point", "hurl", "flood", "claw":
 			_gale_begin(a)
+		"volley", "sky":
+			_risen_begin(a)
 
 func _tell(delta: float) -> void:
 	match _atk:
@@ -1014,6 +1084,8 @@ func _tell(delta: float) -> void:
 			_hail_tell(delta)
 		"point", "hurl", "flood", "claw":
 			_gale_tell(delta)
+		"volley", "sky":
+			_risen_tell(delta)
 
 func _tell_time() -> float:
 	if _atk == "spear":
@@ -1063,12 +1135,14 @@ func _act(delta: float) -> void:
 			_recover()
 		"point", "hurl", "flood", "claw":
 			_gale_act(delta)
+		"volley", "sky":
+			_risen_act(delta)
 
 func _recover() -> void:
 	_st = "recover"
 	_t = 0.0
 	_face_lock = false
-	if _atk != "slam" and _atk != "hurl" and _atk != "flood":
+	if not _atk in ["slam", "hurl", "flood", "sky"]:
 		_set_pose(["float", "float_c"][randi() % 2])    # (the slam stays down in its crouch, a throw hung out at the end of it)
 
 func _end_attack() -> void:
@@ -1087,12 +1161,17 @@ func _end_attack() -> void:
 	_st = "drift"
 	_t = 0.0
 	_hold_t = 0.0                  # (and gone, at once)
-	var gap: Vector2 = GAP[_ph] if _bar != 1 else GAP_GALE
+	var gap: Vector2 = GAP_GALE if _hos != null and _bar > 0 else GAP[_ph]
 	_next_atk = randf_range(gap.x, gap.y)
 	if _atk == "hail":
 		_hail_t = randf_range(HAIL_EVERY.x, HAIL_EVERY.y)
+	if _atk == "sky":
+		_vapour.emitting = true
+		_topple_cd = maxf(_topple_cd, 2.5)
 	if global_position.y > _floor_under(global_position).y + HOVER + 0.3:
 		global_position.y = _floor_under(global_position).y + HOVER   # (down from wherever the attack left him)
+	if _hos != null and not _hos.on_tiles(global_position, 0.3):
+		_come_out()
 
 # The slam: he lands on the ring.
 func _slam_hit() -> void:
@@ -1134,10 +1213,16 @@ func _aim_lane() -> void:
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		length = maxf(2.0, from.distance_to(hit.position) - 1.0)
-	_lane = [me, me + dir * length]
+	if _hos != null:
+		# (in at a doorway after you, but never on into a building that is up: there is nothing to stop him at the side of one)
+		while length > 2.0 and _hos.inside(me + dir * length) >= 0 and _hos.way_at(me + dir * length) < 0:
+			length -= 0.6
 	_yaw = atan2(-dir.x, -dir.z)
 	var a := _floor_under(me)
 	var b := _floor_under(me + dir * length)
+	var end := me + dir * length
+	end.y = maxf(end.y, b.y + HOVER)       # (up onto whatever is at the far end of it, not into it)
+	_lane = [me, end]
 	_marks.append(_strip(a, b, SPEAR_REACH * 2.0, Color(0.5, 0.95, 1.0, 0.32)))   # (as wide as it cuts)
 	_marks.append(_strip(a, b, 0.5, Color(0.5, 0.95, 1.0, 0.6)))
 
@@ -1485,13 +1570,15 @@ func _ground_tick(delta: float) -> void:
 	_point_cd = maxf(0.0, _point_cd - delta)
 	_flood_cd = maxf(0.0, _flood_cd - delta)
 	_claw_cd = maxf(0.0, _claw_cd - delta)
-	_hide_t = _hide_t + delta if _hos.way_at(_player.global_position) >= 0 else maxf(0.0, _hide_t - delta * 2.0)
+	_hide_t = _hide_t + delta if _hos.inside(_player.global_position) >= 0 else maxf(0.0, _hide_t - delta * 2.0)
 	if _st == "drift":
 		_blind_t = 0.0 if _clear(_chest_c(), _player_c()) else _blind_t + delta
 	if _bar == 1 and _st != "break":
 		_hos.ruin_by(1.0 - _hp / _full())
 	elif _bar == 0 and _st != "wait" and _hp < _full() * 0.5:
 		_storm_to(2)                   # (the quiet rain sets in properly)
+	elif _bar == 2 and _over != null and _st != "break" and not _dead:
+		_risen_tick(delta)
 
 # The map's weather to a state (weather.gd), there and then. (Never down by
 # this: the lull has its own.)
@@ -1760,6 +1847,122 @@ func claw_flings(at: Vector3) -> void:
 		var to := at - global_position
 		_yaw = atan2(-to.x, -to.z)
 
+# ---- risen, with all of it in pieces round you ----
+
+# The sky over it beginning to freeze (rain_sky.gd), and all of it back up
+# (hospital_risen.gd). `now`: it is simply so (a probe).
+func _frost_over() -> void:
+	_over = Dome.new()
+	get_parent().add_child(_over)
+	_over.call("set_up", _hos, _rain)
+
+func _raise(now := false) -> void:
+	if _over == null:
+		_frost_over()
+	_hos.rewind(now)
+	_sky_from = 1.0
+	_volley_cd = 2.2
+	_topple_cd = 3.0
+
+func _risen_tick(delta: float) -> void:
+	_volley_cd = maxf(0.0, _volley_cd - delta)
+	_topple_cd = maxf(0.0, _topple_cd - delta)
+	var left := _hp / _full()
+	if str(_over.get("st")) == "freeze":
+		_over.call("least", (_sky_from - left) / SKY_BY)       # (the more he is hurt the faster it closes)
+	else:
+		_sky_from = left
+	if _atk == "sky" and _st != "drift":
+		_close_t = 0.0                 # (one thing over your head at a time; and after it he has nothing left to do it with)
+		return
+	var near: Array = _hos.risen.too_close(_player.global_position)
+	_close_t = _close_t + delta if not near.is_empty() else maxf(0.0, _close_t - delta * 2.0)
+	if _close_t < TOPPLE_AFTER or _topple_cd > 0.0 or near.is_empty():
+		return
+	_topple_cd = randf_range(TOPPLE_CD.x, TOPPLE_CD.y)
+	_hos.risen.topple(near[0], near[1], near[2])
+	if _st == "drift":
+		# (an arm out at it, whatever he was about to do)
+		var to := _player.global_position - global_position
+		_yaw = atan2(-to.x, -to.z)
+		_mv = {}
+		_set_pose("point")
+		_hold_t = maxf(_hold_t, 0.55)
+
+func _risen_begin(a: String) -> void:
+	match a:
+		"volley":
+			_volley_cd = randf_range(VOLLEY_CD.x, VOLLEY_CD.y) * (0.66 if _hp < _full() * 0.5 else 1.0)
+			_goes = _hos.risen.volley(_set)
+			_set_pose("flood_lift")
+			_shake(0.12, 60.0)
+		"sky":
+			_go(SKY_AT, 26.0)
+			_set_pose("cry")
+			Sfx.play_2d(self, "rain_hail_form", 4.0, 0.86)
+			_shake(0.1, 99.0)
+
+func _risen_tell(delta: float) -> void:
+	if not _mv.is_empty():
+		_move(delta)
+	match _atk:
+		"volley":
+			if _t >= _goes.x:
+				_st = "act"
+				_t = 0.0
+				_set_pose("flood_cast")
+				_snap = 1.0
+		"sky":
+			if _t >= float(TELLS["sky"]):
+				_st = "act"
+				_t = 0.0
+				_goes.y = _over.call("fall")
+				_sub = -1
+
+func _risen_act(delta: float) -> void:
+	match _atk:
+		"volley":
+			# (each lot of it thrown, not let go of)
+			if _t >= 0.34 * (_sub + 1):
+				_sub += 1
+				_set_pose(["flood_cast", "hurl", "hurl_two"][_sub % 3])
+				_snap = 1.0
+			if _t >= _goes.y - _goes.x:
+				_recover()
+		"sky":
+			var i := int(_t / Dome.EVERY)
+			var down := _t - i * Dome.EVERY >= Dome.LURCH * 0.86
+			if _sub < 100 and i < 4 and _sub != i * 2 + int(down):
+				_sub = i * 2 + int(down)
+				_set_pose("flood_cast" if down else "cry")      # (up for it, and down with it)
+				_snap = 1.0
+			if _t < _goes.y + 0.1:
+				return
+			if _sub < 100:
+				# nothing left in him: he comes down like something dropped
+				_sub = 100
+				var way := _player.global_position - SKY_AT
+				way.y = 0.0
+				var at := SKY_AT + (way.normalized() if way.length() > 0.5 else Vector3.BACK) * SPENT_AT
+				for tries in 8:
+					if _hos.on_tiles(at, 2.0) and _hos.clear_of_stone(at, 0.8):
+						break
+					at = SKY_AT + (at - SKY_AT).rotated(Vector3.UP, 0.4)
+				_set_pose("dart")
+				_go(Vector3(at.x, _floor_under(Vector3(at.x, 2.0, at.z)).y + HOVER, at.z), 20.0)
+				_lean = Vector3.ZERO
+			elif _move(delta):
+				_down("kneel_slump", 1.2)
+				_m_eye.albedo_color = EYE
+				_recover()
+
+# On his knees after it: swaying there, and at the end of it his head comes up.
+func _spent() -> void:
+	_vapour.emitting = false          # (there is no air for it to hang in)
+	var want := "kneel_look" if _t > 3.7 else ("kneel_slump_b" if fmod(_t, 2.2) > 1.1 else "kneel_slump")
+	if _pose != want:
+		_set_pose(want)
+
 # He is struck out of whatever he was doing: what he held falls.
 func _let_all_go() -> void:
 	for i in _hunks.size():
@@ -1947,6 +2150,7 @@ func _hush() -> void:
 			Sfx.play_3d(self, _chest_c(), "rain_twitch", 6.0, 0.7, 20.0)],
 		[8.5, "fall"],
 		[8.75, "struggle_b"],
+		[8.9, _frost_over],               # (made a beat ahead of the scream: both at once were a frame you could see)
 		[9.1, func() -> void:
 			_face_lock = false
 			_ember = 1.0
@@ -1959,9 +2163,14 @@ func _hush() -> void:
 			_rain.call("set_strength", 1.0, 0.8)
 			_rain.call("flash", 1.5)
 			get_tree().call_group("game", "rain_feint", false)
-			_new_bar()],
+			_new_bar()
+			_raise()],
 		[10.8, func() -> void: get_tree().call_group("game", "resume_music", THEME_HOT)],
-		[12.6, _fight_on],
+		[11.3, func() -> void:
+			# (up off the ground, and it goes up round him)
+			_set_pose("cry")
+			_go(global_position + Vector3.UP * 2.8, 1.5)],
+		[14.6, _fight_on],
 	]
 
 # ---- the last bar gone ----
@@ -1982,6 +2191,10 @@ func _die() -> void:
 	_ghost(false)
 	_face_lock = true
 	_set_pose("hail")
+	if _over != null:
+		# he has no hold on any of it now
+		_over.call("let_go")
+		_hos.risen.let_go(2.6)
 	get_tree().call_group("game", "flash_hitmarker", true)
 	Sfx.play_2d(get_tree().current_scene, "rain_death", 6.0, 1.0)   # (the level carries it: his body goes before it ends)
 
@@ -2731,7 +2944,7 @@ func _settle(need_sight: bool) -> void:
 		_settled = true
 		return
 	if need_sight:
-		global_position = _floor_under(pp + Vector3(6.0, 0.0, 0.0)) + Vector3.UP * HOVER
+		global_position = (_floor_under(pp + Vector3(6.0, 0.0, 0.0)) if _hos == null else _open_place()) + Vector3.UP * HOVER
 		_settled = true
 
 func _nav_ready() -> bool:

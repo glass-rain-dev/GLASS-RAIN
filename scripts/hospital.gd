@@ -19,9 +19,13 @@ extends Node3D
 # out of whatever it hits (`smash`). The back wall of every building stays, a
 # storey or three of it, broken: that and the heaps are what is left.
 #
+# In his last (THE RAIN  ·  RISEN) all of that is undone. Every fall a room has
+# had is kept (`Cell.past`), and hospital_risen.gd plays them backward
+# (`rewind`) and has the place from then on; the sky over it is rain_sky.gd's.
+#
 # main.gd builds it (_build_hospital_level) and rain.gd drives it, through the
 # group "hospital": wrecks, pick, bring_down, smash, storm_on, last_fall, lull,
-# hold_in, clear_lane.
+# turn_up, rewind, hold_in, clear_lane.
 
 const Main = preload("res://scripts/main.gd")
 const Kit = preload("res://scripts/hospital_kit.gd")
@@ -89,6 +93,9 @@ class Cell:
 	var mod := -1                 # (-1: the back wall, which stays)
 	var on := -1                  # once it has fallen: the module it lies on
 	var solids: Array = []
+	var past: Array = []          # every fall it has had, in order (his last stage plays them back: hospital_risen.gd)
+	var lit0 := 0.0               # ...and how it was before any of them
+	var shown0 := true
 
 class Mod:
 	var id := 0
@@ -137,6 +144,8 @@ class Faller:
 	var turn := 0.0
 	var s0 := Vector3.ONE
 	var s1 := Vector3.ONE
+	var t0 := 0.0                 # (what it started its fall at: under 0, the wait before it went)
+	var seq := 0                  # which of all the falls it was part of
 
 var main: Node
 var nav: Node3D
@@ -145,6 +154,12 @@ var level := CALM
 var _level_to := CALM
 var _level_rate := 0.02
 var _grid := {}
+var _all: Array[Cell] = []
+var _rooms := {}                  # Vector2i(building, type) -> the node that draws them
+var _seq := 0
+var risen: Node3D                 # the place put back together, and what he does with it then (hospital_risen.gd)
+var shards: Node3D                # ...and what its fronts break into for that (hospital_shards.gd)
+var _last: GDScript
 var _mods: Array[Mod] = []
 var _cells_n := 0
 var _down_n := 0
@@ -158,9 +173,10 @@ var _spin_rate := 0.004
 var _rng := RandomNumberGenerator.new()
 var _noise := FastNoiseLite.new()
 var _stay: StaticBody3D           # the back walls
-var _heaps := {}                  # Vector2i(building, group) -> [mesh instance, shape, how high]
+var _heaps := {}                  # Vector2i(building, group) -> [mesh instance, shape, its body once it is up]
 var _way := {}                    # Vector2i(building, group) -> its way in: [the middle of it, the floor under it, its lamp]
 var _scrap: Array = []
+var _scrap_mi: Array = []         # ...and what draws them
 var _scrap_n: Array[int] = []
 var _scrap_at := {}               # [kind, i] key -> where each lies
 var _falls: Array[Fall] = []
@@ -213,11 +229,16 @@ func build(game: Node, region: Node3D, sky: ShaderMaterial) -> void:
 	for b in BUILDINGS.size():
 		_raise(b, want)
 	_lay(want)
+	shards = load("res://scripts/hospital_shards.gd").new()
+	add_child(shards)
+	shards.begin(self)
+	_last = load("res://scripts/hospital_risen.gd")            # (read now: first read as he screamed, it held the game a third of a second)
 	_heap_all()
 	_scraps()
 	_memorial()
 	_edge()
 	_far()
+	load("res://scripts/rain_sky.gd").warm()
 	_lights()
 
 func _box(parent: Node3D, size: Vector3, xf: Transform3D, kind := "", unseen := false) -> CollisionShape3D:
@@ -369,6 +390,7 @@ func _cell(want: Dictionary, ty: int, at: Vector4i, xf: Transform3D, mod: int, s
 	if mod >= 0:
 		_mods[mod].cells.append(c)
 		_cells_n += 1
+	_all.append(c)
 	var key := Vector2i(at.x, ty)
 	if not want.has(key):
 		want[key] = []
@@ -393,6 +415,8 @@ func _lay(want: Dictionary) -> void:
 			var c: Cell = list[i]
 			c.mm = mm
 			c.i = i
+			c.lit0 = c.lit
+			c.shown0 = c.shown
 			_put(c)
 			if c.shown:
 				_solid(c)
@@ -402,6 +426,7 @@ func _lay(want: Dictionary) -> void:
 		# (as far as its rooms ever go: they fall in front of it)
 		mi.custom_aabb = AABB(Vector3(box.position.x, -2.0, box.position.z), Vector3(box.size.x, box.end.y + 8.0, box.size.z)).grow(9.0)
 		add_child(mi)
+		_rooms[key] = mi
 
 const NOWHERE := Transform3D(Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO), Vector3(0.0, -50.0, 0.0))
 
@@ -493,18 +518,24 @@ func _ground(grain: Texture2D) -> void:
 		var d: Dictionary = BUILDINGS[b]
 		var n: int = d["tall"].size()
 		for w: int in d.get("ways", []):
-			var xf := _xf(b) * Transform3D(Basis.IDENTITY, Vector3((w - n * 0.5 + 1.0) * 4.0, 0.0, 0.0))
-			var way_floor := StaticBody3D.new()
-			nav.add_child(way_floor)
-			_box(way_floor, Vector3(Kit.ENTRY_W, 1.0, Kit.ENTRY_IN + 1.0), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.5, 0.5 - Kit.ENTRY_IN * 0.5)))
-			var lamp := OmniLight3D.new()
-			Build.props(lamp, {light_color = Color(0.86, 0.94, 1.0), light_energy = 1.5, omni_range = 9.0, position = xf * Vector3(0.0, 2.9, -3.0)})
-			add_child(lamp)
-			_lamps.append([lamp, 1.5])
-			var g := 0
-			while w >= int(d["groups"][g + 1]):
-				g += 1
-			_way[Vector2i(b, g)] = [xf * Vector3(0.0, 0.0, -3.0), way_floor, lamp, xf]
+			_make_way(b, w, n)
+
+func _make_way(b: int, w: int, n: int) -> void:
+	var g := 0
+	while w >= int(BUILDINGS[b]["groups"][g + 1]):
+		g += 1
+	var key := Vector2i(b, g)
+	if _way.has(key):
+		return
+	var xf := _xf(b) * Transform3D(Basis.IDENTITY, Vector3((w - n * 0.5 + 1.0) * 4.0, 0.0, 0.0))
+	var way_floor := StaticBody3D.new()
+	nav.add_child(way_floor)
+	_box(way_floor, Vector3(Kit.ENTRY_W, 1.0, Kit.ENTRY_IN + 1.0), xf * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.5, 0.5 - Kit.ENTRY_IN * 0.5)))
+	var lamp := OmniLight3D.new()
+	Build.props(lamp, {light_color = Color(0.86, 0.94, 1.0), light_energy = 1.5, omni_range = 9.0, position = xf * Vector3(0.0, 2.9, -3.0)})
+	add_child(lamp)
+	_lamps.append([lamp, 1.5])
+	_way[key] = [xf * Vector3(0.0, 0.0, -3.0), way_floor, lamp, xf]
 
 func _part(mesh: Mesh, xf: Transform3D, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -611,7 +642,12 @@ func _lights() -> void:
 	add_child(_probe)
 
 const PROBE_AT := Vector3(0.0, -24.4, 9.5)     # (seen from in front of the statue, not from inside it)
+var _look_due := false
 func _reflect() -> void:
+	# (what he has hold of is red, or out over the tiles, and the water would keep the picture of it: when it has gone home, then)
+	_look_due = risen != null and is_instance_valid(risen) and risen.busy()
+	if _look_due:
+		return
 	_probe.origin_offset = PROBE_AT + Vector3(0.0, _rng.randf_range(-0.02, 0.02), 0.0)     # (moved a hair, it draws itself again)
 
 # ---- the heaps ----
@@ -679,7 +715,7 @@ func _heap_all() -> void:
 			var tri := ConcavePolygonShape3D.new()
 			tri.backface_collision = true
 			tri.set_faces(mesh.get_faces())
-			_heaps[Vector2i(b, g)] = [mi, tri]
+			_heaps[Vector2i(b, g)] = [mi, tri, null]
 
 func _scraps() -> void:
 	for v in Kit.SCRAPS:
@@ -696,6 +732,7 @@ func _scraps() -> void:
 		mi.custom_aabb = AABB(Vector3(-50.0, -2.0, -46.0), Vector3(100.0, 60.0, 92.0))
 		add_child(mi)
 		_scrap.append(mm)
+		_scrap_mi.append(mi)
 		_scrap_n.append(0)
 
 # ==== what rain.gd asks of it ====
@@ -733,6 +770,22 @@ func way_at(p: Vector3) -> int:
 			for m in _mods:
 				if m.b == key.x and m.g == key.y and m.tier == 0:
 					return m.id
+	return -1
+
+# The same of anyone inside a building that is up, however they came in: by its doorway, through a front that has been
+# torn out, or at the side, off what has come down next to it.
+func inside(p: Vector3) -> int:
+	var w := way_at(p)
+	if w >= 0:
+		return w
+	for m in _mods:
+		if m.tier != 0 or m.state != 0:
+			continue
+		var d: Dictionary = BUILDINGS[m.b]
+		var l := _xf(m.b).affine_inverse() * p
+		var x := _group(m.b, m.g)
+		if l.x >= x.x and l.x <= x.y and l.z < -0.5 and l.z > -float(d["rows"]) * 4.0 and l.y < float(d["tall"][0]) * 4.0:
+			return m.id
 	return -1
 
 func _above(m: Mod) -> Array[Mod]:
@@ -860,17 +913,23 @@ func storm_on() -> void:
 	tw.tween_method(func(k: float) -> void: _sky.set_shader_parameter("eye", k), 1.0, 0.0, 6.0).set_trans(Tween.TRANS_SINE)
 	tw.tween_method(func(k: float) -> void: _tiles.set_shader_parameter("storm", k), 0.0, 1.0, 5.0)
 	tw.tween_method(func(k: float) -> void: _tiles.set_shader_parameter("rain", k), 0.5, 1.6, 3.0)
-	tw.tween_method(func(k: float) -> void: _mat.set_shader_parameter("wet", k), 0.45, 0.85, 8.0)
+	tw.tween_method(func(k: float) -> void: _finish("wet", k), 0.45, 0.85, 8.0)
 	for i in 3:
 		get_tree().create_timer(0.6 + i * 0.35, false).timeout.connect(_probe_later)
+
+# (the rooms, and the shards of them)
+func _finish(what: String, k: float) -> void:
+	_mat.set_shader_parameter(what, k)
+	shards.mat.set_shader_parameter(what, k)
 
 func _probe_later() -> void:
 	if is_inside_tree():
 		_reflect()
 
 # Everything that still stands comes down, one after another round the plaza,
-# over `secs`: what his death cry does.
-func last_fall(secs: float, from: Vector3) -> void:
+# over `secs`: what his death cry does. `gentle`: nobody is hurt by it and it
+# throws nothing (he has let go of it: hospital_risen.gd).
+func last_fall(secs: float, from: Vector3, gentle := false) -> void:
 	_wild_t = INF
 	var left: Array = _mods.filter(func(m: Mod) -> bool: return m.state == 0)
 	var a0 := atan2(-from.z, -from.x)
@@ -882,7 +941,7 @@ func last_fall(secs: float, from: Vector3) -> void:
 		var id: int = left[i].id
 		get_tree().create_timer(0.1 + secs * float(i) / maxf(left.size(), 1.0), false).timeout.connect(func() -> void:
 			if is_inside_tree():
-				bring_down(id, 0.45, 1 if i % 3 == 0 else 0, i % 2 == 1))
+				bring_down(id, 0.45 if not gentle else 0.1, 1 if i % 3 == 0 and not gentle else 0, i % 2 == 1 or gentle))
 	_power_to = 0.0
 	# (and what stands past them, before it can be seen)
 	create_tween().tween_method(func(k: float) -> void: _mat.set_shader_parameter("beyond", k), 0.0, 1.0, secs)
@@ -906,6 +965,23 @@ func turn_up() -> void:
 	tw.tween_method(func(k: float) -> void: _tiles.set_shader_parameter("rain", k), 0.25, 0.0, 1.0)
 	tw.tween_method(func(k: float) -> void: _sky.set_shader_parameter("eye", k), 0.45, 0.12, 4.0)
 	_spin_rate = -0.02
+
+# (a room and the falls it has had hold on to one another: let go as the map
+# goes, or neither ever is, and the engine falls over them on its way out)
+func _exit_tree() -> void:
+	for c in _all:
+		c.past.clear()
+	_fallers.clear()
+
+# His last stage: everything that has come down goes back up and hangs there,
+# in his hands (hospital_risen.gd). Gives the seconds until it does. `now`: it
+# is simply so (a probe).
+func rewind(now := false) -> float:
+	typhoon = false
+	_wild_t = INF
+	risen = _last.new()
+	add_child(risen)
+	return risen.call("rewind", self, now)
 
 # Everything loose within `r` of the way from a to b goes under (the ending's
 # walk, the pod's ground).
@@ -939,6 +1015,9 @@ func rehearse(root: Node3D, at: Vector3) -> void:
 	_glass(at + Vector3(0.0, 1.5, 0.0), Vector3.BACK)
 	bolt(at + Vector3(1.0, 0.0, -1.0))
 	_stage = self
+	# his last stage: the sky, what is left of it on the tiles, the shards and the light among them
+	load("res://scripts/rain_sky.gd").new().pose(root, self, at)
+	load("res://scripts/hospital_shards.gd").pose(root, at)
 
 # Lightning out of the storm onto `at`: a branching bolt, there for a third of a
 # second, its light on everything, sparks where it lands.
@@ -1084,7 +1163,7 @@ func _process(delta: float) -> void:
 		Main._flood_y = level
 	if not is_equal_approx(_power, _power_to):
 		_power = move_toward(_power, _power_to, delta * 0.25)
-		_mat.set_shader_parameter("power", _power)
+		_finish("power", _power)
 	if typhoon or _power_to < 1.0:
 		for l: Array in _lamps:
 			if is_instance_valid(l[0]):
@@ -1136,7 +1215,7 @@ func _fall_tick(f: Fall, delta: float) -> void:
 		for o in f.mods:
 			for c in o.cells:
 				if c.up and c.shown:
-					c.mm.set_instance_transform(c.i, Transform3D(c.home.basis, c.home.origin + off))
+					c.mm.set_instance_transform(c.i, Transform3D(c.xf.basis, c.xf.origin + off))
 		_warn_you(f, m)
 		if f.t >= f.warn:
 			_let_go(f)
@@ -1194,6 +1273,7 @@ func _shatter(f: Fall) -> void:
 
 func _let_go(f: Fall) -> void:
 	f.gone = true
+	_seq += 1
 	var m: Mod = f.mods.back()
 	var base := _xf(m.b)
 	var foot_lv := int(BUILDINGS[m.b]["tiers"][m.tier])
@@ -1272,6 +1352,7 @@ func _let_go(f: Fall) -> void:
 		c.shown = true
 		_put(c)
 		_fallers.append(fl)
+		_remember(c, fl)
 		first = minf(first, fl.dur - fl.t)
 	f.land = clampf(first + 0.35, 0.5, 1.5)
 	# the smaller stuff with it: down the front and out over the edge of the plaza
@@ -1395,6 +1476,7 @@ func _heap_up(m: Mod, f: Fall) -> void:
 		cs.shape = h[1]
 		body.add_child(cs)
 		add_child(body)
+		h[2] = body
 		# (nobody is left inside it)
 		for who in [_p] + get_tree().get_nodes_in_group("bots"):
 			if who is CharacterBody3D and is_instance_valid(who):
@@ -1434,6 +1516,13 @@ func _knock_out(c: Cell, dir: Vector3, wait: float) -> void:
 	c.shown = true
 	_put(c)
 	_fallers.append(fl)
+	_seq += 1
+	_remember(c, fl)
+
+func _remember(c: Cell, fl: Faller) -> void:
+	fl.t0 = fl.t
+	fl.seq = _seq
+	c.past.append(fl)
 
 # (`on`: the part of a building it will lie on, if it is not the ground)
 func _throw_scrap(from: Vector3, to: Vector3, size: float, wait := 0.0, on: Mod = null) -> void:
@@ -1460,6 +1549,15 @@ func _throw_scrap(from: Vector3, to: Vector3, size: float, wait := 0.0, on: Mod 
 	if on != null:
 		on.litter.append([v, i, _scrap_n[v], to, fl.q0, size])
 
+# Where something falling is `t` seconds into its fall.
+static func along(fl: Faller, t: float) -> Transform3D:
+	t = clampf(t, 0.0, fl.dur)
+	var u := t / fl.dur
+	var k := u * u if fl.cell != null else u          # (rooms go down together, and come apart on the way)
+	var at := fl.a.lerp(fl.b, k)
+	at.y = fl.a.y + fl.vy * t - 0.5 * G * t * t
+	return Transform3D(Basis(fl.ax, fl.turn * k) * fl.q0 * Basis.from_scale(fl.s0.lerp(fl.s1, smoothstep(0.86, 1.0, u))), at)
+
 func _fall_all(delta: float) -> void:
 	var left: Array[Faller] = []
 	for fl in _fallers:
@@ -1468,11 +1566,7 @@ func _fall_all(delta: float) -> void:
 			left.append(fl)
 			continue
 		var u := minf(fl.t / fl.dur, 1.0)
-		var k := u * u if fl.cell != null else u          # (rooms go down together, and come apart on the way)
-		var at := fl.a.lerp(fl.b, k)
-		at.y = fl.a.y + fl.vy * minf(fl.t, fl.dur) - 0.5 * G * minf(fl.t, fl.dur) * minf(fl.t, fl.dur)
-		var s := fl.s0.lerp(fl.s1, smoothstep(0.86, 1.0, u))
-		var xf := Transform3D(Basis(fl.ax, fl.turn * k) * fl.q0 * Basis.from_scale(s), at)
+		var xf := along(fl, fl.t)
 		if fl.cell != null:
 			fl.cell.xf = xf
 			fl.cell.mm.set_instance_transform(fl.cell.i, xf)
@@ -1632,7 +1726,7 @@ func _physics_process(delta: float) -> void:
 		p.call("let_go", m.out * 3.0 + Vector3.UP * 3.0)
 
 # Dust over everything you can see, clearing.
-func _dust_over(_who: Node) -> void:
+func _dust_over(_who: Node, k := 1.0, col := Color(0.2, 0.185, 0.175)) -> void:
 	if _veil == null:
 		var cl := CanvasLayer.new()
 		cl.layer = 0
@@ -1640,8 +1734,8 @@ func _dust_over(_who: Node) -> void:
 		_veil = ColorRect.new()
 		Build.props(_veil, {mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_right = 1.0, anchor_bottom = 1.0})
 		cl.add_child(_veil)
-	_veil.color = Color(0.2, 0.185, 0.175, 0.97)
+	_veil.color = Color(col, 0.97)
 	var tw := _veil.create_tween()
-	tw.tween_interval(0.35)
-	tw.tween_property(_veil, "color:a", 0.55, 0.5)
-	tw.tween_property(_veil, "color:a", 0.0, 1.5)
+	tw.tween_interval(0.35 * k * k)
+	tw.tween_property(_veil, "color:a", 0.55 * k, 0.5 * k)
+	tw.tween_property(_veil, "color:a", 0.0, 1.5 * k)

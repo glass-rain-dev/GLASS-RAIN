@@ -25,6 +25,11 @@ const CUES := {
 	"rain_wreck": [1.6, -9], "rain_flood": [3.9, -11], "rain_draw": [1.0, -15],
 	"rain_claw": [1.35, -11], "rain_grab": [.62, -12], "rain_fling": [.85, -11],
 	"hos_crack": [1.15, -11], "hos_glass": [1.4, -14], "hos_fall": [3.3, -10], "hos_thud": [1.05, -11],
+	# ...and his last: the place put back together and thrown, and the sky
+	"hos_rewind": [4.6, -9], "hos_open": [2.4, -14], "hos_wrath": [1.2, -11], "hos_shot": [.55, -12],
+	"hos_burst": [.95, -12], "hos_recall": [1.7, -13], "hos_knit": [.5, -15], "hos_topple": [2.1, -10],
+	"hos_slam": [2.7, -8], "sky_creak": [1.9, -16], "sky_shut": [2.8, -10], "sky_crack": [1.35, -8],
+	"sky_fall": [1.15, -11], "sky_land": [3.1, -8], "air_out": [1.3, -10], "air_in": [7.0, -17],
 }
 var _rng := RandomNumberGenerator.new()
 var _a := PackedFloat32Array()
@@ -123,6 +128,13 @@ func _gust(at: float, peak: float, decay: float, gain := 1.0) -> void:
 	_air(at, peak, decay, 65, 670, gain * .73)
 	_air(at + peak * .43, peak * .62, decay * .59, 650, 4800, gain * .37)
 	_air(at + peak * .78, peak * .28, decay * .46, 2500, 9500, gain * .16)
+
+# What has been laid so far, from its end to its start.
+func _backward() -> void:
+	_a.reverse()
+	var head := roundi(.06 * RATE)
+	for i in head:
+		_a[i] *= smoothstep(0.0, head, i)
 
 func _render(key: String) -> void:
 	match key:
@@ -474,6 +486,125 @@ func _render(key: String) -> void:
 			_rupture(.012, .16, .3)
 			_scatter(.02, .52, 24, .35, "wet")
 			_scatter(.03, .72, 17, .29, "stone")
+
+		# His last stage. The collapse, run backward: rubble quickening
+		# toward the crash that made it, and then every wall is there.
+		"hos_rewind":
+			_render("hos_fall")
+			_scatter(.4, 3.4, 90, .24, "stone")
+			_scatter(.9, 2.6, 60, .2, "ice")
+			_backward()
+			_air(0, 3.7, .06, 90, 1500, .42)
+			_blow(4.12, 47, .11, .74)
+			_plate(4.13, 164, .1, .2)
+		"hos_open":
+			# Every joint in the place lets go of the next.
+			_air(0, .5, .62, 38, 270, .8)
+			for i in 15:
+				var t := .02 + .05 * i + _rng.randf_range(0, .03)
+				_mode(t, 121 * _rng.randf_range(.7, 2.1), .04, .3, .4)
+				_air(t, .0006, .012, 420, 5200, .22)
+			_plate(.05, 98, .42, .24)
+			_plate(.22, 147, .34, .16)
+			_scatter(.1, 1.7, 34, .16, "stone")
+		"hos_wrath":
+			_air(0, .93, .045, 48, 620, .74)
+			for i in 30:
+				var u := i / 30.0
+				var t := .98 * (1.0 - pow(1.0 - u, 1.7))
+				_mode(t, _rng.randf_range(78, 190), .022, .2 + .3 * u, .42)
+				_air(t, .0006, .012, 360, 5200, .13 + .24 * u)
+			_scatter(.1, .85, 30, .28, "stone")
+		"hos_shot":
+			# A room torn out of a wall, and the air it leaves in.
+			_air(0, .0005, .019, 330, 7600, 1.0)
+			_blow(.002, 58, .066, .82)
+			_plate(.004, 187, .04, .18)
+			_gust(.012, .062, .082, .72)
+			_scatter(.01, .33, 12, .3, "stone")
+		"hos_burst":
+			_blow(0, 52, .1)
+			_air(0, .0008, .032, 250, 6900, .82)
+			_air(.012, .03, .14, 70, 900, .5)
+			_scatter(.01, .72, 30, .42, "stone")
+			_scatter(.02, .44, 14, .24, "wet")
+			_scatter(.02, .5, 9, .2, "ice")
+		"hos_recall":
+			_scatter(0, 1.35, 66, .42, "stone")
+			_scatter(.04, 1.1, 24, .22, "ice")
+			_air(0, .001, .42, 120, 2300, .62)
+			_air(0, .001, .3, 40, 260, .5)
+			_backward()
+		"hos_knit":
+			_blow(0, 92, .038, .72)
+			_air(0, .0004, .008, 760, 8800, .82)
+			_plate(.008, 251, .05, .2)
+			_scatter(.01, .3, 8, .2, "stone")
+		"hos_topple":
+			# It leans, and the bars in it go one after another.
+			_air(0, 1.55, .2, 34, 250, .95)
+			for i in 44:
+				var u := i / 44.0
+				var t := 1.75 * pow(u, .78)
+				_mode(t, _rng.randf_range(54, 96), .055, .24 + .16 * u, .3)
+				_air(t, .001, .02, 260, 3100, .12 + .2 * u)
+			for at: float in [.18, .52, .8, 1.02]:
+				_plate(at, _rng.randf_range(118, 200), .1, .26)
+				_air(at, .0005, .014, 500, 8000, .5)
+			_gust(1.0, .85, .09, .72)
+			_scatter(.3, 1.6, 40, .24, "stone")
+		"hos_slam":
+			_blow(0, 33, .3, 1.1)
+			_blow(.058, 47, .2, .8)
+			_air(0, .001, .062, 190, 6700, 1.0)
+			_air(.02, .045, .5, 38, 620, .92)
+			_scatter(.03, 2.1, 90, .42, "stone")
+			_scatter(.05, 1.0, 40, .28, "wet")
+			_scatter(.05, 1.3, 34, .22, "ice")
+
+		# The sky, frozen. Ice under strain sings down from high to low,
+		# as a lake does, since the high notes run through it faster.
+		"sky_creak":
+			for i in 5:
+				var t := .02 + i * .27 + _rng.randf_range(-.02, .09)
+				_mode(t, _rng.randf_range(170, 330), .15, .34 - .04 * i, _rng.randf_range(3.2, 5.4))
+				_air(t, .0006, .011, 1600, 9000, .3)
+			_air(0, .7, .32, 40, 210, .4)
+			_scatter(0, 1.5, 20, .15, "ice")
+		"sky_shut":
+			_air(0, .0006, .034, 620, 9900, 1.0)
+			for i in 6:
+				_mode(.01 + i * .055, 420 - 38 * i, .23, .36, 4.6 - .4 * i)
+			_blow(.05, 37, .42)
+			_air(.04, .05, .62, 36, 330, .8)
+			_scatter(.01, 2.0, 64, .3, "ice")
+		"sky_crack":
+			_air(0, .0004, .02, 900, 11200, 1.1)
+			_blow(.01, 50, .13, .92)
+			for at: float in [0.0, .11, .33, .5, .63, .72, .79]:
+				_mode(at, _rng.randf_range(260, 560), .17, .42, _rng.randf_range(3.0, 4.6))
+				_air(at, .0004, .015, 1100, 10500, .72)
+			_air(.03, .8, .06, 60, 700, .52)
+			_scatter(.02, 1.15, 70, .4, "ice")
+		"sky_fall":
+			_air(0, 1.03, .02, 42, 760, 1.0)
+			_air(.12, .93, .02, 620, 6300, .46)
+			_air(.4, .66, .018, 3000, 10500, .16)
+		"sky_land":
+			_blow(0, 30, .4, 1.15)
+			_blow(.05, 41, .28, .9)
+			_air(0, .0008, .085, 230, 9700, 1.1)
+			_air(.02, .05, .62, 36, 540, 1.0)
+			for i in 5:
+				_mode(.02 + i * .07, 480 - 50 * i, .2, .22, 3.4)
+			_scatter(.01, 2.6, 150, .52, "ice")
+			_scatter(0, 1.0, 26, .4, "stone")
+		"air_out":
+			_air(0, .92, .03, 48, 1200, .95)
+			_air(.1, .84, .024, 1000, 9200, .42)
+		"air_in":
+			_air(0, 4.9, .7, 46, 420, .8)
+			_air(1.1, 4.3, .55, 360, 3100, .26)
 
 func _finish(db: float, loop: bool) -> AudioStreamWAV:
 	var n := _a.size()

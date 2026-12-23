@@ -6,7 +6,7 @@ extends RefCounted
 # swapped for something else in front of you, and a torn storey is open on the
 # rooms behind it.
 #
-# One shader finishes all of it (hospital.gdshader): a vertex's colour says
+# One shader finishes all of it (hospital.gdshaderinc): a vertex's colour says
 # what it is made of (red: one of the kinds below, over 32), how shaded it is
 # by what is round it (green) and which of a few variants (blue).
 #
@@ -84,6 +84,10 @@ class MB:
 		return m
 
 static func mesh(ty: int, mat: Material) -> ArrayMesh:
+	return parts(ty).done(mat)
+
+# (its faces, four corners to each: hospital_shards.gd cuts them up)
+static func parts(ty: int) -> MB:
 	var m := MB.new()
 	match ty:
 		WARD, WARD_B: _ward(m, ty == WARD_B)
@@ -99,7 +103,7 @@ static func mesh(ty: int, mat: Material) -> ArrayMesh:
 		LOBBY: _lobby(m)
 		GABLE: _gable(m)
 		CROSS: _cross(m)
-	return m.done(mat)
+	return m
 
 # A room without its front: the slab it stands on, its side walls (half of
 # each; the next room has the other), the wall at its back and the door in it,

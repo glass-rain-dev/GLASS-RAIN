@@ -12,15 +12,20 @@ const Build = preload("res://scripts/build.gd")
 const NOTES := [
 	["22 DEC 2026", "THE RAIN - TYPHOON", [
 		"Rain has a map of his own: The Hospital, a flooded plaza between hospital buildings. You no longer fight him on the Shoreline.",
-		"Rain now has three health bars: 7000, 9000 and 7000 (he had two). The fight starts when you walk up to him or shoot him.",
+		"Rain now has three health bars: 7000, 9000 and 9000 (he had two). The fight starts when you walk up to him or shoot him.",
 		"New second stage, THE RAIN - TYPHOON: when his first bar is gone he brings the storm down on the plaza. He moves as fast as he does risen, but without the sky attack.",
 		"TYPHOON: when he has no debris left, Rain points at a building and part of it collapses. Standing under it as it lands costs up to 58 damage. The storm also brings buildings down on its own.",
 		"TYPHOON: Rain throws chunks of the buildings at you, two at a time below half health. They tear out more of whatever they hit.",
 		"TYPHOON: Rain sends two chunks at you on a flash flood that pushes you back. Jump, or stand on the statue's base or a stone slab, and the water misses you.",
 		"TYPHOON: Rain's arm becomes a claw of water that grabs you, lifts you and throws you into a building, which collapses on you. You can shoot while it holds you.",
 		"You can hide in four doorways around the plaza, but he will bring down the building you are in.",
-		"The third stage is THE RAIN - RISEN, as before.",
+		"The third stage, THE RAIN - RISEN, is new. As he gets up, every collapsed building pieces itself back together, then splits into shards that hang in the air with light between them.",
+		"RISEN: Rain throws a whole building at you, shard by shard. It glows red first. Each hit costs 5 to 14 damage, and the building puts itself back together afterwards. Keep moving, or put stone between you and it.",
+		"RISEN: stand within 7.5 m of a building and he drops it on you for up to 56 damage. It glows red and leans first, then stands up again.",
+		"RISEN: the sky freezes over during the fight, faster as he takes damage. Once it is fully frozen he drops it on you, a quarter at a time, for up to 90 damage each. Nothing marks the ground: look up, and get out from under the red quarter. Doorways do not protect you.",
+		"RISEN: after the sky falls, Rain is on his knees and open for about 5 seconds, and the sound cuts out. The sky closes again over 15 seconds, then starts to freeze again.",
 		"New music for the TYPHOON stage.",
+		"Fixed Rain getting stuck inside a building while you hid in a doorway. He could not be hit there and stopped attacking.",
 		"Fixed lightning strikes in quick succession leaving the whole screen white.",
 	]],
 	["22 DEC 2026", "STORY SCENES, FRAME RATE, STUCK SOLDIERS, FIXES", [
