@@ -790,10 +790,10 @@ func _eject_case(side := 0) -> void:
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]
 	var g := _gun if side == 0 else _lgun
-	var b := g.global_transform.basis
+	var b := _true_basis(g)
 	# the left gun's frame is a mirror image; the brass leaving it is not
 	var rb := b if side == 0 else Basis(-b.x, b.y, b.z)
-	c.global_transform = Transform3D(rb * Basis(Vector3.RIGHT, PI * 0.5), g.to_global(PORT))
+	c.global_transform = Transform3D(rb * Basis(Vector3.RIGHT, PI * 0.5), _out(g.to_global(PORT)))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	_case_v[i] = b * Vector3(randf_range(2.2, 3.0), randf_range(1.2, 2.0), randf_range(0.2, 0.8)) + pv * 0.85
 	_case_w[i] = Vector3(randf_range(-30.0, 30.0), randf_range(-20.0, 20.0), randf_range(-30.0, 30.0))
@@ -886,7 +886,7 @@ func _fire() -> void:
 		_rrv += randf_range(-0.5, 0.5) * (1.0 - 0.5 * _aim)
 		_ryv += wander
 		for e in ends:
-			_spawn_tracer(_flash_root.global_position, e)
+			_spawn_tracer(_out(_flash_root.global_position), e)
 		_flash_t = 0.035
 		_set_flash(true)
 		_flash_light.light_energy = 5.0
@@ -896,7 +896,7 @@ func _fire() -> void:
 		_lrv += randf_range(-0.5, 0.5)
 		_lyv += wander
 		for e in ends:
-			_spawn_tracer(_lflash_root.global_position, e)
+			_spawn_tracer(_out(_lflash_root.global_position), e)
 		_lflash_t = 0.035
 		_show_flash(_lflash_star, _ltongues, _lflash_light, true)
 		_lflash_light.light_energy = 5.0

@@ -408,12 +408,12 @@ func _build_fx() -> void:
 	_flash_mat = Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_texture = t["puff"],
-		albedo_color = Color(1.0, 0.62, 0.3, 0.9), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
+		albedo_color = Color(1.0, 0.62, 0.3, 0.9), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, billboard_keep_scale = true,
 		cull_mode = BaseMaterial3D.CULL_DISABLED,
 	})
 	_flash_ball = MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.3, 0.3)
+	q.size = Vector2(0.3, 0.3) * STAR
 	q.material = _flash_mat
 	Build.props(_flash_ball, {
 		mesh = q, position = Vector3(0.0, 0.0, -0.06),
@@ -708,8 +708,8 @@ func _eject_case(at: Vector3, b: Basis) -> void:
 	var i := _case_idx
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]
-	var g := _gun.global_transform
-	c.global_transform = Transform3D(g.basis * b * Basis(Vector3.RIGHT, PI * 0.5), g * at)
+	var g := Transform3D(_true_basis(_gun), _out(_gun.to_global(at)))
+	c.global_transform = g * Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	_case_v[i] = g.basis * (b * Vector3(randf_range(-0.3, 0.3), randf_range(-0.3, 0.3), randf_range(0.6, 1.0))) \
 		+ Vector3(0.0, -0.5, 0.0) + pv * 0.85
@@ -730,7 +730,7 @@ func _salvo() -> void:
 	_cooldown = _fire_rate * 1.6
 	_since_shot = 0.0
 	_update_ammo()
-	var origin := _flash_root.global_position
+	var origin := _out(_flash_root.global_position)
 	var fwd := -_cam.global_transform.basis.z
 	var mult := _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	for i in n:
@@ -767,7 +767,7 @@ func _fire() -> void:
 	_since_shot = 0.0
 	_sprint_k *= 0.2
 	_update_ammo()
-	var origin := _flash_root.global_position
+	var origin := _out(_flash_root.global_position)
 	var fwd := -_cam.global_transform.basis.z
 	var mult := _dmg_mult()   # DEATH WISH / DEATH FROM ABOVE / ADRENALINE
 	# RAPID ACTION III: sometimes a second grenade goes with it, free, splayed a little apart

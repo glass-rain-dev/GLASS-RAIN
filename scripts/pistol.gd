@@ -511,8 +511,8 @@ func _eject_case() -> void:
 	var i := _case_idx
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]
-	var b := _gun.global_transform.basis
-	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _gun.to_global(PORT))
+	var b := _true_basis(_gun)
+	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _out(_gun.to_global(PORT)))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	_case_v[i] = b * Vector3(randf_range(2.0, 2.8), randf_range(1.7, 2.5), randf_range(0.1, 0.7)) + pv * 0.85
 	_case_w[i] = Vector3(randf_range(-30.0, 30.0), randf_range(-20.0, 20.0), randf_range(-30.0, 30.0))
@@ -601,7 +601,7 @@ func _fire() -> void:
 	_rrv += randf_range(-1.4, 1.4) * (1.0 - 0.6 * _aim) * hk
 	_ryv += randf_range(-0.6, 0.6) * hk
 	for e in ends:
-		_spawn_tracer(_flash_root.global_position, e)
+		_spawn_tracer(_out(_flash_root.global_position), e)
 	_flash_t = 0.05
 	_set_flash(true)
 	_flash_light.light_energy = 6.0

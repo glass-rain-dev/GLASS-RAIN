@@ -66,6 +66,7 @@ var _bolt: Node3D              # the carrier in the port: runs on every shot, lo
 var _dust: Node3D              # the ejection-port cover: flips open on the first round
 var _catch: Node3D             # the bolt catch, slapped after an empty magazine
 var _scope_glass: ShaderMaterial
+var _scope_bore: ShaderMaterial    # the inside of its tube
 var _dust_open := false
 var _released := false         # the carrier has gone home on this empty reload
 
@@ -247,6 +248,7 @@ func _build_viewmodel() -> void:
 	# Matte baffles shielded from the muzzle flash inside the tube.
 	var lining := ShaderMaterial.new()
 	lining.shader = preload("res://scripts/rifle_bore.gdshader")
+	_scope_bore = lining
 	lining.set_shader_parameter("lining", Color(0.022, 0.024, 0.029))
 	var mount := Node3D.new()
 	mount.position = _gun.position + Vector3.UP * SCOPE_HEIGHT
@@ -444,6 +446,7 @@ func _animate(delta: float, held: bool) -> void:
 	var offset := position + _rig.transform * (_wrist.transform * lens)
 	_rig.position -= Vector3(offset.x, offset.y, 0.0) * smoothstep(0.75, 0.98, _aim)
 	_scope_glass.set_shader_parameter("aim", _aim)
+	_scope_bore.set_shader_parameter("aim", _aim)
 	if _crosshair != null:
 		_crosshair.modulate.a = 1.0 - smoothstep(0.0, 0.78, _aim)
 	_aim_forearm(hand, tilt)
@@ -545,8 +548,8 @@ func _eject_case() -> void:
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]
 	# Keep spent cases in the unscaled recoil frame once they leave the port.
-	var b := _wrist.global_basis
-	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _gun.to_global(PORT))
+	var b := _true_basis(_wrist)
+	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _out(_gun.to_global(PORT)))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	# out to the right and a little forward, the way an AR throws its brass
 	_case_v[i] = b * Vector3(randf_range(2.6, 3.4), randf_range(0.9, 1.5), randf_range(-0.9, -0.3)) + pv * 0.85
@@ -646,8 +649,9 @@ func _fire() -> void:
 	_rbv += lerpf(0.75, 0.5, _aim)
 	_rrv += randf_range(-0.6, 0.6) * (1.0 - 0.5 * _aim)
 	_ryv += sin(float(_burst) * 0.7) * 0.3 * (1.0 - 0.4 * _aim)
+	var muzzle := _out(_flash_root.global_position)
 	for e in ends:
-		_spawn_tracer(_flash_root.global_position, e)
+		_spawn_tracer(muzzle, e)
 	_flash_t = 0.045
 	_set_flash(true)
 	_flash_light.light_energy = 6.5

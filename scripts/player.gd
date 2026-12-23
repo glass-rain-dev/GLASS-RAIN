@@ -220,8 +220,10 @@ func _ready() -> void:
 	_view = Node3D.new()
 	_view.scale = Vector3(VIEW_SQUASH, VIEW_SQUASH, 1.0)
 	_cam.add_child(_view)
+	_lift = Node3D.new()   # what you hold, brought up off a wall (_lift_tick)
+	_view.add_child(_lift)
 	_hand = Node3D.new()   # everything held: the melee swing animates this
-	_view.add_child(_hand)
+	_lift.add_child(_hand)
 	get_tree().node_added.connect(_held_layer)
 	_build_torch()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -311,6 +313,65 @@ func _update_perk_list() -> void:
 ", 0))
 	_perk_list.text = "
 ".join(names)
+
+# What comes and goes with main.gd's quiet HUD: the perks held fade a moment into
+# a wave and stand in the shop; TAB held brings them back, and with them your
+# guns, each with what is in it and its mods, the one in your hands last (its
+# count is under them already).
+var _guns_ui: VBoxContainer
+var _guns_said := ""
+
+func _update_status() -> void:
+	if _perk_list == null:
+		return
+	_perk_list.modulate.a = 0.85 * Main._status_k
+	_guns_ui.visible = Main._tab_k > 0.0
+	_guns_ui.modulate.a = Main._tab_k
+	if not _guns_ui.visible:
+		return
+	var rows := []                      # [name, ammunition, mods]
+	for i in _weapons.size():
+		if i != _weapon_idx:
+			var k: String = _weapon_keys[i]
+			var said := str(_weapons[i].get("_ammo_label").text).trim_prefix("RELOAD").trim_prefix("LOADING").strip_edges()
+			rows.append([str(Main.WEAPON_NAMES.get(k, k.to_upper())), said, Main.gun_mods(k)])
+	if not Main.gun_mods("c4").is_empty():
+		rows.append(["C4", "", Main.gun_mods("c4")])
+	if _weapon_idx < _weapon_keys.size():
+		rows.append(["", "", Main.gun_mods(_weapon_keys[_weapon_idx])])
+	var sum := str(rows)
+	if sum == _guns_said:
+		return
+	_guns_said = sum
+	for c in _guns_ui.get_children():
+		_guns_ui.remove_child(c)
+		c.queue_free()
+	for r: Array in rows:
+		var mods: PackedStringArray = r[2]
+		if r[0] == "" and mods.is_empty():
+			continue
+		if r[0] == "":                  # (the held gun's, set apart: they belong to the count under them)
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 8.0
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_guns_ui.add_child(gap)
+		var box := VBoxContainer.new()
+		box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_theme_constant_override("separation", -3 if r[1] != "" else 1)
+		_guns_ui.add_child(box)
+		if r[0] != "":
+			var line := HBoxContainer.new()
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.alignment = BoxContainer.ALIGNMENT_END
+			line.add_theme_constant_override("separation", 14)
+			box.add_child(line)
+			line.add_child(Hud.label(r[0], 14, Hud.INK, Hud.caption(4)))
+			if r[1] != "":
+				line.add_child(Hud.label(r[1], 20, Hud.INK, Hud.display(1)))
+		if not mods.is_empty():
+			var m := Hud.label("  ·  ".join(mods), 13, Hud.AMBER, Hud.caption(3))
+			m.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			box.add_child(m)
 
 # The ADRENALINE count, bottom left over the health: the stacks and a clock
 # counting down the seconds left on them, a bar under it running out with the
@@ -597,7 +658,7 @@ func add_medkit() -> bool:
 		return false
 	Main.RunStats.kit_found()   # (RUN HISTORY)
 	_medkits += 1
-	Main._saved_kits = _medkits   # persist now, so pickups after HOSTILES PACIFIED aren't lost
+	Main._saved_kits = _medkits   # persist now, so pickups after AREA PACIFIED aren't lost
 	_update_kits()
 	return true
 
@@ -750,7 +811,7 @@ func _c4_anim_update(delta: float) -> void:
 		var fwd := -_cam.global_basis.z
 		var c := C4.new()
 		get_tree().current_scene.add_child(c)
-		c.throw(_c4_vm_brick.global_position + fwd * 0.1,
+		c.throw(held_out(_c4_vm_brick.global_position + fwd * 0.1 * _held_k),
 			fwd * C4_THROW + Vector3.UP * 2.5 + Vector3(velocity.x, 0.0, velocity.z) * 0.4, self)
 		_c4_vm_brick.visible = false
 		Sfx.play_2d(self, "swing", -8.0, 1.25)
@@ -1467,19 +1528,27 @@ func _build_player_hud() -> void:
 		stretch_mode = TextureRect.STRETCH_SCALE, self_modulate = PANIC_COL, visible = false,
 	})
 	layer.add_child(_pr_veil)
-	# the perks held, quietly, down the right-hand side
-	_perk_list = Hud.label("", 12, Hud.DIM, Hud.caption(3))
+	# the perks held, down the right-hand side under the wave and its map
+	_perk_list = Hud.label("", 13, Hud.INK, Hud.caption(3))
 	_perk_list.anchor_left = 1.0
 	_perk_list.anchor_right = 1.0
-	_perk_list.anchor_top = 0.36
-	_perk_list.anchor_bottom = 0.36
-	_perk_list.offset_left = -260.0
+	_perk_list.offset_top = 100.0
+	_perk_list.offset_left = -360.0
 	_perk_list.offset_right = -34.0
 	_perk_list.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_perk_list.add_theme_constant_override("line_spacing", 3)
-	_perk_list.modulate.a = 0.55
 	layer.add_child(_perk_list)
 	_update_perk_list()
+	# TAB's: your guns, stacked up from over the ammunition count
+	_guns_ui = VBoxContainer.new()
+	Build.props(_guns_ui, {
+		mouse_filter = Control.MOUSE_FILTER_IGNORE, anchor_left = 1.0, anchor_right = 1.0, anchor_top = 1.0, anchor_bottom = 1.0,
+		offset_left = -520.0, offset_right = -34.0, offset_top = -140.0, offset_bottom = -140.0,
+		grow_vertical = Control.GROW_DIRECTION_BEGIN, alignment = BoxContainer.ALIGNMENT_END, visible = false,
+	})
+	_guns_ui.add_theme_constant_override("separation", 7)
+	layer.add_child(_guns_ui)
+	_update_status()
 
 # A radial red vignette texture: transparent in the middle, opaque at the edges.
 func _make_vignette_tex(col := Color(0.92, 0.06, 0.04)) -> ImageTexture:
@@ -1626,6 +1695,7 @@ func _physics_process(delta: float) -> void:
 		_set_weapon((_weapon_idx + 1) % _weapons.size())
 	_c4_update(delta)
 	_c4_anim_update(delta)
+	_lift_tick(delta)
 	if Input.is_action_just_pressed("heal") and _medkits > 0 and _hp < _hp_max - 0.1:
 		_medkits -= 1
 		Main._saved_kits = _medkits   # keep the run state authoritative at all times
@@ -1962,6 +2032,7 @@ func _puppet_tick(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, puppet_go.x, a)
 	velocity.z = lerpf(velocity.z, puppet_go.z, a)
 	velocity.y -= GRAVITY * delta
+	_lift_tick(delta)
 	var now_floor := _move_and_step(delta)
 	_was_on_floor = now_floor
 	_update_view_feel(delta, now_floor)
@@ -1986,6 +2057,8 @@ func disarm() -> void:
 		_player_hud.visible = false
 	_hand.position = Vector3.ZERO
 	_hand.rotation = Vector3.ZERO
+	_lift_k = 0.0
+	_lift.transform = Transform3D.IDENTITY
 
 # The gun back in your hands and the HUD with it (Egret's scene gives you
 # back to yourself: egretend.gd).
@@ -1996,6 +2069,115 @@ func rearm() -> void:
 			_weapons[i].set_active(i == _weapon_idx)
 	if _player_hud != null:
 		_player_hud.visible = true
+
+# ---- what you hold, and a wall (2026-12-23, asked for: "lets not have gun
+# models wallclip when you get near a wall. instead, have daybreak lift the gun
+# up, and have the model fully visible regardless") ----
+# Two things. What you hold is never drawn into anything: each frame a small ball
+# is swept from the eye along it and round it (HELD_FEEL), and if that meets
+# something, everything under `_view` is drawn that much smaller and that much
+# nearer the eye (_held_k), the near plane drawn in with it. On the screen it is
+# the same picture to the pixel; in the world it stops short of the wall. What
+# leaves the gun (brass, a tracer, a grenade, a charge) comes out where it would
+# have at its true size: held_out, held_basis.
+# And facing a wall nearer than the gun is long, he brings it up out of the way,
+# muzzle high (_lift_tick). Firing, aiming, reloading, a blow or a throw brings
+# it straight back down, and nothing you do waits for it. Only walls do it: not a
+# floor, and not a man.
+const HELD_REACH := {"pistol": 0.8, "smg": 1.0, "rifle": 1.28, "shotgun": 1.2, "lmg": 1.22, "launcher": 0.95, "atrifle": 1.8}   # from the eye to the muzzle
+const HELD_FEEL: Array[Vector3] = [Vector3(0.0, 0.0, -1.0), Vector3(0.27, -0.2, -0.94), Vector3(0.05, -0.6, -0.8),
+	Vector3(0.28, 0.42, -0.86), Vector3(0.8, -0.35, -0.5), Vector3(-0.55, -0.35, -0.75)]
+const HELD_BALL := 0.13
+const HELD_LEAST := 0.05          # (as near the eye as it is ever drawn: this share of its true distance)
+const CAM_NEAR := 0.05
+const LIFT_ABOUT := Vector3(0.26, -0.21, -0.44)   # the firing hand: he turns it up about this...
+const LIFT_SHORT := Vector3(-0.03, -0.09, 0.0)     # ...brings a short gun (the pistol) to here, and a long
+const LIFT_LONG := Vector3(-0.01, -0.24, -0.16)   # one lower and further off, so all of it is in sight...
+const LIFT_R := Vector3(0.8, 0.29, 0.21)          # ...muzzle up, over a little to the middle
+const LIFT_REST := 0.6            # this long after a shot, a reload or a blow before it goes up again
+var _lift: Node3D
+var _lift_k := 0.0
+var _lift_wait := 0.0
+var _held_k := 1.0
+var _held_ball: PhysicsShapeQueryParameters3D
+
+func _process(_delta: float) -> void:
+	_held_clear()
+	_update_status()
+
+func _held_reach() -> float:
+	return float(HELD_REACH.get(_weapon_keys[_weapon_idx], 1.3)) if _weapon_idx < _weapon_keys.size() else 1.0
+
+func _held_clear() -> void:
+	var k := 1.0
+	if not unarmed:                    # (the ending's arm is aimed at a place in the world: it keeps its size)
+		if _held_ball == null:
+			var ball := SphereShape3D.new()
+			ball.radius = HELD_BALL
+			_held_ball = PhysicsShapeQueryParameters3D.new()
+			Build.props(_held_ball, {shape = ball, collision_mask = 1 | 1 << 9, exclude = [get_rid()] as Array[RID]})
+		var space := get_world_3d().direct_space_state
+		var reach := _held_reach()
+		var eye := _cam.global_transform.orthonormalized()
+		_held_ball.transform = Transform3D(Basis.IDENTITY, eye.origin)
+		for d in HELD_FEEL:
+			_held_ball.motion = eye.basis * d.normalized() * reach
+			k = minf(k, space.cast_motion(_held_ball)[0])
+		k = 1.0 if k >= 1.0 else maxf(k * 0.85, HELD_LEAST)
+	if k == _held_k:
+		return
+	_held_k = k
+	_view.scale = Vector3(VIEW_SQUASH, VIEW_SQUASH, 1.0) * k
+	_cam.near = CAM_NEAR * k
+
+# Where something leaving what you hold at `p`, as it is drawn, comes out into the
+# world: where it would be at its true size, or as far that way from the eye as
+# is clear. (On the screen, the same point.)
+func held_out(p: Vector3) -> Vector3:
+	var eye := _cam.global_position
+	var to := eye + (p - eye) / _held_k
+	var q := PhysicsRayQueryParameters3D.create(eye, to + (to - eye).normalized() * 0.08, 1, [get_rid()])
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return to if hit.is_empty() else eye.lerp(hit.position, 0.85)
+
+# The frame of something you hold, at its true size.
+func held_basis(n: Node3D) -> Basis:
+	return n.global_basis.scaled(Vector3.ONE / _held_k)
+
+func _lift_tick(delta: float) -> void:
+	var gun: Node3D = _weapons[_weapon_idx] if _weapon_idx < _weapons.size() else null
+	var want := 0.0
+	_lift_wait = maxf(0.0, _lift_wait - delta)
+	if gun != null and not puppet and not unarmed and not _dying:
+		var firing := Input.is_action_pressed("fire") or Input.is_action_pressed("altfire")
+		if firing or Input.is_action_pressed("aim") or bool(gun.get("_reloading")) or float(gun.get("_rack_t") if gun.get("_rack_t") != null else -1.0) >= 0.0 or _melee_t >= 0.0 or _c4_anim >= 0.0 \
+				or float(gun.get("_since_shot")) < LIFT_REST:
+			_lift_wait = maxf(_lift_wait, 0.25)
+			if firing:
+				_lift_k *= 0.15             # (it is level again for the shot)
+		elif _lift_wait <= 0.0:
+			want = _wall_ahead(_held_reach())
+	_lift_k = lerpf(_lift_k, want, 1.0 - exp(-(9.0 if want > _lift_k else 17.0) * delta))
+	if _lift_k < 0.001 and want == 0.0:
+		_lift_k = 0.0
+	var k := _lift_k
+	var r := LIFT_R * k
+	if gun != null and gun.get("_dual") == true:
+		r = Vector3(r.x, 0.0, 0.0)          # (AKIMBO: straight up, the pair of them)
+	var b := Basis.from_euler(r)
+	var reach := _held_reach()
+	var at := LIFT_SHORT.lerp(LIFT_LONG, clampf((reach - 0.8) / 0.42, 0.0, 1.0)) + Vector3.DOWN * 0.13 * maxf(reach - 1.3, 0.0)
+	_lift.transform = Transform3D(b, LIFT_ABOUT - b * LIFT_ABOUT + at * k)
+
+# How far to lift it, 0 to 1, for the wall you face: from just past the end of
+# the gun to well inside it.
+func _wall_ahead(reach: float) -> float:
+	var eye := _cam.global_position
+	var q := PhysicsRayQueryParameters3D.create(eye, eye - _cam.global_basis.z * (reach + 0.2), 1, [get_rid()])
+	var hit := Main.seen_ray(get_world_3d().direct_space_state, q)   # (never for a wall that isn't there to be seen)
+	if hit.is_empty() or absf((hit.normal as Vector3).y) > 0.64 or hit.collider is CharacterBody3D or hit.collider is RigidBody3D:
+		return 0.0
+	return 1.0 - smoothstep(reach * 0.68, reach + 0.15, eye.distance_to(hit.position))
 
 # ---- the flashlight (2026-12-07, asked for: "can we get daybreak a damned
 # flashlight? i love the darkness but some of these maps are basically

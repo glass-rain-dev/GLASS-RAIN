@@ -376,6 +376,10 @@ func _glow(col: Color, e: float) -> StandardMaterial3D:
 		emission_energy_multiplier = e, albedo_color = col,
 	})
 
+# (the star keeps its scale, and so is squashed with the view and flickers: made
+# this much larger, it is as big as it was)
+const STAR := 1.43
+
 # The muzzle flash, under `parent` at `at`: a billboarded additive star `star`
 # across, tinted `tint`; tongues of flame, each [rotation in degrees, position,
 # size], a card whose flame runs along its +x (crossed pairs read from any
@@ -386,11 +390,12 @@ func _make_flash(parent: Node3D, at: Vector3, tint: Color, star: float, tongues:
 	_flash_root.position = at
 	parent.add_child(_flash_root)
 	var q := QuadMesh.new()
-	q.size = Vector2(star, star)
+	q.size = Vector2.ONE * star * STAR
 	q.material = Build.mat({
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, albedo_texture = t["flash"], albedo_color = tint,
-		billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, cull_mode = BaseMaterial3D.CULL_DISABLED,
+		billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED, billboard_keep_scale = true,   # (it shrinks with the gun near a wall)
+		cull_mode = BaseMaterial3D.CULL_DISABLED,
 	})
 	_flash_star = MeshInstance3D.new()
 	Build.props(_flash_star, {mesh = q, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
@@ -821,6 +826,15 @@ func _dmg_mult() -> float:
 	var m: float = _player.damage_mult() if _player != null and _player.has_method("damage_mult") else 1.0
 	return m * Main.adren_dmg() if semi else m
 
+# Near a wall what you hold is drawn small and close to the eye (player.gd
+# _held_clear): where a thing leaving the gun at `p` comes out in the world, and
+# one of its parts' frame at its true size.
+func _out(p: Vector3) -> Vector3:
+	return _player.held_out(p) if _player != null and _player.has_method("held_out") else p
+
+func _true_basis(n: Node3D) -> Basis:
+	return _player.held_basis(n) if _player != null and _player.has_method("held_basis") else n.global_basis
+
 func _spawn_tracer(a: Vector3, b: Vector3) -> void:
 	var dist := a.distance_to(b)
 	if dist < 0.05:
@@ -931,11 +945,14 @@ func _reach_between(keys: Dictionary) -> void:
 # Swing the forearm about the wrist to come from the elbow, `k` of the way
 # from how it was built to hang (on its grip, 0).
 func _aim_forearm(hand: Transform3D, k: float) -> void:
+	var holder := get_parent() as Node3D
+	var up := holder.get_parent() as Node3D              # (player.gd _lift: the gun brought up off a wall)
+	k = maxf(k, float(_player.get("_lift_k")) if _player != null else 0.0)
 	if k <= 0.001:
 		_forearm.rotation = _arm_follow
 		return
-	var holder := get_parent() as Node3D
-	var e: Vector3 = _gun.global_transform.affine_inverse() * (holder.global_transform * ELBOW)
+	# (your elbow stays by your side as the gun goes up)
+	var e: Vector3 = _gun.global_transform.affine_inverse() * (up.global_transform * up.transform.affine_inverse() * holder.transform * ELBOW)
 	var a := hand * _ap0
 	var d := (a.basis.inverse() * (e - a * _wrist_ap)).normalized()
 	var q := Quaternion(_fore_ap, d)

@@ -10,12 +10,18 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["23 DEC 2026", "DEBUG CONSOLE, BOSS HUD", [
+	["23 DEC 2026", "GUNS AT WALLS, QUIETER HUD, DEBUG CONSOLE", [
 		"The count of enemies left is hidden during boss fights. It comes back once the boss is beaten.",
 		"Debug console (~): new command, godmode. Hits and falls take no health.",
 		"Godmode, noclip and wallhacks turn off when a run ends.",
 		"Runs that use godmode, noclip or wallhacks no longer count for BEST RUNS.",
 		"Debug menu: a slider for the medkits you start with, 0 to 5, or up to 7 with MEDICAL EXPERT.",
+		"Guns no longer clip into walls. Close to one, you lift the gun; firing, aiming, reloading or a melee brings it straight back down.",
+		"The wave number, enemy count and perk list fade 2 seconds into each wave. They stay up in the shop.",
+		"New key: hold TAB to see them at any time, with your other guns, their ammo and every gun's upgrades.",
+		"Rifle: at the hip you no longer see through the scope's side.",
+		"The Bad Man no longer vanishes in a puff of smoke.",
+		"A cleared map now reads AREA PACIFIED (it was HOSTILES PACIFIED).",
 	]],
 	["22 DEC 2026", "THE RAIN - TYPHOON", [
 		"Rain has a map of his own: The Hospital, a flooded plaza between hospital buildings. You no longer fight him on the Shoreline.",

@@ -28,7 +28,7 @@ func _process(_d: float) -> bool:
 			if t > 8.0:
 				for b in get_nodes_in_group("bots"):
 					b.queue_free()
-				_m.call("_center_message", "HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  THE STRONGHOLD" % str(_m.call("wave_text", int(_m.get("_stage")) + 1)))
+				_m.call("_center_message", "AREA PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  THE STRONGHOLD" % str(_m.call("wave_text", int(_m.get("_stage")) + 1)))
 				_step = 1
 		1:
 			if t > 9.6:

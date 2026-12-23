@@ -908,8 +908,8 @@ func _reload_events() -> void:
 
 func _eject(i: int, at: Vector3, vel: Vector3) -> void:
 	var c := _bits[i]
-	var b := _gun.global_transform.basis
-	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _gun.to_global(at))
+	var b := _true_basis(_gun)
+	c.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), _out(_gun.to_global(at)))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	_bit_v[i] = b * vel + pv * 0.85
 	_bit_w[i] = Vector3(randf_range(-30.0, 30.0), randf_range(-20.0, 20.0), randf_range(-30.0, 30.0))
@@ -1038,7 +1038,7 @@ func _fire() -> void:
 	_rrv += randf_range(-0.55, 0.55) * (1.0 - 0.5 * _aim) * rm
 	_ryv += randf_range(-0.35, 0.35) * (1.0 - 0.4 * _aim) * rm
 	for e in ends:
-		_spawn_tracer(_flash_root.global_position, e)
+		_spawn_tracer(_out(_flash_root.global_position), e)
 	_flash_t = 0.04
 	_set_flash(true)
 	_flash_light.light_energy = 7.0 + 3.0 * _spin

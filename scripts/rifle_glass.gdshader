@@ -9,7 +9,9 @@ void fragment() {
 	if (radius > 1.0) {
 		discard;
 	}
-	// A cool sky reflection rolls off as the eye comes onto the optic.
+	// At the hip the coating holds the sky and the glass is dark: you see down
+	// into the tube (rifle_bore), never out of the far end. It clears as the eye
+	// comes onto the optic.
 	float sighted = smoothstep(0.65, 0.99, aim);
 	float rim = smoothstep(0.58, 1.0, radius);
 	// A curved reflection drifts across the coating as the rifle turns.
@@ -20,7 +22,7 @@ void fragment() {
 	vec3 reflection = vec3(0.014, 0.030, 0.039) + vec3(0.13, 0.21, 0.25)
 		* (0.36 * sky + 0.60 * glint);
 	vec3 color = mix(reflection, vec3(0.007, 0.013, 0.018), sighted);
-	float opacity = mix(0.16 + 0.08 * sky + 0.10 * glint, 0.018, sighted) + rim * rim * 0.21;
+	float opacity = mix(0.34 + 0.16 * sky + 0.16 * glint, 0.018, sighted) + rim * rim * 0.21;
 
 	// Etched in lens space, so the cross translates and rolls with the eyepiece.
 	// Convert distance to each axis to pixels to keep the lines thin at any zoom.

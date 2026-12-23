@@ -811,9 +811,9 @@ func _eject_hull(i: int) -> void:
 	var k := _hull_idx
 	_hull_idx = (_hull_idx + 1) % _hulls.size()
 	var h := _hulls[k]
-	var b := _barrels.global_transform.basis
+	var b := _true_basis(_barrels)
 	var mx := -0.027 if i == 0 else 0.027
-	h.global_transform = Transform3D(b, _barrels.to_global(Vector3(mx, 0.015, 0.05)))
+	h.global_transform = Transform3D(b, _out(_barrels.to_global(Vector3(mx, 0.015, 0.05))))
 	var pv := (_player as CharacterBody3D).velocity if _player is CharacterBody3D else Vector3.ZERO
 	var eye := _cam.global_transform.basis if _cam != null else b
 	var out := randf_range(1.0, 1.4) if i == 1 else randf_range(0.6, 0.9)
@@ -894,7 +894,7 @@ func _fire() -> void:
 	var eye := _cam.global_transform.basis
 	var spread := lerpf(SPREAD, ADS_SPREAD, _aim)
 	var mk := _muzzles[b]
-	var muzzle := mk.global_position
+	var muzzle := _out(mk.global_position)
 	var space := get_world_3d().direct_space_state
 	var excl: Array[RID] = []
 	if _player is CollisionObject3D:

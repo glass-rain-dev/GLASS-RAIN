@@ -672,6 +672,14 @@ const PERK_TIERS := {
 	"panicroom": ["PANIC ROOM II\nONCE A MAP, A KILLING BLOW LEAVES 1 HP AND RAISES THE SHIELD", "PANIC ROOM III\nSHIELD 5.5 S · 35 S RECHARGE"],
 }
 
+# The mods a gun has on it, by name ("OVERPENETRATION", "TUNGSTEN").
+static func gun_mods(k: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	for table: Dictionary in [WEAPON_UPGRADE, WEAPON_UPGRADE_2]:
+		if table.has(k) and _upgrades.get(table[k]["key"], false):
+			out.append(str(table[k]["name"]).get_slice(" — ", 0))
+	return out
+
 # A held perk's name and line at the tier it is at ("RAPID ACTION II", ...).
 static func perk_label(k: String) -> String:
 	var t := tier(k)
@@ -1560,6 +1568,7 @@ func _setup_input() -> void:
 		"heal": [KEY_F],
 		"c4": [KEY_G],
 		"torch": [KEY_T],
+		"status": [KEY_TAB],
 		"reload": [KEY_R],
 		"pause": [KEY_ESCAPE],
 	}
@@ -4637,7 +4646,7 @@ func on_boss_killed() -> void:
 	RunStats.kill(foe_name(_boss_node) if is_instance_valid(_boss_node) else "BOSS", _src if _src != "" else _dealt_src)   # (RUN HISTORY)
 	if _storm < 4:
 		_storm += 1
-		_storm_rose = true               # (said under HOSTILES PACIFIED)
+		_storm_rose = true               # (said under AREA PACIFIED)
 	if not _defeat_pending:
 		_pointer_off = false             # (with a defeat scene to come, _after_defeat lifts it)
 	if _boss_bar_layer != null:
@@ -4792,7 +4801,7 @@ func _level_complete() -> void:
 
 # The map is clear: the card, then the pod down (or, with no pod, the shop).
 func _cleared_card() -> void:
-	_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "THE STORM WORSENS" if _storm_rose else "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
+	_center_message("AREA PACIFIED", Color(0.88, 0.82, 0.55), "THE STORM WORSENS" if _storm_rose else "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
 	if POD_SITES.has(_level):
 		get_tree().create_timer(1.6, false).timeout.connect(_drop_pod)
 	else:
@@ -4868,12 +4877,12 @@ func boss_bar_hide() -> void:
 # THE RAIN's second bar is gone and he is down (rain.gd _hush): everything says
 # that it is over, as it says it of every boss. It is not (2026-12-22, asked
 # for: "my hope is to psych people out when he does rise again").
-var _feint := false              # (the count reads HOSTILES PACIFIED through it, as after any boss)
+var _feint := false              # (the count reads AREA PACIFIED through it, as after any boss)
 func rain_feint(on: bool) -> void:
 	if _ending or _cleared:
 		return
 	if on:
-		_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
+		_center_message("AREA PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
 	_feint = on
 	_update_enemy_label()
 
@@ -15824,6 +15833,8 @@ func _process(delta: float) -> void:
 			_storm_t = randf_range(9.0, 20.0)
 			_grave_lightning()
 	_update_pointer()
+	if _level != -1:
+		_status_tick(delta)
 	_head_t = maxf(0.0, _head_t - delta)
 	if _hit_t > 0.0 and _hitmarker != null:
 		_hit_t -= delta
@@ -17233,6 +17244,34 @@ func flash_hitmarker(killed := false) -> void:
 	elif not was_active:
 		Sfx.play_2d(self, "marker", -7.0, 1.0)
 
+# ---- the quiet HUD (2026-12-23, asked for: "have the wave number, enemy counter,
+# and perk listing on the right all fade after a second or two each wave. they
+# should be present for the shop tho. you can hold tab at any time") ----
+# The count of men, the wave with its map, and the perks you hold (player.gd
+# _update_status) are up while you come down and STATUS_FOR into the wave, counted
+# from when the pod lets you out; then they fade. They stand in the shop. TAB held
+# (action "status") has them all back at once, and your guns with them. AREA
+# PACIFIED comes up by itself and stays.
+const STATUS_FOR := 2.0
+const STATUS_FADE := 0.8
+static var _status_k := 1.0        # how far up they are
+static var _tab_k := 0.0           # ...and TAB's own, your guns
+var _status_t := 0.0
+var _count_box: Control
+var _wave_box: Control
+var _pacified := false
+
+func _status_tick(delta: float) -> void:
+	if not enemies_held():
+		_status_t += delta
+	var tab := Input.is_action_pressed("status")
+	_tab_k = move_toward(_tab_k, 1.0 if tab else 0.0, delta / (0.08 if tab else 0.2))
+	var up := tab or _level == MAP_SHOP or _status_t < STATUS_FOR
+	_status_k = move_toward(_status_k, 1.0 if up else 0.0, delta / (0.08 if up else (0.2 if _status_t > STATUS_FOR + STATUS_FADE else STATUS_FADE)))
+	if _count_box != null:
+		_count_box.modulate.a = 1.0 if _pacified else _status_k
+		_wave_box.modulate.a = _status_k
+
 func _update_enemy_label() -> void:
 	if _enemy_label == null:
 		return
@@ -17240,8 +17279,9 @@ func _update_enemy_label() -> void:
 	var fight := (_boss_alive or _defeat_pending) and not _feint
 	var left := (_bots_alive > 0 or _boss_alive) and not _feint
 	_enemy_caption.visible = not fight
-	_enemy_caption.text = "HOSTILES" if left else "HOSTILES PACIFIED"
+	_enemy_caption.text = "HOSTILES" if left else "AREA PACIFIED"
 	_enemy_caption.add_theme_color_override("font_color", Hud.DIM if left else Hud.AMBER)
+	_pacified = not left
 	var waiting := _reserve.size() + _capped.size()
 	_enemy_label.text = str(_on_field()) + ("  +%d" % waiting if waiting > 0 else "")   # (and the men still to come)
 	(_enemy_label.get_parent() as Control).visible = left and not fight
@@ -26868,7 +26908,7 @@ func _build_hud() -> void:
 		# three short lines: in two, the second ran under the count's hairline at 16:10 (2026-12-09)
 		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["CTRL", "crouch"], ["SHIFT+CTRL", "slide"]]) \
 			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["V", "melee"]]) \
-			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"]])
+			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"], ["TAB", "status"]])
 		layer.add_child(hint)
 		var ht := hint.create_tween()
 		ht.tween_interval(9.0)
@@ -26881,6 +26921,7 @@ func _build_hud() -> void:
 	})
 	top.add_theme_constant_override("separation", -6)
 	layer.add_child(top)
+	_count_box = top
 	_enemy_caption = Hud.label("HOSTILES", 14, Hud.DIM, Hud.caption(5))
 	_enemy_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	top.add_child(_enemy_caption)
@@ -26905,6 +26946,7 @@ func _build_hud() -> void:
 	})
 	sbox.add_theme_constant_override("separation", -6)
 	layer.add_child(sbox)
+	_wave_box = sbox
 	var sc := Hud.label("WAVE", 14, Hud.DIM, Hud.caption(5))
 	sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	sbox.add_child(sc)

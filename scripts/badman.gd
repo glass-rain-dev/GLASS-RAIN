@@ -75,7 +75,7 @@ const SWAT_MULT := 3.0         # ...the swat itself, when it connects, this much
 # The second phase (2026-11-17, asked for): at PHASE2_AT of his health he stops
 # dead for PHASE2_PAUSE while his grin turns over into a frown, then comes for you
 # PHASE2_RUSHES times running, full charges that never give up. A blow that lands
-# on one does not stun him: he is gone in smoke and the next comes at once from
+# on one does not stun him: he is gone and the next comes at once from
 # somewhere else. After the last he is back in the dark, and from then on the
 # toll comes in PHASE2_CALM of the time.
 const PHASE2_AT := 0.5
@@ -508,7 +508,7 @@ func _physics_process(delta: float) -> void:
 			_taunt()
 		return
 	if _in_pod:
-		# and gone in his smoke just before the hiss, so the hatch opens on nothing
+		# and gone just before the hiss, so the hatch opens on nothing
 		var pod := _pod()
 		if pod == null or float(pod.get("_t")) >= 1.6 or float(pod.get("_door")) > 0.0 or not Main.enemies_held():
 			_in_pod = false
@@ -596,7 +596,6 @@ func _physics_process(delta: float) -> void:
 						return
 					if _stuck_n >= 2:
 						_stuck_n = 0
-						_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
 						Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
 						global_position = _blink_spot(ppos)
 						_repath()
@@ -614,7 +613,6 @@ func _physics_process(delta: float) -> void:
 				_rage_t += delta
 				if _rage_t >= 20.0:
 					_rage_t = 0.0
-					_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
 					Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
 					global_position = _blink_spot(ppos)
 					_repath()
@@ -909,7 +907,6 @@ func _gauntlet_rush(first := false) -> void:
 		return
 	var far := _player != null and global_position.distance_to(_player.global_position) > 12.0
 	if not (first and far):
-		_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
 		Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
 		_model_home()
 		global_position = _hide_spot()
@@ -997,13 +994,13 @@ func _rush() -> void:
 	Sfx.play_2d(self, "toll", 4.0, 1.0)
 	_begin_charge()
 
-# Bursts into smoke and stands somewhere else. If he's mid-rage (fell in a pit,
+# Gone between one frame and the next, and stood somewhere else (he went in a
+# burst of smoke until 2026-12-23, asked for). If he's mid-rage (fell in a pit,
 # wedged on geometry), the new spot is not a hiding place — he re-emerges
 # already charging, because a rage rush does not end until he reaches you.
 func _vanish() -> void:
 	if _dead:
 		return
-	_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
 	Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
 	_model_home()
 	global_position = _hide_spot()
@@ -1020,13 +1017,6 @@ func _vanish() -> void:
 	_laugh_t = randf_range(1.5, 3.0)
 	_charge_mult = 1.0
 	_white.emission_energy_multiplier = 2.6
-
-func _smoke_burst(pos: Vector3) -> void:
-	var scene := get_tree().current_scene
-	if scene == null:
-		return
-	Strike.plume(scene,pos,Vector3.UP,Color(0.025,0.022,0.033,0.85),1.87,2.3,.76,16)
-	Strike.ground(scene,pos-Vector3.UP*1.27,Color(0.025,0.023,0.035,0.79),.82)
 
 # The garrison keeps trickling in while he plays.
 func _trickle() -> void:
@@ -1150,6 +1140,9 @@ func _hurt(amount: float) -> bool:
 		return true
 	return false
 
+const DRAG_T := 1.0             # his death: dragged down through the floor in this long...
+const DRAG_DOWN := 4.2          # ...this far, the whole height of him
+
 func _die() -> void:
 	_dead = true
 	_unshroud()
@@ -1158,13 +1151,18 @@ func _die() -> void:
 	get_tree().call_group("game", "boss_defeat_scene", "badman", 1.6)   # (the story: his last words, once he is under; before the kill is reported, so the cleared card waits for it)
 	get_tree().call_group("game", "on_boss_killed")
 	get_tree().call_group("game", "rout_garrison")    # (the men he brought break and run: bot.gd THE ROUT)
-	_smoke_burst(global_position + Vector3(0.0, 1.4, 0.0))
-	_smoke_burst(global_position + Vector3(0.0, 0.6, 0.0))
 	Sfx.play_2d(self, "scream", 3.0, 0.6)   # dragged down: his death
 	Sfx.play_2d(self, "gore", 1.0, 0.8)
-	visible = false
+	# and down he goes, face up, through the floor
 	set_physics_process(false)
-	get_tree().create_timer(1.0, false).timeout.connect(queue_free)
+	collision_layer = 0
+	_hitbox.collision_layer = 0
+	_model_home()
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_lean, "position:y", -DRAG_DOWN, DRAG_T).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(_lean, "rotation:x", 0.5, DRAG_T * 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(u: float) -> void: _lean.rotation.z = 0.09 * sin(u * 71.0) * (1.0 - u), 0.0, 1.0, DRAG_T)
+	get_tree().create_timer(DRAG_T + 0.05, false).timeout.connect(queue_free)
 
 func _exit_tree() -> void:
 	# safety net: never leave the arena shrouded (e.g. scene tear-down mid-fight)
