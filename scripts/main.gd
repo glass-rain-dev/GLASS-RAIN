@@ -168,7 +168,7 @@ static func storm_level() -> int:
 	return mini(4, _storm)
 # the debug menu's last setup, so re-deploying the same test after a death is one click
 # (its map AUTO by default: `auto`, the map list's first entry, _dbg_auto_map)
-static var _dbg := {"level": 0, "auto": true, "boss": "auto", "round": 1, "perks": [],
+static var _dbg := {"level": 0, "auto": true, "boss": "auto", "round": 1, "kits": 3, "perks": [],
 	"weapons": ["smg", "rifle", "shotgun", "lmg", "launcher", "atrifle"]}
 var _dbg_ui := {}                  # the debug panel's live controls, read on DEPLOY
 const MAP_NAMES := {
@@ -6311,6 +6311,20 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 	_dbg_ui["budget"] = budget
 	grid.add_child(_dbg_label("PICKS", 15, DBG_DIM))
 	grid.add_child(budget)
+	# the medkits you start with, up to what the pouch holds (_dbg_kits: seven
+	# with MEDICAL EXPERT picked below, else five)
+	var kits := HSlider.new()
+	Build.props(kits, {min_value = 0, max_value = KITS_MEDIC, step = 1, value = int(_dbg["kits"]), custom_minimum_size = Vector2(230, 30)})
+	kits.value_changed.connect(func(_v: float) -> void: _dbg_kits_label())
+	var klabel := _dbg_label("", 15, Color(0.86, 0.8, 0.62))
+	_dbg_ui["kits"] = kits
+	_dbg_ui["kits_label"] = klabel
+	grid.add_child(_dbg_label("MEDKITS", 15, DBG_DIM))
+	var krow := HBoxContainer.new()
+	krow.add_theme_constant_override("separation", 12)
+	krow.add_child(kits)
+	krow.add_child(klabel)
+	grid.add_child(krow)
 	_dbg_round_changed(slider.value, rlabel)
 
 	# ---- ARSENAL: a row per gun, its mod beside it ----
@@ -6539,7 +6553,24 @@ func _dbg_limits() -> void:
 	var pc: Label = _dbg_ui["perk_count"]
 	pc.text = ("PERKS %d / %d" % [perks, PERK_SLOTS]) if story else ("PERKS %d" % perks)
 	pc.add_theme_color_override("font_color", DBG_FULL if perks_full else DBG_DIM)
+	_dbg_kits()
 	_dbg_budget()
+
+# The medkit slider's end is the pouch's (kit_cap, by the perk picked here): a
+# pouch set full stays full as MEDICAL EXPERT goes on or off.
+func _dbg_kits() -> void:
+	var s: HSlider = _dbg_ui["kits"]
+	var cap := KITS_MEDIC if _dbg_seg_get(_dbg_ui["perks"]["medic"]) > 0 else KITS
+	if cap != int(s.max_value):
+		var full := s.value >= s.max_value
+		s.max_value = cap
+		if full:
+			s.value = cap
+	_dbg_kits_label()
+
+func _dbg_kits_label() -> void:
+	var s: HSlider = _dbg_ui["kits"]
+	(_dbg_ui["kits_label"] as Label).text = "%d / %d" % [int(s.value), int(s.max_value)]
 
 func _dbg_round_changed(v: float, label: Label) -> void:
 	var r := int(v)
@@ -6620,7 +6651,8 @@ func _debug_deploy() -> void:
 	_story = true
 	_dbg_cutscenes = (_dbg_ui["cutscenes"] as CheckBox).button_pressed
 	_dbg_storm = (_dbg_ui["storm"] as OptionButton).selected - 1
-	_dbg = {"level": level, "auto": auto, "boss": boss, "round": round_n, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
+	_saved_kits = int((_dbg_ui["kits"] as HSlider).value)
+	_dbg = {"level": level, "auto": auto, "boss": boss, "round": round_n, "kits": _saved_kits, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
 	_storm = mini(4, (round_n - 1) / 5)          # (the bosses a run has beaten by this round: the storm's stage, and whether a typhoon can come up; it was whatever the last run left)
 	_debug_run = true
 	_run_time = 0.0
@@ -6636,7 +6668,6 @@ func _debug_deploy() -> void:
 	for k in weapons:
 		_saved_ammo[k] = {"reserve": 1000}
 	_saved_hp = player_max_hp()
-	_saved_kits = 3
 	_saved_c4 = load("res://scripts/c4.gd").cap()     # (DEMOLITIONIST's five, if it was fitted)
 	_saved_c4_fill = 0
 	_saved_adren = Vector2.ZERO

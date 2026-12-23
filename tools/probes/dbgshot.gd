@@ -4,6 +4,8 @@ extends SceneTree
 # the bottom. Env PERKS=key:tier,... sets perk tiers first (to see the STORY
 # limit grey things out); ROUND=n sets the wave, BOSS=key the boss (auto, none,
 # random, badman, ...), MAP=i the map list's entry (0 AUTO, the default);
+# KITS=n,... moves the medkit slider to each in turn with MEDICAL EXPERT put
+# on, off and on again after it, printing it each time;
 # DEPLOY=1 then presses DEPLOY and prints what the run was handed, the map and
 # typhoon too; TALLY=n first asks AUTO for a map n times at that wave and boss
 # and counts what it gave. Files: tools/probes/out/dbg_top.png, dbg_bottom.png.
@@ -42,6 +44,16 @@ func _process(_d: float) -> bool:
 						(ui["boss"] as OptionButton).select(i)
 			if OS.get_environment("MAP") != "":
 				(ui["level"] as OptionButton).select(int(OS.get_environment("MAP")))
+			var ks: HSlider = ui["kits"]
+			print("DBGSHOT medkits %d of %d" % [int(ks.value), int(ks.max_value)])
+			for v in OS.get_environment("KITS").split(",", false):
+				ks.value = int(v)
+				var line := "set to %s: %d of %d" % [v, int(ks.value), int(ks.max_value)]
+				for on in [1, 0, 1]:
+					m.call("_dbg_seg_set", ui["perks"]["medic"], on)
+					m.call("_dbg_limits")
+					line += ", MEDICAL EXPERT %s: %d of %d" % ["on" if on else "off", int(ks.value), int(ks.max_value)]
+				print("DBGSHOT medkits ", line)
 			print("DBGSHOT map entry %d: %s" % [(ui["level"] as OptionButton).selected, (ui["level"] as OptionButton).get_item_text((ui["level"] as OptionButton).selected)])
 			for n in get_root().find_children("*", "ScrollContainer", true, false):
 				if (n as Control).is_visible_in_tree():
@@ -78,6 +90,7 @@ func _process(_d: float) -> bool:
 				up.sort()
 				print("DBGDEPLOY owned ", ms.get("_owned"), " story ", ms.get("_story"))
 				print("DBGDEPLOY upgrades ", up)
+				print("DBGDEPLOY medkits ", ms.get("_saved_kits"))
 				print("DBGDEPLOY wave %d boss %s map %s typhoon %s" % [int(ms.get("_stage")) + 1, ms.get("_dbg_boss"), names.get(int(ms.get("_level")), ms.get("_level")), ms.get("_typhoon")])
 			print("DBGSHOT done")
 			quit()
