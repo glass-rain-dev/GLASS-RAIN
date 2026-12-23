@@ -13,8 +13,10 @@ extends CanvasLayer
 #   help            the list, all of them (COMMANDS: a new one gets its line there)
 #
 # A bare `noclip`, `wallhacks` or `godmode` flips it; a bare `debug` unlocks. All are statics
-# on main.gd, so they hold from map to map until the game is shut. main.gd adds
-# one of these to every level, the title too (2026-12-22, for `debug`).
+# on main.gd, so they hold from map to map; the first three go off as a run ends
+# (run_over), `debug` holds until the game is shut. main.gd adds
+# one of these to every level, the title too (2026-12-22, for `debug`). A run that
+# has one of the three switches on in a fight stays off BEST RUNS (main.gd _cheated).
 
 const Main = preload("res://scripts/main.gd")
 const Hud = preload("res://scripts/hud.gd")
@@ -84,6 +86,22 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()     # (not the pause menu as well)
 		_close()
 
+# The run is over (main.gd _console_off): whichever of the three is on goes off,
+# and the log says so.
+static func run_over() -> void:
+	var off: Array[String] = []
+	if Main._noclip:
+		off.append("noclip")
+	if Main._wallhack:
+		off.append("wallhacks")
+	if Main._godmode:
+		off.append("godmode")
+	Main._noclip = false
+	Main._wallhack = false
+	Main._godmode = false
+	if not off.is_empty():
+		_log.append("  the run is over: %s OFF" % ", ".join(off))
+
 func _show() -> void:
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and (game.get("_ending") or game.get("_menu_loading") != null):
@@ -95,6 +113,7 @@ func _show() -> void:
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_panel.visible = true
+	_show_log()
 	_line.clear()
 	_line.grab_focus()
 
@@ -141,7 +160,7 @@ func _run(text: String) -> void:
 					Main._wallhack = on
 				"godmode":
 					Main._godmode = on
-			_say("  %s %s" % [cmd, "ON" if on else "OFF"])
+			_say("  %s %s" % [cmd, "ON  (any run it is used in stays off BEST RUNS)" if on else "OFF"])
 		"debug":
 			var game := get_tree().get_first_node_in_group("game")
 			if arg == "0" or arg == "off":

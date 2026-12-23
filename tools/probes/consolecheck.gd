@@ -6,6 +6,13 @@ extends SceneTree
 # then GODMODE: a blow of 500 and a fall cost nothing (and are felt: the flash,
 # ADRENALINE's stack, PANIC ROOM's shield, its once-a-map save unspent), flipped
 # off a blow costs again, and with it on K twice still ends you.
+# BOARD=1: BEST RUNS instead: a story run that has a switch on for a moment and
+# off again is not put on the board; one that never had one is, and so is one
+# that had it on and off with the game held under the console, or only in the
+# shop (LVL=3); and a new run starts clean. It empties the board and puts it
+# back, but point APPDATA somewhere else all the same.
+# END=died (K twice) or quit: all four typed on, the run ended, and on the title
+# after it the three switches are off and DEBUG MENU still there (WARM=0 is quicker).
 # TITLE=1: on the title instead: ~ does nothing under the LOADING card, DEBUG MENU
 # is hidden until `debug` is typed (which opens it), and `debug 0` hides it again.
 const Main = preload("res://scripts/main.gd")
@@ -18,7 +25,8 @@ func _init() -> void:
 	ms.set("_level", -1 if OS.get_environment("TITLE") != "" else (int(OS.get_environment("LVL")) if OS.get_environment("LVL") != "" else 0))
 	ms.set("_stage", 3)
 	ms.set("_dbg_boss", "none")
-	ms.set("_debug_run", true)
+	ms.set("_debug_run", OS.get_environment("BOARD") == "")
+	ms.set("_story", OS.get_environment("BOARD") != "")
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
 func _key(code: Key, down: bool) -> void:
@@ -80,7 +88,92 @@ func _title() -> bool:
 				return true
 	return false
 
+const CASES := ["", "noclip", "wallhacks", "godmode", "held"]
+var _case := 0
+var _kept := PackedByteArray()
+var _had := false
+func _board(p: Node3D, c: Node, t: float) -> bool:
+	var path: String = Main.STORY_BOARD_PATH
+	var k: String = CASES[_case] if _case < CASES.size() else ""
+	var held := k == "held"
+	p.set("_hp", 99999.0)
+	match _step:
+		0:
+			if t > 2.0:
+				_had = FileAccess.file_exists(path)
+				_kept = FileAccess.get_file_as_bytes(path) if _had else PackedByteArray()
+				_step = 1
+		1:
+			if _case >= CASES.size():
+				if _had:
+					FileAccess.open(path, FileAccess.WRITE).store_buffer(_kept)
+				else:
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+				Main._cheated = true
+				current_scene.call("_begin_run")
+				print("BOARD a new run: marked %s (should be false)" % str(Main._cheated))
+				quit()
+				return true
+			Main._cheated = false
+			if held:
+				c.call("_show")
+			if k != "":
+				_type(c, ("godmode" if held else k) + " 1")
+			_at = t
+			_step = 2
+		2:
+			if t > _at + 0.3:
+				if k != "":
+					_type(c, ("godmode" if held else k) + " 0")
+				if held:
+					c.call("_close")
+				_at = t
+				_step = 3
+		3:
+			if t > _at + 0.3:
+				FileAccess.open(path, FileAccess.WRITE).store_string("[]")
+				current_scene.call("_record_score")
+				var n: int = Main._load_leaderboard().size()
+				var want := 0 if Main._level in Main.FIGHT_MAPS and k in ["noclip", "wallhacks", "godmode"] else 1
+				print("BOARD level %d, %s: %d on the board (should be %d)%s" % [Main._level, k if k != "" else "none", n, want, "" if n == want else "  WRONG"])
+				_case += 1
+				_step = 1
+	return false
+
+func _end() -> bool:
+	var m := current_scene
+	var c := _console()
+	if m == null or c == null:
+		return false
+	if _t0 == 0:
+		_t0 = Time.get_ticks_msec()
+	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	if _step == 0 and t > 2.0:
+		for s: String in ["noclip 1", "wallhacks 1", "godmode 1", "debug 1"]:
+			_type(c, s)
+		_step = 1
+		_at = t
+	elif _step == 1 and t > _at + 0.5:
+		print("END before: noclip %s, wallhacks %s, godmode %s, debug %s" % [Main._noclip, Main._wallhack, Main._godmode, Main._debug_menu])
+		if OS.get_environment("END") == "quit":
+			m.call("_return_to_menu")
+		else:
+			for i in 2:
+				_key(KEY_K, true)
+				_key(KEY_K, false)
+		_step = 2
+		_at = t
+	elif _step == 2 and Main._level == -1 and m.get("_dbg_item") != null and m.get("_menu_loading") == null and t > _at + 1.0:
+		print("END %s, on the title: noclip %s, wallhacks %s, godmode %s (should be false), debug %s, DEBUG MENU shown %s (should be true); the log's last: %s" % [
+			OS.get_environment("END"), Main._noclip, Main._wallhack, Main._godmode, Main._debug_menu,
+			(m.get("_dbg_item") as Control).is_visible_in_tree(), (c.get("_out") as Label).text.get_slice("\n", (c.get("_out") as Label).text.count("\n"))])
+		quit()
+		return true
+	return false
+
 func _process(_d: float) -> bool:
+	if OS.get_environment("END") != "":
+		return _end()
 	if OS.get_environment("TITLE") != "":
 		return _title() if current_scene != null and _console() != null else false
 	var p := get_first_node_in_group("player") as Node3D
@@ -89,6 +182,8 @@ func _process(_d: float) -> bool:
 	if _t0 == 0:
 		_t0 = Time.get_ticks_msec()
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
+	if OS.get_environment("BOARD") != "":
+		return _board(p, _console(), t)
 	if _step < 5:
 		p.set("_hp", 99999.0)
 	var c := _console()
@@ -185,7 +280,7 @@ func _process(_d: float) -> bool:
 			_step = 6
 		6:
 			if bool(p.get("_dying")) or t > _at + 1.0:
-				print("CON godmode on (%s), K twice: dying %s (should be true)" % [str(Main._godmode), str(p.get("_dying"))])
+				print("CON godmode on, K twice: dying %s (should be true), and godmode now %s (should be false: the run is over)" % [str(p.get("_dying")), str(Main._godmode)])
 				Main._godmode = false
 				quit()
 				return true

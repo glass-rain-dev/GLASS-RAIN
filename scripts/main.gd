@@ -463,12 +463,15 @@ static var _blast_depth := -1
 # from it rather than away from you.
 static var _blast_at := Vector3.INF
 # The debug console's switches (console.gd): they hold from map to map until the
-# game is shut. NOCLIP: you fly, through anything (player.gd _fly). WALLHACKS:
+# run ends (_console_off) or the game is shut. NOCLIP: you fly, through anything (player.gd _fly). WALLHACKS:
 # your rounds go through anything to the enemy (shot_ray). GODMODE: nothing takes
 # health off you (player.gd take_damage, void_fall).
 static var _noclip := false
 static var _wallhack := false
 static var _godmode := false
+# One of the three was on in a fight of this run (_process), if only for a moment:
+# it stays off BEST RUNS (_record_score; asked for 2026-12-23).
+static var _cheated := false
 static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the title (debug_menu; asked for 2026-12-22)
 
 # A ray cast for one of your rounds: as it is, or with WALLHACKS on, cast again
@@ -4185,6 +4188,7 @@ func _begin_run() -> void:
 		return
 	_dbg_boss = "auto"
 	_debug_run = false
+	_cheated = false
 	_story = true
 	_run_time = 0.0
 	_boss_log = []
@@ -4287,8 +4291,17 @@ func _story_boss() -> String:
 		return ""
 	return str(STORY_BOSSES.get(_stage, ""))
 
+# A run is over, dead, won or left: NOCLIP, WALLHACKS and GODMODE go off with it,
+# so the next starts without them (asked for 2026-12-23; DEBUG MENU stays unlocked).
+func _console_off() -> void:
+	var p := get_tree().get_first_node_in_group("player")
+	if _noclip and p != null:
+		p.set("velocity", Vector3.ZERO)
+	load("res://scripts/console.gd").call("run_over")
+
 func _return_to_menu() -> void:
 	_stat_end("quit")          # (RUN HISTORY: a run still going was left; one that ended is already written)
+	_console_off()
 	_level = -1
 	get_tree().reload_current_scene.call_deferred()
 
@@ -4732,6 +4745,7 @@ func on_player_died() -> void:
 	_ending = true
 	_record_score()
 	_stat_end("died")
+	_console_off()
 	_death_screen()
 
 # The death fade: a red wash lingers ~1s, then deepens to fully opaque as the
@@ -4873,6 +4887,7 @@ func rain_felled(rain: Node3D) -> void:
 	_record_score(true)
 	RunStats.kill("THE RAIN", _dealt_src)   # (RUN HISTORY: he is never killed, only felled)
 	_stat_end("won")
+	_console_off()
 	Settings.unlock_act_two()      # (now, not at the end of the ending: shut the game during it and you have still finished)
 	_ending_node = load("res://scripts/ending.gd").new()
 	_ending_node.set("main", self)
@@ -5287,8 +5302,8 @@ static func _board_before(a: Dictionary, b: Dictionary) -> bool:
 	return int(a.get("stage", 0)) > int(b.get("stage", 0))
 
 func _record_score(won := false) -> void:
-	if _debug_run or not _story:
-		return   # a run with a hand-picked loadout is not a best run (nor a probe's free play)
+	if _debug_run or _cheated or not _story:
+		return   # a run with a hand-picked loadout is not a best run, nor one the console helped (nor a probe's free play)
 	var path := STORY_BOARD_PATH
 	var entries := _load_leaderboard(path)
 	var entry := {"stage": _stage + 1, "date": Time.get_date_string_from_system(), "won": won, "time": int(_run_time)}
@@ -15735,6 +15750,8 @@ func _process(delta: float) -> void:
 	if _level != -1 and not _ending:
 		_run_time += minf(delta, 0.1)      # capped: a frame held up by a build is not play
 		RunStats.tick(minf(delta, 0.1), _level in FIGHT_MAPS)
+		if (_noclip or _wallhack or _godmode) and _level in FIGHT_MAPS:
+			_cheated = true                # (the console's switches: this run stays off BEST RUNS)
 	_void_cd = maxf(0.0, _void_cd - delta)
 	_oob_t -= delta
 	if _oob_t <= 0.0:

@@ -10,8 +10,10 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["23 DEC 2026", "GODMODE COMMAND", [
-		"Debug console (~): new command, godmode. Hits and falls take no health until you turn it off or close the game.",
+	["23 DEC 2026", "DEBUG CONSOLE", [
+		"Debug console (~): new command, godmode. Hits and falls take no health.",
+		"Godmode, noclip and wallhacks turn off when a run ends.",
+		"Runs that use godmode, noclip or wallhacks no longer count for BEST RUNS.",
 	]],
 	["22 DEC 2026", "THE RAIN - TYPHOON", [
 		"Rain has a map of his own: The Hospital, a flooded plaza between hospital buildings. You no longer fight him on the Shoreline.",
