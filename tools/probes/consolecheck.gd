@@ -2,7 +2,10 @@ extends SceneTree
 # The debug console (headless; env LVL, default 0): ~ opens it (the game
 # held), commands typed and run, ~ shuts it (the game back); then NOCLIP flown
 # (JUMP held: you rise, nothing under you), and WALLHACKS: a ray from your eye
-# at a soldier behind cover is stopped by the stone without, and finds him with.
+# at a soldier behind cover is stopped by the stone without, and finds him with;
+# then GODMODE: a blow of 500 and a fall cost nothing (and are felt: the flash,
+# ADRENALINE's stack, PANIC ROOM's shield, its once-a-map save unspent), flipped
+# off a blow costs again, and with it on K twice still ends you.
 # TITLE=1: on the title instead: ~ does nothing under the LOADING card, DEBUG MENU
 # is hidden until `debug` is typed (which opens it), and `debug 0` hides it again.
 const Main = preload("res://scripts/main.gd")
@@ -86,7 +89,8 @@ func _process(_d: float) -> bool:
 	if _t0 == 0:
 		_t0 = Time.get_ticks_msec()
 	var t := float(Time.get_ticks_msec() - _t0) / 1000.0
-	p.set("_hp", 99999.0)
+	if _step < 5:
+		p.set("_hp", 99999.0)
 	var c := _console()
 	match _step:
 		0:
@@ -152,6 +156,37 @@ func _process(_d: float) -> bool:
 						break
 				Main._noclip = false
 				Main._wallhack = false
+				_at = t
+				_step = 5
+		5:
+			var by := get_first_node_in_group("bots")
+			var at := (p as Node3D).global_position + Vector3.UP
+			for k: String in ["adrenaline", "panicroom", "panicroom_2"]:
+				Main._upgrades[k] = true
+			p.set("_hp", 100.0)
+			_type(c, "godmode 1")
+			p.call("take_damage", 500.0, at, by)
+			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its save spent %s (should be true, 1, true, false)" % [
+				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(p.get("_pr_saved"))])
+			p.set("_pr_t", 0.0)
+			p.call("void_fall")
+			print("CON godmode on, a fall: health %.1f (should be 100.0)" % p.get("_hp"))
+			_type(c, "godmode")
+			p.call("take_damage", 20.0, at, by)
+			print("CON godmode flipped off (%s), a blow of 20: health %.1f (should be under 100)" % [str(Main._godmode), p.get("_hp")])
+			var was: float = p.get("_hp")
+			p.call("void_fall")
+			print("CON godmode off, a fall: health %.1f (should be under %.1f)" % [p.get("_hp"), was])
+			_type(c, "godmode 1")
+			for i in 2:
+				_key(KEY_K, true)
+				_key(KEY_K, false)
+			_at = t
+			_step = 6
+		6:
+			if bool(p.get("_dying")) or t > _at + 1.0:
+				print("CON godmode on (%s), K twice: dying %s (should be true)" % [str(Main._godmode), str(p.get("_dying"))])
+				Main._godmode = false
 				quit()
 				return true
 	return false

@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["23 DEC 2026", "GODMODE COMMAND", [
+		"Debug console (~): new command, godmode. Hits and falls take no health until you turn it off or close the game.",
+	]],
 	["22 DEC 2026", "THE RAIN - TYPHOON", [
 		"Rain has a map of his own: The Hospital, a flooded plaza between hospital buildings. You no longer fight him on the Shoreline.",
 		"Rain now has three health bars: 7000, 9000 and 9000 (he had two). The fight starts when you walk up to him or shoot him.",

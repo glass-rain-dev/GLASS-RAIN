@@ -769,8 +769,9 @@ func void_fall() -> void:
 		return                 # (flying: below the roofs is where you meant to be)
 	var pad := Main._level in [2, 17]
 	var loss := DROP_FALL_DMG if pad else VOID_FALL_DMG
-	Main.taken(null, minf(loss, _hp - 1.0), "THE FALL")
-	_hp = maxf(1.0, _hp - loss)
+	if not Main._godmode:
+		Main.taken(null, minf(loss, _hp - 1.0), "THE FALL")
+		_hp = maxf(1.0, _hp - loss)
 	if pad:
 		var arrival: Array = Main.POD_ARRIVE[Main._level]
 		global_position = arrival[0] + Vector3.UP * 0.42
@@ -1238,13 +1239,15 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 	# PANIC ROOM II: once a map, a killing blow leaves you at 1 HP, and the shield goes up
 	var pr := Main.tier("panicroom")
 	var saved := false
-	if pr >= 2 and not _pr_saved and not _dying and _hp - amount < 1.0:
+	if pr >= 2 and not _pr_saved and not _dying and not Main._godmode and _hp - amount < 1.0:
 		amount = maxf(_hp - 1.0, 0.0)
 		_pr_saved = true
 		saved = true
-	if not _dying:
-		Main.taken(attacker, minf(amount, maxf(_hp, 0.0)))   # (RUN HISTORY: by whoever struck)
-	_hp -= amount
+	# (GODMODE, the console's: the blow is felt as any other, and takes nothing)
+	if not Main._godmode:
+		if not _dying:
+			Main.taken(attacker, minf(amount, maxf(_hp, 0.0)))   # (RUN HISTORY: by whoever struck)
+		_hp -= amount
 	if pr > 0:
 		# PANIC ROOM: more than PANIC_DMG within PANIC_WINDOW raises it, if it is charged
 		_pr_hits.append([_pr_clock, amount])

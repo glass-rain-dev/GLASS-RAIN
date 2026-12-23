@@ -464,9 +464,11 @@ static var _blast_depth := -1
 static var _blast_at := Vector3.INF
 # The debug console's switches (console.gd): they hold from map to map until the
 # game is shut. NOCLIP: you fly, through anything (player.gd _fly). WALLHACKS:
-# your rounds go through anything to the enemy (shot_ray).
+# your rounds go through anything to the enemy (shot_ray). GODMODE: nothing takes
+# health off you (player.gd take_damage, void_fall).
 static var _noclip := false
 static var _wallhack := false
+static var _godmode := false
 static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the title (debug_menu; asked for 2026-12-22)
 
 # A ray cast for one of your rounds: as it is, or with WALLHACKS on, cast again

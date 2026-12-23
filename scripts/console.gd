@@ -6,11 +6,13 @@ extends CanvasLayer
 #
 #   noclip 1/0      you fly where you look, through anything (player.gd _fly)
 #   wallhacks 1/0   your rounds go through anything to the enemy (Main.shot_ray)
+#   godmode 1/0     nothing takes health off you: blows and falls are felt, and
+#                   cost nothing (player.gd take_damage, void_fall)
 #   debug 1/0       the title's DEBUG MENU, locked away until this is typed
 #                   (main.gd debug_menu)
 #   help            the list, all of them (COMMANDS: a new one gets its line there)
 #
-# A bare `noclip` or `wallhacks` flips it; a bare `debug` unlocks. All are statics
+# A bare `noclip`, `wallhacks` or `godmode` flips it; a bare `debug` unlocks. All are statics
 # on main.gd, so they hold from map to map until the game is shut. main.gd adds
 # one of these to every level, the title too (2026-12-22, for `debug`).
 
@@ -21,6 +23,7 @@ const Build = preload("res://scripts/build.gd")
 const COMMANDS := {
 	"noclip": "noclip 1/0     fly, through anything (WASD where you look, JUMP up, CROUCH down, SPRINT faster)",
 	"wallhacks": "wallhacks 1/0  your rounds pass through anything to hit the enemy",
+	"godmode": "godmode 1/0    hits and falls take no health",
 	"debug": "debug 1/0      unlock the debug menu and open it (it is on the title screen)",
 	"help": "help           every command",
 }
@@ -118,8 +121,8 @@ func _run(text: String) -> void:
 	var cmd := words[0]
 	var arg := words[1] if words.size() > 1 else ""
 	match cmd:
-		"noclip", "wallhacks":
-			var cur: bool = Main._noclip if cmd == "noclip" else Main._wallhack
+		"noclip", "wallhacks", "godmode":
+			var cur: bool = {"noclip": Main._noclip, "wallhacks": Main._wallhack, "godmode": Main._godmode}[cmd]
 			var on := not cur
 			if arg == "1" or arg == "on":
 				on = true
@@ -128,13 +131,16 @@ func _run(text: String) -> void:
 			elif arg != "":
 				_say("  %s takes 1 or 0" % cmd)
 				return
-			if cmd == "noclip":
-				Main._noclip = on
-				var p := get_tree().get_first_node_in_group("player")
-				if p != null and not on:
-					p.set("velocity", Vector3.ZERO)   # (dropped where you hang: you fall from there)
-			else:
-				Main._wallhack = on
+			match cmd:
+				"noclip":
+					Main._noclip = on
+					var p := get_tree().get_first_node_in_group("player")
+					if p != null and not on:
+						p.set("velocity", Vector3.ZERO)   # (dropped where you hang: you fall from there)
+				"wallhacks":
+					Main._wallhack = on
+				"godmode":
+					Main._godmode = on
 			_say("  %s %s" % [cmd, "ON" if on else "OFF"])
 		"debug":
 			var game := get_tree().get_first_node_in_group("game")
