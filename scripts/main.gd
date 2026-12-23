@@ -4450,6 +4450,7 @@ func boss_defeat_scene(which: String, delay: float) -> void:
 func _after_defeat() -> void:
 	_defeat_pending = false
 	_pointer_off = false
+	_update_enemy_label()            # (the count is back)
 	if _defeat_music:
 		_defeat_music = false
 		_fade_music(1.5)
@@ -4641,6 +4642,7 @@ func on_boss_killed() -> void:
 		_pointer_off = false             # (with a defeat scene to come, _after_defeat lifts it)
 	if _boss_bar_layer != null:
 		_boss_bar_layer.visible = false
+	_update_enemy_label()            # (back, with no scene to come)
 	_level_complete()   # the round payout (below) covers the boss too
 
 # The Bad Man is dead (2026-12-16, asked for: "have enemies retreat, stop
@@ -4866,15 +4868,14 @@ func boss_bar_hide() -> void:
 # THE RAIN's second bar is gone and he is down (rain.gd _hush): everything says
 # that it is over, as it says it of every boss. It is not (2026-12-22, asked
 # for: "my hope is to psych people out when he does rise again").
+var _feint := false              # (the count reads HOSTILES PACIFIED through it, as after any boss)
 func rain_feint(on: bool) -> void:
 	if _ending or _cleared:
 		return
 	if on:
 		_center_message("HOSTILES PACIFIED", Color(0.88, 0.82, 0.55), "%s  ·  %s" % [wave_text(_stage + 1), _map_title()])
-	if _enemy_label != null:
-		_enemy_caption.text = "HOSTILES PACIFIED" if on else "HOSTILES"
-		_enemy_caption.add_theme_color_override("font_color", Hud.AMBER if on else Hud.DIM)
-		(_enemy_label.get_parent() as Control).visible = not on
+	_feint = on
+	_update_enemy_label()
 
 # He is down at the place it ends: the run is won, and nothing else can end it.
 func rain_felled(rain: Node3D) -> void:
@@ -17204,12 +17205,15 @@ func flash_hitmarker(killed := false) -> void:
 func _update_enemy_label() -> void:
 	if _enemy_label == null:
 		return
-	var left := _bots_alive > 0 or _boss_alive
+	# (none of it in a boss's fight, nor till his defeat scene is over: asked for 2026-12-23)
+	var fight := (_boss_alive or _defeat_pending) and not _feint
+	var left := (_bots_alive > 0 or _boss_alive) and not _feint
+	_enemy_caption.visible = not fight
 	_enemy_caption.text = "HOSTILES" if left else "HOSTILES PACIFIED"
 	_enemy_caption.add_theme_color_override("font_color", Hud.DIM if left else Hud.AMBER)
 	var waiting := _reserve.size() + _capped.size()
 	_enemy_label.text = str(_on_field()) + ("  +%d" % waiting if waiting > 0 else "")   # (and the men still to come)
-	(_enemy_label.get_parent() as Control).visible = left
+	(_enemy_label.get_parent() as Control).visible = left and not fight
 
 # ============================ LEVEL 9: THE CATHEDRAL ===========================
 # A towering gothic nave drowned in coloured light. Two rows of colossal columns

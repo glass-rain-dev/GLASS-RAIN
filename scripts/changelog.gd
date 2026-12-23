@@ -10,7 +10,8 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["23 DEC 2026", "DEBUG CONSOLE", [
+	["23 DEC 2026", "DEBUG CONSOLE, BOSS HUD", [
+		"The count of enemies left is hidden during boss fights. It comes back once the boss is beaten.",
 		"Debug console (~): new command, godmode. Hits and falls take no health.",
 		"Godmode, noclip and wallhacks turn off when a run ends.",
 		"Runs that use godmode, noclip or wallhacks no longer count for BEST RUNS.",
