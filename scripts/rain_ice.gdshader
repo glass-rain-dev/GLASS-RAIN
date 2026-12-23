@@ -2,13 +2,13 @@ shader_type spatial;
 render_mode unshaded, cull_back, shadows_disabled, fog_disabled, depth_prepass_alpha;
 
 // The sky over THE RAIN's last stage, freezing (rain_sky.gd): a dome of panes,
-// laid as a web is, spokes and rings about the point overhead, and every pane
-// starred from its own middle. It comes in from the rim (`front`), the cracks
+// jagged as broken glass, in four parts that broke jagged from each other
+// (rain_sky.gd _break_up), and every pane starred from its own middle. It comes in from the rim (`front`), the cracks
 // running ahead of the ice. Each fourth of it is a mesh of its own, and when he
 // lets that go (`drop`, seconds) its panes come down and turn as they come.
 //   UV    how far in from its edge a pane this is (0..1), which face (0 under, 1 side, 2 top)
 //   UV2   the metres from the pane's middle to this edge of it, a number for this facet
-//   COLOR which corner of the facet: r, g the edge's two ends, b the pane's middle
+//   COLOR which corner of the facet: r, g the edge's two ends, b the pane's middle; a: this edge is where two of the four part
 //   CUSTOM0 the pane's middle, its number
 //   CUSTOM1 where it lands, how late it goes, and which way in is from this edge (x, z)
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -32,11 +32,13 @@ varying vec3 wp;
 varying vec3 wn;
 varying vec3 bary;
 varying flat vec2 inward;
+varying flat float parts;
 varying flat vec4 pane;                           // its number, the metres to this edge, which face, the facet's number
 
 void vertex() {
 	rest = VERTEX;
 	bary = COLOR.rgb;
+	parts = COLOR.a;
 	vec3 c = CUSTOM0.xyz;
 	float n = CUSTOM0.w;
 	pane = vec4(n, UV2.x, UV.y, UV2.y);
@@ -71,8 +73,7 @@ void fragment() {
 	// ---- the cracks: between the panes, wider between the fourths of it
 	float edge = UV.x * pane.y;
 	float aa = fwidth(edge) * 1.2 + 0.015;
-	float seam = 1.0 - smoothstep(0.5, 1.1, min(abs(p.x), abs(p.y)));
-	float w = mix(0.015 + 0.15 * smoothstep(0.35, 0.7, fine), 0.24, seam);
+	float w = mix(0.015 + 0.15 * smoothstep(0.35, 0.7, fine), 0.24, parts);
 	float line = 1.0 - smoothstep(w, w + aa, edge);
 	// and in each, from its middle: spokes, and the threads across them
 	float astray = (texture(noise, p / 14.0 + pane.x).r - 0.5) * 0.30 * (1.0 - bary.b);

@@ -3,13 +3,15 @@ extends Node3D
 #
 # The rain is going up, so that is where it freezes. From the rim in, over
 # `FREEZE` seconds (sooner, the more he has been hurt), it closes over the whole
-# place: a dome of ice laid like a web, the cracks of it running ahead. Shut, it
-# is his to drop, and he drops it a fourth at a time (`fall`), one hard after
+# place: a dome of ice cracked like struck glass, the cracks of it running
+# ahead. Shut, it is his to drop, and he drops it a part at a time (`fall`), four
+# of them, as it broke: jagged, and no two alike (`_break_up`). One hard after
 # another. Nothing on the ground says which. The part he has hold of goes red
 # along its cracks, sags, and comes; you look up. What has fallen has fallen:
 # under the hole it left there is nothing more to come.
 #
-# It was the air, frozen. With it gone there is none: no sound gets to you, the
+# It was the air, frozen. As the first of it goes the air goes out through the
+# hole, and every sound with it (`_ears`). With all of it gone there is none: the
 # sun is hard and small, and over you is what is always over you. It comes back
 # from the horizon in (`CLOSE`), and then the frost begins again.
 #
@@ -25,9 +27,15 @@ const Strike = preload("res://scripts/boss_fx.gd")
 const TOP := 79.0              # how high it is overhead; RIM out, it is down behind the roofs
 const ELL := 111.0
 const RIM := 107.0
-const RINGS := [0.0, 0.10, 0.19, 0.30, 0.42, 0.55, 0.69, 0.84, 1.0]
 const THICK := 1.6
 const QUARTERS := [Vector2(1, 1), Vector2(-1, 1), Vector2(-1, -1), Vector2(1, -1)]     # (x, z), as plaza.gdshader's `frost`
+# Which of the four a shard of it goes with is which side of two lines its middle
+# is, north to south [z, x] and west to east [x, z], crossing over the statue: so
+# where they part from each other is along the shards' own edges.
+const DOWN_IT := [[-107, 15], [-70, 4], [-44, 11], [-24, 3], [-9, 3.5], [0, 0], [14, -1.5], [29, -5], [52, -2], [76, -16], [107, -9]]
+const ACROSS_IT := [[-107, -14], [-78, -3], [-50, -8], [-30, 2], [-13, 3], [0, 0], [16, -2], [33, -5], [58, 3], [82, -9], [107, -2]]
+# ...and where it was struck, that the rest of its cracks run out from: [x, z, how many]
+const STRUCK := [[4, -3, 11], [-46, 21, 9], [38, 40, 8], [29, -47, 9], [-31, -52, 7], [71, -6, 7], [-12, 71, 7], [-80, -22, 6]]
 const FREEZE := 38.0
 const EVERY := 1.18            # from one fourth to the next
 const LURCH := 0.95            # red, and sagging, before it goes
@@ -36,7 +44,7 @@ const INDOORS := 0.38          # (hospital_risen.gd's own tell and fall, 0.95 an
 const MARGIN := 0.8            # (the line between two of them is no way out: it is under whichever comes first, and only that one)
 const HURT := 90.0
 const HURT_MEN := 400.0
-const QUIET := 4.0             # nothing to be heard
+const QUIET := 4.0             # nothing to be heard, still, for this long after the last of it (from the first of it on: _breach)
 const CLOSE := 15.0            # until there is a sky again
 const LUMPS := 64
 
@@ -57,6 +65,9 @@ var _lumps: Array[MultiMeshInstance3D] = []
 var _since := [-1.0, -1.0, -1.0, -1.0]
 var _frost := Vector4.ZERO
 var _rise: ShaderMaterial
+var _dust: ShaderMaterial        # what is left of it, hanging, with nothing to fall through (rain_glint.gdshader)
+var _hang: MultiMeshInstance3D
+var _drift := 0.0                 # how far the stars have gone round
 var _run := 0.0
 var _amount := 0.0
 var _creak_t := 3.0
@@ -68,6 +79,7 @@ var _low: AudioEffectLowPassFilter
 var _amp: AudioEffectAmplify
 var _p: CharacterBody3D
 var _look := 0                 # (the water's picture of it, to be taken again)
+var _breach := -1.0            # since the first of it dropped, and the air went
 
 func _you() -> CharacterBody3D:
 	if _p == null or not is_instance_valid(_p):
@@ -88,6 +100,7 @@ class Lay:
 	var num: float
 	var land: Vector2
 	var inward := Vector2.ZERO
+	var split := 0.0             # (this side of it is where the four of them part)
 
 	# (a, b, c each [where, in from the edge, corner]; wound to be seen from the side `out` points to)
 	func tri(a: Array, b: Array, c: Array, out: Vector3, face: float, to_edge: float, facet: float) -> void:
@@ -99,7 +112,7 @@ class Lay:
 			n.append(out)
 			uv.append(Vector2(q[1], face))
 			uv2.append(Vector2(to_edge, facet))
-			col.append(q[2])
+			col.append(Color(q[2], split))
 			c0.append_array([mid.x, mid.y, mid.z, num])
 			c1.append_array([land.x, land.y, inward.x, inward.y])
 
@@ -125,29 +138,13 @@ static func warm() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4417
-	var at: Array = [[Vector2.ZERO]]
-	for j in range(1, RINGS.size()):
-		var n := 16 if j == 1 else 32
-		var row := []
-		for k in n:
-			var a := TAU * k / n
-			var r: float = RINGS[j]
-			if k % (n / 4) != 0:
-				a += rng.randf_range(-0.31, 0.31) * TAU / n
-			if j < RINGS.size() - 1:
-				r += rng.randf_range(-0.27, 0.27) * (float(RINGS[j + 1]) - r)
-			row.append(Vector2.from_angle(a) * r * RIM)
-		at.append(row)
 	var lay: Array[Lay] = [Lay.new(), Lay.new(), Lay.new(), Lay.new()]
-	for j in RINGS.size() - 1:
-		var n: int = [8, 16][j] if j < 2 else 32
-		for w in n:
-			var poly: Array
-			match j:
-				0: poly = [at[0][0], at[1][2 * w], at[1][2 * w + 1], at[1][(2 * w + 2) % 16]]
-				1: poly = [at[1][w], at[2][2 * w], at[2][2 * w + 1], at[2][(2 * w + 2) % 32], at[1][(w + 1) % 16]]
-				_: poly = [at[j][w], at[j + 1][w], at[j + 1][(w + 1) % 32], at[j][(w + 1) % 32]]
-			_pane(lay[w / (n / 4)], poly, rng)
+	var shards := _break_up(rng)
+	_whose(shards)
+	for p: PackedVector2Array in shards:
+		var m := _middle(p)
+		var q := _side(m.x, m.y)
+		_pane(lay[q], p, q, rng)
 	for l in lay:
 		var a := []
 		a.resize(Mesh.ARRAY_MAX)
@@ -183,14 +180,119 @@ static func warm() -> void:
 	_lump = ArrayMesh.new()
 	_lump.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, la)
 
-static func _pane(l: Lay, poly: Array, rng: RandomNumberGenerator) -> void:
-	var m := Vector2.ZERO
-	for p: Vector2 in poly:
-		m += p / poly.size()
+static func _area(p: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in p.size():
+		a += p[i].cross(p[(i + 1) % p.size()])
+	return absf(a) * 0.5
+
+# How far off the middle one of the two great cracks is, `t` along it.
+static func _off(crack: Array, t: float) -> float:
+	for i in range(1, crack.size()):
+		if t <= float(crack[i][0]) or i == crack.size() - 1:
+			return lerpf(crack[i - 1][1], crack[i][1], clampf((t - float(crack[i - 1][0])) / (float(crack[i][0]) - float(crack[i - 1][0])), 0.0, 1.0))
+	return 0.0
+
+static func _middle(p: PackedVector2Array) -> Vector2:
+	var c := Vector2.ZERO
+	for v in p:
+		c += v / p.size()
+	return c
+
+static func _side(x: float, z: float) -> int:
+	var south := z >= _off(ACROSS_IT, x)
+	return (0 if south else 3) if x >= _off(DOWN_IT, z) else (1 if south else 2)
+
+# Which of the four each half metre of it is in, to be asked of quickly.
+const CELLS := 432
+static var _map := PackedByteArray()
+static func _whose(shards: Array) -> void:
+	_map.resize(CELLS * CELLS)
+	_map.fill(9)
+	for p: PackedVector2Array in shards:
+		var m := _middle(p)
+		var q := _side(m.x, m.y)
+		var lo := INF
+		var hi := -INF
+		for v in p:
+			lo = minf(lo, v.y)
+			hi = maxf(hi, v.y)
+		for r in range(maxi(ceili(lo * 2.0 + CELLS * 0.5 - 0.5), 0), mini(floori(hi * 2.0 + CELLS * 0.5 - 0.5), CELLS - 1) + 1):
+			# (they bulge everywhere: one run of each row)
+			var z := (r + 0.5 - CELLS * 0.5) * 0.5
+			var a := INF
+			var b := -INF
+			for i in p.size():
+				var u := p[i]
+				var w := p[(i + 1) % p.size()]
+				if (u.y <= z) != (w.y <= z):
+					var x := lerpf(u.x, w.x, (z - u.y) / (w.y - u.y))
+					a = minf(a, x)
+					b = maxf(b, x)
+			for c in range(maxi(ceili(a * 2.0 + CELLS * 0.5 - 0.5), 0), mini(floori(b * 2.0 + CELLS * 0.5 - 0.5), CELLS - 1) + 1):
+				_map[r * CELLS + c] = q
+
+static func _at(x: float, z: float) -> int:
+	var c := floori(x * 2.0 + CELLS * 0.5)
+	var r := floori(z * 2.0 + CELLS * 0.5)
+	if c < 0 or r < 0 or c >= CELLS or r >= CELLS or _map.is_empty() or _map[r * CELLS + c] > 3:
+		return _side(x, z)
+	return _map[r * CELLS + c]
+
+# All of it, broken as glass breaks: right through from each place it was struck,
+# and every piece of that across from one of its corners, until it is as small as
+# it comes, there where it is over you, and three times that at the rim.
+static func _break_up(rng: RandomNumberGenerator) -> Array:
+	var disc := PackedVector2Array()
+	for i in 40:
+		disc.append(Vector2.from_angle(TAU * i / 40.0) * RIM)
+	var parts := [disc]
+	for k: Array in STRUCK:
+		var at := Vector2(k[0], k[1])
+		for i in parts.size():
+			if Geometry2D.is_point_in_polygon(at, parts[i]):
+				var whole: PackedVector2Array = parts[i]
+				parts.remove_at(i)
+				var from := rng.randf() * TAU
+				var to: Array[float] = []
+				for j in int(k[2]):
+					to.append(from + TAU * (j + rng.randf_range(-0.34, 0.34)) / float(k[2]))
+				for j in to.size():
+					var a := Vector2.from_angle(to[j])
+					var b := Vector2.from_angle(to[(j + 1) % to.size()])
+					parts.append_array(Geometry2D.intersect_polygons(whole, PackedVector2Array([at, at + a * 400.0, at + (a + b).normalized() * 400.0, at + b * 400.0])))
+				break
+	var done := []
+	while not parts.is_empty():
+		var p: PackedVector2Array = parts.pop_back()
+		var c := _middle(p)
+		if _area(p) < lerpf(26.0, 150.0, smoothstep(8.0, RIM * 0.9, c.length())) * rng.randf_range(0.45, 1.5):
+			done.append(p)
+			continue
+		# (across it from the corner that faces its longest side, not quite to the middle of that)
+		var long := 0
+		for i in p.size():
+			if p[i].distance_squared_to(p[(i + 1) % p.size()]) > p[long].distance_squared_to(p[(long + 1) % p.size()]):
+				long = i
+		var on := p[long].lerp(p[(long + 1) % p.size()], rng.randf_range(0.3, 0.7))
+		var corner := (long + 2) % p.size()
+		for i in p.size():
+			if absf((p[i] - on).normalized().dot((p[(long + 1) % p.size()] - p[long]).normalized())) < absf((p[corner] - on).normalized().dot((p[(long + 1) % p.size()] - p[long]).normalized())):
+				corner = i
+		var way := (p[corner] - on).normalized().rotated(rng.randf_range(-0.22, 0.22))
+		var wide := way.orthogonal() * 400.0
+		for s: float in [-1.0, 1.0]:
+			for r: PackedVector2Array in Geometry2D.intersect_polygons(p, PackedVector2Array([on - way * 400.0, on + way * 400.0, on + way * 400.0 + wide * s, on - way * 400.0 + wide * s])):
+				if _area(r) > 0.1:
+					parts.append(r)
+	return done
+
+static func _pane(l: Lay, poly: PackedVector2Array, q: int, rng: RandomNumberGenerator) -> void:
+	var m := _middle(poly)
 	m += Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * minf((poly[0] as Vector2).distance_to(m) * 0.16, 1.6)
 	l.mid = Vector3(m.x, _high(m), m.y)
 	l.num = rng.randf()
-	l.land = Vector2(_roof(m), rng.randf_range(0.0, 0.06) + 0.05 * m.length() / RIM)
+	l.land = Vector2(_roof(m), rng.randf_range(0.0, 0.11) + 0.05 * m.length() / RIM)
 	var up := Vector3(m.x / (ELL * ELL), l.mid.y / (TOP * TOP), m.y / (ELL * ELL)).normalized()
 	var rim: Array[Vector3] = []
 	for i in poly.size():
@@ -205,8 +307,10 @@ static func _pane(l: Lay, poly: Array, rng: RandomNumberGenerator) -> void:
 		var b := rim[(i + 1) % rim.size()]
 		var to := Geometry3D.get_closest_point_to_segment_uncapped(l.mid, a, b).distance_to(l.mid)
 		var facet := rng.randf()
+		var half := (a + b) * 0.5
 		var across := Vector2(b.z - a.z, a.x - b.x).normalized()
 		l.inward = across if across.dot(Vector2(l.mid.x - a.x, l.mid.z - a.z)) > 0.0 else -across
+		l.split = 1.0 if _at(half.x - l.inward.x * 0.6, half.z - l.inward.y * 0.6) != q else 0.0
 		l.tri([l.mid, 1.0, Color(0, 0, 1)], [a, 0.0, Color(1, 0, 0)], [b, 0.0, Color(0, 1, 0)], -up, 0.0, to, facet)
 		l.tri([l.mid + up * THICK, 1.0, Color(0, 0, 1)], [a + up * THICK, 0.0, Color(1, 0, 0)], [b + up * THICK, 0.0, Color(0, 1, 0)], up, 2.0, to, facet)
 		var off := (a + b) * 0.5 - l.mid
@@ -222,6 +326,7 @@ func set_up(of: Node3D, downpour: Node3D) -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://scripts/rain_ice.gdshader")
 	_mat.set_shader_parameter("noise", noise)
+	hos._tiles.set_shader_parameter("four", four())
 	var lm := ShaderMaterial.new()
 	lm.shader = load("res://scripts/rain_shard.gdshader")
 	lm.set_shader_parameter("noise", noise)
@@ -243,7 +348,7 @@ func set_up(of: Node3D, downpour: Node3D) -> void:
 			var at := Vector3(12.0, 0.0, 12.0)
 			for tries in 12:
 				at = Vector3(randf_range(0.8, Hos.HX - 1.0) * QUARTERS[i].x, 0.0, randf_range(0.8, Hos.HZ - 1.0) * QUARTERS[i].y)
-				if Hos.on_tiles(at, 0.8) and Hos.clear_of_stone(at, 0.7):
+				if Hos.on_tiles(at, 0.8) and Hos.clear_of_stone(at, 0.7) and under(i, at, -0.5):
 					break
 			var s := lerpf(0.16, 0.85, pow(randf(), 2.2))
 			mm.set_instance_transform(k, Transform3D(Basis.from_euler(Vector3(randf_range(-0.4, 0.4), randf() * TAU, randf_range(-0.4, 0.4))) * Basis.from_scale(Vector3(s * randf_range(0.7, 1.5), s, s * randf_range(0.7, 1.4))), at + Vector3(0.0, s * 0.22, 0.0)))
@@ -266,6 +371,20 @@ func set_up(of: Node3D, downpour: Node3D) -> void:
 	var ri := MultiMeshInstance3D.new()
 	Build.props(ri, {multimesh = rm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, custom_aabb = AABB(Vector3(-50.0, 0.0, -46.0), Vector3(100.0, 80.0, 92.0))})
 	add_child(ri)
+	var gq := QuadMesh.new()
+	gq.size = Vector2.ONE
+	_dust = ShaderMaterial.new()
+	_dust.shader = load("res://scripts/rain_glint.gdshader")
+	gq.material = _dust
+	var gm := MultiMesh.new()
+	gm.transform_format = MultiMesh.TRANSFORM_3D
+	gm.mesh = gq
+	gm.instance_count = 1100
+	for i in gm.instance_count:
+		gm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(randf_range(-36.0, 36.0), 0.3 + 26.0 * pow(randf(), 1.5), randf_range(-32.0, 32.0))))
+	_hang = MultiMeshInstance3D.new()
+	Build.props(_hang, {multimesh = gm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, visible = false, custom_aabb = AABB(Vector3(-40.0, 0.0, -36.0), Vector3(80.0, 30.0, 72.0))})
+	add_child(_hang)
 	_again()
 
 # All of it at once, for the map's rehearsal (main.gd _rehearse_fx).
@@ -294,6 +413,7 @@ func _again() -> void:
 	_struck = false
 	_indoors = -1
 	_open = 0.0
+	_breach = -1.0
 	for i in 4:
 		_q[i] = -1.0
 		_down[i] = false
@@ -330,12 +450,28 @@ func fall() -> float:
 		rain.set("calm", true)
 	return EVERY * 3.0 + LURCH + FALL
 
-# Which fourth of the place this is in.
-static func quarter(p: Vector3) -> int:
-	return (0 if p.z >= 0.0 else 3) if p.x >= 0.0 else (1 if p.z >= 0.0 else 2)
+# The same for the tiles (plaza.gdshader `four`): how much of each metre from 40 back to 40 on is under each of the four.
+static func four() -> ImageTexture:
+	var im := Image.create(80, 80, false, Image.FORMAT_RGBA8)
+	for y in 80:
+		for x in 80:
+			var c := Color(0, 0, 0, 0)
+			for i in 4:
+				c[_at(x - 40.0 + (0.25 if i & 1 else 0.75), y - 40.0 + (0.25 if i & 2 else 0.75))] += 0.25
+			im.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(im)
 
+# Which of the four is over this.
+static func quarter(p: Vector3) -> int:
+	return _at(p.x, p.z)
+
+# ...and whether one of them is, `m` metres about it: near enough to it, or, less than none, well in under it.
 static func under(q: int, p: Vector3, m := MARGIN) -> bool:
-	return p.x * QUARTERS[q].x > -m and p.z * QUARTERS[q].y > -m
+	var n := 1 if _at(p.x, p.z) == q else 0
+	for i in 8:
+		var a := Vector2.from_angle(TAU * i / 8.0) * absf(m)
+		n += 1 if _at(p.x + a.x, p.z + a.y) == q else 0
+	return n > 0 if m >= 0.0 else n == 9
 
 # The one you are under, or are about to be; if that has fallen, one beside it.
 func _choose() -> int:
@@ -436,12 +572,19 @@ func _falling(delta: float) -> void:
 				hos.risen.topple(near[0], near[1], true)
 		if was < LURCH and t >= LURCH:
 			Sfx.play_3d(self, Vector3(QUARTERS[q].x * 16.0, 30.0, QUARTERS[q].y * 14.0), "sky_fall", 8.0, randf_range(0.94, 1.06), 80.0)
+			if _breach < 0.0:
+				# (there is a hole in it, and out goes the air: half a breath, and nothing from here on)
+				_breach = 0.0
+				Sfx.play_2d(self, "air_out", 5.0, 1.0)
 		if not _down[q] and t >= LURCH + FALL:
 			_down[q] = true
 			_land(q)
-		if t >= LURCH + FALL + 0.16:
+		if t >= LURCH + FALL + 0.24:
 			_ice[q].visible = false
 		gone += 1 if _down[q] else 0
+	if _breach >= 0.0:
+		_breach += delta
+		_ears(1.0 - smoothstep(0.05, 0.42, _breach))
 	_open = move_toward(_open, gone / 4.0, delta * 1.6)
 	_bareness(_open)
 	if gone == 4:
@@ -451,13 +594,16 @@ func _falling(delta: float) -> void:
 			_poured = rain.get("_ratio_to")
 			rain.call("set_strength", 0.0, 0.25)
 		_look = 14
-		Sfx.play_2d(self, "air_out", 3.0, 1.0)
 
 # How much of space's own light there is: a hard sun, and nothing to fill the shade.
 var _bared := 0.0
 var _poured := 1.0             # how hard it was raining before there was nothing for it to rain through
 func _bareness(k: float) -> void:
 	_bared = k
+	_hang.visible = k > 0.01
+	_dust.set_shader_parameter("amount", k)
+	_drift += get_process_delta_time() * 0.006
+	hos._sky.set_shader_parameter("drift", _drift)
 	_light(lerpf(0.40, 2.5, k), lerpf(0.78, 0.34, k))
 	_env.fog_density = float(_was["fog"]) * (1.0 - k)
 	_env.volumetric_fog_density = float(_was["vol"]) * (1.0 - k)
@@ -466,7 +612,7 @@ func _bareness(k: float) -> void:
 		_sun.shadow_opacity = lerpf(float(_was["dark"]), 1.0, k)
 
 func _bare() -> void:
-	if _t > 0.16:
+	if _t > 0.24:
 		for m in _ice:
 			m.visible = false
 	_open = maxf(_open, minf(_t * 1.5 + 0.75, 1.0))
@@ -478,8 +624,8 @@ func _bare() -> void:
 		_open = 1.0
 		_bareness(1.0 - back)
 		_light(lerpf(2.5, 1.0, back), lerpf(0.34, 1.0, back))
-	# out in a breath, nothing, and then a long way off, and nearer
-	_ears(1.0 - smoothstep(0.1, 0.7, _t) if _t < QUIET else pow(clampf((_t - QUIET) / 6.0, 0.0, 1.0), 1.6))
+	# nothing yet; and then a long way off, and nearer
+	_ears(0.0 if _t < QUIET else pow(clampf((_t - QUIET) / 6.0, 0.0, 1.0), 1.6))
 	var was := _t - get_process_delta_time()
 	if was < QUIET and _t >= QUIET:
 		Sfx.play_2d(self, "air_in", 6.0, 1.0)
@@ -495,6 +641,8 @@ func _bare() -> void:
 		_again()
 
 func _put_back() -> void:
+	if _hang != null:
+		_hang.visible = false
 	if _was.is_empty():
 		return
 	_env.fog_density = _was["fog"]
@@ -551,7 +699,7 @@ func _powder(at: Vector3, size: float, n: int, push: Vector3, life: float, wide:
 
 # ==== what you can hear ====
 
-# 1 everything; 0 only what comes up through your boots. It is laid over the
+# 1 everything; 0 nothing at all. It is laid over the
 # whole of the sound, beside the volume (which is the settings' and the ending's).
 func _ears(k: float) -> void:
 	if k >= 0.999:
@@ -563,7 +711,7 @@ func _ears(k: float) -> void:
 		AudioServer.add_bus_effect(0, _low)
 		AudioServer.add_bus_effect(0, _amp)
 	_low.cutoff_hz = 210.0 * pow(20000.0 / 210.0, k)
-	_amp.volume_db = lerpf(-38.0, 0.0, pow(k, 0.5))
+	_amp.volume_db = lerpf(-70.0, 0.0, pow(k, 0.32))
 
 func _unmuffle() -> void:
 	if _low == null:

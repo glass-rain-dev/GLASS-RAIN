@@ -9,6 +9,8 @@ extends SceneTree
 #      hung (the same, at once), volley:<n> (that one of hospital_risen.gd SETS thrown at you), topple:<building>.<group>
 #      (and .in: onto its doorway), letgo; and the sky (rain_sky.gd): ice (it begins), ice:<0..1> (that far on),
 #      drop (a fourth of it at a time), noice (he is dead: it comes down as snow)
+#   FILM=name,to,every:x,y,z:tx,ty,tz;...  a strip of pictures of one thing happening, all on one sheet
+#      (out/film_<name>.png; COLS across, 5, each W wide, 480), one after another: run it with --fixed-fps 30
 #   YOU=x,y,z  where you stand (default 0,0.2,19)      TWEAK= as pview.gd's, and
 #   spec (no glints off the water), noprobe (no reflection probe)
 #   FRAMES=1  every frame over 25 ms as it happens      IDS=1  each part: its number, where, how many rooms
@@ -24,6 +26,7 @@ var _wait := 0
 var _last := 0
 var _worst := 0.0
 var _ice: Node3D
+var _films: Array = []             # [name, from, to, every, where, at, its pictures]
 
 func _v3(s: String) -> Vector3:
 	var p := s.split(",")
@@ -37,6 +40,11 @@ func _init() -> void:
 		var p := s.split(":")
 		var a := p[0].split("@")
 		_shots.append([float(a[1]), a[0], _v3(p[1]), _v3(p[2])])
+	for s in _env("FILM").split(";", false):
+		var p := s.split(":")
+		var a := p[0].split("@")
+		var w := a[1].split(",")
+		_films.append([a[0], float(w[0]), float(w[1]), float(w[2]), _v3(p[1]), _v3(p[2]), []])
 	for s in _env("DO").split(";", false):
 		var a := s.split("@")
 		_do.append([float(a[1]), a[0]])
@@ -97,6 +105,8 @@ func _process(d: float) -> bool:
 		_last = Time.get_ticks_usec()
 		return false
 	_t += d
+	if not _films.is_empty():
+		_film(_films[0])
 	var now := Time.get_ticks_usec()
 	var ms := float(now - _last) / 1000.0
 	_last = now
@@ -121,11 +131,33 @@ func _process(d: float) -> bool:
 	if not _shots.is_empty() and _t >= float(_shots[0][0]):
 		_due = str(_shots[0][1])
 		return false
-	if _shots.is_empty() and _do.is_empty() and _t > float(_env("SECS", "0")):
+	if _shots.is_empty() and _films.is_empty() and _do.is_empty() and _t > float(_env("SECS", "0")):
 		print("%.0f%% of it down, %d parts standing, %d hunks lying, worst frame %.1f ms" % [100.0 * float(_hos.call("ruin")), _hos.call("standing"), _hos.call("wrecks").size(), _worst])
 		quit()
 		return true
 	return false
+
+func _film(s: Array) -> void:
+	_cam.global_position = s[4]
+	_cam.look_at(s[5], Vector3.UP)
+	var got: Array = s[6]
+	if _t < float(s[1]) + float(s[3]) * got.size() + 0.001:
+		return
+	var im := get_root().get_texture().get_image()
+	im.convert(Image.FORMAT_RGB8)
+	var w := int(_env("W", "480"))
+	im.resize(w, w * im.get_height() / im.get_width(), Image.INTERPOLATE_LANCZOS)
+	got.append(im)
+	if float(s[1]) + float(s[3]) * got.size() <= float(s[2]) + 0.001:
+		return
+	var cols := int(_env("COLS", "5"))
+	var h := im.get_height()
+	var all := Image.create((w + 4) * cols, (h + 4) * ceili(float(got.size()) / cols), false, Image.FORMAT_RGB8)
+	for i in got.size():
+		all.blit_rect(got[i], Rect2i(0, 0, w, h), Vector2i((i % cols) * (w + 4), i / cols * (h + 4)))
+	all.save_png(OUT + "film_%s.png" % s[0])
+	print("%.1f s: filmed %s, %d pictures" % [_t, s[0], got.size()])
+	_films.pop_front()
 
 func _look(s: Array) -> void:
 	_cam.global_position = s[2]

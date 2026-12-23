@@ -198,7 +198,9 @@ func rewind(of: Node3D, now := false) -> float:
 		for j in range(c.past.size() - 1, -1, -1):
 			var fl: Hos.Faller = c.past[j]
 			var top := clampf(fl.t, 0.0, fl.dur)
-			var s := maxf(float(when[fl.seq]) + randf() * 0.22, at)
+			var s := maxf(float(when[fl.seq]) + (randf() * 0.22 if fl.how == null else 0.0), at)
+			if fl.how != null and fl.t >= fl.dur:
+				top = maxf(top, fl.how.now)    # (all of a building goes up together, as it came down: each part of it as its turn comes)
 			u.legs.append([s, fl, top])
 			at = s + (top - minf(fl.t0, 0.0)) * PACE
 		u.end = at
@@ -329,7 +331,7 @@ func _riders(but: Dictionary) -> Dictionary:
 # altogether (hospital.gd _let_go) gets small on the way.
 func _ride(with: Array, c: Hos.Cell, fl: Hos.Faller, t: float, first: bool, grow := 1.0) -> void:
 	var b := c.at.x
-	var u := clampf(t / fl.dur, 0.0, 1.0)
+	var u := Hos.by_itself(fl, t)
 	var xf := _undo_base[b] * Hos.along(fl, t)
 	var q := (xf.basis.orthonormalized() * (_undo_base[b].basis * c.home.basis).inverse()).get_rotation_quaternion()
 	var off := lerpf(1.0, 0.3, u * u) if first else 0.3

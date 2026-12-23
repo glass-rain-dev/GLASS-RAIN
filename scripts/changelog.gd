@@ -10,7 +10,7 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["23 DEC 2026", "GUNS AT WALLS, QUIETER HUD, DEBUG CONSOLE", [
+	["23 DEC 2026", "GUNS AT WALLS, QUIETER HUD, THE RAIN", [
 		"The count of enemies left is hidden during boss fights. It comes back once the boss is beaten.",
 		"Debug console (~): new command, godmode. Hits and falls take no health.",
 		"Godmode, noclip and wallhacks turn off when a run ends.",
@@ -22,6 +22,12 @@ const NOTES := [
 		"Rifle: at the hip you no longer see through the scope's side.",
 		"The Bad Man no longer vanishes in a puff of smoke.",
 		"A cleared map now reads AREA PACIFIED (it was HOSTILES PACIFIED).",
+		"The Hospital: buildings now collapse floor by floor instead of breaking up all at once. When only the top of one falls, its front lands up to 5 m out from the building (it was 3 m).",
+		"THE RAIN - RISEN: the frozen sky breaks into jagged shards, and so do the four parts it falls in. Look up to see which part is over you.",
+		"THE RAIN - RISEN: all sound cuts out as the first part of the sky drops, not after the last.",
+		"THE RAIN - RISEN: the sky behind the ice is now open space, with a moon, a bare sun and the edge of the atmosphere.",
+		"THE RAIN - RISEN: the pieces of the rebuilt buildings hover in place.",
+		"Rain no longer lances through the back wall of a doorway or into a building as it comes down.",
 	]],
 	["22 DEC 2026", "THE RAIN - TYPHOON", [
 		"Rain has a map of his own: The Hospital, a flooded plaza between hospital buildings. You no longer fight him on the Shoreline.",

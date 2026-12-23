@@ -11,10 +11,11 @@ extends Node3D
 #
 # In his second stage (rain.gd, THE RAIN  ·  TYPHOON) it is what he fights
 # with. The buildings are stacks of rooms (hospital_kit.gd), gathered into
-# modules, the parts one of them comes down in (`bring_down`): a groan and the
-# windows going, then the rooms themselves fall, into a heap if it was the
-# foot of the building, onto what still stands if it was not, and throw the
-# hunks he uses out over the plaza (wreck.gd). He points and one comes down;
+# modules, the parts one of them comes down in (`bring_down`): a groan, the
+# windows going and the whole of it settling, then it sinks, still a building,
+# storey after storey going flat at the foot of it (hospital_fall.gd), into a
+# heap if that was the ground, onto what still stands if it was not, and throws
+# the hunks he uses out over the plaza (wreck.gd). He points and one comes down;
 # they come down by themselves as the storm goes on; what he throws tears more
 # out of whatever it hits (`smash`). The back wall of every building stays, a
 # storey or three of it, broken: that and the heaps are what is left.
@@ -37,6 +38,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Strike = preload("res://scripts/boss_fx.gd")
 const Wet = preload("res://scripts/rain_fx.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
+const Collapse = preload("res://scripts/hospital_fall.gd")
 
 # the plaza: its half sizes, and how much is cut off each corner (the links stand across them)
 const HX := 32.0
@@ -114,6 +116,14 @@ class Mod:
 
 class Fall:
 	var mods: Array[Mod] = []
+	var how: Collapse             # how it goes
+	var parts := {}               # every room of it -> which slice of that it is in
+	var panes: Array = []         # its fronts, from the foot up, the glass still in them
+	var panes_n := 1
+	var bed := 0.0                # how high what it comes down on is
+	var peels := false            # (on something that is staying: its front goes over the edge)
+	var beats: Array = []         # each storey of it as it goes flat: [when, how high, how far out]
+	var over := 1.5               # from letting go to the last of it down
 	var t := 0.0
 	var warn := 1.5
 	var n := 4                    # the wrecks it throws
@@ -146,6 +156,16 @@ class Faller:
 	var s1 := Vector3.ONE
 	var t0 := 0.0                 # (what it started its fall at: under 0, the wait before it went)
 	var seq := 0                  # which of all the falls it was part of
+	# (one that goes down with the building it is in: `m0` is where it stood, and
+	# `tr` when it comes to the bottom, or, `shed`, is shaken out on the way)
+	var how: Collapse
+	var slice := 0
+	var tr := 0.0
+	var m0: Transform3D
+	var shed := false
+	var ease := 1.0               # (how it goes flat: the foot of a building slowly, and then all at once)
+	var loose := false            # (it has: it is drawn torn from then on)
+	var pane := INF               # when its glass goes
 
 var main: Node
 var nav: Node3D
@@ -779,7 +799,7 @@ func inside(p: Vector3) -> int:
 	if w >= 0:
 		return w
 	for m in _mods:
-		if m.tier != 0 or m.state != 0:
+		if m.tier != 0 or m.state != 0 and _heaps[Vector2i(m.b, m.g)][2] != null:      # (on its way down, and until there is a heap to stand on, it is still there to be under)
 			continue
 		var d: Dictionary = BUILDINGS[m.b]
 		var l := _xf(m.b).affine_inverse() * p
@@ -787,6 +807,11 @@ func inside(p: Vector3) -> int:
 		if l.x >= x.x and l.x <= x.y and l.z < -0.5 and l.z > -float(d["rows"]) * 4.0 and l.y < float(d["tall"][0]) * 4.0:
 			return m.id
 	return -1
+
+# ...and one that is coming down.
+func going(p: Vector3) -> bool:
+	var id := inside(p)
+	return id >= 0 and _mods[id].state != 0
 
 func _above(m: Mod) -> Array[Mod]:
 	var out: Array[Mod] = []
@@ -841,11 +866,11 @@ func bring_down(id: int, warn := 1.5, n := 4, quiet := false) -> float:
 	f.mods.append(m)
 	f.warn = maxf(warn, 0.02)
 	f.quiet = quiet
-	f.ground = m.tier == 0
 	var room := MOST_WRECKS - get_tree().get_nodes_in_group("wreck").size()
 	f.n = clampi(n, 0, maxi(room, 0))
 	for o in f.mods:
 		o.state = 1
+	_plan(f, m)
 	_wild_last = id
 	_falls.append(f)
 	if not quiet:
@@ -860,7 +885,43 @@ func bring_down(id: int, warn := 1.5, n := 4, quiet := false) -> float:
 		for i in 3:
 			var x := _group(m.b, m.g)
 			_trickle(_xf(m.b) * Vector3(lerpf(x.x + 1.5, x.y - 1.5, (i + 0.5) / 3.0), float(BUILDINGS[m.b]["tiers"][m.tier]) * 4.0 + 1.0, 0.4), warn)
-	return f.warn + 1.9
+	return f.warn + f.how.when(f.how.first, _tall(m) - f.bed) + 0.6
+
+# How high a part of a building goes, with all there is over it.
+func _tall(m: Mod) -> float:
+	var top := 0
+	for c in range(int(BUILDINGS[m.b]["groups"][m.g]), int(BUILDINGS[m.b]["groups"][m.g + 1])):
+		top = maxi(top, int(BUILDINGS[m.b]["tall"][c]))
+	return minf(top, float(BUILDINGS[m.b]["tiers"].back())) * 4.0
+
+# How it is going to go: onto what, which way, and which of its rooms go together.
+func _plan(f: Fall, m: Mod) -> void:
+	var d: Dictionary = BUILDINGS[m.b]
+	var bed := _under_mod(m)
+	while bed != null and bed.state == 2:                   # (what it stood on has gone already)
+		bed = _under_mod(bed)
+	f.peels = bed != null
+	f.ground = not f.peels
+	f.bed = float(d["tiers"][bed.tier + 1]) * 4.0 if bed != null else 0.0
+	var open := [true, true]                                # (nothing stands in its way, that side)
+	for o in _mods:
+		if o.b == m.b and absi(o.g - m.g) == 1 and o.tier >= m.tier and o.state == 0:
+			open[0 if o.g < m.g else 1] = false
+	var side := 0.0 if open[0] == open[1] else -1.0 if open[0] else 1.0
+	if open[0] and open[1]:
+		side = 1.0 if randf() < 0.5 else -1.0
+	var g0 := int(d["groups"][m.g])
+	var cols := int(d["groups"][m.g + 1]) - g0
+	var foot := float(d["tiers"][m.tier]) * 4.0
+	f.how = Collapse.new()
+	f.how.set_up(str(d["skin"]), _xf(m.b), _group(m.b, m.g), cols, foot, side, f.peels, 1.0 if f.warn > 0.1 else 1.5)
+	for o in f.mods:
+		for c in o.cells + o.load:
+			f.parts[c] = _slice(f, c)
+			if c.at.w == 0 and c.up and randf() < 0.75:
+				f.panes.append(c)
+	f.panes.sort_custom(func(a: Cell, b: Cell) -> bool: return a.at.z > b.at.z)      # (taken from the back)
+	f.panes_n = maxi(f.panes.size(), 1)
 
 # Something of his (or someone) has struck a building at `at`, going `dir`: the
 # rooms round there are knocked out of it, and enough of that brings the part
@@ -931,17 +992,16 @@ func _probe_later() -> void:
 # throws nothing (he has let go of it: hospital_risen.gd).
 func last_fall(secs: float, from: Vector3, gentle := false) -> void:
 	_wild_t = INF
-	var left: Array = _mods.filter(func(m: Mod) -> bool: return m.state == 0)
+	# (what is left of each goes from its foot, all of it at once; the tall ones, which take longest, among the first)
+	var left: Array = _mods.filter(func(m: Mod) -> bool: return m.state == 0 and (_under_mod(m) == null or _under_mod(m).state != 0))
 	var a0 := atan2(-from.z, -from.x)
-	left.sort_custom(func(a: Mod, b: Mod) -> bool:
-		var x := wrapf(atan2(a.foot.z, a.foot.x) - a0, 0.0, TAU)
-		var y := wrapf(atan2(b.foot.z, b.foot.x) - a0, 0.0, TAU)
-		return x < y if absf(x - y) > 0.02 else a.tier > b.tier)
+	left.sort_custom(func(a: Mod, b: Mod) -> bool: return wrapf(atan2(a.foot.z, a.foot.x) - a0, 0.0, TAU) < wrapf(atan2(b.foot.z, b.foot.x) - a0, 0.0, TAU))
 	for i in left.size():
 		var id: int = left[i].id
-		get_tree().create_timer(0.1 + secs * float(i) / maxf(left.size(), 1.0), false).timeout.connect(func() -> void:
+		var takes := sqrt(_tall(left[i]) * 0.24) + 0.9
+		get_tree().create_timer(0.1 + maxf(secs + 0.4 - takes, 0.0) * float(i) / maxf(left.size() - 1.0, 1.0), false).timeout.connect(func() -> void:
 			if is_inside_tree():
-				bring_down(id, 0.45 if not gentle else 0.1, 1 if i % 3 == 0 and not gentle else 0, i % 2 == 1 or gentle))
+				bring_down(id, 0.45 if not gentle else 0.12, 1 if i % 2 == 0 and not gentle else 0, i % 2 == 1 or gentle))
 	_power_to = 0.0
 	# (and what stands past them, before it can be seen)
 	create_tween().tween_method(func(k: float) -> void: _mat.set_shader_parameter("beyond", k), 0.0, 1.0, secs)
@@ -1207,15 +1267,15 @@ func _fall_tick(f: Fall, delta: float) -> void:
 	var m: Mod = f.mods.back()                    # (the lowest of it)
 	if not f.gone:
 		var k := clampf(f.t / f.warn, 0.0, 1.0)
-		if not f.glass and k > 0.4:
-			f.glass = true
-			_shatter(f)
-		# it shudders, harder as it goes
+		_panes_go(f, m, k)
+		# it settles, and shudders, harder as it goes
+		var u := (k - 1.0) * Collapse.PRE
 		var off := Vector3(randf_range(-1.0, 1.0), randf_range(-0.6, 0.2), randf_range(-1.0, 1.0)) * 0.05 * k * k
-		for o in f.mods:
-			for c in o.cells:
-				if c.up and c.shown:
-					c.mm.set_instance_transform(c.i, Transform3D(c.xf.basis, c.xf.origin + off))
+		for c: Cell in f.parts:
+			if c.shown and (c.up or c.past.is_empty() or (c.past.back() as Faller).t >= (c.past.back() as Faller).dur):
+				var xf: Transform3D = f.how.at(f.parts[c], u) * c.xf
+				xf.origin += off
+				c.mm.set_instance_transform(c.i, xf)
 		_warn_you(f, m)
 		if f.t >= f.warn:
 			_let_go(f)
@@ -1229,21 +1289,62 @@ func _fall_tick(f: Fall, delta: float) -> void:
 		nav.add_child(w)
 		w.call("drop", from, f.spots[f.sent], randf_range(1.25, 1.6))
 		f.sent += 1
-	# dust off it all the way down
+	f.how.now = minf(since, f.over)
+	# each storey of it as it goes flat: what glass it had, and the breath out of it
+	while not f.beats.is_empty() and since >= float(f.beats[0][0]):
+		_storey(f, m, f.beats.pop_front())
+	# the dust is where it is coming down, and rolls out from there
 	f.puff -= delta
-	if not f.hit and f.puff <= 0.0:
-		f.puff = 0.16
+	if f.puff <= 0.0 and since < f.over - 0.1:
+		f.puff = 0.15
 		var x := _group(m.b, m.g)
-		_puffs(m.at + _xf(m.b).basis.x * randf_range(-0.4, 0.4) * (x.y - x.x) + m.out * 0.5 - Vector3(0.0, 0.5 * G * since * since * 0.8, 0.0), 6.0, 3, m.out * 1.5, 2.6)
+		var hard := clampf(f.how.speed(f.how.first, since) / 14.0, 0.25, 1.3)
+		for z: float in ([1.2] if not f.peels else [0.6, 3.2]):
+			var on := f.bed if z < 1.0 else 0.0
+			if (z > 3.0 and since < f.land - 0.15) or (z < 1.0 and since > f.land + 0.2):
+				continue
+			_puffs(_xf(m.b) * Vector3(lerpf(x.x, x.y, randf()), on + 1.6, z), 5.0 + 3.0 * hard, 9, m.out * (2.0 + 5.5 * hard) + Vector3.UP * 0.6, 2.8, 2.9, float(BUILDINGS[m.b]["yaw"]), 1.0)
 	if not f.hit and since >= f.land:
 		f.hit = true
 		_landed(f, m)
 	if not f.baked and since >= f.land + 1.3:
 		f.baked = true
 		main.call("_rebake")
-		_reflect()
-	if since > f.land + 2.5:
+	if since > maxf(f.over, f.land + 1.3) + 0.3:
 		_falls.erase(f)
+		_reflect()
+
+# Its windows go as it settles, from the foot of it up.
+func _panes_go(f: Fall, m: Mod, k: float) -> void:
+	if k < 0.12:
+		return
+	if not f.glass:
+		f.glass = true
+		Sfx.play_3d(self, m.at, "hos_glass", 1.0, randf_range(0.9, 1.1), 24.0)
+	while not f.panes.is_empty() and float(f.panes.size()) / f.panes_n > 1.08 - 0.75 * k:
+		var c: Cell = f.panes.pop_back()
+		if not c.up:
+			continue
+		c.broken = randf_range(0.35, 1.0)
+		_put(c)
+		if randf() < 0.16:
+			_glass(c.home * Vector3(0.0, 2.2, 0.3), m.out)
+
+# One storey of it gone, `b` [when, how high, how far out].
+func _storey(f: Fall, m: Mod, b: Array) -> void:
+	var x := _group(m.b, m.g)
+	var at := _xf(m.b) * Vector3(lerpf(x.x + 1.5, x.y - 1.5, randf()), float(b[1]) + 2.4, float(b[2]) + 0.5)
+	_glass(at, m.out)
+	if not f.quiet:
+		_shake(0.05 * (1.0 if _p == null else clampf(1.4 - m.foot.distance_to(_p.global_position) / 50.0, 0.2, 1.0)))
+		if randf() < 0.4:
+			Sfx.play_3d(self, at, "hos_thud", 3.0, randf_range(0.7, 0.95), 26.0)
+
+# Which slice of what is coming down a room is in: its column, and whether it is at the front.
+func _slice(f: Fall, c: Cell) -> int:
+	var m: Mod = f.mods.back()
+	var col := c.at.y - int(BUILDINGS[m.b]["groups"][m.g])
+	return clampi(col, 0, f.how.slices.size() / 2 - 1) * 2 + (0 if (f.how.inv * (c.xf * Vector3(0.0, 0.5, -2.0))).z > -4.0 else 1)
 
 # Whoever stands under it is told.
 func _warn_you(f: Fall, m: Mod) -> void:
@@ -1256,20 +1357,7 @@ func _under(m: Mod, p: Vector3, ground: bool) -> bool:
 	var x := _group(m.b, m.g)
 	if l.x < x.x - 1.0 or l.x > x.y + 1.0:
 		return false
-	return l.z < (FOOT + 0.6 if ground else 3.4) and l.z > (-12.0 if ground else -0.5)
-
-func _shatter(f: Fall) -> void:
-	var m: Mod = f.mods.back()
-	Sfx.play_3d(self, m.at, "hos_glass", 1.0, randf_range(0.9, 1.1), 24.0)
-	var shown := 0
-	for o in f.mods:
-		for c in o.cells:
-			if c.at.w == 0 and randf() < 0.6:
-				c.broken = randf_range(0.35, 1.0)
-				_put(c)
-				if shown < 4 and randf() < 0.25:
-					shown += 1
-					_glass(c.home * Vector3(0.0, 2.2, 0.3), m.out)
+	return l.z < (FOOT + 0.6 if ground else Collapse.REACH) and l.z > (-12.0 if ground else -0.5)
 
 func _let_go(f: Fall) -> void:
 	f.gone = true
@@ -1297,86 +1385,160 @@ func _let_go(f: Fall) -> void:
 	for c in falling:
 		if c.at.w >= 0:
 			_bare(c.at)
-	# where each of them ends: in the heap, or on what still stands under it
+	var how := f.how
 	var x := _group(m.b, m.g)
 	var back := -(float(BUILDINGS[m.b]["rows"]) - 1.0) * 4.0
-	var lean := randf_range(-0.12, 0.12)
-	var first := 9.0
-	# (some of it may still be on its way down from the part over it: it falls
-	# on from there, once)
-	var vys := {}
+	var under := _under_mod(m)
+	while under != null and under.state == 2:
+		under = _under_mod(under)
+	# (some of it may still be on its way down from the part over it: what is
+	# still standing in that goes on with this, and what is loose falls on, once)
+	var mine := {}
 	for c in falling:
-		vys[c] = INF
+		mine[c] = true
+	var vys := {}
 	for fl in _fallers:
-		if fl.cell != null and vys.has(fl.cell):
-			vys[fl.cell] = fl.vy - G * maxf(fl.t, 0.0)
+		if fl.cell != null and mine.has(fl.cell):
+			if fl.t >= fl.tr:
+				vys[fl.cell] = fl.vy - G * maxf(fl.t - fl.tr, 0.0)
+			else:
+				vys[fl.cell] = INF
 	_fallers = _fallers.filter(func(fl: Faller) -> bool: return fl.cell == null or not vys.has(fl.cell))
 	for c in falling:
-		var l := base.affine_inverse() * c.xf.origin
 		var fl := Faller.new()
 		fl.cell = c
-		fl.a = c.xf.origin
-		fl.q0 = c.xf.basis.orthonormalized()
-		fl.s0 = c.xf.basis.get_scale()
-		var to := Vector3(clampf(l.x * 0.92 + (x.x + x.y) * 0.04 + randf_range(-1.6, 1.6) + lean * (l.y - foot_lv * 4.0), x.x + 1.2, x.y - 1.2), 0.0,
-			clampf(l.z * 0.75 + randf_range(-1.2, 1.8), back + 0.6, 0.6 if f.ground else -1.2))
-		var keep := randf() < (0.5 if c.ty != Kit.GABLE and c.ty != Kit.JOINT else 0.3)
-		if c.ty == Kit.ENTRY:
-			keep = false
-		if f.seat != Vector3.INF:
-			var w := base * to
-			if Vector2(w.x - f.seat.x, w.z - f.seat.z).length() < 4.2:
-				keep = false
-		if f.ground:
-			to.y = _heap_h(m.b, m.g, to.x, to.z) - randf_range(0.6, 1.5)
-			c.on = -1
-		else:
-			to.y = foot_lv * 4.0 + randf_range(-0.5, 1.4)
-			if keep:
-				var under := _under_mod(m)
-				if under != null:
-					c.on = under.id
-					under.load.append(c)
-		fl.b = base * to
 		fl.ax = (base.basis.x * randf_range(-1.0, 1.0) + base.basis.z * randf_range(-1.0, 1.0) + Vector3.UP * 0.2).normalized()
-		fl.turn = randf_range(0.25, 1.1) * (1.0 if randf() < 0.5 else -1.0)
-		fl.s1 = Vector3(randf_range(0.8, 1.0), randf_range(0.28, 0.6), randf_range(0.75, 1.0)) if keep else Vector3(0.3, 0.1, 0.3)
-		if not keep:
-			fl.b.y -= 2.5
-		fl.vy = randf_range(-1.0, 0.6) if vys[c] == INF else float(vys[c])
-		var h := maxf(fl.a.y - fl.b.y, 0.3)
-		fl.dur = (fl.vy + sqrt(fl.vy * fl.vy + 2.0 * G * h)) / G
-		fl.t = -(maxf(float(c.at.z) - foot_lv, 0.0) * 0.05 + absf(l.x - x.x) * 0.018 + randf() * 0.12) if vys[c] == INF else 0.0
-		c.torn = 63
-		c.broken = maxf(c.broken, 0.7)
-		c.shown = true
-		_put(c)
+		var keep := randf() < (0.5 if c.ty != Kit.GABLE and c.ty != Kit.JOINT else 0.3) and c.ty != Kit.ENTRY
+		if float(vys.get(c, INF)) != INF:
+			_fall_on(fl, c, f, x, back, keep)
+			continue
+		var slice := _slice(f, c)
+		var front := slice % 2 == 0
+		var off := front and f.peels                      # (over the edge, and down to the tiles)
+		var l := how.inv * c.xf.origin
+		var h := maxf(l.y - (0.0 if off else f.bed), 0.0)
+		fl.how = how
+		fl.slice = slice
+		fl.m0 = c.xf
+		# its turn: what is over it comes down on it, or it is shaken out before that
+		fl.shed = c.ty == Kit.CROSS or (front and h > 7.0 and randf() < (0.24 if off else 0.15))
+		var flat := how.when(slice, maxf(h - (0.0 if off else minf(h * 0.3, 2.0)), 0.0))
+		fl.tr = flat if not fl.shed else flat * randf_range(0.5, 0.85)
+		var p := how.at(slice, fl.tr) * c.xf
+		fl.a = p.origin
+		fl.q0 = p.basis
+		var lp := how.inv * p.origin
+		var to := Vector3(clampf(lp.x + randf_range(-0.9, 0.9), x.x + 1.2, x.y - 1.2), 0.0, 0.0)
+		if fl.shed:
+			fl.vy = -0.8 * how.speed(slice, fl.tr)
+			var far := maxf(lp.y + 2.5, 0.5)
+			var secs := (fl.vy + sqrt(fl.vy * fl.vy + 2.0 * G * far)) / G
+			to.x = clampf(lp.x + randf_range(-2.0, 2.0), x.x, x.y)
+			to.y = -2.5
+			to.z = clampf(lp.z + randf_range(1.0, 4.0) * secs, 0.6, 2.2 if not off else Collapse.REACH - 0.8)
+			keep = false
+			fl.dur = fl.tr + secs
+			fl.turn = randf_range(0.7, 2.2) * (1.0 if randf() < 0.5 else -1.0)
+		else:
+			fl.dur = fl.tr + clampf(how.when(slice, h + 3.6) - flat, 0.24, 1.15)
+			fl.ease = lerpf(2.1, 1.0, clampf(h / 10.0, 0.0, 1.0))
+			fl.turn = randf_range(0.08, 0.34) * (1.0 if randf() < 0.5 else -1.0)
+			if off:
+				keep = false
+				to.y = -0.7
+				to.z = clampf(lp.z + randf_range(-0.3, 0.8), 0.4, Collapse.REACH - 0.6)
+			else:
+				to.z = clampf(l.z * 0.75 + randf_range(-1.2, 1.8), back + 0.6, 0.6 if f.ground else -1.2)
+				to.y = _heap_h(m.b, m.g, to.x, to.z) - randf_range(0.6, 1.5) if f.ground else f.bed + randf_range(-0.5, 1.4)
+		fl.b = base * to
+		if f.seat != Vector3.INF and Vector2(fl.b.x - f.seat.x, fl.b.z - f.seat.z).length() < 4.2:
+			keep = false
+		fl.s1 = Vector3(randf_range(0.8, 1.0), randf_range(0.28, 0.6), randf_range(0.75, 1.0)) if keep else Vector3(0.3, 0.1, 0.3) if fl.shed else Vector3(0.9, 0.06, 0.9)
+		if c.xf.basis.y.length() < 0.7 and keep:
+			fl.s1.y = 0.8                                  # (it was flat as it was)
+		c.on = -1
+		if keep and under != null:
+			c.on = under.id
+			under.load.append(c)
+		fl.pane = 0.1 + 0.022 * h + randf() * 0.3
+		if not c.shown:
+			c.shown = true
+			_put(c)
 		_fallers.append(fl)
 		_remember(c, fl)
-		first = minf(first, fl.dur - fl.t)
-	f.land = clampf(first + 0.35, 0.5, 1.5)
-	# the smaller stuff with it: down the front and out over the edge of the plaza
-	for i in (54 if f.ground else 40):
-		var from := base * Vector3(randf_range(x.x, x.y), randf_range(foot_lv * 4.0 + 1.0, foot_lv * 4.0 + 12.0), randf_range(-3.0, 0.8))
+		fl.t0 = -Collapse.PRE
+		f.over = maxf(f.over, fl.dur)
+	f.land = clampf(how.when(how.first, f.bed + 0.4 if f.peels else 2.2), 0.4, 3.2)
+	var high := _tall(m)
+	for lv in range(foot_lv, int(high / 4.0)):
+		var h := lv * 4.0
+		if f.peels:
+			f.beats.append([how.when(0, h), 0.0, 3.0])
+		if not f.peels or lv % 2 == 0:
+			f.beats.append([how.when(how.first, h - f.bed), f.bed, 0.4])
+	f.beats.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+	# the smaller stuff with it, burst out of each storey as it goes flat
+	for i in (54 if f.ground else 46):
+		var slice := randi() % how.slices.size()
+		var over := f.peels and randf() < 0.65
+		var out := over or randf() < 0.55
+		var h := randf_range(foot_lv * 4.0, high) - (0.0 if over else f.bed)
+		var on := 0.0 if over else f.bed
+		var from := base * Vector3(randf_range(x.x, x.y), on + randf_range(0.6, 3.6), randf_range(1.0, 4.0) if over else randf_range(-3.0, 0.8))
 		var to := Vector3(randf_range(x.x - 0.8, x.y + 0.8), 0.0, 0.0)
-		var out := randf() < 0.55
 		to.z = 0.5 + 5.0 * pow(randf(), 1.7) if out else randf_range(back + 0.6, 0.0)
+		if over:
+			to.z += 1.2
 		var big := randf_range(0.35, 0.85) if out else randf_range(0.8, 1.5)
 		if f.ground:
 			to.y = _heap_h(m.b, m.g, to.x, to.z) + big * 0.08
 		else:
-			to.y = big * 0.1 if out else foot_lv * 4.0 + 0.3 + randf() * 0.8
+			to.y = big * 0.1 if out else f.bed + 0.3 + randf() * 0.8
 		var w := base * to
 		if f.seat != Vector3.INF and Vector2(w.x - f.seat.x, w.z - f.seat.z).length() < 2.4:
 			continue
-		_throw_scrap(from, w, big, randf() * 0.5, null if f.ground or out else _under_mod(m))
+		_throw_scrap(from, w, big, how.when(slice - slice % 2 if over else slice, h), null if f.ground or out else under)
 	for o in f.mods:
 		_litter_down(o, base, x, back, f.ground)
 	f.spots = _spots(m, f.n)
 	var near := 1.0 if _p == null else clampf(1.4 - m.foot.distance_to(_p.global_position) / 60.0, 0.35, 1.0)
 	Sfx.play_3d(self, m.at, "hos_fall", 9.0 if not f.quiet else 3.0, randf_range(0.88, 1.04), 46.0)
+	if not f.quiet and high - f.bed > 14.0:
+		var at := m.foot
+		get_tree().create_timer(maxf(f.over - 0.3, 0.1), false).timeout.connect(func() -> void:
+			if is_inside_tree():
+				Sfx.play_3d(self, at, "hos_slam", 5.0, randf_range(0.8, 0.95), 46.0)
+				_shake(0.2 * near))
 	_shake(0.09 * near)
-	_puffs(base * Vector3((x.x + x.y) * 0.5, foot_lv * 4.0 + 2.5, 0.4), 5.5, 9, m.out * 2.4, 3.0, (x.y - x.x) * 0.5, float(BUILDINGS[m.b]["yaw"]))
+	_puffs(base * Vector3((x.x + x.y) * 0.5, foot_lv * 4.0 + 2.0, 0.4), 4.0, 6, m.out * 3.0, 2.4, (x.y - x.x) * 0.5, float(BUILDINGS[m.b]["yaw"]), 0.6)
+
+# A room that was in the air already when what it was coming down on went too: on it falls, by itself.
+func _fall_on(fl: Faller, c: Cell, f: Fall, x: Vector2, back: float, keep: bool) -> void:
+	var m: Mod = f.mods.back()
+	var l := f.how.inv * c.xf.origin
+	fl.a = c.xf.origin
+	fl.q0 = c.xf.basis.orthonormalized()
+	fl.s0 = c.xf.basis.get_scale()
+	var to := Vector3(clampf(l.x + randf_range(-1.6, 1.6), x.x + 1.2, x.y - 1.2), f.bed, clampf(l.z * 0.75 + randf_range(-1.2, 1.8), back + 0.6, 0.6 if f.ground else -1.2))
+	if f.ground:
+		to.y = _heap_h(m.b, m.g, to.x, to.z) - randf_range(0.6, 1.5)
+	fl.b = f.how.base * to
+	fl.turn = randf_range(0.25, 1.1) * (1.0 if randf() < 0.5 else -1.0)
+	fl.s1 = Vector3(randf_range(0.8, 1.0), randf_range(0.28, 0.6), randf_range(0.75, 1.0)) if keep and f.ground else Vector3(0.3, 0.1, 0.3)
+	if fl.s1.y < 0.25:
+		fl.b.y -= 2.5
+	fl.vy = 0.0
+	for old: Faller in c.past.slice(-1):
+		fl.vy = old.vy - G * maxf(old.t - old.tr, 0.0) if old.how == null or old.shed else -6.0
+	fl.dur = (fl.vy + sqrt(fl.vy * fl.vy + 2.0 * G * maxf(fl.a.y - fl.b.y, 0.3))) / G
+	c.torn = 63
+	c.broken = maxf(c.broken, 0.7)
+	c.shown = true
+	c.on = -1
+	_put(c)
+	_fallers.append(fl)
+	_remember(c, fl)
+	f.over = maxf(f.over, fl.dur)
 
 # The small stuff that lay on a part of it goes down with it (left where it
 # was, it hung in the sky).
@@ -1430,10 +1592,8 @@ func _landed(f: Fall, m: Mod) -> void:
 	_shake(0.2 * near)
 	var base := _xf(m.b)
 	var x := _group(m.b, m.g)
-	var y := 1.2 if f.ground else float(BUILDINGS[m.b]["tiers"][m.tier]) * 4.0 + 1.0
-	_puffs(base * Vector3((x.x + x.y) * 0.5, y, 1.0), 8.0, 16, m.out * 7.5, 3.4, (x.y - x.x) * 0.5, float(BUILDINGS[m.b]["yaw"]))
-	if not f.ground:
-		_puffs(base * Vector3((x.x + x.y) * 0.5, 1.0, 1.5), 6.0, 5, m.out * 5.0)
+	var y := 1.2
+	_puffs(base * Vector3((x.x + x.y) * 0.5, y, 1.0 if f.ground else 3.2), 8.0, 16, m.out * 7.5, 3.4, (x.y - x.x) * 0.5, float(BUILDINGS[m.b]["yaw"]), 1.0)
 	for i in 5:
 		ripple(base * Vector3(lerpf(x.x, x.y, i / 4.0), 0.0, 2.0), 1.6)
 	if f.ground:
@@ -1549,8 +1709,23 @@ func _throw_scrap(from: Vector3, to: Vector3, size: float, wait := 0.0, on: Mod 
 	if on != null:
 		on.litter.append([v, i, _scrap_n[v], to, fl.q0, size])
 
+# How far it has got on its own, 0 to 1: nothing, while it is still part of a building.
+static func by_itself(fl: Faller, t: float) -> float:
+	return clampf((t - fl.tr) / maxf(fl.dur - fl.tr, 0.01), 0.0, 1.0)
+
 # Where something falling is `t` seconds into its fall.
 static func along(fl: Faller, t: float) -> Transform3D:
+	if fl.how != null:
+		if t < fl.tr:
+			return fl.how.at(fl.slice, t) * fl.m0
+		var s := minf(t, fl.dur) - fl.tr
+		var part := by_itself(fl, t)
+		var where := fl.a.lerp(fl.b, part)
+		if fl.shed:
+			where.y = fl.a.y + fl.vy * s - 0.5 * G * s * s
+		# (flat in just as long as what was over it takes to come down the height of it)
+		return Transform3D(Basis(fl.ax, fl.turn * (part if fl.shed else part * part)) * fl.q0
+			* Basis.from_scale(Vector3.ONE.lerp(fl.s1, smoothstep(0.86, 1.0, part) if fl.shed else pow(part, fl.ease))), where)
 	t = clampf(t, 0.0, fl.dur)
 	var u := t / fl.dur
 	var k := u * u if fl.cell != null else u          # (rooms go down together, and come apart on the way)
@@ -1569,6 +1744,15 @@ func _fall_all(delta: float) -> void:
 		var xf := along(fl, fl.t)
 		if fl.cell != null:
 			fl.cell.xf = xf
+			if fl.t >= fl.pane:
+				fl.pane = INF
+				fl.cell.broken = maxf(fl.cell.broken, 0.75)
+				_put(fl.cell)
+			if fl.how != null and not fl.loose and fl.t >= fl.tr:
+				fl.loose = true
+				fl.cell.torn = 63
+				fl.cell.broken = 1.0
+				_put(fl.cell)
 			fl.cell.mm.set_instance_transform(fl.cell.i, xf)
 			if u >= 1.0 and fl.s1.y < 0.25:
 				fl.cell.shown = false
@@ -1616,8 +1800,8 @@ static func _dust() -> QuadMesh:
 	_dust_quad.material = m
 	return _dust_quad
 
-# (`wide`: half the length of what it comes off, lying along `yaw`)
-func _puffs(at: Vector3, size: float, n: int, push := Vector3.ZERO, life := 3.0, wide := 2.4, yaw := 0.0) -> void:
+# (`wide`: half the length of what it comes off, lying along `yaw`; `thick`: 1 the pale dust of a whole building)
+func _puffs(at: Vector3, size: float, n: int, push := Vector3.ZERO, life := 3.0, wide := 2.4, yaw := 0.0, thick := 0.0) -> void:
 	if typhoon:
 		life *= 0.75                       # (the gale has it away)
 	var p := Fx._emitter(_stage, at, _dust(), maxi(2, int(n * Fx._smoke_share(at, n))), life)
@@ -1631,9 +1815,9 @@ func _puffs(at: Vector3, size: float, n: int, push := Vector3.ZERO, life := 3.0,
 		damping_max = 2.6 + push.length() * 0.5, gravity = turn.inverse() * Vector3(blow.x, 0.25, blow.z),
 		scale_amount_min = size * 0.32, scale_amount_max = size * 1.1, angle_max = 360.0, angular_velocity_min = -14.0, angular_velocity_max = 14.0,
 	})
-	var k := 0.62 if typhoon else 1.0
-	p.scale_amount_curve = Fx._curve([Vector2(0.0, 0.3), Vector2(0.2, 0.8), Vector2(1.0, 1.7)])
-	p.color_ramp = Fx._ramp([[0.0, Color(0.6 * k, 0.57 * k, 0.55 * k, 0.0)], [0.1, Color(0.6 * k, 0.57 * k, 0.55 * k, 0.7)], [0.45, Color(0.56 * k, 0.54 * k, 0.53 * k, 0.42)], [1.0, Color(0.52 * k, 0.51 * k, 0.51 * k, 0.0)]])
+	var k := (0.62 if typhoon else 1.0) * (1.0 + 0.75 * thick)
+	p.scale_amount_curve = Fx._curve([Vector2(0.0, 0.3 + 0.2 * thick), Vector2(0.2, 0.8), Vector2(1.0, 1.7)])
+	p.color_ramp = Fx._ramp([[0.0, Color(0.6 * k, 0.57 * k, 0.55 * k, 0.0)], [0.1, Color(0.6 * k, 0.57 * k, 0.55 * k, 0.7 + 0.22 * thick)], [0.45, Color(0.56 * k, 0.54 * k, 0.53 * k, 0.42 + 0.16 * thick)], [1.0, Color(0.52 * k, 0.51 * k, 0.51 * k, 0.0)]])
 
 func _trickle(at: Vector3, secs: float) -> void:
 	var p := Fx._emitter(_stage, at, _dust(), 8, secs + 0.6)

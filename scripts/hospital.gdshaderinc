@@ -77,10 +77,15 @@ void vertex() {
 		v = c + turned(turn(normalize(CUSTOM2.xyz).yzx * (TIME * (0.2 + 0.5 * fract(c.x * 7.7)) + c.y * 3.0) * min(loose, 1.0)), v - c)
 			+ CUSTOM2.xyz * (loose + 0.09 * sin(TIME * 0.6 + s * 3.0 + c.x) * loose);
 	}
-	// each a little askew, and never quite still; and it shakes when he has hold of it
-	vec4 lean = turn((askew.xyz + vec3(sin(TIME * 0.61 + s * 5.0), sin(TIME * 0.47 + s * 8.0), sin(TIME * 0.55 + s * 3.0)) * 0.008) * k);
+	// each a little askew, and never still: it hangs there, out and back, up and
+	// down, the whole front of it like something breathing (less by the ground,
+	// where you are). And it shakes when he has hold of it
+	float free = mix(0.3, 1.0, smoothstep(3.0, 11.0, at.y));
+	float breath = 0.5 + 0.5 * sin(TIME * 0.85 - at.y * 0.17 + at.x * 0.12 + s * 0.35);
+	vec4 lean = turn((askew.xyz + vec3(sin(TIME * 0.61 + s * 5.0), sin(TIME * 0.47 + s * 8.0), sin(TIME * 0.55 + s * 3.0)) * 0.045 * free) * k);
 	float size = 1.0 - askew.w * min(k, 1.6);
-	vec3 move = off.xyz * k + vec3(sin(TIME * 0.73 + s * 3.0), sin(TIME * 0.52 + s * 7.0), sin(TIME * 0.66 + s * 11.0)) * 0.05 * k
+	vec3 move = off.xyz * k + (normalize(off.xyz + vec3(0.0, 0.0, 1e-4)) * breath * 0.42
+			+ vec3(sin(TIME * 0.73 + s * 3.0), 1.7 * sin(TIME * 0.62 - at.x * 0.10 + s * 0.8), sin(TIME * 0.66 + s * 11.0)) * 0.13) * free * k
 		+ vec3(sin(TIME * 53.0 + s * 9.0), sin(TIME * 61.0 + s * 4.0), sin(TIME * 47.0 + s * 6.0)) * 0.05 * hot * k;
 	VERTEX = at.xyz + turned(q, turned(lean, v * size) + move) * at.w;
 	NORMAL = turned(q, turned(lean, NORMAL));

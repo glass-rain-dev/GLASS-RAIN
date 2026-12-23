@@ -864,6 +864,16 @@ func _come_out() -> void:
 	_set_pose("dart")
 	Sfx.play_3d(self, _chest_c(), "rain_dart", 2.0, randf_range(0.9, 1.15))
 
+# He does not go in under what is on its way down: as far as the front of it, and no further.
+func _not_under(p: Vector3) -> Vector3:
+	if _hos == null:
+		return p
+	for i in 24:
+		if not _hos.going(p):
+			break
+		p = p.move_toward(Vector3(0.0, p.y, 0.0), 0.6)
+	return p
+
 # There is always room for him here: before the statue, or behind it, whichever is your side of it.
 func _open_place() -> Vector3:
 	return _floor_under(Vector3(0.0, 2.0, 9.0 if _player.global_position.z >= 0.0 else -9.0))
@@ -977,7 +987,7 @@ func _begin(a: String) -> void:
 	_m_eye.albedo_color = TELL_COL[a]
 	match a:
 		"slam":
-			_target = _floor_under(_player.global_position)
+			_target = _floor_under(_not_under(_player.global_position))
 			_marks.append(_ring(_target, SLAM_R, Color(0.9, 0.95, 1.0, 0.7)))
 			# up, for the drop (not into a ceiling)
 			var room := _ceil_at(global_position) - global_position.y - 2.4 * SIZE
@@ -1041,6 +1051,7 @@ func _tell(delta: float) -> void:
 				_st = "act"
 				_t = 0.0
 				_face_lock = true
+				_target = _not_under(_target)
 				_go(_target + Vector3.UP * HOVER, SLAM_SPEED)
 				_set_pose("dart")
 		"spear":
@@ -1215,8 +1226,8 @@ func _aim_lane() -> void:
 		length = maxf(2.0, from.distance_to(hit.position) - 1.0)
 	if _hos != null:
 		# (in at a doorway after you, but never on into a building that is up: there is nothing to stop him at the side of one)
-		while length > 2.0 and _hos.inside(me + dir * length) >= 0 and _hos.way_at(me + dir * length) < 0:
-			length -= 0.6
+		while length > 0.4 and _hos.inside(me + dir * length) >= 0 and (_hos.way_at(me + dir * length) < 0 or _hos.going(me + dir * length)):
+			length = maxf(length - 0.6, 0.4)        # (stood in the doorway already, he has nowhere to go)
 	_yaw = atan2(-dir.x, -dir.z)
 	var a := _floor_under(me)
 	var b := _floor_under(me + dir * length)

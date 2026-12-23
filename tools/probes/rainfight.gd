@@ -482,7 +482,7 @@ func _dodge(t: float) -> void:
 			if float(sky.get("_q")[i]) >= float(_env("REACT", "0.4")) and not bool(sky.get("_down")[i]):
 				red.append(i)
 	var here := _p.global_position
-	var bad := func(at: Vector3) -> bool: return red.any(func(i: int) -> bool: return at.x * [1, -1, -1, 1][i] > -1.6 and at.z * [1, 1, -1, -1][i] > -1.6)
+	var bad := func(at: Vector3) -> bool: return red.any(func(i: int) -> bool: return sky.call("under", i, at, 1.6))
 	var lost: bool = _to == Vector3.INF or bad.call(_to) or Vector2(_to.x - here.x, _to.z - here.z).length() < 1.5
 	if lost or (t > _to_t and not bad.call(here)):
 		_to_t = t + randf_range(0.5, 1.0)
