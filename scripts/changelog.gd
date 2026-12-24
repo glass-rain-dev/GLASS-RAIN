@@ -10,6 +10,18 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["24 DEC 2026", "ACT II", [
+		"New: STORY MODE - ACT II is playable once you have finished Act I. For now it uses the same 25 waves, maps and bosses, and its story scenes are placeholders.",
+		"Act II: REMEMBRANCE. Press C to slow the whole world to a third of its speed for 5 seconds while you move, shoot and reload at full speed.",
+		"REMEMBRANCE is refilled by killing drowned enemies: 7 for a charge at wave 1, rising to 14 by wave 24 as more of them are drowned (always 7 against THE RAIN). Kills during the slowdown count for a third. You hold one charge at most, it carries between maps, and a run starts with one.",
+		"REMEMBRANCE slows every boss but THE RAIN. He moves freely in it as you do while everything else all but stops. Attacks he starts then hang in place and go off when time returns.",
+		"Act II: your melee is a sword. It swings every 0.3 s (0.45 s before), reaches 1.5 m further, and has a 20% chance to deal double damage.",
+		"Act II: some enemies are drowned: 30% at wave 1, rising to 60% by wave 24. Every kind can be, drones and Manglers included. Drowned enemies have more health, attack faster and fire blue rounds.",
+		"Act II: drowned drones have no lights and no engine noise. The water on them brightens before they fire.",
+		"Act II has its own BEST RUNS. RUN HISTORY marks its runs.",
+		"Debug menu: choose which act to deploy into.",
+		"Debug console (~): new command, remembrance. It fills the charge and keeps the run off BEST RUNS.",
+	]],
 	["24 DEC 2026", "WYNARD'S ARMOR, MEDKITS BEFORE BOSSES, HUD", [
 		"Wynard: his reactive armor holds 120% more, 6930 damage (it was 3150). It still caps each shot the same way until it runs out.",
 		"Wynard: shots he deflects back at you deal 40% less, 5 to 20 damage each (it was 9 to 34).",
@@ -17,6 +29,7 @@ const NOTES := [
 		"The enemy count comes up and flashes when 5 are left.",
 		"The wave number, enemy count and perk list now hide 2 seconds after you arrive on a map. They used to stay up until 2 seconds after the pod let you out.",
 		"The shop before a boss now reads CLASS A OPERATIVE BELOW.",
+		"Act I no longer has drowned SubOperatives. The same number still come, all of them the living kind.",
 	]],
 	["23 DEC 2026", "REMATCH, GUNS AT WALLS, QUIETER HUD, THE RAIN", [
 		"New: REMATCH. If a boss ends your run, the death screen offers one more try at that boss, with the guns, perks, medkits and ammo you brought to the fight and at least 150 health.",

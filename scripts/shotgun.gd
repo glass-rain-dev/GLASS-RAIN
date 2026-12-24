@@ -578,6 +578,7 @@ func _build_hud() -> void:
 	_ammo_label = Hud.ammo(_hud_layer, "SHOTGUN", Main.mag_cap(MAG_SIZE))
 
 func _physics_process(delta: float) -> void:
+	delta *= Main.mine                # (REMEMBRANCE: your own clock)
 	_update_hulls(delta)              # thrown hulls keep falling after you switch away
 	if not active:
 		return

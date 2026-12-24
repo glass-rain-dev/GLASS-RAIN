@@ -17,9 +17,11 @@ const LIFETIME := 4.0
 const DAMAGE := 7.2
 const CALLED_DMG := 1.3                       # a round fired under a signalman's call (2026-12-16)
 const CALLED_COL := Color(1.0, 0.42, 0.44)    # ...and its light red
+const DROWNED_COL := Color(0.45, 0.75, 1.0)   # ACT II's drowned: every round of theirs burns cold (bot.gd cold_rounds)
 
 var _vel := Vector3.ZERO
 var _shooter: Node
+var _yours := false
 var _life := LIFETIME
 var _dmg := DAMAGE
 var _speed := SPEED
@@ -55,11 +57,14 @@ func setup(from: Vector3, dir: Vector3, shooter: Node, dmg := DAMAGE, spd := SPE
 	if shooter != null and shooter.has_method("called_in") and shooter.called_in():
 		_dmg = dmg * CALLED_DMG
 		color = CALLED_COL
+	elif shooter != null and shooter.has_method("cold_rounds") and shooter.cold_rounds():
+		color = DROWNED_COL
 	_speed = spd
 	_targets = targets
 	_burn = burn
 	_vel = dir.normalized() * _speed
 	_shooter = shooter
+	_yours = shooter != null and shooter.is_in_group("player")
 	_paint(color)
 	if _vel.length_squared() > 0.001:
 		var up := Vector3.UP
@@ -135,6 +140,8 @@ func _physics_process(delta: float) -> void:
 		_heavy_checked = true
 		if scale.x > 1.5:
 			_heavy_trail()
+	if _yours:
+		delta *= Main.mine                 # (REMEMBRANCE: yours keep your speed)
 	_life -= delta
 	if _life <= 0.0:
 		queue_free()

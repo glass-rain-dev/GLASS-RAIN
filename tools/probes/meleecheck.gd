@@ -7,7 +7,9 @@ extends SceneTree
 # (hp, dead, how far he was knocked), and whether the world slowed
 # (Engine.time_scale: it must not, the hit-stop was taken out 2026-12-08). OFF=deg turns you that far off him first, to test the cone and sweep.
 # UPG=key,key run perks held (ravaging,ravaging_2: RAVAGING STRIKES I and II).
-var _t0 := 0
+# ACT=2 the sword. Run it with --fixed-fps 60: uncapped, the press can come and go
+# between two ticks.
+var _clock := 0.0
 var _m: Node
 var _p: CharacterBody3D
 var _dists: Array = []
@@ -39,10 +41,11 @@ func _init() -> void:
 		_dists.append(float(s))
 	_m = load("res://main.tscn").instantiate()
 	get_root().add_child(_m); current_scene = _m
-	_t0 = Time.get_ticks_msec()
 
+# (the game's own clock, not the wall's: with other probes running beside it, a
+# second by the wall was a few ticks of the game, and no blow had time to land)
 func _s() -> float:
-	return float(Time.get_ticks_msec() - _t0) / 1000.0
+	return _clock
 
 func _press_key(down: bool) -> void:
 	var ev := InputEventAction.new()
@@ -51,6 +54,7 @@ func _press_key(down: bool) -> void:
 	Input.parse_input_event(ev)
 
 func _process(d: float) -> bool:
+	_clock += d
 	var now := _s()
 	if _p == null:
 		if now < 6.0:

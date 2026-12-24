@@ -32,6 +32,7 @@ const Ragdoll = preload("res://scripts/ragdoll.gd")   # the body going limp as h
 const Fx = preload("res://scripts/fx.gd")             # blood, gibs, blasts
 const Build = preload("res://scripts/build.gd")
 const Hitbox = preload("res://scripts/hitbox.gd")
+const Drowned = preload("res://scripts/drowned.gd")   # the water on ACT II's drowned
 
 const DROP_CHANCE := 0.27          # chance to drop an ammo pickup on death
 const WILDFIRE_REACH := 6.0        # WILDFIRE: a burning man's death sets alight everyone this near
@@ -423,6 +424,7 @@ const BODY_SCALE := 1.2     # the soldier body is built man-sized; the garrison 
 # Shared ominous accent tying every enemy together: a cursed amber ember that
 # glows from soldier visors, chest cores, and gargoyle eyes (echoes the torches).
 const EYE_GLOW := Color(1.0, 0.46, 0.16)
+const ERILIM_DROWNED_HP := 1.6    # (ACT II's drowned Erilim: 2240, not 3080)
 const DROWNED_HP := 2.2           # THE RAIN's men: this much tougher than the garrison's
 
 var _move_acc := 0.0        # physics time banked while a distant bot skips its slide
@@ -503,6 +505,7 @@ var _so_rush_t := 0.0              # ...at his place: a burst across your line's
 var _so_plant_t := 0.0             # ...or how long more he stays planted
 var ambient := false              # set before add_child: the title screen's garrison, at ease (no player; never fights)
 var amb_watch := Vector3.INF      # set before add_child, with ambient: a point he stands looking at (the title's Wynard), never walking off
+var _film: ShaderMaterial = null   # ACT II: the water on a drowned one (drowned.gd); a drone's is its own, and its edge warns of what its dead lamps would have
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch; its corpse its second form can raise again)
 const INFESTED_HP := 5.0           # (12.25 until 2026-12-12, asked for: "12 is unsurvivable"; 1.75 until 2026-11-29)
@@ -666,6 +669,8 @@ var _g_floor := 0.0                  # where a dead one comes down
 var _g_landed := false
 var _g_spin := Vector3.ZERO
 var _g_dust: CPUParticles3D          # the smoke it trails going down, and the wreck gives off
+var _g_drip: CPUParticles3D          # a drowned one's water running off it
+var _g_warn := 0.0                   # ...and how lit its edge is
 var _g_rotor: AudioStreamPlayer3D    # the fans' whine
 
 # animated rig
@@ -846,7 +851,7 @@ func _ready() -> void:
 	if drowned:
 		# THE RAIN's own: drowned men, the kit black and blue with the wet, harder
 		# to put down and on the trigger as if a signalman were always calling
-		_hp *= DROWNED_HP
+		_hp *= ERILIM_DROWNED_HP if is_erilim else DROWNED_HP
 		_base_col = _base_col.lerp(Color(0.1, 0.15, 0.2), 0.65)
 		add_to_group("drowned")
 		if is_subop:
@@ -1269,6 +1274,9 @@ func _build_visuals() -> void:
 			material_override = mats["web" if infested else ("cover" if drowned else "tape")],
 			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
 		_sk.add_child(extra)
+	if drowned and Main.act_two():
+		_film = Drowned.film()       # (ACT II's: the water still running down him, lit along its edge)
+		Drowned.lay(_sk, _film)
 	# markers that ride the bones: the weapon (its muzzle and flash hang off it)
 	# and the head
 	_gunarm = Node3D.new()
@@ -2104,6 +2112,8 @@ func _build_gargoyle() -> void:
 	if is_minelayer:
 		_minelayer_kit(body, dark, hazard)
 	_g_phase = randf() * TAU
+	if drowned:
+		_drowned_frame(disc)
 	_garg_apply()
 	# the hit box: the airframe's own extent, fans and all, deep enough to take
 	# in the talons hanging under it
@@ -2125,6 +2135,46 @@ func _build_gargoyle() -> void:
 	if is_erilim:
 		_eyes.position = (Vector3(0.0, DRONE_CENTRE, 0.0) + Erilim.HEAD_AT + Erilim.EYE_AT + Vector3(0.0, 0.0, -0.2)) * _scale   # (out past its lens: the airframe is in its own way)
 	add_child(_eyes)
+
+# A drowned one (ACT II, asked for: they "appear to be only functional bc a veneer
+# of water is controlling them, and have no lights on of their own"): a dead
+# machine held up in the air by the water on it (drowned.gd). Its fans stand
+# still, its optic, strobe, jets and muzzle are dark; what you hear is the
+# water. Its edge brightens as the thing in it means to fire (_drowned_look).
+func _drowned_frame(disc: Material) -> void:
+	_film = Drowned.veneer(0.05 if is_erilim else 0.024, 0.075 if is_erilim else 0.034, 2.4 if is_erilim else 1.0)
+	var todo: Array[Node] = [_rig]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		todo.append_array(n.get_children())
+		if n is MeshInstance3D and (n as MeshInstance3D).material_override == disc:
+			n.queue_free()                   # (the blur of a fan that is not turning)
+	_gn_strobe.visible = false
+	_g_halo.visible = false
+	_g_orb.visible = false
+	_g_ember.albedo_color = Color(0.03, 0.03, 0.035)
+	for p: Node3D in _er_plumes:
+		p.visible = false
+	if _er_hot != null:
+		_er_hot.albedo_color = Color(0.03, 0.035, 0.04)
+	Drowned.lay(_rig, _film, [_g_orb, _g_halo, _gn_strobe] + _er_plumes)
+	var box: Vector3 = Erilim.BOX if is_erilim else Vector3(1.4, 0.1, 1.2)
+	_g_drip = Drowned.drip(self, Vector3(box.x, 0.1, box.z) * _scale * 0.8, Vector3(0.0, DRONE_CENTRE * _scale, 0.0), 46 if is_erilim else 16)
+	Build.props(_g_rotor, {stream = Sfx._stream("drown_hover"), pitch_scale = 0.72 if is_erilim else 1.0})
+	_g_rotor.play(randf() * 1.5)
+
+# Its water, each time it is animated: the edge lit by whatever its lamps would
+# have shown (a volley coming, a lock on you).
+func _drowned_look() -> void:
+	var w := _g_cast
+	if is_erilim:
+		w = maxf(w, 1.0 if _er_salvo > 0 else _er_lock)
+	elif not is_minelayer and _can_see:
+		w = maxf(w, 0.7 * smoothstep(LOCK_GLEAM, LOCK_GLEAM_FULL, _lock))
+	w = snappedf(w, 0.02)
+	if w != _g_warn:
+		_g_warn = w
+		_film.set_shader_parameter("warn", w)
 
 # A drone material: the rig's textures laid on in the airframe's own space
 # (they ride with it; it has no baked texture coordinates).
@@ -2285,11 +2335,12 @@ static var _shock_mat: ShaderMaterial
 
 func _shock_fx(on: bool) -> void:
 	if _rig != null:
-		shock_overlay(_rig, on, [_glint, _flash])
+		shock_overlay(_rig, on, [_glint, _flash, _g_orb, _g_halo], _film if not _dead else null)
 
 # The static laid over (or taken off) every mesh under `root` but `skip`: the
 # Mangler's too (mangler.gd).
-static func shock_overlay(root: Node, on: bool, skip: Array = []) -> void:
+# Off, what was under it is put back (`rest`: the drowned's water).
+static func shock_overlay(root: Node, on: bool, skip: Array = [], rest: Material = null) -> void:
 	if on and _shock_mat == null:
 		var sh := Shader.new()
 		sh.code = SHOCK_SHADER
@@ -2300,7 +2351,7 @@ static func shock_overlay(root: Node, on: bool, skip: Array = []) -> void:
 		var n: Node = todo.pop_back()
 		todo.append_array(n.get_children())
 		if n is MeshInstance3D and not n in skip:
-			(n as MeshInstance3D).material_overlay = _shock_mat if on else null
+			(n as MeshInstance3D).material_overlay = _shock_mat if on else rest
 
 # What his slide is scaled by: SHOCK_SLOW while shellshocked, but not in a leap
 # or lunge he was already in (it was solved to land where it lands).
@@ -2476,11 +2527,19 @@ func stat_name() -> String:
 		return "INFESTED " + n
 	return ("DROWNED " + n) if drowned else n
 
+# Its rounds burn cold (projectile.gd: ACT II's drowned).
+func cold_rounds() -> bool:
+	return drowned and _film != null
+
 func _die() -> void:
 	_dead = true
 	if _shock_t > 0.0:
 		_shock_t = 0.0
 		_shock_fx(false)
+	if drowned and _film != null and not is_gargoyle:
+		Drowned.lay(_sk, null)           # (ACT II: the water lets go of him)
+		Drowned.let_go(get_tree().current_scene, global_position + Vector3(0.0, 1.1 * _scale, 0.0), 0.8 if is_brute else 0.45)
+		Sfx.play_3d(self, global_position + Vector3(0.0, 1.0, 0.0), "drown_drop", -5.0, randf_range(1.15, 1.35))
 	if infested:
 		# THE HOST's: its creep spreads from under it. It lies where it fell (it
 		# melted away until 2026-12-09, QUEEN OF CORPSES: the second form raises
@@ -2529,6 +2588,8 @@ func _die() -> void:
 		_fumble()                # killed with the pin out: it drops, live
 	if yours:   # (nor one the storm downed: egretend.gd, nor one the infected had)
 		Main.killed(self, _last_src)       # (RUN HISTORY)
+		if drowned:
+			get_tree().call_group("remembrance", "on_drowned")        # (ACT II: what fills REMEMBRANCE)
 		get_tree().call_group("player", "on_kill", _last_src)    # SKYHOOK III, LAST RESORT, RAVAGING STRIKES III, ONE DAY ARMY (not a man THE HOST killed, or one of his own: host.gd _hit_men)
 	# DEAD MAN'S FUSE: a brute erupts as he dies (and a signalman, at II: his radio's batteries). (III
 	# used to set off whatever a blast killed, in chains: far too strong. It is
@@ -3419,6 +3480,18 @@ func _garg_death_begin() -> void:
 	velocity *= 0.6
 	velocity.y = maxf(velocity.y, 0.0) + 1.2           # the blow lifts it a moment before it drops
 	var at := global_position + Vector3(0.0, DRONE_CENTRE * _scale, 0.0)
+	if drowned:
+		# the water lets go of it, and it is only a dead machine, and falls
+		Drowned.lay(_rig, null)
+		Drowned.let_go(get_tree().current_scene, at, 2.2 if is_erilim else 0.7)
+		_g_drip.emitting = false
+		_g_rotor.stop()
+		_g_spin = Vector3(randf_range(-1.8, 1.8), randf_range(-1.0, 1.0), randf_range(-1.8, 1.8))
+		velocity *= 0.3
+		velocity.y = minf(velocity.y, 0.0)
+		_er_salvo = 0
+		Sfx.play_3d(self, at, "drown_drop", 3.0 if is_erilim else 0.0, randf_range(0.94, 1.06) * (0.75 if is_erilim else 1.0))
+		return
 	Fx.impact(get_tree().current_scene, at, Vector3.UP, Color(0.3, 0.3, 0.3), 1.6, false, true)
 	for p: Node3D in _er_plumes:
 		p.visible = false                 # (THE ERILIM's jets flame out)
@@ -3458,8 +3531,9 @@ func _death_step_gargoyle(delta: float) -> void:
 	_gun_recoil = 0.0
 	var u := clampf(_death_t / 0.8, 0.0, 1.0)
 	var fl := (randf_range(0.3, 1.0) if randf() < 0.65 else 0.0) * (1.0 - u)   # the optic stuttering out
-	_g_ember.albedo_color = Color(0.04, 0.02, 0.02).lerp(_g_eye, fl)
-	_g_halo.visible = fl > 0.2
+	if not drowned:
+		_g_ember.albedo_color = Color(0.04, 0.02, 0.02).lerp(_g_eye, fl)
+		_g_halo.visible = fl > 0.2
 	(_g_nodes["strobe"] as Node3D).visible = false
 	_tint(_base_col.lerp(_base_col.darkened(0.45), u))
 	if _g_rotor != null:
@@ -3480,7 +3554,11 @@ func _garg_land() -> void:
 	global_position.y = _g_floor
 	var scene := get_tree().current_scene
 	var at := global_position + Vector3(0.0, 0.3, 0.0)
-	Fx.explosion(scene, at, 1.4 if is_erilim else 0.5)
+	if drowned:
+		Drowned.let_go(scene, at, 1.6 if is_erilim else 0.5)      # (nothing in it was running: it does not go up)
+		Fx.impact(scene, at, Vector3.UP, Color(0.3, 0.32, 0.35), 3.0 if is_erilim else 1.6, false, true)
+	else:
+		Fx.explosion(scene, at, 1.4 if is_erilim else 0.5)
 	Sfx.play_3d(self, at, "drone_crash", 6.0 if is_erilim else 3.0, randf_range(0.92, 1.04) * (0.7 if is_erilim else 1.0))
 	if _g_rotor != null:
 		_g_rotor.stop()
@@ -6356,7 +6434,8 @@ func _animate_gargoyle(delta: float) -> void:
 	var k := 1.0 - exp(-4.0 * delta)
 	_g_flinch *= exp(-5.0 * delta)
 	_g_amp = lerpf(_g_amp, clampf(0.7 + 0.3 * maxf(climb, 0.0) + 0.25 * absf(fwd) + 0.2 * absf(side) + 0.6 * _g_flinch, 0.4, 1.5), k)
-	_g_phase = fmod(_g_phase + delta * 62.0 * _g_amp, TAU)
+	if not drowned:
+		_g_phase = fmod(_g_phase + delta * 62.0 * _g_amp, TAU)
 	var drift := _breath_t * (1.2 if is_erilim else (1.77 if is_minelayer else 2.65))
 	_g_bob = (0.029 if is_minelayer else 0.043) * sin(drift) + 0.008 * sin(_breath_t * 6.7)
 	var pitch := -0.34 * fwd + 0.08 * climb
@@ -6384,6 +6463,11 @@ func _animate_gargoyle(delta: float) -> void:
 		dt -= h
 	var g := clampf(_g_gather / GARGOYLE_GATHER, 0.0, 1.0) if _g_gather > 0.0 else (1.0 if _burst_left > 0 else 0.6)
 	var sz := (0.15 + 0.85 * g) * _g_cast + _gun_recoil * 0.5
+	if drowned:
+		_g_bob *= 2.2                    # (carried, not flying)
+		_drowned_look()
+		_garg_apply()
+		return
 	_g_orb.visible = sz > 0.05
 	if _g_orb.visible:
 		_g_orb.scale = Vector3.ONE * sz * randf_range(0.88, 1.12)
@@ -7093,7 +7177,7 @@ func _track(delta: float) -> void:
 # gets there.
 func _gleam_tick(delta: float) -> void:
 	var want := 0.0
-	if _can_see and not _dead and not (_rush or _maul or is_signalman or is_sniper or is_erilim):
+	if _can_see and not _dead and not (_rush or _maul or is_signalman or is_sniper or is_erilim or (is_gargoyle and drowned)):
 		want = smoothstep(LOCK_GLEAM, LOCK_GLEAM_FULL, _lock)
 	if _gleam == null:
 		if want <= 0.0:

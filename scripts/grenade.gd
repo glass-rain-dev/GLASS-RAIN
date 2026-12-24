@@ -105,6 +105,8 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _done:
 		return
+	if _shooter != null and is_instance_valid(_shooter) and _shooter.is_in_group("player"):
+		delta *= Main.mine                         # (REMEMBRANCE: yours keep your speed)
 	_life -= delta
 	_armed += delta
 	_vel.y -= GRAVITY * delta

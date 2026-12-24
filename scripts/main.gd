@@ -42,6 +42,7 @@ var _no_spawn: Array = []               # [centre, radius]: where a spawn nudged
 # ---- roguelike run state (survives scene reloads) ----
 static var _stage := 0             # 0-based succession index; drives enemy density
 static var _story := false         # STORY MODE: 25 waves, a boss every 5th, two guns and six perks: since 2026-11-14 the only mode (ENDLESS and its stat training were cut). false is the probes' free play only: a map booted straight, no pod, no scenes, a boss every FREE_BOSS_EVERY
+static var _act := 1               # which act the run is: 1, or 2 (2026-12-24: the same waves, maps and bosses for now, the scenes placeholders; what is new in it asks act_two()). Back to 1 at the title
 static var _run_time := 0.0        # seconds played this run, maps and shop (not loading): the story board's clock
 static var _boss_log: Array = []   # the bosses fought this run, in order: the next is one met least
 const STORY_WAVES := 25            # the story ends when the boss of the last wave falls
@@ -83,6 +84,9 @@ static var _saved_ammo := {}       # weapon key -> {mag, reserve} carried betwee
 static var _saved_hp := PLAYER_MAX_HP
 static var _saved_kits := 0        # stored medkits carried between maps
 static var _saved_c4 := 3          # C4 carried between maps (c4.gd): a run starts with 3, one more for every C4.PER_AMMO ammo cans picked up
+static var _saved_rem := 0.0      # REMEMBRANCE's charge, in thirds of a kill (ACT II: remembrance.gd FULL; a run starts with one)
+static var mine := 1.0            # ...how much faster than the world you go while it lasts: what is yours takes its delta times this
+static var his := 1.0             # ...and THE RAIN, in his own fight (rain.gd)
 static var _saved_c4_fill := 0     # ammo cans picked up toward the next charge (player.gd ammo_found)
 static var _saved_adren := Vector2.ZERO   # ADRENALINE's stacks (x) and the seconds left on them (y), carried between maps
 static var _saved_weapon := "pistol"   # the weapon you had out, carried between maps
@@ -689,6 +693,7 @@ static func perk_label(k: String) -> String:
 # (2 since 2026-12-19, asked for: the board cleared for everyone, each copy's old
 # file left where it is, unread. Count it up to clear it again.)
 const STORY_BOARD_PATH := "user://leaderboard_story_2.json"
+const ACT_TWO_BOARD_PATH := "user://leaderboard_act_two.json"     # ACT II's own
 
 var _navregion: NavigationRegion3D
 var _music: Node                  # the score playing on this map
@@ -791,7 +796,10 @@ func _ready() -> void:
 	_flood_y = -INF
 	_flood_rects = []
 	_wet_fn = Callable()
+	if OS.get_environment("ACT") != "":
+		_act = int(OS.get_environment("ACT"))             # (the probes: a map as that act has it)
 	if _level == -1:
+		_act = 1
 		_rematch = false            # (back at the title: whatever was offered is gone)
 		_walked_in = {}
 	elif _level in FIGHT_MAPS and not _rematch:
@@ -841,6 +849,11 @@ func _ready() -> void:
 	if _level != -1:
 		_add_kill_floor()
 	add_child(load("res://scripts/console.gd").new())   # the debug console (~)
+	mine = 1.0
+	his = 1.0
+	Engine.time_scale = 1.0
+	if act_two() and _level in FIGHT_MAPS:
+		add_child(load("res://scripts/remembrance.gd").new())      # REMEMBRANCE (C)
 	_add_storm()
 	if _level in FIGHT_MAPS or _level == MAP_SHOP:
 		add_child(Acoustics.new(_level, _typhoon))
@@ -1407,8 +1420,8 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 func _fire_tick(delta: float) -> void:
 	_fire_t += delta
 	for e: Array in _fires:
-		var l := e[0] as OmniLight3D
-		if is_instance_valid(l):
+		if is_instance_valid(e[0]):          # (asked before the cast: a pod come down on a brazier frees its light, `_pod_crush`)
+			var l := e[0] as OmniLight3D
 			var t := _fire_t + float(e[2])
 			l.light_energy = float(e[1]) * (0.84 + 0.09 * sin(t * 8.3) + 0.05 * sin(t * 19.1 + 1.3) + 0.03 * sin(t * 31.0))
 
@@ -1575,6 +1588,7 @@ func _setup_input() -> void:
 		"heal": [KEY_F],
 		"c4": [KEY_G],
 		"torch": [KEY_T],
+		"remember": [KEY_C],
 		"status": [KEY_TAB],
 		"reload": [KEY_R],
 		"pause": [KEY_ESCAPE],
@@ -4197,7 +4211,13 @@ func _sandbag_line(origin: Vector3, length: float, along_x: bool) -> void:
 # orbit, the leaderboards, display and sound settings, the debug menu.
 
 # ---- roguelike run flow ----
-func _begin_run() -> void:
+# ACT II's rules hold: 30% of what comes at you is drowned, the blade is your
+# melee, and you have REMEMBRANCE (2026-12-24, docs/act_two.md).
+static func act_two() -> bool:
+	return _act == 2
+
+func _begin_run(act := 1) -> void:
+	_act = act
 	# env hook: BOSS_FORCE=badman|behemoth|wynard|rain drops straight into that fight
 	if OS.get_environment("BOSS_FORCE") != "":
 		_begin_boss_run(OS.get_environment("BOSS_FORCE"))
@@ -4221,9 +4241,10 @@ func _begin_run() -> void:
 	_saved_kits = 0
 	_saved_c4 = 3
 	_saved_c4_fill = 0
+	_saved_rem = REM_FULL
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
-	RunStats.begin(false)      # RUN HISTORY: this run recorded from here
+	RunStats.begin(false, _act)      # RUN HISTORY: this run recorded from here
 	_upgrades = {}
 	_played = {false: [], true: []}
 	_enter_shop()    # start in the shop, then out to a random map through the portal
@@ -4243,6 +4264,7 @@ func _begin_boss_run(which: String) -> void:
 	_saved_kits = 3
 	_saved_c4 = 3
 	_saved_c4_fill = 0
+	_saved_rem = REM_FULL
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_upgrades = {}
@@ -4458,6 +4480,8 @@ func boss_defeat_scene(which: String, delay: float) -> void:
 				lines = Cutscene.badman_defeat()
 			"mission":
 				lines = Cutscene.host_defeat()      # (MISSION, THE HOST's second form: 2026-12-17)
+			"behemoth":
+				lines = Cutscene.behemoth_defeat()  # (ACT II only: the first act plays Egret's in the world, egret_beaten)
 			_:
 				lines = Cutscene.wynard_defeat()
 		var c: Node = Cutscene.play(get_tree(), lines)
@@ -4761,6 +4785,7 @@ func on_player_died() -> void:
 	if _ending:
 		return
 	_ending = true
+	get_tree().call_group("remembrance", "stop")
 	_record_score()            # (nothing, in a rematch: the run was written down when it ended)
 	_stat_end("died")
 	_console_off()
@@ -4812,6 +4837,7 @@ static func scenes() -> bool:
 # What you have on you as you come to a boss, to be handed back for a rematch.
 func _pack() -> Dictionary:
 	return {
+		"_saved_rem": _saved_rem,
 		"_saved_hp": _saved_hp, "_saved_kits": _saved_kits, "_saved_c4": _saved_c4, "_saved_c4_fill": _saved_c4_fill,
 		"_saved_adren": _saved_adren, "_saved_weapon": _saved_weapon, "_saved_ammo": _saved_ammo.duplicate(true),
 		"_boss_log": _boss_log.duplicate(),
@@ -5010,11 +5036,22 @@ func rain_felled(rain: Node3D) -> void:
 	RunStats.kill("THE RAIN", _dealt_src)   # (RUN HISTORY: he is never killed, only felled)
 	_stat_end("won")
 	_console_off()
+	if act_two():
+		_act_two_over()
+		return
 	Settings.unlock_act_two()      # (now, not at the end of the ending: shut the game during it and you have still finished)
 	_ending_node = load("res://scripts/ending.gd").new()
 	_ending_node.set("main", self)
 	_ending_node.set("rain", rain)
 	add_child(_ending_node)
+
+# ACT II won: its last scene (a placeholder until it is written), then the card
+# and the title. How the act really ends is still to come.
+func _act_two_over() -> void:
+	get_tree().create_timer(2.4, false).timeout.connect(func() -> void:
+		if is_inside_tree():
+			Cutscene.play(get_tree(), Cutscene.rain_defeat()).connect("finished", func() -> void:
+				_end_card("ACT II COMPLETE", "ALL %d WAVES  ·  %s" % [STORY_WAVES, clock_text(_run_time)], 76, 16, 5.0)))
 
 func _goto_void() -> void:
 	_level = LEVEL_VOID
@@ -5426,7 +5463,7 @@ static func _board_before(a: Dictionary, b: Dictionary) -> bool:
 func _record_score(won := false) -> void:
 	if _debug_run or _cheated or _rematch or not _story:
 		return   # a run with a hand-picked loadout is not a best run, nor one the console helped (nor a probe's free play)
-	var path := STORY_BOARD_PATH
+	var path := ACT_TWO_BOARD_PATH if act_two() else STORY_BOARD_PATH
 	var entries := _load_leaderboard(path)
 	var entry := {"stage": _stage + 1, "date": Time.get_date_string_from_system(), "won": won, "time": int(_run_time)}
 	entries.append(entry)
@@ -5643,7 +5680,7 @@ func _build_menu() -> void:
 		# the first run has been seen to its end (ending.gd): ACT II on top, the
 		# first act under it, smaller
 		var b2 := _menu_item("STORY MODE - ACT II", 34, title_font)
-		b2.pressed.connect(_begin_act_two.bind(b2))
+		b2.pressed.connect(_begin_run.bind(2))
 		vb.add_child(b2)
 		var b1 := _menu_item("STORY MODE - ACT I", 21, title_font)
 		b1.pressed.connect(_begin_run)
@@ -5687,11 +5724,11 @@ func _build_menu() -> void:
 	var qb := _menu_item("QUIT", 21, title_font)
 	qb.pressed.connect(func() -> void: get_tree().quit())
 	vb.add_child(qb)
-	# the leaderboard: the best runs so far
-	for col in 1:
+	# the leaderboard: the best runs so far, ACT II's beside the first act's once it is open
+	for col in (2 if Settings.act_two else 1):
 		var lb_title := Label.new()
 		Build.props(lb_title, {
-			text = "BEST RUNS",
+			text = "BEST RUNS" + (["  ·  ACT I", "  ·  ACT II"][col] if Settings.act_two else ""),
 			anchor_top = 0.73,    # (clear of QUIT, with ACT II, GRAPHICS and RUN HISTORY over it)
 			offset_left = 74.0 + 320.0 * float(col),
 		})
@@ -5699,7 +5736,7 @@ func _build_menu() -> void:
 		lb_title.add_theme_font_size_override("font_size", 14)
 		lb_title.add_theme_color_override("font_color", Color(0.86, 0.8, 0.62))
 		layer.add_child(lb_title)
-		var entries := _load_leaderboard(STORY_BOARD_PATH)
+		var entries := _load_leaderboard([STORY_BOARD_PATH, ACT_TWO_BOARD_PATH][col])
 		var lb := Label.new()
 		if entries.is_empty():
 			lb.text = "no runs yet"
@@ -5836,16 +5873,6 @@ func _warm_up() -> void:
 	_warmed_up = true
 	_warm_report = "drops %d ms, %d looks %d ms and their LODs %d ms, then the sounds and music %d ms more" % [
 		t1 - t0, done, t2 - t1, t3 - t2, Time.get_ticks_msec() - t3]
-
-# ACT II: there is nothing to start yet (2026-11-17: the button is there, the
-# act is not). It says so for a moment.
-func _begin_act_two(b: Button) -> void:
-	if b.text.ends_with("SOON"):
-		return
-	b.text = "STORY MODE - ACT II  ·  COMING SOON"
-	get_tree().create_timer(1.8).timeout.connect(func() -> void:
-		if is_instance_valid(b):
-			b.text = "STORY MODE - ACT II")
 
 # A menu entry: bare text, left-set, that warms to amber under the pointer.
 func _menu_item(text: String, size: int, font: Font) -> Button:
@@ -6339,7 +6366,7 @@ func debug_menu(on: bool) -> bool:
 	return true
 
 # The debug deploy panel: one screen to set up a test run and drop into it.
-#   RUN       the map, the boss, the storm, the wave, the cutscenes
+#   RUN       the map, the boss, the storm, the act, the wave, the cutscenes
 #   ARSENAL   a row per gun: carry it or not, and its mod (none, the first, the second)
 #   PERKS     a row per perk: OFF / I / II / III, the chosen tier's effect beside it
 # The story's limits hold here too: GUN_SLOTS guns besides the pistol and
@@ -6397,12 +6424,14 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 			bsel = i
 	var boss := _dbg_option(BOSS_CHOICES.map(func(c: Array) -> String: return str(c[0])), bsel)
 	var storm := _dbg_option(["BY BOSSES BEATEN", "CLOUDY", "DRIZZLE", "RAIN", "DOWNPOUR", "TYPHOON"], int(_dbg.get("storm", -1)) + 1)
-	for pair in [["MAP", lvl], ["BOSS", boss], ["STORM", storm]]:
+	var act := _dbg_option(["ACT I", "ACT II"], int(_dbg.get("act", 1)) - 1)
+	for pair in [["MAP", lvl], ["BOSS", boss], ["STORM", storm], ["ACT", act]]:
 		grid.add_child(_dbg_label(pair[0], 15, DBG_DIM))
 		grid.add_child(pair[1])
 	_dbg_ui["level"] = lvl
 	_dbg_ui["boss"] = boss
 	_dbg_ui["storm"] = storm
+	_dbg_ui["act"] = act
 	# the wave: drives the garrison size (and, on AUTO, whether it is a boss round)
 	var slider := HSlider.new()
 	Build.props(slider, {min_value = 1, max_value = STORY_WAVES, step = 1, value = int(_dbg["round"]), custom_minimum_size = Vector2(300, 30)})
@@ -6770,16 +6799,17 @@ func _debug_deploy() -> void:
 			_upgrades[WEAPON_UPGRADE_2[w]["key"]] = true
 	var perks: Array = _upgrades.keys()
 	_story = true
+	_act = (_dbg_ui["act"] as OptionButton).selected + 1
 	_dbg_cutscenes = (_dbg_ui["cutscenes"] as CheckBox).button_pressed
 	_dbg_storm = (_dbg_ui["storm"] as OptionButton).selected - 1
 	_saved_kits = int((_dbg_ui["kits"] as HSlider).value)
-	_dbg = {"level": level, "auto": auto, "boss": boss, "round": round_n, "kits": _saved_kits, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon}
+	_dbg = {"level": level, "auto": auto, "boss": boss, "round": round_n, "kits": _saved_kits, "perks": perks, "weapons": weapons, "cutscenes": _dbg_cutscenes, "storm": _dbg_storm, "typhoon": _typhoon, "act": _act}
 	_storm = mini(4, (round_n - 1) / 5)          # (the bosses a run has beaten by this round: the storm's stage, and whether a typhoon can come up; it was whatever the last run left)
 	_debug_run = true
 	_run_time = 0.0
 	_boss_log = []
 	_dbg_boss = boss
-	RunStats.begin(true)       # (RUN HISTORY: kept, marked a debug deploy)
+	RunStats.begin(true, _act)       # (RUN HISTORY: kept, marked a debug deploy)
 	_stage = round_n - 1
 	_intro_shop = false
 	_shop_picked = false
@@ -6791,6 +6821,7 @@ func _debug_deploy() -> void:
 	_saved_hp = player_max_hp()
 	_saved_c4 = load("res://scripts/c4.gd").cap()     # (DEMOLITIONIST's five, if it was fitted)
 	_saved_c4_fill = 0
+	_saved_rem = REM_FULL
 	_saved_adren = Vector2.ZERO
 	_saved_weapon = "pistol"
 	_played = {false: [], true: []}
@@ -12345,8 +12376,8 @@ func _aud_flicker() -> void:
 	var t := float(Time.get_ticks_msec()) * 0.001
 	for i in _aud_fires.size():
 		var f: Array = _aud_fires[i]
-		var l: OmniLight3D = f[0]
-		if is_instance_valid(l):
+		if is_instance_valid(f[0]):
+			var l: OmniLight3D = f[0]
 			l.light_energy = float(f[1]) * (0.84 + 0.1 * sin(t * 11.0 + float(i) * 2.1) + 0.07 * sin(t * 29.0 + float(i) * 5.3))
 
 func _spawn_arena_bots() -> void:
@@ -15903,9 +15934,10 @@ func _process(delta: float) -> void:
 	_boss_watch(delta)
 	_stray_watch(delta)
 	_trail_tick(delta)
+	var yours := delta * mine              # (REMEMBRANCE: the world is slowed, not the clock on the wall)
 	if _level != -1 and not _ending:
-		_run_time += minf(delta, 0.1)      # capped: a frame held up by a build is not play
-		RunStats.tick(minf(delta, 0.1), _level in FIGHT_MAPS)
+		_run_time += minf(yours, 0.1)      # capped: a frame held up by a build is not play
+		RunStats.tick(minf(yours, 0.1), _level in FIGHT_MAPS)
 		if (_noclip or _wallhack or _godmode) and _level in FIGHT_MAPS:
 			_cheated = true                # (the console's switches: this run stays off BEST RUNS)
 	_void_cd = maxf(0.0, _void_cd - delta)
@@ -15949,10 +15981,10 @@ func _process(delta: float) -> void:
 			_grave_lightning()
 	_update_pointer()
 	if _level != -1:
-		_status_tick(delta)
-	_head_t = maxf(0.0, _head_t - delta)
+		_status_tick(yours)
+	_head_t = maxf(0.0, _head_t - yours)
 	if _hit_t > 0.0 and _hitmarker != null:
-		_hit_t -= delta
+		_hit_t -= yours
 		_hitmarker.modulate.a = clampf(_hit_t / HIT_TIME, 0.0, 1.0)
 
 # Hunt pointer: once few enemies remain, an amber chevron orbits the crosshair
@@ -16135,6 +16167,7 @@ func _on_floor(map: RID, p: Vector3) -> bool:
 
 func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gargoyle := false, warden := false, sniper := false, signalman := false, artillery := false, drowned := false, infested := false, elite := false, subop := false, minelayer := false, erilim := false) -> void:
 	pos = _free_spawn(pos)
+	drowned = drowned or (not infested and not subop and _drowned_roll())     # (ACT II: THE DROWNED)
 	var bot := CharacterBody3D.new()
 	bot.set_script(load("res://scripts/bot.gd"))
 	if drowned:
@@ -16173,6 +16206,34 @@ func _spawn_bot(pos: Vector3, brute: bool, sentry := false, runner := false, gar
 	add_child(bot)
 	if subop:
 		_subop_bar(bot)
+
+# ---- THE DROWNED (ACT II, 2026-12-24, asked for: "enemies now have a 30% chance to
+# be replaced by drowned variants", from the first wave, Manglers and drones among
+# them) ---- Whoever is set down in ACT II, by the muster, a reserve or a boss, is
+# a drowned one `drowned_share` of the time, man for man: 30% of them at wave 1,
+# rising evenly to 60% by wave DROWNED_BY, the last that is not a boss's (asked for
+# the same day: "shifts to up to 60% over time"). What he would have been,
+# drowned (bot.gd `drowned`, drowned.gd; an elite only if he would have been one).
+# Not THE HOST's own, nor the SubOperatives, who have their own share of them
+# (SUBOP_DROWNED), and are never fewer. Env DROWNED_SHARE=x sets it, in either act.
+const DROWNED_SHARE := Vector2(0.3, 0.6)
+const DROWNED_BY := 24
+const REM_FULL := 21              # (remembrance.gd FULL)
+
+static func drowned_share(wave: int) -> float:
+	var e := OS.get_environment("DROWNED_SHARE")
+	if e != "":
+		return float(e)
+	return lerpf(DROWNED_SHARE.x, DROWNED_SHARE.y, clampf(float(wave - 1) / float(DROWNED_BY - 1), 0.0, 1.0)) if act_two() else 0.0
+
+static func _drowned_roll() -> bool:
+	return randf() < drowned_share(_stage + 1)
+
+# What a drowned one's death is worth to REMEMBRANCE, against one at wave 1: less
+# as more of them are drowned, so a wave fills it about as often as it ever did
+# (two or three times in a longer one is what was asked for).
+static func drowned_worth() -> float:
+	return DROWNED_SHARE.x / maxf(drowned_share(_stage + 1), DROWNED_SHARE.x)
 
 # ================================ THE WAVES =====================================
 # Who a wave brings and where they stand (_muster, _pool, MUSTER_*), and the
@@ -16925,6 +16986,7 @@ func _spawn_manglers() -> int:
 		var at := _free_spawn((far[i] as Vector3) + Vector3(2.5, 0.0, 0.0))
 		var m := CharacterBody3D.new()
 		m.set_script(load("res://scripts/mangler.gd"))
+		m.set("drowned", _drowned_roll())       # (ACT II: THE DROWNED)
 		m.position = at + Vector3(0.0, 0.3, 0.0)
 		var to := start - at
 		m.rotation.y = atan2(to.x, to.z)
@@ -17267,9 +17329,10 @@ func _subop_bars_tick() -> void:
 # Jubilee's old models, lesser Daybreaks, escaped as the bosses were (asked for
 # 2026-11-27: "starting around wave 18 or so"). They come on top of the
 # muster's bill, SUBOP_COUNT a wave, set down apart from each other on the open
-# floor SUBOP_FAR off where the fight is joined; a share of them drowned (the
-# tankier kind), SUBOP_DROWNED from the first wave to the last, at least one
-# of each where there are two.
+# floor SUBOP_FAR off where the fight is joined; in ACT II a share of them
+# drowned (the tankier kind), SUBOP_DROWNED from the first wave to the last, at
+# least one of each where there are two. ACT I's are all living (asked for
+# 2026-12-24: the drowned ones "should be only in act 2"; they came in both).
 const SUBOP_FROM := 18
 const SUBOP_COUNT := [2, 3, 3, 4, 4, 5, 5]          # waves 18 to 24 (20 is THE HOST's), and on past them
 const SUBOP_DROWNED := Vector2(0.34, 0.5)
@@ -17322,7 +17385,7 @@ func _spawn_subops() -> int:
 	while at.size() < n:
 		at.append(near[randi() % near.size()])
 	var share := lerpf(SUBOP_DROWNED.x, SUBOP_DROWNED.y, clampf(float(_stage + 1 - SUBOP_FROM) / 6.0, 0.0, 1.0))
-	var wet := clampi(roundi(float(n) * share), 1 if n >= 2 else 0, n - 1 if n >= 2 else n)
+	var wet := clampi(roundi(float(n) * share), 1 if n >= 2 else 0, n - 1 if n >= 2 else n) if act_two() else 0
 	var e2 := OS.get_environment("SUBOPS_DROWNED")     # (and SUBOPS_DROWNED=n how many of them drowned)
 	if e2 != "":
 		wet = clampi(int(e2), 0, n)
@@ -17345,6 +17408,12 @@ func note_headshot() -> void:
 	if RunStats.YOURS.has(_src):
 		RunStats.headshot()   # (RUN HISTORY: yours only)
 	Sfx.play_2d(self, "marker", -5.0, 1.7)
+
+# The sword's crit (ACT II; gun.gd melee_strike), over the mark of the blow itself.
+func flash_crit() -> void:
+	if _hitmarker != null:
+		_hitmarker.modulate = Color(0.45, 0.82, 1.0, 1.0)
+		_hitmarker.scale = Vector2(1.9, 1.9)
 
 func flash_hitmarker(killed := false) -> void:
 	if _hitmarker == null:
@@ -22262,8 +22331,8 @@ func _city_fire(p: Vector3, sc: float) -> void:
 func _city_tick(delta: float) -> void:
 	_city_t += delta
 	for e: Array in _city_fires:
-		var l := e[0] as OmniLight3D
-		if is_instance_valid(l):
+		if is_instance_valid(e[0]):
+			var l := e[0] as OmniLight3D
 			var t := _city_t * 9.0 + float(e[2])
 			l.light_energy = float(e[1]) * (0.7 + 0.18 * sin(t) + 0.12 * sin(t * 2.7 + 1.3))
 
@@ -27039,7 +27108,8 @@ func _build_hud() -> void:
 		# three short lines: in two, the second ran under the count's hairline at 16:10 (2026-12-09)
 		hint.text = keys.call([["WASD", "move"], ["SHIFT", "sprint"], ["SPACE", "jump ×2"], ["CTRL", "crouch"], ["SHIFT+CTRL", "slide"]]) \
 			+ "\n" + keys.call([["LMB", "fire"], ["RMB", "aim"], ["R", "reload"], ["1–7 / Q", "weapons"], ["V", "melee"]]) \
-			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"], ["TAB", "status"]])
+			+ "\n" + keys.call([["F", "medkit"], ["G", "C4 (hold: detonate)"], ["T", "light"], ["TAB", "status"]]) \
+			+ ("\n" + keys.call([["C", "REMEMBRANCE: slow time (kill the drowned to refill it)"]]) if act_two() else "")
 		layer.add_child(hint)
 		var ht := hint.create_tween()
 		ht.tween_interval(9.0)

@@ -150,6 +150,7 @@ class SegBar extends Control:
 		queue_redraw()
 
 	func _process(delta: float) -> void:
+		delta /= Engine.time_scale        # (REMEMBRANCE slows the world, not what you read)
 		if ghost > value:
 			_hold -= delta
 			if _hold <= 0.0:
@@ -212,6 +213,7 @@ class ReactiveBar extends SegBar:
 
 	func _process(delta: float) -> void:
 		super._process(delta)
+		delta /= Engine.time_scale
 		if _left > 0.0:
 			_left = maxf(0.0, _left - delta)
 			queue_redraw()
@@ -359,6 +361,7 @@ class Ammo extends Control:
 		_name.text = title + ("   ·   " + _extra if _extra != "" else "")
 
 	func _process(delta: float) -> void:
+		delta /= Engine.time_scale
 		if _reloading:
 			_t += delta
 			_name.modulate.a = 0.55 + 0.45 * sin(_t * 8.0)
@@ -487,6 +490,83 @@ class Charges extends Control:
 			draw_string(H.display(0), Vector2(kx, 12.5), "G", HORIZONTAL_ALIGNMENT_CENTER, 16.0, 14, Color(0.05, 0.05, 0.06))
 		if down > 0:
 			draw_string(H.caption(3), Vector2(kx + 24.0, 12.0), "%d DOWN  ·  HOLD G" % down, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color(1.0, 0.42, 0.24))
+
+# REMEMBRANCE (ACT II, remembrance.gd): a drop, filling from the foot of it as the
+# drowned go down; whole, it is lit and gives its key; while it lasts it runs out.
+class Memory extends Control:
+	const H := preload("res://scripts/hud.gd")
+	const COL := Color(0.46, 0.8, 1.0)
+	const R := 15.0
+	var level := 0.0
+	var _to := 0.0
+	var _run := false             # it is running out
+	var _t := 0.0
+	var _lit := 0.0               # just filled
+	var _no := 0.0                # asked for, and not there
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func fill(k: float) -> void:
+		if k >= 1.0 and _to < 1.0:
+			_lit = 1.0
+		_to = k
+		_run = false
+
+	func drain(k: float) -> void:
+		_run = true
+		_to = clampf(k, 0.0, 1.0)
+		level = _to
+
+	func refuse() -> void:
+		_no = 1.0
+
+	func _process(delta: float) -> void:
+		delta /= Engine.time_scale
+		_t += delta
+		level = move_toward(level, _to, delta * 0.9)
+		_lit = maxf(_lit - delta * 1.1, 0.0)
+		_no = maxf(_no - delta * 3.0, 0.0)
+		queue_redraw()
+
+	# The drop, `by` bigger all round.
+	func _drop(at: Vector2, by := 0.0) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		out.append(at + Vector2(0.0, -R * 1.95 - by * 1.5))
+		for i in 25:
+			var a := lerpf(-0.62, PI + 0.62, float(i) / 24.0)
+			out.append(at + Vector2(cos(a), sin(a)) * (R + by))
+		return out
+
+	func _draw() -> void:
+		var at := Vector2(size.x * 0.5 + sin(_no * 24.0) * 5.0 * _no, 40.0)
+		var full := level >= 0.999 and not _run
+		var glow := (0.5 + 0.5 * sin(_t * 2.4)) if full else 0.0
+		for i in 4:
+			if full or _run or _lit > 0.0:
+				draw_colored_polygon(_drop(at, 2.0 + 3.0 * i + 10.0 * _lit), Color(COL, (0.05 + 0.05 * glow + 0.16 * _lit + (0.05 if _run else 0.0)) * (1.0 - 0.2 * i)))
+		var shape := _drop(at)
+		draw_colored_polygon(shape, Color(0.02, 0.04, 0.06, 0.5))
+		if level > 0.004:
+			# as far up as it is, its top never quite still
+			var top := at.y + R - (R * 2.95) * level
+			var water := PackedVector2Array([at + Vector2(-R * 2.0, R * 2.0)])
+			for i in 9:
+				var x := lerpf(-R * 1.2, R * 1.2, float(i) / 8.0)
+				water.append(Vector2(at.x + x, top + (0.0 if full else 1.1 * sin(_t * 3.1 + x * 0.35))))
+			water.append(at + Vector2(R * 2.0, R * 2.0))
+			for poly in Geometry2D.intersect_polygons(shape, water):
+				if poly.size() > 2:
+					draw_colored_polygon(poly, COL.lerp(Color.WHITE, 0.2 * glow + 0.6 * _lit) if full or _run else Color(COL, 0.62))
+		var rim := PackedVector2Array(shape)
+		rim.append(shape[0])
+		draw_polyline(rim, Color(1.0, 0.45, 0.35, 0.9) if _no > 0.0 else Color(0.86, 0.93, 0.98, 0.9 if full or _run else 0.42), 1.6, true)
+		if full:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.92, 0.94, 0.97, 0.9)
+			sb.set_corner_radius_all(2)
+			draw_style_box(sb, Rect2(at.x + R + 8.0, at.y - 8.0, 16.0, 16.0))
+			draw_string(H.display(0), Vector2(at.x + R + 8.0, at.y + 5.5), "C", HORIZONTAL_ALIGNMENT_CENTER, 16.0, 14, Color(0.05, 0.05, 0.06))
 
 # Rich text set like the labels (the thin dark edge), sizing itself to its text:
 # mixed sizes in it share one baseline, which a row of labels cannot promise.

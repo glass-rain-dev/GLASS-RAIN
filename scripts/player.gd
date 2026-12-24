@@ -710,7 +710,7 @@ func _c4_update(delta: float) -> void:
 			down.sort_custom(func(a, b): return (a as Node3D).global_position.distance_to(global_position) > (b as Node3D).global_position.distance_to(global_position))
 			for i in down.size():
 				down[i].call("detonate", 0.12 + 0.09 * float(i))
-			get_tree().create_timer(0.6, false).timeout.connect(_update_c4)
+			get_tree().create_timer(0.6, false, false, true).timeout.connect(_update_c4)
 		return
 	# let go: a tap throws one (the hand comes up with it and lobs it: _c4_anim_update)
 	if not _c4_fired and _c4 > 0 and _c4_down().size() < C4.cap() and _c4_anim < 0.0:
@@ -718,7 +718,7 @@ func _c4_update(delta: float) -> void:
 		Main._saved_c4 = _c4
 		_c4_anim = 0.0
 		_c4_thrown = false
-		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
+		get_tree().create_timer(0.05, false, false, true).timeout.connect(_update_c4)
 	_c4_hold = -1.0
 
 # ---- the throw, seen (2026-11-17, asked for: "add an animation for throwing
@@ -815,7 +815,7 @@ func _c4_anim_update(delta: float) -> void:
 			fwd * C4_THROW + Vector3.UP * 2.5 + Vector3(velocity.x, 0.0, velocity.z) * 0.4, self)
 		_c4_vm_brick.visible = false
 		Sfx.play_2d(self, "swing", -8.0, 1.25)
-		get_tree().create_timer(0.05, false).timeout.connect(_update_c4)
+		get_tree().create_timer(0.05, false, false, true).timeout.connect(_update_c4)
 	if _c4_anim >= C4_ANIM:
 		_c4_anim = -1.0
 		_c4_vm.visible = false
@@ -973,6 +973,9 @@ var _lunge_to: Node3D = null          # the man it is going for, or none
 func _melee_update(delta: float) -> void:
 	if unarmed:
 		return
+	if Main.act_two():
+		_sword_update(delta)
+		return
 	_melee_cd = maxf(0.0, _melee_cd - delta)
 	var rav := Main.tier("ravaging") >= 1     # RAVAGING STRIKES: a longer charge, a quicker swing
 	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and _melee_t < 0.0 and not _dying:
@@ -1022,9 +1025,178 @@ func _melee_update(delta: float) -> void:
 		_hand.position = Vector3.ZERO
 		_hand.rotation = Vector3.ZERO
 
+# ---- THE SWORD (ACT II, 2026-12-24, asked for: "Daybreak can now use his sword as
+# his melee, which is faster, has longer reach, and has a flat 20% crit chance") ----
+# The blade out of his arm (blade_arm.gd, the ending's), on the left one, the gun
+# let down out of its way: a forehand from high on the left down across you, then
+# back the other way, turn about while you keep at it. All of the melee's rules
+# are as they are (the charge, what it knocks, RAVAGING STRIKES, the Bad Man's
+# swat; the damage is the gun in hand's own): what it changes is SWORD_CD between
+# swings (0.45 before), SWORD_REACH more reach (gun.gd) and its crit (gun.gd
+# SWORD_CRIT). The blow lands when a gun's would, 0.078 s after the press.
+# The arm is laid by where its elbow and its fist are (in _view's space), the
+# blade carrying on along the forearm, edge first; a band of its light is left
+# along the way it came.
+const BladeArm = preload("res://scripts/blade_arm.gd")
+const SWORD_CD := 0.3
+const SWORD_RAV_CD := 0.21            # (with RAVAGING STRIKES)
+const SWORD_WIND := 0.04
+const SWORD_WHIP := 0.09
+const SWORD_HIT := 0.42               # how far through the cut it is on him
+const SWORD_SETTLE := 0.16
+const SWORD_STAY := 0.4               # ...and it is kept up this long after, for another
+const SWORD_DIP_P := Vector3(0.09, -0.2, 0.1)      # the gun meanwhile
+const SWORD_DIP_R := Vector3(-0.42, -0.3, -0.35)
+const SWORD_CUTS := [
+	[[Vector3(-0.52, -0.2, -0.05), Vector3(-0.5, 0.1, -0.28)], [Vector3(-0.36, -0.26, -0.12), Vector3(-0.15, -0.05, -0.43)],
+		[Vector3(-0.17, -0.25, -0.22), Vector3(0.13, -0.27, -0.4)]],
+	[[Vector3(-0.2, -0.22, -0.2), Vector3(0.1, -0.03, -0.34)], [Vector3(-0.2, -0.28, -0.1), Vector3(-0.15, -0.12, -0.43)],
+		[Vector3(-0.34, -0.3, -0.06), Vector3(-0.5, -0.2, -0.3)]],
+]
+const SWORD_GUARD := [Vector3(-0.44, -0.5, -0.08), Vector3(-0.37, -0.33, -0.34)]
+const SWORD_LOW := [Vector3(-0.46, -0.85, 0.02), Vector3(-0.43, -0.64, -0.2)]
+var _sword: Node3D = null             # the arm, held in _view; its own model is mirrored under it
+var _sword_arm: Node3D
+var _sword_band: MeshInstance3D
+var _sword_cut := 0
+var _sword_from := Transform3D.IDENTITY
+var _sword_stay := 0.0
+var _sword_out := 0.0                 # how far up out of nowhere it is (and the blade out of it)
+var _sword_dip := 0.0
+var _sword_flash := 0.0               # a crit: the blade gone white
+
+func _sword_build() -> void:
+	_sword = Node3D.new()
+	_view.add_child(_sword)
+	_sword_arm = BladeArm.new()
+	_sword_arm.scale = Vector3(-1.0, 1.0, 1.0)
+	_sword.add_child(_sword_arm)
+	_sword.transform = _sword_lay(SWORD_LOW[0], SWORD_LOW[1], Vector3.RIGHT)
+	_sword.visible = false
+	_sword_band = MeshInstance3D.new()
+	Build.props(_sword_band, {mesh = ImmediateMesh.new(), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, visible = false,
+		material_override = Build.mat({
+			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+			blend_mode = BaseMaterial3D.BLEND_MODE_ADD, cull_mode = BaseMaterial3D.CULL_DISABLED, vertex_color_use_as_albedo = true,
+			disable_fog = true, depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED,
+		})})
+	_view.add_child(_sword_band)
+
+# The arm with its elbow and fist there, the flat of the blade turned so that it
+# goes edge first along `way`, and his palm to the floor.
+func _sword_lay(elbow: Vector3, fist: Vector3, way: Vector3) -> Transform3D:
+	var z := (elbow - fist).normalized()
+	var x := (way - z * way.dot(z))
+	x = x.normalized() if x.length() > 0.001 else z.cross(Vector3.UP).normalized()
+	var y := z.cross(x)
+	if y.y < 0.0:
+		x = -x
+		y = -y
+	return Transform3D(Basis(x, y, z), fist)
+
+func _sword_at(cut: int, u: float) -> Transform3D:
+	var k: Array = SWORD_CUTS[cut]
+	var w := [2.0 * (u - 0.5) * (u - 1.0), 4.0 * u * (1.0 - u), 2.0 * u * (u - 0.5)]
+	var v := [4.0 * u - 3.0, 4.0 - 8.0 * u, 4.0 * u - 1.0]
+	var e := Vector3.ZERO
+	var f := Vector3.ZERO
+	var way := Vector3.ZERO
+	for i in 3:
+		e += k[i][0] * float(w[i])
+		f += k[i][1] * float(w[i])
+		way += ((k[i][1] as Vector3) * 2.6 - (k[i][0] as Vector3) * 1.6) * float(v[i])    # (how its point is moving)
+	return _sword_lay(e, f, way)
+
+func _sword_update(delta: float) -> void:
+	if _sword == null:
+		_sword_build()
+	_melee_cd = maxf(0.0, _melee_cd - delta)
+	var rav := Main.tier("ravaging") >= 1
+	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and (_melee_t < 0.0 or _melee_hit) and not _dying:
+		_melee_cd = SWORD_RAV_CD if rav else SWORD_CD
+		_sword_cut = 1 - _sword_cut if _sword_out > 0.5 else 0
+		_sword_from = _sword.transform
+		_melee_t = 0.0
+		_melee_hit = false
+		_melee_conn = -1.0
+		_sword_stay = SWORD_STAY
+		_melee_begin()
+	var on := _melee_t >= 0.0
+	if not on and _sword_out <= 0.0:
+		return
+	if not on:
+		# kept up a moment for another, unless you want your hands for something
+		_sword_stay = maxf(_sword_stay - delta, 0.0)
+		if _c4_anim >= 0.0 or Input.is_action_pressed("fire") or Input.is_action_pressed("aim") or Input.is_action_pressed("reload"):
+			_sword_stay = 0.0
+	_sword_out = move_toward(_sword_out, 1.0 if on or _sword_stay > 0.0 else 0.0, delta / (0.035 if on else 0.16))
+	_sword_dip = move_toward(_sword_dip, 1.0 if on or _sword_stay > 0.0 else 0.0, delta / (0.07 if on else 0.15))
+	_sword_flash = maxf(_sword_flash - delta * 4.0, 0.0)
+	_sword.visible = true
+	var band := 0.0
+	var u := 0.0
+	if on:
+		_melee_t += delta * (RAV_SPEED if rav else 1.0)
+		var t := _melee_t
+		if t < _melee_wind and _melee_wind > SWORD_WIND and _melee_in_reach():
+			_melee_wind = maxf(SWORD_WIND, t)
+		var wind := _melee_wind
+		if t < wind:
+			_sword.transform = _sword_from.interpolate_with(_sword_at(_sword_cut, 0.0), 1.0 - pow(1.0 - minf(t / SWORD_WIND, 1.0), 2.0))
+		elif t < wind + SWORD_WHIP:
+			u = smoothstep(-0.35, 1.0, (t - wind) / SWORD_WHIP)
+			u = (u - smoothstep(-0.35, 1.0, 0.0)) / (1.0 - smoothstep(-0.35, 1.0, 0.0))
+			_sword.transform = _sword_at(_sword_cut, u)
+			band = 1.0
+		else:
+			var k := minf((t - wind - SWORD_WHIP) / SWORD_SETTLE, 1.0)
+			u = 1.0
+			band = pow(1.0 - k, 2.0)
+			_sword.transform = _sword_at(_sword_cut, 1.0).interpolate_with(_sword_lay(SWORD_GUARD[0], SWORD_GUARD[1], Vector3.RIGHT), smoothstep(0.25, 1.0, k))
+		if not _melee_hit and t >= wind + SWORD_WHIP * SWORD_HIT:
+			_melee_hit = true
+			_melee_land()
+		if t >= wind + SWORD_WHIP + SWORD_SETTLE:
+			_melee_t = -1.0
+	else:
+		var g := _sword_lay(SWORD_GUARD[0], SWORD_GUARD[1], Vector3.RIGHT)
+		_sword.transform = _sword_lay(SWORD_LOW[0], SWORD_LOW[1], Vector3.RIGHT).interpolate_with(g, smoothstep(0.0, 1.0, _sword_out))
+	_sword_arm.call("slide", smoothstep(0.0, 0.8, _sword_out), 1.0 + 1.6 * _sword_flash)
+	_sword_streak(u, band)
+	if on or _c4_anim < 0.0:
+		var d := smoothstep(0.0, 1.0, _sword_dip)
+		_hand.position = SWORD_DIP_P * d
+		_hand.rotation = SWORD_DIP_R * d
+	if not on and _sword_out <= 0.0 and _sword_dip <= 0.0:
+		_sword.visible = false
+		_sword_band.visible = false
+
+# The band of light behind the edge, from where the cut is back over what it has crossed.
+func _sword_streak(u: float, a: float) -> void:
+	_sword_band.visible = a > 0.01
+	if not _sword_band.visible:
+		return
+	var im := _sword_band.mesh as ImmediateMesh
+	im.clear_surfaces()
+	var col := BladeArm.BLADE_COL.lerp(Color.WHITE, 0.08 + 0.9 * _sword_flash)
+	# (three strips of it, so it dies away at the wrist and past the point both)
+	var rows := [[0.1, 0.0], [0.62, 0.32], [0.95, 1.0], [1.06, 0.0]]
+	for r in 3:
+		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		for i in 19:
+			var k := float(i) / 18.0
+			var xf := _sword_at(_sword_cut, maxf(u - 0.62 * k, 0.0))
+			var lit := a * pow(1.0 - k, 1.7) * minf(k * 9.0 + 0.35, 1.0) * (0.62 + 0.8 * _sword_flash)
+			for e: Array in [rows[r], rows[r + 1]]:
+				var c := lit * float(e[1])
+				im.surface_set_color(Color(col.r * c, col.g * c, col.b * c, 1.0))
+				im.surface_add_vertex(xf * Vector3(0.0, BladeArm.BLADE_Y, -BladeArm.BLADE_LEN * float(e[0])))
+		im.surface_end()
+
 # The swing starts: the charge, if there is anyone to charge, else a step into it.
 func _melee_begin() -> void:
-	_melee_wind = MELEE_WIND
+	var sword := Main.act_two()
+	_melee_wind = SWORD_WIND if sword else MELEE_WIND
 	_lunge_to = _melee_target()
 	var dist := 0.0
 	var go := Vector3.ZERO
@@ -1069,11 +1241,11 @@ func _melee_begin() -> void:
 		# out of reach, the swing is held cocked until you arrive (or he is in
 		# reach sooner: _melee_update), the whip starting just before
 		if _lunge_to != null and not _melee_in_reach():
-			_melee_wind = maxf(MELEE_WIND, _lunge_t * (RAV_SPEED if Main.tier("ravaging") >= 1 else 1.0) - MELEE_WHIP * 0.5)   # (in the swing's time)
+			_melee_wind = maxf(_melee_wind, _lunge_t * (RAV_SPEED if Main.tier("ravaging") >= 1 else 1.0) - MELEE_WHIP * 0.5)   # (in the swing's time)
 		_rc_roll -= 0.03 * minf(dist, 2.0)                                     # you lean into it
 		if not mute_steps:
 			Sfx.play_2d(self, "env_step_%s_%d" % [_surface(), randi_range(0, 3)], -6.0, randf_range(0.9, 1.0))
-	Sfx.play_2d(self, "swing", -4.0 + minf(dist, 2.0), randf_range(0.95, 1.08) - 0.06 * minf(dist, 2.0))
+	Sfx.play_2d(self, "sword_swing" if sword else "swing", -4.0 + minf(dist, 2.0), randf_range(0.95, 1.08) - 0.06 * minf(dist, 2.0))
 
 # The man the charge is going for is within the gun's own melee reach.
 func _melee_in_reach() -> bool:
@@ -1165,6 +1337,9 @@ func _melee_land() -> void:
 		add_shake(0.05)                                        # the world: a jar up the arms
 		_melee_punch(-0.5, -0.4)
 		return
+	if bool(w.get("melee_crit")):
+		_sword_flash = 1.0
+		add_shake(0.17)
 	add_shake(0.1 if kind == 2 else 0.08)
 	_melee_punch(-1.8, 1.3)                                    # the shock of it
 	if _lunge_t > 0.0 and Main.tier("ravaging") >= 1:
@@ -1676,6 +1851,7 @@ func _physics_process(delta: float) -> void:
 	if puppet:
 		_puppet_tick(delta)
 		return
+	delta *= Main.mine                 # (REMEMBRANCE: the world slowed, and not you)
 	if Input.is_action_just_pressed("weapon_pistol"):
 		_set_weapon_key("pistol")
 	if Input.is_action_just_pressed("weapon_smg"):
@@ -1816,10 +1992,10 @@ func _physics_process(delta: float) -> void:
 	var fall_v := velocity.y
 	# THE STORM: out in a downpour or a typhoon the wind leans on you (a wall
 	# at your back against it shelters you: weather.gd)
-	var wind := Main._wind_push + Main._surge_push     # (and THE RAIN's flood, while you stand in it: rain_flood.gd)
+	var wind := (Main._wind_push + Main._surge_push) / Main.mine     # (and THE RAIN's flood, while you stand in it: rain_flood.gd)
 	velocity.x += wind.x
 	velocity.z += wind.z
-	var now_floor := _move_and_step(get_physics_process_delta_time())
+	var now_floor := _move_and_step(delta)
 	velocity.x -= wind.x
 	velocity.z -= wind.z
 	_air_t = 0.0 if now_floor else _air_t + delta
@@ -1921,7 +2097,9 @@ func _move_and_step(delta: float) -> bool:
 						_step_hold = STEP_HOLD
 						_step_smooth = minf(_step_smooth + rise, STEP_HEIGHT * 1.6)
 						return true
+	velocity *= Main.mine               # (the slide goes by the world's clock)
 	move_and_slide()
+	velocity /= Main.mine
 	if is_on_floor():
 		return true
 	if was_floor and velocity.y <= 0.0:

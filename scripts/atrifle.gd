@@ -319,6 +319,7 @@ func _build_hud() -> void:
 # ------------------------------------------------------------------- tick ----
 
 func _physics_process(delta: float) -> void:
+	delta *= Main.mine                # (REMEMBRANCE: your own clock)
 	_update_cases(delta)
 	if not active:
 		return

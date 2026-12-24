@@ -26,6 +26,7 @@ const COMMANDS := {
 	"noclip": "noclip 1/0     fly, through anything (WASD where you look, JUMP up, CROUCH down, SPRINT faster)",
 	"wallhacks": "wallhacks 1/0  your rounds pass through anything to hit the enemy",
 	"godmode": "godmode 1/0    hits and falls take no health",
+	"remembrance": "remembrance     fill it (ACT II)",
 	"debug": "debug 1/0      unlock the debug menu and open it (it is on the title screen)",
 	"help": "help           every command",
 }
@@ -174,6 +175,14 @@ func _run(text: String) -> void:
 					_say("  it is on the title screen")
 			else:
 				_say("  debug takes 1 or 0")
+		"remembrance":
+			var rem := get_tree().get_first_node_in_group("remembrance")
+			if rem == null:
+				_say("  only in a fight of ACT II")
+			else:
+				rem.call("fill")
+				Main._cheated = true
+				_say("  filled: C  (this run stays off BEST RUNS)")
 		"help":
 			for c: String in COMMANDS:
 				_say("  " + str(COMMANDS[c]))

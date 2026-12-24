@@ -24,6 +24,7 @@ extends SceneTree
 # over between maps. Script errors come out on their own: grep ERROR.
 # Run it with APPDATA pointed somewhere else, or it writes to the player's own
 # BEST RUNS and RUN HISTORY: the user:// folder is taken from it.
+# ACT=2 plays ACT II (it presses C whenever it can, and says how often that was).
 var M: Script
 var _rng := RandomNumberGenerator.new()
 var _from := 1
@@ -73,6 +74,9 @@ var _boot := 0
 var _nodes0 := 0
 var _paused_t := 0.0
 var _seen_types := {}
+var _rem_uses := 0       # ACT II: REMEMBRANCE's this wave, and the thirds of a kill that came in
+var _rem_got := 0
+var _rem_was := 0
 func _env(k: String, d: float) -> float:
 	return float(OS.get_environment(k)) if OS.get_environment(k) != "" else d
 func _say(s: String) -> void:
@@ -464,12 +468,24 @@ func _in_map(d: float) -> bool:
 	if _quit == 0.0: return false
 	if current_scene.get("_cleared"):
 		return _to_pod(d, pod)
+	# ACT II: C as soon as there is a charge and anyone to spend it on
+	var rem := get_first_node_in_group("remembrance")
+	if rem != null:
+		var held := int(M.get("_saved_rem"))
+		if held > _rem_was: _rem_got += held - _rem_was
+		if held < _rem_was: _rem_uses += 1       # (it went: counted by the charge, not by the key, which lands a frame or two later)
+		_rem_was = held
+		if _fight > 3.0 and _bots().size() >= 4 and _f % 20 == 0 and rem.call("ready_now"):
+			_key(KEY_C)
 	return _fight_on(d)
 func _to_pod(d: float, pod) -> bool:
 	Input.action_release("fire"); Input.action_release("aim")
 	if _cleared_t < 0.0:
 		_cleared_t = 0.0
 		_say("CLEARED in %.0f s: saved %d times, fell %d, wedged spots %d; frames %d, over 50 ms %d, worst %d ms; hp %d, kits %d, c4 %d" % [_fight, _saves, _falls, _said.size(), _frames, _slow, int(_worst * 1000.0), int(_p.get("_hp")), int(_p.get("_medkits")), int(_p.get("_c4"))])
+		if get_first_node_in_group("remembrance") != null:
+			_say("REMEMBRANCE %d times; %d thirds of a kill in, %d held" % [_rem_uses, _rem_got, int(M.get("_saved_rem"))])
+		_rem_uses = 0; _rem_got = 0
 		_done += 1
 	_cleared_t += d
 	if current_scene.get("_defeat_pending"):

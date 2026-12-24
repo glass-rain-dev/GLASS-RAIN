@@ -77,6 +77,7 @@ func _ready() -> void:
 func _physics_process(delta: float) -> void:
 	if _done:
 		return
+	delta *= Main.mine                   # (REMEMBRANCE: yours keep your speed)
 	if _planted:
 		_t += delta
 		var on := fmod(_t, BLINK) < 0.14
@@ -167,7 +168,7 @@ func detonate(delay := 0.0) -> void:
 		return
 	_done = true
 	if delay > 0.0:
-		get_tree().create_timer(delay, false).timeout.connect(_explode)
+		get_tree().create_timer(delay, false, false, true).timeout.connect(_explode)
 	else:
 		_explode()
 

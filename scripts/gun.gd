@@ -264,8 +264,13 @@ func reserve_cap() -> int:
 
 # How far a blow reaches: the gun's own, and RAVAGING STRIKES' more.
 const RAV_STRIKE := 0.8
+# ...and in ACT II the sword's (player.gd THE SWORD), which now and then goes
+# all the way through (asked for: "a flat 20% crit chance", double damage).
+const SWORD_REACH := 1.5
+const SWORD_CRIT := 0.2
+var melee_crit := false               # the last blow was one
 func melee_reach() -> float:
-	return _melee_range + (RAV_STRIKE if Main.tier("ravaging") >= 1 else 0.0)
+	return _melee_range + (RAV_STRIKE if Main.tier("ravaging") >= 1 else 0.0) + (SWORD_REACH if Main.act_two() else 0.0)
 
 func set_active(a: bool) -> void:
 	var was := active
@@ -744,6 +749,7 @@ const MELEE_FAN: Array[Vector2] = [Vector2(0.12, 0.0), Vector2(-0.12, 0.0), Vect
 
 func melee_strike(aim := Vector3.INF) -> bool:
 	melee_hit_kind = 0
+	melee_crit = false
 	if _player != null:
 		get_tree().call_group("bots", "melee_swung", _player.global_position)   # the Bad Man can be swatted mid-rush
 	var origin := _cam.global_position
@@ -788,6 +794,9 @@ func melee_strike(aim := Vector3.INF) -> bool:
 		var mdmg := _melee_damage * (2.5 if Main.tier("scrap") >= 3 and _mag == 0 else 1.0)   # SCRAP HARVEST III: swung empty
 		if Main.tier("ravaging") >= 2:
 			mdmg *= 2.0                                     # RAVAGING STRIKES II
+		if is_char and Main.act_two() and randf() < SWORD_CRIT:
+			melee_crit = true
+			mdmg *= 2.0
 		Main._src = "melee"
 		col.take_damage(mdmg, hit.position)
 		Main._src = ""
@@ -800,12 +809,14 @@ func melee_strike(aim := Vector3.INF) -> bool:
 	if is_char:
 		melee_hit_kind = 2 if bool(col.get("_dead")) else 1
 		Sfx.play_3d(self, hit.position, "hit", 2.0, randf_range(0.9, 1.0))
-		Sfx.play_2d(self, "melee_hit", -1.0, randf_range(0.92, 1.05))
+		Sfx.play_2d(self, ("sword_crit" if melee_crit else "sword_hit") if Main.act_two() else "melee_hit", -1.0, randf_range(0.92, 1.05))
 		get_tree().call_group("game", "flash_hitmarker", false)
+		if melee_crit:
+			get_tree().call_group("game", "flash_crit")
 	else:
 		var sound := _melee_spark(hit)
 		Sfx.play_3d(self, hit.position, sound, -2.0, randf_range(0.9, 1.05))
-		Sfx.play_2d(self, "melee_hit", -9.0, randf_range(1.2, 1.35))
+		Sfx.play_2d(self, "sword_hit" if Main.act_two() else "melee_hit", -9.0, randf_range(1.2, 1.35))
 	return true
 
 # SCRAP HARVEST on a melee kill: a little ammo back for this gun, and from II

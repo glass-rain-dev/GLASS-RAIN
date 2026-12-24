@@ -46,11 +46,11 @@ static var path := PATH          # (a probe writes its own file: runstatscheck.g
 
 # ------------------------------------------------------------ recording ----
 
-static func begin(debug: bool) -> void:
+static func begin(debug: bool, act := 1) -> void:
 	var up: Script = load("res://scripts/updates.gd")
 	run = {
 		"id": int(Time.get_unix_time_from_system() * 1000.0), "date": Time.get_datetime_string_from_system(false, true),
-		"version": str(up.call("version_text", up.call("local_entry"))), "debug": debug,
+		"version": str(up.call("version_text", up.call("local_entry"))), "debug": debug, "act": act,
 		"outcome": "running", "wave": 0, "map": "", "by": "", "last": "", "time": 0.0,
 		"dealt": {}, "taken": {}, "kills": {}, "kills_by": {}, "headshots": 0,
 		"kits_found": 0, "kits_used": 0, "healed": 0.0, "waves": [], "guns": [], "perks": [],
@@ -277,7 +277,7 @@ static func panel(runs: Variant = null) -> PanelContainer:
 	for i in all.size():
 		var r: Dictionary = all[i]
 		var b := Button.new()
-		var tag := "   DEBUG" if bool(r.get("debug", false)) else ""
+		var tag := ("   ACT II" if int(r.get("act", 1)) == 2 else "") + ("   DEBUG" if bool(r.get("debug", false)) else "")
 		Build.props(b, {
 			text = "%s   %s%s\n%s" % [when(str(r.get("date", ""))), clock(float(r.get("time", 0.0))), tag, headline(r)],
 			flat = true, focus_mode = Control.FOCUS_NONE, alignment = HORIZONTAL_ALIGNMENT_LEFT, toggle_mode = true,
@@ -370,7 +370,7 @@ static func _show(r: Dictionary, col: VBoxContainer) -> void:
 	_line(col, "  ·  ".join(sub), 14, DIM, 3)
 	if oc == "died" and str(r.get("by", "")) != "":
 		_line(col, "KILLED BY  " + str(r["by"]), 15, TAKEN_COL.lightened(0.25), 3)
-	_line(col, "VERSION %s%s" % [str(r.get("version", "")), "   ·   DEBUG DEPLOY" if bool(r.get("debug", false)) else ""], 12, DIM, 3)
+	_line(col, "%sVERSION %s%s" % ["ACT II   ·   " if int(r.get("act", 1)) == 2 else "", str(r.get("version", "")), "   ·   DEBUG DEPLOY" if bool(r.get("debug", false)) else ""], 12, DIM, 3)
 	var dealt_all := _sum(r.get("dealt", {}))
 	var taken_all := _sum(r.get("taken", {}))
 	var kills := _sum(r.get("kills", {}))

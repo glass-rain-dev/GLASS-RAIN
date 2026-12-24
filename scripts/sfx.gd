@@ -6,6 +6,7 @@ const Build = preload("res://scripts/build.gd")
 const ViewSound = preload("res://scripts/view_sound.gd")
 const WorldSound = preload("res://scripts/world_sound.gd")
 const BossSound = preload("res://scripts/boss_sound.gd")
+const ActTwoSound = preload("res://scripts/act_two_sound.gd")
 
 const RATE := 44100
 
@@ -55,6 +56,8 @@ const WARM := [
 	"rain_claw", "rain_grab", "rain_fling", "hos_crack", "hos_glass", "hos_fall", "hos_thud",
 	"hos_rewind", "hos_open", "hos_wrath", "hos_shot", "hos_burst", "hos_recall", "hos_knit", "hos_topple", "hos_slam",
 	"sky_creak", "sky_shut", "sky_crack", "sky_fall", "sky_land", "air_out", "air_in",
+	# ACT II's: act_two_sound.gd
+	"drown_hover", "drown_drop", "sword_swing", "sword_hit", "sword_crit", "rem_in", "rem_loop", "rem_out", "rem_full", "rem_him",
 ]
 
 static func prewarm(tree: SceneTree) -> void:
@@ -104,6 +107,11 @@ static func play_2d(node: Node, name: String, vol := 0.0, pitch := 1.0) -> void:
 
 # `reach` is the distance at which it plays at its own volume (unit_size): six
 # metres for most, more for a sound meant to carry across a map.
+# What the world is heard through while REMEMBRANCE has it (remembrance.gd): a
+# bus of its own, and pitched down with its time. Yours (play_2d) are as they are.
+static var world_bus := &""
+static var world_pitch := 1.0
+
 static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch := 1.0, reach := 6.0) -> void:
 	var scene := node.get_tree().current_scene
 	if scene == null:
@@ -113,8 +121,8 @@ static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch :=
 	if BossSound.CUES.has(name):
 		p.max_db = minf(0.0, vol)
 	Build.props(p, {
-		bus = _room_bus(scene, name),
-		stream = _stream(name), volume_db = vol, pitch_scale = pitch, unit_size = reach, max_distance = maxf(140.0, reach * 12.0),
+		bus = _room_bus(scene, name) if world_bus == &"" else world_bus,
+		stream = _stream(name), volume_db = vol, pitch_scale = pitch * world_pitch, unit_size = reach, max_distance = maxf(140.0, reach * 12.0),
 	})
 	scene.add_child(p)
 	p.global_position = pos
@@ -136,6 +144,8 @@ static func _synth(name: String) -> AudioStreamWAV:
 		return WorldSound.make(name)
 	if BossSound.CUES.has(name):
 		return BossSound.make(name)
+	if ActTwoSound.CUES.has(name):
+		return ActTwoSound.make(name)
 	var s: AudioStreamWAV
 	match name:
 		"shoot": s = _make_shoot()

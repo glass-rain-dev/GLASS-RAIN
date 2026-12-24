@@ -29,6 +29,7 @@ const Bot = preload("res://scripts/bot.gd")
 const Pickup = preload("res://scripts/pickup.gd")
 const Healthkit = preload("res://scripts/healthkit.gd")
 const Build = preload("res://scripts/build.gd")
+const Drowned = preload("res://scripts/drowned.gd")
 
 const MAX_HP := 3200.0
 const HEADSHOT := 1.5
@@ -78,6 +79,14 @@ var _last_src := ""
 # HOST's green, INFESTED_HP of it, and it comes up out of the ground (RISE).
 var infested := false
 const INFESTED_HP := 4800.0
+# A drowned one (ACT II, 2026-12-24; main.gd THE DROWNED): the parasite in it is
+# drowned too. Blue-black, the knot in its chest gone cold, water running down
+# all of it (drowned.gd), DROWNED_HP of it, and it is quicker to strike again
+# (DROWNED_CD of its rests; its warnings are as long as they were).
+var drowned := false
+const DROWNED_HP := 5000.0
+const DROWNED_CD := 0.62
+var _film: ShaderMaterial
 const RISE := 2.4
 var _rise := 0.0
 var _hp := MAX_HP
@@ -136,10 +145,17 @@ func _ready() -> void:
 		_hp = INFESTED_HP
 		_hp_max = INFESTED_HP
 		_rise = RISE
+	if drowned:
+		add_to_group("drowned")
+		_hp = DROWNED_HP
+		_hp_max = DROWNED_HP
 	_rng.randomize()
 	_player = get_tree().get_first_node_in_group("player")
 	floor_snap_length = STEP_UP + 0.05   # (and down off them again without a hop)
 	_build_model()
+	if drowned:
+		_film = Drowned.veneer(0.03, 0.02, 2.2)
+		Drowned.lay(_root, _film)
 	_legs_shape = _shape(CapsuleShape3D.new(), 0.62, 3.2)
 	_legs_shape.position.y = 1.6
 	_hitbox = Hitbox.new()
@@ -306,6 +322,13 @@ func _build_model() -> void:
 		livid = _wet(Color(0.02, 0.018, 0.02), 0.35)
 		cloth = _wet(Color(0.025, 0.026, 0.024), 0.9)
 		green = Bot.INFESTED_EYE
+	if drowned:
+		_fibre_mats = [_wet(Color(0.05, 0.08, 0.12), 0.2), _wet(Color(0.07, 0.12, 0.17), 0.18), _wet(Color(0.04, 0.07, 0.1), 0.24), _wet(Color(0.13, 0.2, 0.26), 0.2)]
+		_tendon = _wet(Color(0.42, 0.52, 0.58), 0.25)
+		skin = _wet(Color(0.19, 0.25, 0.29), 0.32)
+		livid = _wet(Color(0.12, 0.17, 0.22), 0.32)
+		cloth = _wet(Color(0.07, 0.1, 0.13), 0.5)
+		green = Color(0.5, 0.82, 1.0)
 	var leather := _wet(Color(0.08, 0.07, 0.06), 0.8)
 	var nail := _wet(Color(0.55, 0.5, 0.42), 0.4)
 	var maw := _wet(Color(0.06, 0.01, 0.01), 0.5)
@@ -533,7 +556,7 @@ func _physics_process(delta: float) -> void:
 		_shock_t -= delta
 		if _shock_t <= 0.0:
 			_shock_t = 0.0
-			Bot.shock_overlay(_root, false)
+			Bot.shock_overlay(_root, false, [], _film)
 	_cd -= delta
 	_st += delta
 	_headroom(delta)
@@ -586,9 +609,9 @@ func _physics_process(delta: float) -> void:
 				if _st >= SLAM_TIME:
 					_go("recover")
 			"recover":
-				if _st >= RECOVER:
+				if _st >= RECOVER * (DROWNED_CD if drowned else 1.0):
 					_go("hunt")
-					_cd = ATTACK_CD
+					_cd = ATTACK_CD * (DROWNED_CD if drowned else 1.0)
 		if _state == "wind_slam" and _st >= SLAM_WIND:
 			_go("slam")
 	if _shock_t > 0.0:
@@ -842,6 +865,9 @@ func _animate(delta: float) -> void:
 
 # ============================ DAMAGE AND DEATH ============================
 
+func stat_name() -> String:           # (RUN HISTORY)
+	return "DROWNED MANGLER" if drowned else "MANGLER"
+
 func is_head_point(point: Vector3) -> bool:
 	if _dead or point == Vector3.ZERO:
 		return false
@@ -907,6 +933,13 @@ func _die() -> void:
 	if _shock_t > 0.0:
 		_shock_t = 0.0
 		Bot.shock_overlay(_root, false)
+	if drowned:
+		Drowned.lay(_root, null)
+		for h: float in [1.2, 3.4]:
+			Drowned.let_go(get_tree().current_scene, global_position + Vector3(0.0, h, 0.0), 1.8)
+		Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "drown_drop", 4.0, 0.7)
+		if not (_last_src in ["host", "garrison", "storm", "infected"]):
+			get_tree().call_group("remembrance", "on_drowned")        # (what fills REMEMBRANCE: yours only, as bot.gd's)
 	_die_t = 0.0
 	if _slam_mark != null and is_instance_valid(_slam_mark):
 		_slam_mark.queue_free()

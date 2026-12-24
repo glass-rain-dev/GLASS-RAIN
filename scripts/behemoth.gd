@@ -1452,7 +1452,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 	if _hp <= 0.0:
 		if _stage < 2:
 			_next_stage()
-		elif Main.scenes():
+		elif Main.scenes() and not Main.act_two():
 			_begin_beaten()        # (Egret has its scene first: it hangs in the sky, below)
 		else:
 			_begin_death()
@@ -1624,6 +1624,8 @@ func _crash(at: Vector3) -> void:
 	if _player != null and _player.has_method("add_shake"):
 		_player.call("add_shake", clampf(1.0 - _player.global_position.distance_to(at) / 120.0, 0.25, 1.0) * 0.6)
 	get_tree().call_group("game", "stop_music")      # the boom, then quiet
+	if Main.act_two():
+		get_tree().call_group("game", "boss_defeat_scene", "behemoth", 2.0)   # (ACT II has no scene in the sky: it falls, then they talk)
 	get_tree().call_group("game", "on_boss_killed")
 	queue_free()
 

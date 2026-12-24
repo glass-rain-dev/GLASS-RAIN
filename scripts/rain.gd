@@ -711,10 +711,14 @@ func _vanish() -> void:
 # ---- each tick ----
 
 func _physics_process(delta: float) -> void:
+	if actor:
+		delta *= Main.mine
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player") as Node3D
 		if _player == null:
 			return
+	delta *= Main.his                  # (REMEMBRANCE: he has it as you do)
+	_let_come(delta)
 	_t += delta
 	_splash_cd = maxf(0.0, _splash_cd - delta)
 	_summon_cd = maxf(0.0, _summon_cd - delta)
@@ -763,6 +767,7 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if _heart == null:
 		return
+	delta *= Main.his if not actor else Main.mine      # (and a figure of him in it moves as you do)
 	if _st == "gone":
 		_shroud.emitting = false
 		return
@@ -935,6 +940,61 @@ func _move(delta: float) -> bool:
 		return true
 	return false
 
+# ---- THE TWO OF YOU (ACT II, 2026-12-24, asked for: he "activates his own slowtime
+# as you do, thus enabling you both to move freely while freezing the world around
+# almost completely"; "rain can activate things as attacks, but theyll only movea
+# small bit and wont go until its done"; as many as he likes) ----
+# While REMEMBRANCE (remembrance.gd) has the world all but stopped he goes on at his
+# own pace, Main.his: he darts, he tells, he strikes. What he makes is the
+# world's, and hangs where he made it, aimed once, as he let go of it: his bolts,
+# his ice, what he throws, the flood, his men, a building coming down. The two
+# that are his own body landing on you are hung too (_hang): the drop and the
+# lance leave their mark on the floor, and go off along it, one after another,
+# as time comes back (_let_come). What is worked by the world's clock from end
+# to end (the claw, the sky, the hail) he does not begin, and if he is at it as
+# you do this, he hangs with it (`in_it`).
+const HUNG_FIRST := 0.45           # s after it is over that the first of them goes
+const HUNG_EVERY := 0.16
+var _hung: Array = []              # [what it does, its marks on the floor]
+var _hung_t := 0.0
+
+func in_it() -> String:
+	if _dead or _st in ["break", "dying", "felled", "impaled", "gone"]:
+		return "down"
+	if _st == "wait":
+		return "no"
+	return "held" if _st != "drift" and _atk in ["claw", "sky", "hail"] else "free"
+
+func _stopped() -> bool:
+	return Main.his > 4.0
+
+# (its marks are taken out of `_marks`, which goes with the attack)
+func _hang(what: Callable) -> void:
+	_hung.append([what, _marks.duplicate()])
+	_marks.clear()
+	_hung_t = HUNG_FIRST
+
+func _let_come(delta: float) -> void:
+	if _hung.is_empty() or _stopped():
+		return
+	_hung_t -= delta
+	if _hung_t > 0.0:
+		return
+	_hung_t = HUNG_EVERY
+	var h: Array = _hung.pop_front()
+	_unhang(h)
+	(h[0] as Callable).call()
+
+func _unhang(h: Array) -> void:
+	for m in h[1]:
+		if is_instance_valid(m):
+			(m as Node).queue_free()
+
+func _drop_hung() -> void:
+	for h: Array in _hung:
+		_unhang(h)
+	_hung = []
+
 # What next: the bolts most, the rest by turns; never the same twice running;
 # his men only when there is room for them and it has been a while; and in
 # the second phase, when it is time, the hail over everything else.
@@ -945,7 +1005,7 @@ func _choose() -> String:
 			_point = in_way
 			return "point"          # (he knows which one you are in, in sight or not)
 	if _bar == 2 and _over != null:
-		if _over.call("is_shut"):
+		if _over.call("is_shut") and not _stopped():
 			return "sky"
 		if _volley_cd <= 0.0 and float(_over.get("f")) < 0.93:
 			_set = _hos.risen.pick(_player.global_position, -_player.global_basis.z)
@@ -955,10 +1015,12 @@ func _choose() -> String:
 		_hold_t = 0.0
 		_next_atk = 0.05
 		return ""                   # (out of sight of you: he darts to where he can see you first)
-	if _bar == 2 and _hail_t <= 0.0 and _hos == null:
+	if _bar == 2 and _hail_t <= 0.0 and _hos == null and not _stopped():
 		return "hail"
 	var dist := global_position.distance_to(_player.global_position)
 	if _bar == 1:
+		if _stopped():
+			_claw_cd = maxf(_claw_cd, 0.5)       # (not that: THE TWO OF YOU)
 		return _choose_gale(dist)
 	var w := {"bolts": 3.0, "spear": 2.0, "slam": 2.0 if dist < 18.0 else 0.6, "barrage": 1.6}
 	if _summon_cd <= 0.0 and _drowned() <= int(SUMMON_CAP[_ph]) - 2:
@@ -1111,10 +1173,13 @@ func _act(delta: float) -> void:
 		"spear":
 			var before := global_position
 			var done := _mv.is_empty() or _move(delta)
-			_spear_sweep(before, global_position)
+			if not _stopped():
+				_spear_sweep(before, global_position)
 			_rush_trail(before, global_position, delta)
 			if done:
 				_rush_end()
+				if _stopped() and _lane.size() > 1:
+					_hang(_lane_opens.bind(_lane[0], _lane[1]))
 				if _ph == 1 and _sub == 0:
 					# the second run: turned on you again at once
 					_sub = 1
@@ -1173,6 +1238,8 @@ func _end_attack() -> void:
 	_t = 0.0
 	_hold_t = 0.0                  # (and gone, at once)
 	var gap: Vector2 = GAP_GALE if _hos != null and _bar > 0 else GAP[_ph]
+	if _stopped():
+		gap = GAP_GALE             # (he means to have as much of it up as he can)
 	_next_atk = randf_range(gap.x, gap.y)
 	if _atk == "hail":
 		_hail_t = randf_range(HAIL_EVERY.x, HAIL_EVERY.y)
@@ -1188,7 +1255,14 @@ func _end_attack() -> void:
 func _slam_hit() -> void:
 	_set_pose("slam_hit")
 	global_position = _target + Vector3.UP * HOVER    # (the crouch takes him down to the floor)
-	_clear_marks()
+	if _stopped():
+		_hang(_slam_lands.bind(_target))
+	else:
+		_clear_marks()
+		_slam_lands(_target)
+	_recover()
+
+func _slam_lands(_target: Vector3) -> void:
 	var pl := _player
 	var d := Vector2(pl.global_position.x - _target.x, pl.global_position.z - _target.z).length()
 	var up := pl.global_position.y - _target.y
@@ -1208,7 +1282,6 @@ func _slam_hit() -> void:
 	_spikes(_target, 14, 1.2, SLAM_R + 0.5)
 	_shatter(_target + Vector3.UP * 0.3)
 	Sfx.play_3d(self, _target, "rain_slam", 2.0, randf_range(0.95, 1.05), 12.0)
-	_recover()
 
 # The spear's line: from him through where you are and on past you, stopped
 # short of any wall.
@@ -1236,6 +1309,17 @@ func _aim_lane() -> void:
 	_lane = [me, end]
 	_marks.append(_strip(a, b, SPEAR_REACH * 2.0, Color(0.5, 0.95, 1.0, 0.32)))   # (as wide as it cuts)
 	_marks.append(_strip(a, b, 0.5, Color(0.5, 0.95, 1.0, 0.6)))
+
+# A lance run while the world was stopped, as it comes back: the whole line of it at once.
+func _lane_opens(a: Vector3, b: Vector3) -> void:
+	_hit_once = false
+	_spear_sweep(a, b)
+	for i in 5:
+		var at := a.lerp(b, (float(i) + 0.5) / 5.0)
+		_shatter(at)
+		_spikes(_floor_under(at), 5, 0.3, SPEAR_REACH)
+	_shake(0.16, 30.0)
+	Sfx.play_3d(self, a.lerp(b, 0.5), "rain_break", 4.0, 0.85, 14.0)
 
 func _spear_sweep(a: Vector3, b: Vector3) -> void:
 	if _hit_once:
@@ -1277,8 +1361,8 @@ func _barrage() -> void:
 		var at := pl.global_position + lead + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)) * (0.0 if i == 0 else 1.8) if i < SHELL_AIMED else \
 			pl.global_position + Vector3(randf_range(-1.0, 1.0), 0.0, randf_range(-1.0, 1.0)).normalized() * randf_range(2.5, 8.0)
 		var t := _floor_under(at)
-		var delay := float(i) * BARRAGE_CAST / float(n)
-		get_tree().create_timer(delay, false).timeout.connect(_shell.bind(t, float(SHELL_WARN[_ph])))
+		var delay := float(i) * BARRAGE_CAST / float(n) / Main.his       # (all of it up over you, and hung)
+		get_tree().create_timer(delay, false).timeout.connect(_shell.bind(t, float(SHELL_WARN[_ph]) + (0.05 * i if _stopped() else 0.0)))
 	Sfx.play_3d(self, _chest_c(), "rain_cast", 2.0, 1.0, 16.0)
 
 # One ice shell: a ring on the floor where it will land, and the ice coming
@@ -1492,6 +1576,7 @@ func _break() -> void:
 	_mv = {}
 	_lean = Vector3.ZERO
 	_clear_marks()
+	_drop_hung()
 	_spear.visible = false
 	for o in _orbs:
 		if is_instance_valid(o):
@@ -2192,6 +2277,7 @@ func _die() -> void:
 	_t = 0.0
 	_mv = {}
 	_clear_marks()
+	_drop_hung()
 	_spear.visible = false
 	for o in _orbs:
 		if is_instance_valid(o):

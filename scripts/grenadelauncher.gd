@@ -468,6 +468,7 @@ func _build_hud() -> void:
 # ------------------------------------------------------------------- tick ----
 
 func _physics_process(delta: float) -> void:
+	delta *= Main.mine                # (REMEMBRANCE: your own clock)
 	_update_cases(delta)
 	if not active:
 		return
@@ -783,7 +784,7 @@ func _fire() -> void:
 	if _mag > 0 and not spare_shot:
 		_top = _next_loaded(_top)
 		_index_t = 0.0
-		get_tree().create_timer(0.07, false).timeout.connect(func() -> void:
+		get_tree().create_timer(0.07, false, false, true).timeout.connect(func() -> void:
 			if is_instance_valid(self) and active:
 				Sfx.play_2d(self, "gl_index", -6.0, randf_range(0.96, 1.04)))
 	_flash_t = 0.07

@@ -31,6 +31,7 @@ extends CanvasLayer
 # (main.gd boss_music_end).
 const Build = preload("res://scripts/build.gd")
 const Sfx = preload("res://scripts/sfx.gd")
+const Main = preload("res://scripts/main.gd")
 
 signal finished
 
@@ -528,6 +529,34 @@ static func filler_all() -> Array:
 		out.append({"who": "player", "text": "[FILLER] And the player, answering %s." % SPEAKERS[k]["name"]})
 	return out
 
+# ---- ACT II's scenes ----
+# All of them its own (2026-12-24), and none written yet: until the user's script
+# for one is here, it is a line for whoever is in it, saying where it goes. A
+# scene function (below) hands over to these when the run is ACT II's; to put a
+# real one in, give _act_two its lines by name. The Behemoth's end has none in
+# the sky in this act: it falls, and `behemoth_defeat` follows.
+const ACT_TWO := {
+	"briefing": [["magdelaine", "The opening, before the first drop."], ["player", "Daybreak answers."]],
+	"badman_intro": [["badman", "THE BAD MAN, BEFORE THE FIGHT."], ["player", "Daybreak answers."]],
+	"badman_defeat": [["badman", "THE BAD MAN, BEATEN."], ["player", "Daybreak answers."], ["magdelaine", "Magdelaine on the line."]],
+	"wynard_intro": [["wynard", "Wynard, before the fight."], ["player", "Daybreak answers."]],
+	"wynard_defeat": [["wynard", "Wynard, beaten."], ["player", "Daybreak answers."], ["magdelaine", "Magdelaine on the line."]],
+	"behemoth_intro": [["egret", "Egret, before the fight."], ["player", "Daybreak answers."]],
+	"behemoth_defeat": [["player", "Egret is down. Daybreak reports."], ["magdelaine", "Magdelaine on the line."]],
+	"host_intro": [["racquel", "Dr. Racquel, before the fight."], ["player", "Daybreak answers."], ["mission", "MISSION SPEAKS THROUGH HIM."]],
+	"host_devour": [["racquel", "Dr. Racquel gives way."], ["mission", "MISSION COMES OUT OF HIM."]],
+	"host_defeat": [["queen", "MISSION, BEATEN."], ["player", "Daybreak answers."], ["magdelaine", "Magdelaine on the line."]],
+	"rain_intro": [["player", "Daybreak and Rain, before the fight."], ["rain", "....."]],
+	"rain_defeat": [["player", "Rain is down. The end of ACT II."], ["rain", "....."]],
+}
+
+static func _act_two(key: String) -> Array:
+	return (ACT_TWO[key] as Array).map(func(l: Array) -> Dictionary:
+		return {"who": l[0], "text": ("[PLACEHOLDER]  " if l[1] != "....." else "") + str(l[1])})
+
+static func behemoth_defeat() -> Array:
+	return _act_two("behemoth_defeat")
+
 # ---- the scenes ----
 
 # His voice: all of it shouted, and the words he leans on gone wrong (a mark
@@ -569,6 +598,8 @@ static func _mark_set() -> Array:
 
 # The Bad Man, in the pod with you, before the hatch opens.
 static func badman_intro() -> Array:
+	if Main.act_two():
+		return _act_two("badman_intro")
 	return [
 		{"who": "badman", "text": _tbm("HELLO, MY DEAR {CHILD} MY {LEGACY} MY {JOY}. IT'S SO GOOD YOU'VE COME TO {PLAY} WITH YOUR OLD GRANDFATHER.")},
 		{"who": "player", "text": "Stand aside, Scalpel. I'm searching for Rain."},
@@ -581,6 +612,8 @@ static func badman_intro() -> Array:
 # WYNARD (story wave 10): the Foremost Knight of the Redoubt Unitary State, up
 # off his knee, with things to say to the hound of Jubilee before the duel.
 static func wynard_intro() -> Array:
+	if Main.act_two():
+		return _act_two("wynard_intro")
 	return [
 		{"who": "wynard", "text": "HARK! It appears that the hound of Jubilee has finally chosen to grace me with its presence."},
 		{"who": "wynard", "text": "Tell me, cur, when a debtor feeds their children rather than make payment, are you the one Magdelaine sends to end their line? Or does she keep the dirty work away from her prize pupil?"},
@@ -594,6 +627,8 @@ static func wynard_intro() -> Array:
 
 # The story's opening: Magdelaine's word with you, before you are deployed.
 static func briefing() -> Array:
+	if Main.act_two():
+		return _act_two("briefing")
 	return [
 		{"who": "magdelaine", "text": "Apologies for rousing you from your rest so soon, but the situation has rather rapidly deteriorated. Lavon is all but lost to Redoubt forces, and Rain appears to have fully breached Sanctuary Kappa. The Senate, naturally, hasn't even assembled for their emergency session yet."},
 		{"who": "player", "text": "I have no complaints, Miss Magdelaine. I am here when needed."},
@@ -612,6 +647,8 @@ static func briefing() -> Array:
 # THE HOST (story wave 20): Dr. Racquel, what Mission has made of him, and
 # Mission herself, speaking through him.
 static func host_intro() -> Array:
+	if Main.act_two():
+		return _act_two("host_intro")
 	return [
 		{"who": "racquel", "text": "Daybreak. It's good to see you again."},
 		{"who": "player", "text": "Silence, Mission. You're not Dr. Racquel. Just the thing wearing his corpse."},
@@ -633,6 +670,8 @@ static func host_intro() -> Array:
 # QUEEN OF CORPSES): Dr. Racquel gives the last of himself to Mission, and she
 # comes up out of him (the user's scene, 2026-12-17).
 static func host_devour() -> Array:
+	if Main.act_two():
+		return _act_two("host_devour")
 	return [
 		{"who": "racquel", "text": "Aggghhh...for god's sake, Daybreak, have you no decency? She doesn't want to go back. I don't want her to go back. Please, leave us alone."},
 		{"who": "player", "text": "The Mission virus is a danger to the world, doctor. I've seen dozens and dozens dead today alone by its hands. Look at yourself. It's devouring even you as we fight, trying to stay alive."},
@@ -650,6 +689,8 @@ static func host_devour() -> Array:
 # hostqueen.gd _dying): she takes her own life, then Magdelaine on the line
 # (the user's scene, 2026-12-17).
 static func host_defeat() -> Array:
+	if Main.act_two():
+		return _act_two("host_defeat")
 	return [
 		{"who": "player", "text": "Mission. It's over. You can still survive. But I need to know-", "cut": 0.35},
 		{"who": "queen", "text": "GO. HELL. MONSTER...."},
@@ -669,6 +710,8 @@ static func host_defeat() -> Array:
 # THE BEHEMOTH (story wave 15): Egret, come in over the rooftops, and Daybreak's
 # offer of a pardon.
 static func behemoth_intro() -> Array:
+	if Main.act_two():
+		return _act_two("behemoth_intro")
 	return [
 		{"who": "egret", "text": "Ah. Daybreak. I was wondering when you'd show up."},
 		{"who": "player", "text": "Hello, Egret. I'm going to assume you were bombarding Redoubt's forces on the way in, and I merely happened to be in the way?"},
@@ -686,6 +729,8 @@ static func behemoth_intro() -> Array:
 # THE RAIN (story wave 25, the end of the first run): Daybreak's last offer,
 # and nothing back from him.
 static func rain_intro() -> Array:
+	if Main.act_two():
+		return _act_two("rain_intro")
 	return [
 		{"who": "rain", "text": "....."},
 		{"who": "player", "text": "Rain. Your conspirators are dead. Redoubt's offensive is collapsing. And I am tasked with bringing you back."},
@@ -702,6 +747,8 @@ static func rain_intro() -> Array:
 # after it he has nothing to say, box after box, but his name (ending.gd plays
 # it, and it is there that he stops being yours).
 static func rain_defeat() -> Array:
+	if Main.act_two():
+		return _act_two("rain_defeat")
 	return [
 		{"who": "player", "text": "It's over, Rain. I'm bringing you back."},
 		{"who": "rain", "text": "..."},
@@ -719,6 +766,8 @@ static func rain_defeat() -> Array:
 # The Bad Man down (story wave 5, after he is dragged under), then Magdelaine
 # on the line. (Daybreak's name for him, as Jubilee's: Scalpel.)
 static func badman_defeat() -> Array:
+	if Main.act_two():
+		return _act_two("badman_defeat")
 	return [
 		{"who": "badman", "text": _tbm("SO....MY DEFEAT COMES. {GLORIOUS DEATH} DRAWS NEAR. THE ANGELS CAST LUCIFER FROM HEAVEN.")},
 		{"who": "player", "text": "Start talking and we still might be able to save you. How was this attack coordinated? Who tipped off Redoubt of the breach? And is Rain coherent still?"},
@@ -735,6 +784,8 @@ static func badman_defeat() -> Array:
 # bleeds, and the Redoubt's killswitch takes him before he can say much; then
 # Magdelaine on the line.
 static func wynard_defeat() -> Array:
+	if Main.act_two():
+		return _act_two("wynard_defeat")
 	return [
 		{"who": "wynard", "text": "Ahhh.... you knave. You will not defeat me. For I stand for the Redoubt Unitary State, and our honor is.....forever...."},
 		{"who": "player", "text": "I assure you, Redoubt is without honor. If you weren't brainwashed you'd know it in a second."},

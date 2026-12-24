@@ -496,6 +496,7 @@ func _build_hud() -> void:
 # ------------------------------------------------------------------- tick ----
 
 func _physics_process(delta: float) -> void:
+	delta *= Main.mine                # (REMEMBRANCE: your own clock)
 	_update_bits(delta)               # brass and links keep falling after you switch away
 	if not active:
 		return
