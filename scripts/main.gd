@@ -6293,7 +6293,7 @@ func _build_debug_panel(layer: CanvasLayer) -> Control:
 	_dbg_ui["storm"] = storm
 	# the wave: drives the garrison size (and, on AUTO, whether it is a boss round)
 	var slider := HSlider.new()
-	Build.props(slider, {min_value = 1, max_value = 30, step = 1, value = int(_dbg["round"]), custom_minimum_size = Vector2(300, 30)})
+	Build.props(slider, {min_value = 1, max_value = STORY_WAVES, step = 1, value = int(_dbg["round"]), custom_minimum_size = Vector2(300, 30)})
 	var rlabel := _dbg_label("", 15, Color(0.86, 0.8, 0.62))
 	slider.value_changed.connect(_dbg_round_changed.bind(rlabel))
 	_dbg_ui["round"] = slider

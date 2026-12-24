@@ -16,6 +16,7 @@ const NOTES := [
 		"Godmode, noclip and wallhacks turn off when a run ends.",
 		"Runs that use godmode, noclip or wallhacks no longer count for BEST RUNS.",
 		"Debug menu: a slider for the medkits you start with, 0 to 5, or up to 7 with MEDICAL EXPERT.",
+		"Debug menu: the wave slider stops at 25, the last wave (it went to 30).",
 		"Guns no longer clip into walls. Close to one, you lift the gun; firing, aiming, reloading or a melee brings it straight back down.",
 		"The wave number, enemy count and perk list fade 2 seconds into each wave. They stay up in the shop.",
 		"New key: hold TAB to see them at any time, with your other guns, their ammo and every gun's upgrades.",
