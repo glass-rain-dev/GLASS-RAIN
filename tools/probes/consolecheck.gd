@@ -14,7 +14,10 @@ extends SceneTree
 # END=died (K twice) or quit: all four typed on, the run ended, and on the title
 # after it the three switches are off and DEBUG MENU still there (WARM=0 is quicker).
 # TITLE=1: on the title instead: ~ does nothing under the LOADING card, DEBUG MENU
-# is hidden until `debug` is typed (which opens it), and `debug 0` hides it again.
+# is hidden until `debug` is typed (which opens it), and `debug 0` hides it again;
+# then ACT II, locked and unlocked by `act2`, for one who has finished the first act
+# and one who has not: the buttons, its board, the debug menu's ACT, and its button
+# clicked each way.
 const Main = preload("res://scripts/main.gd")
 var _t0 := 0
 var _step := 0
@@ -84,9 +87,38 @@ func _title() -> bool:
 				print("CON panel closed: DEBUG MENU shown %s (should be true)" % str(item.is_visible_in_tree()))
 				_type(c, "debug 0")
 				print("CON after `debug 0`: DEBUG MENU shown %s, panel %s (should be false, false)" % [str(item.visible), str(panel.visible)])
+				var set: Script = load("res://scripts/settings.gd")
+				for done: bool in [false, true]:
+					set.set("act_two", done)
+					for cmd: String in ["act2 0", "act2"]:
+						_type(c, cmd)
+						_acts("Act I %s, `%s`" % ["finished" if done else "not finished", cmd])
+				_type(c, "act2 0")
+				var two: Button = (m.get("_acts_ui") as Dictionary)["two"][0]
+				two.pressed.emit()
+				print("CON ACT II clicked, locked: it says \"%s\", the act %d, the level %d (should be COMING SOON, 1, -1)" % [two.text, Main._act, Main._level])
+				_step = 4
+				_at = t
+		4:
+			if t > _at + 2.4:
+				var two: Button = (m.get("_acts_ui") as Dictionary)["two"][0]
+				print("CON   2.4 s on: \"%s\"" % two.text)
+				_type(c, "act2")
+				two.pressed.emit()
+				print("CON ACT II clicked, unlocked: the act %d (should be 2)" % Main._act)
 				quit()
 				return true
 	return false
+
+# What of ACT II the title shows.
+func _acts(what: String) -> void:
+	var ui: Dictionary = current_scene.get("_acts_ui")
+	var up := []
+	for k: String in ["two", "one"]:
+		for b: Button in ui[k]:
+			if b.visible: up.append(b.text)
+	var pick := (current_scene.get("_dbg_ui") as Dictionary)["act"] as OptionButton
+	print("CON %s: %s; its board %s; the debug menu's \"%s\" can be picked %s" % [what, str(up), str((ui["board"][0] as Control).visible), pick.get_item_text(1), str(not pick.is_item_disabled(1))])
 
 const CASES := ["", "noclip", "wallhacks", "godmode", "held"]
 var _case := 0

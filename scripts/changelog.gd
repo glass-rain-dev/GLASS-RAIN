@@ -11,7 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["24 DEC 2026", "ACT II", [
-		"New: STORY MODE - ACT II is playable once you have finished Act I. For now it uses the same 25 waves, maps and bosses, and its story scenes are placeholders.",
+		"ACT II is being built and is locked for now: its button on the title says COMING SOON. What is in it so far is below. It uses the same 25 waves, maps and bosses, and its story scenes are placeholders.",
 		"Act II: REMEMBRANCE. Press C to slow the whole world to a third of its speed for 5 seconds while you move, shoot and reload at full speed.",
 		"REMEMBRANCE is refilled by killing drowned enemies: 7 for a charge at wave 1, rising to 14 by wave 24 as more of them are drowned (always 7 against THE RAIN). Kills during the slowdown count for a third. You hold one charge at most, it carries between maps, and a run starts with one.",
 		"REMEMBRANCE slows every boss but THE RAIN. He moves freely in it as you do while everything else all but stops. Attacks he starts then hang in place and go off when time returns.",
@@ -19,8 +19,8 @@ const NOTES := [
 		"Act II: some enemies are drowned: 30% at wave 1, rising to 60% by wave 24. Every kind can be, drones and Manglers included. Drowned enemies have more health, attack faster and fire blue rounds.",
 		"Act II: drowned drones have no lights and no engine noise. The water on them brightens before they fire.",
 		"Act II has its own BEST RUNS. RUN HISTORY marks its runs.",
-		"Debug menu: choose which act to deploy into.",
-		"Debug console (~): new command, remembrance. It fills the charge and keeps the run off BEST RUNS.",
+		"Debug menu: choose which act to deploy into, once ACT II is unlocked.",
+		"Debug console (~): new commands, act2 and remembrance. act2 unlocks ACT II until you close the game. remembrance fills the charge and keeps the run off BEST RUNS.",
 	]],
 	["24 DEC 2026", "WYNARD'S ARMOR, MEDKITS BEFORE BOSSES, HUD", [
 		"Wynard: his reactive armor holds 120% more, 6930 damage (it was 3150). It still caps each shot the same way until it runs out.",

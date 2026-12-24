@@ -10,11 +10,14 @@ extends CanvasLayer
 #                   cost nothing (player.gd take_damage, void_fall)
 #   debug 1/0       the title's DEBUG MENU, locked away until this is typed
 #                   (main.gd debug_menu)
+#   act2 1/0        ACT II, locked away until this is typed: its button on the
+#                   title, its BEST RUNS, the debug menu's ACT (main.gd open_act_two)
+#   remembrance     fills it (ACT II)
 #   help            the list, all of them (COMMANDS: a new one gets its line there)
 #
-# A bare `noclip`, `wallhacks` or `godmode` flips it; a bare `debug` unlocks. All are statics
+# A bare `noclip`, `wallhacks` or `godmode` flips it; a bare `debug` or `act2` unlocks. All are statics
 # on main.gd, so they hold from map to map; the first three go off as a run ends
-# (run_over), `debug` holds until the game is shut. main.gd adds
+# (run_over), `debug` and `act2` hold until the game is shut. main.gd adds
 # one of these to every level, the title too (2026-12-22, for `debug`). A run that
 # has one of the three switches on in a fight stays off BEST RUNS (main.gd _cheated).
 
@@ -26,7 +29,8 @@ const COMMANDS := {
 	"noclip": "noclip 1/0     fly, through anything (WASD where you look, JUMP up, CROUCH down, SPRINT faster)",
 	"wallhacks": "wallhacks 1/0  your rounds pass through anything to hit the enemy",
 	"godmode": "godmode 1/0    hits and falls take no health",
-	"remembrance": "remembrance     fill it (ACT II)",
+	"act2": "act2 1/0       unlock ACT II on the title screen",
+	"remembrance": "remembrance    fill it (ACT II)",
 	"debug": "debug 1/0      unlock the debug menu and open it (it is on the title screen)",
 	"help": "help           every command",
 }
@@ -175,6 +179,17 @@ func _run(text: String) -> void:
 					_say("  it is on the title screen")
 			else:
 				_say("  debug takes 1 or 0")
+		"act2":
+			var main := get_tree().get_first_node_in_group("game")
+			if arg == "0" or arg == "off":
+				main.call("open_act_two", false)
+				_say("  ACT II LOCKED")
+			elif arg == "" or arg == "1" or arg == "on":
+				_say("  ACT II UNLOCKED")
+				if not main.call("open_act_two", true):
+					_say("  it is on the title screen")
+			else:
+				_say("  act2 takes 1 or 0")
 		"remembrance":
 			var rem := get_tree().get_first_node_in_group("remembrance")
 			if rem == null:

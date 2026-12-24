@@ -478,6 +478,7 @@ static var _godmode := false
 # One of the three was on in a fight of this run (_process), if only for a moment:
 # it stays off BEST RUNS (_record_score; asked for 2026-12-23).
 static var _cheated := false
+static var _act_two_open := OS.get_environment("ACT") == "2"    # `act2` typed in it: ACT II can be played (open_act_two; asked for 2026-12-24, while it is being made)
 static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the title (debug_menu; asked for 2026-12-22)
 
 # A ray cast for one of your rounds: as it is, or with WALLHACKS on, cast again
@@ -5676,19 +5677,19 @@ func _build_menu() -> void:
 	vb.add_theme_constant_override("separation", 6)
 	Build.props(vb, {anchor_top = 0.34, offset_left = 66.0, offset_right = 66.0 + 380.0})
 	layer.add_child(vb)
-	if Settings.act_two:
-		# the first run has been seen to its end (ending.gd): ACT II on top, the
-		# first act under it, smaller
-		var b2 := _menu_item("STORY MODE - ACT II", 34, title_font)
-		b2.pressed.connect(_begin_run.bind(2))
-		vb.add_child(b2)
-		var b1 := _menu_item("STORY MODE - ACT I", 21, title_font)
-		b1.pressed.connect(_begin_run)
-		vb.add_child(b1)
-	else:
-		var b := _menu_item("STORY MODE", 34, title_font)
-		b.pressed.connect(_begin_run)
-		vb.add_child(b)
+	# the first run seen to its end (ending.gd), or `act2` typed in the console:
+	# ACT II on top, the first act under it, smaller; else the one button
+	# (_show_acts: which of them are up changes as it is typed)
+	var b2 := _menu_item("STORY MODE - ACT II", 34, title_font)
+	b2.pressed.connect(_begin_act_two.bind(b2))
+	vb.add_child(b2)
+	var b1 := _menu_item("STORY MODE - ACT I", 21, title_font)
+	b1.pressed.connect(_begin_run)
+	vb.add_child(b1)
+	var b := _menu_item("STORY MODE", 34, title_font)
+	b.pressed.connect(_begin_run)
+	vb.add_child(b)
+	_acts_ui = {"two": [b2, b1], "one": [b], "board": []}
 	# dedicated 16:9 fullscreen toggle (letterboxes on non-16:9 displays)
 	var fsb := _menu_item(_fullscreen_label(), 21, title_font)
 	fsb.pressed.connect(_on_fullscreen_pressed.bind(fsb))
@@ -5725,10 +5726,10 @@ func _build_menu() -> void:
 	qb.pressed.connect(func() -> void: get_tree().quit())
 	vb.add_child(qb)
 	# the leaderboard: the best runs so far, ACT II's beside the first act's once it is open
-	for col in (2 if Settings.act_two else 1):
+	for col in 2:
 		var lb_title := Label.new()
 		Build.props(lb_title, {
-			text = "BEST RUNS" + (["  ·  ACT I", "  ·  ACT II"][col] if Settings.act_two else ""),
+			text = "BEST RUNS" + ["", "  ·  ACT II"][col],
 			anchor_top = 0.73,    # (clear of QUIT, with ACT II, GRAPHICS and RUN HISTORY over it)
 			offset_left = 74.0 + 320.0 * float(col),
 		})
@@ -5754,6 +5755,10 @@ func _build_menu() -> void:
 		Hud.style(lb, 15, Color(0.74, 0.77, 0.82), Hud.caption(2))
 		lb.add_theme_constant_override("line_spacing", 4)
 		layer.add_child(lb)
+		if col == 0:
+			_acts_ui["best"] = lb_title
+		else:
+			_acts_ui["board"] = [lb_title, lb]
 	# debug: a panel that deploys into any map with any loadout, boss and round;
 	# neither it nor its button is to be seen until `debug` is typed in the console
 	var panel := _build_debug_panel(layer)
@@ -5768,6 +5773,7 @@ func _build_menu() -> void:
 	layer.add_child(db)
 	_dbg_item = db
 	_dbg_panel = panel
+	_show_acts()
 	_start_music()
 	if _warm_on():
 		load("res://scripts/music.gd").warm_all()   # (every track, on the workers, while the scene is built)
@@ -6364,6 +6370,46 @@ func debug_menu(on: bool) -> bool:
 	_dbg_panel.visible = on
 	_dbg_item.visible = false        # (CLOSE brings it up, if it is unlocked)
 	return true
+
+var _acts_ui := {}                # the title's: the two acts' buttons, the one there is without, and ACT II's board
+
+# `act2` in the console (console.gd): ACT II can be played till the game is shut,
+# whether or not the first act has been finished; `act2 0` locks it again. Locked,
+# its button is only for those who have finished, and says COMING SOON. Says
+# whether there was a title to show it on.
+func open_act_two(on: bool) -> bool:
+	_act_two_open = on
+	if _acts_ui.is_empty():
+		return false
+	_show_acts()
+	return true
+
+func _show_acts() -> void:
+	var both := _act_two_open or Settings.act_two
+	for b: Control in _acts_ui["two"]:
+		b.visible = both
+	for b: Control in _acts_ui["one"]:
+		b.visible = not both
+	for b: Control in _acts_ui["board"]:
+		b.visible = _act_two_open
+	(_acts_ui["best"] as Label).text = "BEST RUNS  ·  ACT I" if _act_two_open else "BEST RUNS"
+	# (and the debug deploy's: the one other way in)
+	var act := _dbg_ui["act"] as OptionButton
+	act.set_item_text(1, "ACT II" if _act_two_open else "ACT II  (LOCKED)")
+	act.set_item_disabled(1, not _act_two_open)
+	if not _act_two_open:
+		act.select(0)
+
+func _begin_act_two(b: Button) -> void:
+	if _act_two_open:
+		_begin_run(2)
+		return
+	if b.text.ends_with("SOON"):
+		return
+	b.text = "STORY MODE - ACT II  ·  COMING SOON"
+	get_tree().create_timer(1.8).timeout.connect(func() -> void:
+		if is_instance_valid(b):
+			b.text = "STORY MODE - ACT II")
 
 # The debug deploy panel: one screen to set up a test run and drop into it.
 #   RUN       the map, the boss, the storm, the act, the wave, the cutscenes
