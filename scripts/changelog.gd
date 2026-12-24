@@ -10,7 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["23 DEC 2026", "GUNS AT WALLS, QUIETER HUD, THE RAIN", [
+	["23 DEC 2026", "REMATCH, GUNS AT WALLS, QUIETER HUD, THE RAIN", [
+		"New: REMATCH. If a boss ends your run, the death screen offers one more try at that boss, with the guns, perks, medkits and ammo you brought to the fight and at least 150 health.",
+		"REMATCH: the run still counts as lost. Win or lose, the rematch is not recorded, plays no story scenes or ending, and returns you to the title.",
 		"The count of enemies left is hidden during boss fights. It comes back once the boss is beaten.",
 		"Debug console (~): new command, godmode. Hits and falls take no health.",
 		"Godmode, noclip and wallhacks turn off when a run ends.",

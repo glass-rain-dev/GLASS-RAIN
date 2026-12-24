@@ -223,7 +223,7 @@ func _taunt() -> void:
 		# (and for him to have had his say: the clock stops while a cutscene is up)
 		get_tree().create_timer(2.0, false).timeout.connect(_first_hide)
 	# the story: he has things to say to you first, standing right there
-	if Main._story and not _intro_done:
+	if Main.scenes() and not _intro_done:
 		_intro_done = true
 		get_tree().create_timer(0.7, false).timeout.connect(func() -> void:
 			if is_inside_tree() and not _dead:

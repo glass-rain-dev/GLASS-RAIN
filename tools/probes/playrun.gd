@@ -11,7 +11,7 @@ extends SceneTree
 #   ending and the void to the title. SEED. TITLE=1 starts from the title
 #   (its warm-up made), by STORY MODE from wave 1. MAP / TYPHOON=1 force the
 #   first map. PICKS=key,... instead of random ones; GUNS=smg,lmg. DIE=1 nothing keeps it alive (a death, the card,
-#   the title). QUIT=s quits through the pause menu that far into a fight.
+#   the title; REMATCH=1 with it takes the rematch a boss's death screen offers). QUIT=s quits through the pause menu that far into a fight.
 #   HELP (default 45) seconds into a fight after which what it aims at also
 #   takes 2.5% of its health every half second, so a wave ends in about a
 #   minute; LIMIT (default 150) a wave not over by then is called stuck.
@@ -294,6 +294,17 @@ func _play(d: float) -> bool:
 			_key(KEY_ENTER)
 		_last_n_t = 0.0
 		_paused_t = 0.0
+		return false
+	var offer: Array = current_scene.get("_offer") if current_scene.get("_offer") != null else []
+	if not offer.is_empty():       # (a boss did it: the death screen's rematch, taken once with REMATCH=1, else left)
+		if not _said.has("offer") and not (offer[0] as Button).disabled:
+			_said["offer"] = 1
+			_say("offered %s" % (offer[0] as Button).text)
+			if OS.get_environment("REMATCH") == "1":
+				_said.erase("dead"); _done = 0
+				(offer[0] as Button).pressed.emit()
+			else:
+				(offer[1] as Button).pressed.emit()
 		return false
 	if paused and current_scene.get("_swap_menu") == null:
 		_paused_t += d

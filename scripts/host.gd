@@ -770,7 +770,7 @@ func _wake() -> void:
 	Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "host_hum", 4.0, 0.9)
 
 func _intro() -> void:
-	if Main._story and not _intro_done:
+	if Main.scenes() and not _intro_done:
 		_intro_done = true     # risen, it (they) have things to say to you first
 		get_tree().create_timer(0.4, false).timeout.connect(func() -> void:
 			if is_inside_tree() and not _dead:
@@ -811,7 +811,7 @@ func _begin_devour() -> void:
 	_go("devour")
 	_drop_feeds()
 	_burst_due = false
-	_scene_done = not Main._story
+	_scene_done = not Main.scenes()
 	_grow_t = -1.0
 	remove_from_group("host_boss")         # (the garrison holds its fire while it changes)
 	if _mark != null and is_instance_valid(_mark):

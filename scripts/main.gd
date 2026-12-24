@@ -95,6 +95,8 @@ static var _played := {false: [], true: []}   # the maps this run has had, befor
 static var _dbg_boss := "auto"     # debug menu: "auto" = the mode's boss-round rule, "none", "random", or a boss key
 static var _debug_run := false     # deployed from the debug menu: never touches the leaderboard
 static var _dbg_cutscenes := false # debug: a filler cutscene opens every boss fight
+static var _rematch := false       # this fight is the one more go at the boss that ended the run (THE REMATCH): nothing in it is kept
+static var _walked_in := {}        # what you came to this boss with (_ready), to be given it again ({}: no rematch to be had)
 static var _dbg_storm := -1     # debug: the storm forced to this state (-1: by the bosses beaten)
 # THE STORM (weather.gd): every boss beaten this run moves every map with sky
 # over it a state on. Every one starts CLOUDY; each is lit and fogged relative
@@ -789,6 +791,11 @@ func _ready() -> void:
 	_flood_y = -INF
 	_flood_rects = []
 	_wet_fn = Callable()
+	if _level == -1:
+		_rematch = false            # (back at the title: whatever was offered is gone)
+		_walked_in = {}
+	elif _level in FIGHT_MAPS and not _rematch:
+		_walked_in = _pack() if _story and _is_boss_stage() else {}
 	match _level:
 		0:
 			_build_fort_level()
@@ -829,7 +836,7 @@ func _ready() -> void:
 		_:
 			_build_menu()
 	if _level in FIGHT_MAPS:
-		_runlog("wave %d (stage %d) on map %d: story %s, boss setting %s, a boss wave %s" % [_stage + 1, _stage, _level, str(_story), _dbg_boss, str(_is_boss_stage())])
+		_runlog("wave %d (stage %d) on map %d: story %s, boss setting %s, a boss wave %s" % [_stage + 1, _stage, _level, str(_story), _dbg_boss, str(_is_boss_stage()) + (", the rematch" if _rematch else "")])
 		RunStats.wave_begin(_stage + 1, _map_title())
 	if _level != -1:
 		_add_kill_floor()
@@ -4439,7 +4446,7 @@ var _defeat_pending := false     # a boss's defeat scene is coming: the cleared 
 var _defeat_music := false       # ...and his music plays on into it (boss_music_end), faded once it is over
 
 func boss_defeat_scene(which: String, delay: float) -> void:
-	if not _story or _ending:
+	if not scenes() or _ending:
 		return
 	_defeat_pending = true
 	get_tree().create_timer(delay, false).timeout.connect(func() -> void:
@@ -4473,7 +4480,7 @@ func _after_defeat() -> void:
 # the scene cannot play, it falls at once, as it always did.
 func egret_beaten(b: Node3D) -> void:
 	var p := get_tree().get_first_node_in_group("player")
-	if not _story or _ending or p == null or bool(p.get("_dying")):
+	if not scenes() or _ending or p == null or bool(p.get("_dying")):
 		b.call("fall")
 		return
 	_defeat_pending = true
@@ -4754,7 +4761,7 @@ func on_player_died() -> void:
 	if _ending:
 		return
 	_ending = true
-	_record_score()
+	_record_score()            # (nothing, in a rematch: the run was written down when it ended)
 	_stat_end("died")
 	_console_off()
 	_death_screen()
@@ -4771,7 +4778,8 @@ func _death_screen() -> void:
 		anchor_bottom = 1.0,
 	})
 	layer.add_child(veil)
-	var box := _title_card("SITUATION UNSALVAGEABLE", Hud.BLOOD, "DAYBREAK FELL ON " + wave_text(_stage + 1), 56, 8)   # (asked for 2026-11-16: it was RUN OVER, REACHED WAVE 07)
+	var box := _title_card("SITUATION UNSALVAGEABLE", Hud.BLOOD,
+		"REMATCH LOST  ·  THE RUN ENDED ON " + wave_text(_stage + 1) if _rematch else "DAYBREAK FELL ON " + wave_text(_stage + 1), 56, 8)   # (asked for 2026-11-16: it was RUN OVER, REACHED WAVE 07)
 	box.modulate.a = 0.0
 	layer.add_child(box)
 	var tw := create_tween()
@@ -4779,8 +4787,103 @@ func _death_screen() -> void:
 	tw.tween_interval(1.0)                                                  # the red lingers
 	tw.tween_property(veil, "color", Color(0.04, 0.0, 0.0, 1.0), 0.75)      # deepen to fully opaque
 	tw.parallel().tween_property(box, "modulate:a", 1.0, 0.75)             # the score surfaces as it goes dark
+	if _boss_alive and not _rematch and not _walked_in.is_empty():
+		tw.tween_interval(0.5)
+		tw.tween_callback(_offer_rematch.bind(layer))                       # a boss did it: one more go at him, if you want it
+		return
 	tw.tween_interval(1.5)                                                  # hold on the score
 	tw.tween_callback(_return_to_menu)
+
+# ---- THE REMATCH (2026-12-23, asked for: "build the rematch ... only a single
+# try") ---- A run ends when you die, as ever: it is on the board and in RUN
+# HISTORY as lost before this is offered. But if it was a boss that did it, the
+# death screen has a way back to him, once: the same fight on the same ground,
+# with what you walked in with (_walked_in, taken as his map loads: medkits,
+# ammunition, C4, ADRENALINE, and your health, but never under 150; your guns
+# and perks cannot have changed since). It is for learning him, and for having it out: win or lose it counts
+# for nothing (no board, no history, no scenes, no ending, no ACT II), and either
+# way it is the title after it. Leave the death screen and it is gone.
+
+# The story's scenes play: in a run, never in a rematch (you have just read
+# them, or have not earned them). What asks: each boss as he starts and dies.
+static func scenes() -> bool:
+	return _story and not _rematch
+
+# What you have on you as you come to a boss, to be handed back for a rematch.
+func _pack() -> Dictionary:
+	return {
+		"_saved_hp": _saved_hp, "_saved_kits": _saved_kits, "_saved_c4": _saved_c4, "_saved_c4_fill": _saved_c4_fill,
+		"_saved_adren": _saved_adren, "_saved_weapon": _saved_weapon, "_saved_ammo": _saved_ammo.duplicate(true),
+		"_boss_log": _boss_log.duplicate(),
+	}
+
+# The boss this fight is with, as the cards name him.
+func _boss_title() -> String:
+	return str(FOE_NAMES.get(str(_boss_log.back()), "")) if not _boss_log.is_empty() else ""
+
+# The choice, under the death card. Everything behind it stops: the boss would
+# otherwise be heard through it for as long as you took. It sits well under the
+# middle of the screen, where the mouse comes back, and takes no click at first:
+# you may still have the trigger down.
+var _offer: Array[Button] = []     # [REMATCH, MAIN MENU], once they are up
+
+func _offer_rematch(layer: CanvasLayer) -> void:
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var vb := VBoxContainer.new()
+	Build.props(vb, {
+		anchor_left = 0.5, anchor_right = 0.5, anchor_top = 0.5, anchor_bottom = 0.5, offset_left = -600.0,
+		offset_right = 600.0, offset_top = 130.0, offset_bottom = 300.0, modulate = Color(1.0, 1.0, 1.0, 0.0),
+	})
+	vb.add_theme_constant_override("separation", 6)
+	layer.add_child(vb)
+	var go := _menu_item("REMATCH  ·  " + _boss_title(), 30, Hud.display(3))
+	var hint := Hud.label("ONE TRY, WITH THE LOADOUT YOU BROUGHT. NOT RECORDED.", 13, Hud.DIM, Hud.caption(3))
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var out := _menu_item("MAIN MENU", 22, Hud.display(3))
+	go.pressed.connect(_leave_offer.bind(_begin_rematch))
+	out.pressed.connect(_leave_offer.bind(_return_to_menu))
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0.0, 12.0)
+	for c: Control in [go, hint, gap, out]:
+		vb.add_child(c)
+	_offer = [go, out]
+	for b in _offer:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tw := layer.create_tween()
+	tw.tween_property(vb, "modulate:a", 1.0, 0.5)
+	tw.tween_callback(func() -> void:
+		for b in _offer:
+			b.mouse_filter = Control.MOUSE_FILTER_STOP)
+
+func _leave_offer(then: Callable) -> void:
+	for b in _offer:
+		b.disabled = true              # (the map takes a moment to come up: no second press)
+	get_tree().paused = false
+	then.call()
+
+# The same boss, the same ground, down in the pod again.
+func _begin_rematch() -> void:
+	_dbg_boss = str(_boss_log.back())  # (him, whoever chose him: the story, the debug menu or chance)
+	for k: String in _walked_in:
+		var v: Variant = _walked_in[k]
+		set(k, v.duplicate(true) if v is Dictionary or v is Array else v)
+	_saved_hp = maxf(_saved_hp, PLAYER_MAX_HP)     # (never less than a whole 150, asked for: come to on 1 HP, it was no rematch at all)
+	_rematch = true
+	_pod_carry = {}
+	_pod_arriving = POD_ARRIVE.has(_level)
+	_runlog("the rematch: %s on map %d" % [_dbg_boss, _level])
+	get_tree().reload_current_scene.call_deferred()
+
+# He is down, in the rematch: said so, and that is all of it.
+func _rematch_won() -> void:
+	_ending = true
+	_cleared = true
+	_boss_alive = false
+	hold_enemies(600000)
+	_end_card("REMATCH WON", "%s  ·  THE RUN ENDED ON %s" % [_boss_title(), wave_text(_stage + 1)], 62, 10, 3.0)
 
 func _level_complete() -> void:
 	if _ending or _cleared:
@@ -4788,6 +4891,9 @@ func _level_complete() -> void:
 	_cleared = true
 	_update_run_labels()
 	get_tree().call_group("mine", "disarm")    # (the minelayers' mines go dark: mine.gd)
+	if _rematch:
+		_rematch_won()
+		return
 	var lo := _stat_loadout()
 	RunStats.wave_end(lo[0], lo[1])   # (RUN HISTORY: the wave closed and the run written)
 	# bank the player's hp/ammo, then call the pod down
@@ -4814,6 +4920,10 @@ func _story_complete() -> void:
 	hold_enemies(600000)
 	_record_score(true)
 	_stat_end("won")
+	_end_card("STORY COMPLETE", "ALL %d WAVES  ·  %d BOSSES  ·  %s" % [STORY_WAVES, int(float(STORY_WAVES) / float(STORY_BOSS_EVERY)), clock_text(_run_time)], 76, 16, 5.0)
+
+# A win's last card: up once the boss's end has played out, held, then to the title.
+func _end_card(text: String, sub: String, size: int, track: int, hold: float) -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	add_child(layer)
@@ -4823,15 +4933,14 @@ func _story_complete() -> void:
 		anchor_bottom = 1.0,
 	})
 	layer.add_child(veil)
-	var box := _title_card("STORY COMPLETE", Color(0.95, 0.8, 0.45),
-		"ALL %d WAVES  ·  %d BOSSES  ·  %s" % [STORY_WAVES, int(float(STORY_WAVES) / float(STORY_BOSS_EVERY)), clock_text(_run_time)], 76, 16)
+	var box := _title_card(text, Color(0.95, 0.8, 0.45), sub, size, track)
 	box.modulate.a = 0.0
 	layer.add_child(box)
 	var tw := create_tween()
 	tw.tween_interval(1.6)                                                  # the boss's end plays out first
 	tw.tween_property(veil, "color:a", 0.6, 1.4)
 	tw.parallel().tween_property(box, "modulate:a", 1.0, 1.0)
-	tw.tween_interval(5.0)
+	tw.tween_interval(hold)
 	tw.tween_property(veil, "color:a", 1.0, 1.2)
 	tw.parallel().tween_property(box, "modulate:a", 0.0, 1.2)
 	tw.tween_callback(_return_to_menu)
@@ -4890,6 +4999,9 @@ func rain_feint(on: bool) -> void:
 func rain_felled(rain: Node3D) -> void:
 	if _ending_node != null or _ending:
 		return                         # (you went down with him: that is the end it gets)
+	if _rematch:
+		_rematch_won()                 # (and that is all: the ending is the run's)
+		return
 	_ending = true
 	_cleared = true
 	_boss_alive = false
@@ -5312,7 +5424,7 @@ static func _board_before(a: Dictionary, b: Dictionary) -> bool:
 	return int(a.get("stage", 0)) > int(b.get("stage", 0))
 
 func _record_score(won := false) -> void:
-	if _debug_run or _cheated or not _story:
+	if _debug_run or _cheated or _rematch or not _story:
 		return   # a run with a hand-picked loadout is not a best run, nor one the console helped (nor a probe's free play)
 	var path := STORY_BOARD_PATH
 	var entries := _load_leaderboard(path)
@@ -7104,6 +7216,8 @@ func open_pause() -> void:
 	_pause_mouse = Input.mouse_mode
 	var menu := PauseMenu.new()
 	menu.item = _menu_item
+	if _rematch:
+		menu.leave = "LEAVE THE REMATCH?"
 	menu.resumed.connect(_close_pause)
 	menu.quit_to_menu.connect(_quit_run)
 	add_child(menu)
@@ -26748,7 +26862,7 @@ func claim_music(track: int) -> void:
 # "for boss death cutscenes have the boss music continue to play for them";
 # the scene played the cutscenes' own track over silence.)
 func boss_music_end() -> void:
-	if _story and not _ending and _music != null and is_instance_valid(_music):
+	if scenes() and not _ending and _music != null and is_instance_valid(_music):
 		_defeat_music = true
 		return
 	stop_music()

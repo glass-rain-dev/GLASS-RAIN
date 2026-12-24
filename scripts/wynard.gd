@@ -957,7 +957,7 @@ func _rise(delta: float) -> void:
 	if _in >= RISE_TIME:
 		_enter_stalk()
 		# the story: on his feet, he has things to say to you first
-		if Main._story and not _intro_done:
+		if Main.scenes() and not _intro_done:
 			_intro_done = true
 			Cutscene.play(get_tree(), Cutscene.wynard_intro())
 

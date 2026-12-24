@@ -218,7 +218,7 @@ const INTRO_AFTER := 3.0          # (and never before its horn has sounded)
 var _intro_done := false
 
 func _intro(_delta: float) -> void:
-	if _intro_done or not Main._story or _state != "fight":
+	if _intro_done or not Main.scenes() or _state != "fight":
 		return
 	var flat := Vector2(global_position.x - _player.global_position.x, global_position.z - _player.global_position.z).length()
 	if _t < INTRO_AFTER or (flat > INTRO_NEAR and _t < INTRO_LATE):
@@ -1452,7 +1452,7 @@ func take_damage(amount: float, point: Vector3) -> void:
 	if _hp <= 0.0:
 		if _stage < 2:
 			_next_stage()
-		elif Main._story:
+		elif Main.scenes():
 			_begin_beaten()        # (Egret has its scene first: it hangs in the sky, below)
 		else:
 			_begin_death()

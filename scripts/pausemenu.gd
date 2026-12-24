@@ -18,6 +18,7 @@ signal quit_to_menu
 const WARN := Color(0.92, 0.2, 0.16)
 
 var item: Callable             # main's menu entry (_menu_item), so the choices read as the title menu's do
+var leave := "ABANDON THE RUN?"      # what MAIN MENU asks (main.gd: a rematch has no run to lose)
 var _quit: Button
 var _hint: Label
 var _armed := false            # MAIN MENU pressed once: the next press leaves
@@ -99,7 +100,7 @@ func _resume() -> void:
 func _on_quit() -> void:
 	if not _armed:
 		_armed = true
-		_quit.text = "ABANDON THE RUN?"
+		_quit.text = leave
 		_quit.add_theme_color_override("font_color", WARN)
 		_hint.text = "CLICK AGAIN TO LEAVE  ·  ESC TO RESUME"
 		return

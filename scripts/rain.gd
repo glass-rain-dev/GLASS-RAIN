@@ -800,7 +800,7 @@ func _wait(_delta: float) -> void:
 		return
 	if _hos != null and not _vigil_over(_delta):
 		return
-	if Main._story and not _intro_done:
+	if Main.scenes() and not _intro_done:
 		_intro_done = true     # (here, in the shape of rain, about to begin: the tree stops while Daybreak talks)
 		Cutscene.play(get_tree(), Cutscene.rain_intro())
 	if _hos != null:
