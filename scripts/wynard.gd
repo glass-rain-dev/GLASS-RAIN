@@ -66,7 +66,7 @@ const Shotgun = preload("res://scripts/shotgun.gd")
 
 const MAX_HP := 12600.0        # (tripled 2026-11-03 from 4200: he died far too fast)
 const ARMOR_CAP := Shotgun.PELLETS * Shotgun.PELLET_DAMAGE * 0.4
-const ARMOR_CAPACITY := MAX_HP * 0.25
+const ARMOR_CAPACITY := MAX_HP * 0.55     # 6930: about 31 of the shotgun's shells, 11 of the anti-tank rifle's rounds (0.25 until 2026-12-24, asked for: 120% more)
 const SURGE_TIME := 0.34
 const GRAVITY := 26.0
 const THEME := 12              # his score (music.gd)...
@@ -190,9 +190,9 @@ const HEADSHOT := 1.1          # a round in the helmet: his armour is "top of th
 const PARRY_ARC := 0.22        # dot(facing, toward attacker) the ward covers
 const PARRY_CD := 0.17         # sustained fire leaks between parries...
 const BLOCK_SOAK := 0.35       # ...and lands on plate for a third
-const REFLECT_FRAC := 0.60
-const REFLECT_MIN := 9.0
-const REFLECT_MAX := 34.0
+const REFLECT_FRAC := 0.36     # what a round he sends back does to you: this much of what it would have done to him...
+const REFLECT_MIN := 5.4       # ...no less than this
+const REFLECT_MAX := 20.4      # ...and no more (0.60, 9 and 34 until 2026-12-24, asked for: 40% off all of it)
 const REFLECT_SPEED := 72.0
 
 const WALL_LIFE := 3.1

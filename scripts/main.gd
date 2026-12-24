@@ -6874,9 +6874,9 @@ func _build_shop_level() -> void:
 			"ptier":
 				var nt := tier(offer[1]) + 1
 				_pod_rack(stock, i, "upgrade", "%s_%d" % [offer[1], nt], str(PERK_TIERS[offer[1]][nt - 2]))
-	# and always, a rack beside the five: one to three medkits (a roll), to take
-	# in place of any of them
-	var kits := randi_range(1, 3)
+	# and always, a rack beside the five: one to three medkits (a roll; before a
+	# boss always BOSS_KITS, asked for 2026-12-24), to take in place of any of them
+	var kits := BOSS_KITS if _boss_next() else randi_range(1, 3)
 	_pod_rack(stock, SHOP_OFFERS, "medkit", str(kits), "FIELD MEDKIT" if kits == 1 else "FIELD MEDKITS ×%d" % kits)
 	stock.commit(_pod_node)
 	stock.body.queue_free()
@@ -6969,6 +6969,7 @@ func _flash_prompt(msg: String) -> void:
 
 const HATCH_HOLD := 1.5         # seconds E is held at the hatch to drop without having chosen
 var _hatch_hold := -1.0         # how long it has been (-1: not pressed there)
+const BOSS_KITS := 3             # the medkits on the rack in the shop before a boss
 const SHOP_OFFERS := 5           # the pod's picks (four until 2026-12-09); the medkits hang on the rack after them
 # What builds on what you hold (a perk's next tier, a gun's mods) comes up
 # HELD_ODDS times as often as anything else (2026-12-15, asked for: 20% more).
@@ -17362,28 +17363,39 @@ func flash_hitmarker(killed := false) -> void:
 # and perk listing on the right all fade after a second or two each wave. they
 # should be present for the shop tho. you can hold tab at any time") ----
 # The count of men, the wave with its map, and the perks you hold (player.gd
-# _update_status) are up while you come down and STATUS_FOR into the wave, counted
-# from when the pod lets you out; then they fade. They stand in the shop. TAB held
-# (action "status") has them all back at once, and your guns with them. AREA
-# PACIFIED comes up by itself and stays.
+# _update_status) are up for STATUS_FOR from when you come into the map, counted
+# from the pod's lights coming on round you, and then they go (2026-12-24, asked
+# for: until then the count began as the pod let you out, about 5 s in). They
+# stand in the shop. TAB held (action "status") has them all back at once, and
+# your guns with them. AREA PACIFIED comes up by itself and stays.
+# With POINTER_COUNT men left the count comes up by itself, amber, and flashes
+# for LOW_FOR (the same day, asked for), as the pointer to them does.
 const STATUS_FOR := 2.0
-const STATUS_FADE := 0.8
+const STATUS_FADE := 0.4
+const LOW_BEAT := 0.4              # a flash of the count (2.5 a second: under 3, which can hurt some people)
+const LOW_FOR := LOW_BEAT * 5.5    # (it ends as one goes out)
 static var _status_k := 1.0        # how far up they are
 static var _tab_k := 0.0           # ...and TAB's own, your guns
 var _status_t := 0.0
 var _count_box: Control
 var _wave_box: Control
 var _pacified := false
+var _low_armed := false            # more men than that have been alive
+var _low_t := 0.0                  # what is left of the flashing
 
 func _status_tick(delta: float) -> void:
-	if not enemies_held():
-		_status_t += delta
+	if not (_pod_node != null and is_instance_valid(_pod_node) and _pod_node.in_the_dark()):
+		_status_t += minf(delta, 0.1)   # (the frames a map comes in on are long ones)
+	_low_t = maxf(0.0, _low_t - delta)
 	var tab := Input.is_action_pressed("status")
 	_tab_k = move_toward(_tab_k, 1.0 if tab else 0.0, delta / (0.08 if tab else 0.2))
 	var up := tab or _level == MAP_SHOP or _status_t < STATUS_FOR
 	_status_k = move_toward(_status_k, 1.0 if up else 0.0, delta / (0.08 if up else (0.2 if _status_t > STATUS_FOR + STATUS_FADE else STATUS_FADE)))
 	if _count_box != null:
-		_count_box.modulate.a = 1.0 if _pacified else _status_k
+		if _low_t > 0.0 and not _pacified:
+			_count_box.modulate = Color(Hud.AMBER, 0.5 + 0.5 * cos(TAU * (LOW_FOR - _low_t) / LOW_BEAT))
+		else:
+			_count_box.modulate = Color(1.0, 1.0, 1.0, 1.0 if _pacified else _status_k)
 		_wave_box.modulate.a = _status_k
 
 func _update_enemy_label() -> void:
@@ -17396,6 +17408,11 @@ func _update_enemy_label() -> void:
 	_enemy_caption.text = "HOSTILES" if left else "AREA PACIFIED"
 	_enemy_caption.add_theme_color_override("font_color", Hud.DIM if left else Hud.AMBER)
 	_pacified = not left
+	if _bots_alive > POINTER_COUNT:
+		_low_armed = true
+	elif _low_armed and left and not _cleared and not _is_boss_stage():
+		_low_armed = false
+		_low_t = LOW_FOR
 	var waiting := _reserve.size() + _capped.size()
 	_enemy_label.text = str(_on_field()) + ("  +%d" % waiting if waiting > 0 else "")   # (and the men still to come)
 	(_enemy_label.get_parent() as Control).visible = left and not fight
@@ -27084,6 +27101,11 @@ func _build_hud() -> void:
 	_pointer_dist.visible = false
 	layer.add_child(_pointer_dist)
 
+# In the shop: is the wave you drop into next a boss's?
+func _boss_next() -> bool:
+	var next := _stage if _intro_shop else _stage + 1
+	return _dbg_boss == "auto" and (next + 1) % boss_every() == 0
+
 func _update_run_labels() -> void:
 	if _score_label != null:
 		_score_label.text = "%02d" % [_stage + 1]
@@ -27092,9 +27114,8 @@ func _update_run_labels() -> void:
 		if _story:
 			notes.append("GUNS %d / %d" % [guns_carried(), gun_slots()])
 			notes.append("PERKS %d / %d" % [perks_held(), PERK_SLOTS])
-		var next := _stage if _intro_shop else _stage + 1
-		if _dbg_boss == "auto" and (next + 1) % boss_every() == 0:
-			notes.append("A BOSS WAITS BELOW")
+		if _boss_next():
+			notes.append("CLASS A OPERATIVE BELOW")
 		_shop_notes.text = "   ·   ".join(notes)
 
 # A crosshair stroke, on a dark keyline a pixel wider so it holds on any ground.

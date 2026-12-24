@@ -697,6 +697,10 @@ func _root_sound(name: String, vol: float) -> void:
 	a.finished.connect(a.queue_free)
 	a.play()
 
+# Nothing to be seen yet: the lights are still out.
+func in_the_dark() -> bool:
+	return _veil != null and _veil.color.a > 0.95
+
 func _veil_on(alpha: float) -> void:
 	if _veil == null:
 		var layer := CanvasLayer.new()

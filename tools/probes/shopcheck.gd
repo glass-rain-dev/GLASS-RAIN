@@ -6,6 +6,8 @@ extends SceneTree
 # nothing, and E held a quarter second must take it. Windowed with SHOT=1
 # (--resolution 1280x720) it photographs the pod from its middle, turned
 # toward each wall in turn, out/shop_<deg>.png.
+# STG (default 3) the stage just cleared: the line under the title is printed
+# with the medkits on their rack (before a boss, STG=3, 8, 13..., always 3).
 # SWAP=1: six perks held, ONE DAY ARMY among them, and three guns; held E at a
 # perk's rack opens the trade, whose ONE DAY ARMY card must be locked (it
 # carries your third gun): prints each card and whether the mouse can take it,
@@ -23,7 +25,7 @@ var _yaws := [0, 60, 120, 180, 240, 300]
 func _init() -> void:
 	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", 3)
-	ms.set("_stage", 3)
+	ms.set("_stage", int(OS.get_environment("STG")) if OS.get_environment("STG") != "" else 3)
 	ms.set("_story", true)
 	if OS.get_environment("SWAP") == "1":
 		var up: Dictionary = ms.get("_upgrades")
@@ -67,6 +69,7 @@ func _process(_d: float) -> bool:
 	match _step:
 		0:
 			print("SHOP %d racks" % peds.size())
+			print("  under the title: ", (_m.get("_shop_notes") as Label).text)
 			for ped: Dictionary in peds:
 				var lp: Vector3 = pod.to_local(ped["pos"])
 				var hatch := lp.z < -A + 1.4 and absf(lp.x) < 1.8

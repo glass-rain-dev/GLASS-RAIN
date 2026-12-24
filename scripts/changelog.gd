@@ -10,6 +10,14 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["24 DEC 2026", "WYNARD'S ARMOR, MEDKITS BEFORE BOSSES, HUD", [
+		"Wynard: his reactive armor holds 120% more, 6930 damage (it was 3150). It still caps each shot the same way until it runs out.",
+		"Wynard: shots he deflects back at you deal 40% less, 5 to 20 damage each (it was 9 to 34).",
+		"The shop before a boss always offers 3 medkits. Other shops still roll 1 to 3.",
+		"The enemy count comes up and flashes when 5 are left.",
+		"The wave number, enemy count and perk list now hide 2 seconds after you arrive on a map. They used to stay up until 2 seconds after the pod let you out.",
+		"The shop before a boss now reads CLASS A OPERATIVE BELOW.",
+	]],
 	["23 DEC 2026", "REMATCH, GUNS AT WALLS, QUIETER HUD, THE RAIN", [
 		"New: REMATCH. If a boss ends your run, the death screen offers one more try at that boss, with the guns, perks, medkits and ammo you brought to the fight and at least 150 health.",
 		"REMATCH: the run still counts as lost. Win or lose, the rematch is not recorded, plays no story scenes or ending, and returns you to the title.",

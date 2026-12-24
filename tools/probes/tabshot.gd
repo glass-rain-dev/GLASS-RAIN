@@ -5,7 +5,9 @@ extends SceneTree
 # each quarter second, and pictures out/tab_<LVL>_start, _faded, _tab, _clear.png.
 # HOLD=rifle the gun in your hands.
 # LVL default 8 (3 the shop: nothing fades), STG, BOSS=badman (a boss's wave: no
-# count, TAB or not), UPG=key,..., GUNS=rifle,shotgun, OUT=name for the pictures.
+# count, TAB or not), POD=1 come in by pod (when the count and the rest go),
+# LOW=1 men killed down to 6 and then the sixth: the count flashing (a line every
+# third frame, out/tab_<LVL>_low.png; use a STG with no reserve, 2), UPG=key,..., GUNS=rifle,shotgun, OUT=name for the pictures.
 var _t0 := -1
 var _step := 0
 var _last := -1.0
@@ -31,6 +33,7 @@ func _init() -> void:
 		(_ms.get("_upgrades") as Dictionary)[k] = true
 	_ms.set("_saved_weapon", _env("HOLD", "pistol"))
 	_tag = _env("OUT", "tab_%s" % _env("LVL", "8"))
+	_ms.set("_pod_arriving", _env("POD", "") == "1")
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
 
@@ -39,6 +42,14 @@ func _key(down: bool) -> void:
 	e.physical_keycode = KEY_TAB
 	e.pressed = down
 	Input.parse_input_event(e)
+
+# Men killed until n are left.
+func _down_to(n: int) -> void:
+	for b in get_nodes_in_group("bots"):
+		if int(current_scene.get("_bots_alive")) <= n:
+			return
+		if not bool(b.get("_dead")):
+			b.call("take_damage", 99999.0, (b as Node3D).global_position)
 
 func _shot(name: String) -> void:
 	get_root().get_texture().get_image().save_png("res://tools/probes/out/%s_%s.png" % [_tag, name])
@@ -56,6 +67,21 @@ func _process(_d: float) -> bool:
 		var box: Control = current_scene.get("_count_box")
 		print("TAB %.2f s: held %s, up %.2f, TAB's %.2f, the count %s, perks at %.2f" % [s, str(_ms.call("enemies_held")), float(_ms.get("_status_k")), float(_ms.get("_tab_k")),
 			"none" if box == null else "%.2f%s '%s'" % [box.modulate.a, "" if (current_scene.get("_enemy_caption") as Control).visible else " (hidden)", (current_scene.get("_enemy_caption") as Label).text], (p.get("_perk_list") as Control).modulate.a])
+	if _env("LOW", "") == "1" and s > 4.2:
+		var box: Control = current_scene.get("_count_box")
+		if _step < 10:
+			_down_to(6); _step = 10; _done = s
+		elif _step == 10 and s > _done + 1.0:
+			print("LOW %d left: the count at %.2f" % [int(current_scene.get("_bots_alive")), box.modulate.a])
+			_down_to(5); _step = 11; _done = s
+		elif _step == 11:
+			if Engine.get_process_frames() % 3 == 0:
+				print("LOW %.2f s after, %d left: the count '%s' at %.2f, %s" % [s - _done, int(current_scene.get("_bots_alive")), (current_scene.get("_enemy_label") as Label).text, box.modulate.a, box.modulate.to_html(false)])
+			if _shots == 0 and s > _done + 0.1 and box.modulate.a > 0.85:
+				_shot("low"); _shots = 1
+			if s > _done + 3.2:
+				quit(); return true
+		return false
 	match _step:
 		0:
 			if s > 1.4:
