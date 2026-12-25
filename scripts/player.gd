@@ -15,6 +15,7 @@ const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
 const Hands = preload("res://scripts/hands.gd")
 const Loot = preload("res://scripts/loot.gd")
+const PlayerBody = preload("res://scripts/player_body.gd")
 
 # slot order: number keys 1..7, in this order; Q cycles
 const WEAPON_KEYS := ["pistol", "smg", "rifle", "shotgun", "launcher", "lmg", "atrifle"]
@@ -71,6 +72,7 @@ const SLIDE_MIN := 8.0      # slide ends once you slow to this
 const SLIDE_FRICTION := 3.2
 
 var _cam: Camera3D
+var _body: PlayerBody
 var _view: Node3D            # under the camera: everything held, squashed to draw as at MADE_FOV
 var _shape: CollisionShape3D
 var _capsule: CapsuleShape3D
@@ -229,6 +231,9 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	set_process_unhandled_input(true)
 	_cam.current = true
+	_body = PlayerBody.new()
+	add_child(_body)
+	_body.build(self, VIEW_LAYER)
 	_spawn_weapon()
 	_spawn_dust()
 	add_to_group("player")
@@ -1558,6 +1563,7 @@ func _die() -> void:
 	if _dying:
 		return
 	_dying = true
+	_body.visible = false
 	_hp = 0.0
 	Sfx.play_2d(self, "gore", 3.0, randf_range(0.95, 1.05))
 	# your gun and ammo vanish
@@ -2200,6 +2206,10 @@ func _update_view_feel(delta: float, grounded: bool) -> void:
 	_cam.position.x = bob_x + randf_range(-_shake, _shake)
 	_cam.position.y = eye_y + bob_y + dip - _hit_kick - _step_smooth + randf_range(-_shake, _shake)
 	_cam.rotation.z = _rc_roll + puppet_roll
+	if not _dying and not Main._noclip and _cam.current and _cam.rotation.x < -0.08 and (_cam.cull_mask & VIEW_LAYER) != 0:
+		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding)
+	else:
+		_body.visible = false
 
 # ---- the ending (ending.gd, 2026-11-17) and the void after it ----
 # Daybreak walked by the game, not by you: whatever you press only brings up,
@@ -2310,6 +2320,12 @@ func _held_clear() -> void:
 			_held_ball.motion = eye.basis * d.normalized() * reach
 			k = minf(k, space.cast_motion(_held_ball)[0])
 		k = 1.0 if k >= 1.0 else maxf(k * 0.85, HELD_LEAST)
+		# Looking down, the knees can come closer than the muzzle, especially
+		# in a crouch. Keep the same projected size and true muzzle position.
+		if _body.visible:
+			var room := lerpf(0.65,0.21,_crouch_t)
+			var down := smoothstep(0.25,0.83,-_cam.rotation.x)
+			k = minf(k,lerpf(1.0,room/reach,down))
 	if k == _held_k:
 		return
 	_held_k = k

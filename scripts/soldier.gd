@@ -1480,9 +1480,12 @@ func _brute_drum() -> void:
 # a badge or a pouch. His head is _daybreak_head.
 
 func _daybreak_body() -> void:
-	var P := {PELVIS: 1.0}
-	var SP := {SPINE: 1.0}
-	var C := {CHEST: 1.0}
+	daybreak_legs()
+	_daybreak_torso()
+
+# Shared with the first-person body. Stop at the hips so the camera
+# never sees the inside of a helmet, shoulders or a second set of arms.
+func daybreak_legs() -> void:
 	for s in [1.0, -1.0]:
 		var th: int = THIGH_R if s > 0.0 else THIGH_L
 		var sh: int = SHIN_R if s > 0.0 else SHIN_L
@@ -1525,6 +1528,11 @@ func _daybreak_body() -> void:
 		rbox("plate", Vector3(0.112, 0.05, 0.16), Vector3(x, 0.095, -0.09), Vector3(-12, 0, 0), 3.0, F)     # the instep's plate
 		rbox("plate", Vector3(0.104, 0.07, 0.09), Vector3(x, 0.05, -0.155), Vector3(-6, 0, 0), 2.6, F)    # the toe cap
 		rbox("rubber", Vector3(0.116, 0.03, 0.292), Vector3(x, 0.015, -0.055), Vector3.ZERO, 6.0, F)       # the sole
+
+func _daybreak_torso() -> void:
+	var P := {PELVIS: 1.0}
+	var SP := {SPINE: 1.0}
+	var C := {CHEST: 1.0}
 	# the undersuit's body, pelvis to collar
 	body(PELVIS)
 	tube("suit", [Vector3(0.0, 0.865, 0.01), Vector3(0.0, 0.92, 0.0), Vector3(0.0, 1.0, 0.0), Vector3(0.0, 1.08, 0.0),
