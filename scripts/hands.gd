@@ -26,6 +26,7 @@ var forearm: Node3D         # the last jointed hand_body's forearm (cuff and sle
 var _meshes: Array
 var _i := 0
 var _last_joint := {}
+var load_by_hand := false   # the two support hands that feed loose rounds
 
 func _init(gun: String) -> void:
 	if not _cache.has(gun):
@@ -337,7 +338,14 @@ func jointed_finger(parent: Node3D, y: float, r: float, s0: float, lens: Array,
 		var b: Vector3 = j[i + 1] - j[i]
 		var pts: Array
 		var rads: Array
-		if i < 2:
+		if load_by_hand and i < 2:
+			# Full knuckle, padded glove back and a narrow flex crease just
+			# before each joint. Overlap at the hinges when bent tightly.
+			var w: float = r*jr[i]
+			pts = [a,b*0.15,b*0.31,b*0.57,b*0.75,b*0.83,b*0.94,b]
+			rads = [sec(w*1.06),sec(w*1.05),sec(w),sec(w*0.98),
+				sec(w*0.95),sec(w*0.89),sec(w*0.99),sec(w*0.97)]
+		elif i < 2:
 			pts = [a, a.lerp(b, 0.2), a.lerp(b, 0.8), b]
 			rads = [sec(r * jr[i]), sec(r * lerpf(jr[i], jr[i + 1], 0.2) * 0.97),
 				sec(r * lerpf(jr[i], jr[i + 1], 0.8) * 0.97), sec(r * jr[i + 1])]
@@ -346,6 +354,8 @@ func jointed_finger(parent: Node3D, y: float, r: float, s0: float, lens: Array,
 			rads = [sec(r * jr[2]), sec(r * 0.9)]
 		up = Vector3.UP.cross(b).normalized() * orient
 		loft(p, m["finger"], pts, rads, up)
+		if load_by_hand and i == 0:
+			pad(p,m["tip"],b*0.43+up*r*0.89,b,up,b.length()*0.53,r*0.78,r*0.24)
 		if i == 2:
 			loft(p, m["tip"], [a.lerp(b, 0.23), a.lerp(b, 0.63), b],
 				[sec(r*1.01),sec(r*0.95),sec(r*0.82)], up, false, true)
@@ -375,6 +385,31 @@ static func blend(fingers: Array, a: Vector3, b: Vector3, t: float) -> Array:
 		var follow := roll * 4.0*u*(1.0-u)
 		pose.append(Vector3(lerpf(pa.x,pb.x,u+follow),lerpf(pa.y,pb.y,u),lerpf(pa.z,pb.z,u-follow)))
 	return pose
+
+# Loose ammunition and the cylinder are held differently from a foregrip.
+# The first four vectors are extra curl at each finger's three joints, then
+# thumb opposition, thumb tip rotation and finger spread. All zero is the
+# exact original grip. Start with the index and let the outer fingers follow.
+const HOME := [Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,Vector3.ZERO,0.0]
+
+static func transfer(fingers: Array, a: Array, b: Array, phase: float, weight := 1.0) -> void:
+	for i in 4:
+		var f: Dictionary = fingers[i]
+		var joints: Array = f["piv"]
+		var t := smoothstep(0.035*i,0.84+0.035*i,phase)
+		var drag := smoothstep(0.10+0.03*i,0.91+0.03*i,phase)
+		var start: Vector3 = a[i]
+		var end: Vector3 = b[i]
+		var curl := start.lerp(end,t)
+		curl.z = lerpf(start.z,end.z,drag)
+		curl *= float(f["sign"])*weight
+		var fan := lerpf(a[6],b[6],t)*(1.5-i)*weight
+		(joints[0] as Node3D).rotation = Vector3(fan,curl.x,0.0)
+		(joints[1] as Node3D).rotation.y = curl.y
+		(joints[2] as Node3D).rotation.y = curl.z
+	var last: Dictionary = fingers.back()
+	(last["thumb"] as Node3D).rotation = (a[4] as Vector3).lerp(b[4],smoothstep(0.0,0.86,phase))*weight
+	(last["thumb_tip"] as Node3D).rotation = (a[5] as Vector3).lerp(b[5],smoothstep(0.14,1.0,phase))*weight
 
 static func pose_fingers(fingers: Array, pose: Array) -> void:
 	for i in fingers.size():
@@ -504,19 +539,34 @@ func thumb(parent: Node3D, j: Array, r: float, up: Vector3) -> Node3D:
 	var pivot := Node3D.new()
 	parent.add_child(pivot)
 	pivot.position = base
+	var end: Node3D
 	if not _last_joint.is_empty():
 		_last_joint["thumb"] = pivot
 		_last_joint["axis"] = (tip-base).cross(up).normalized()
+		if load_by_hand:
+			end = Node3D.new()
+			end.position = ip-base
+			pivot.add_child(end)
+			_last_joint["thumb_tip"] = end
 		_last_joint = {}
 	parent = pivot
 	mc -= base
 	ip -= base
 	tip -= base
 	base = Vector3.ZERO
-	loft(parent,m["finger"],[base,base.lerp(mc,0.6),mc,mc.lerp(ip,0.2),mc.lerp(ip,0.78),ip,ip.lerp(tip,0.36)],
-		[sec(1.26*r),sec(1.14*r),sec(1.10*r),sec(1.01*r),sec(0.96*r),sec(1.01*r),sec(0.89*r)],up)
-	loft(parent,m["tip"],[ip.lerp(tip,0.11),ip.lerp(tip,0.34),ip.lerp(tip,0.74),tip],
-		[sec(1.02*r),sec(1.03*r),sec(0.97*r),sec(0.83*r)],up,false,true)
+	if end:
+		# A short overlapping gusset keeps the seam closed when the pad folds
+		# over a rim. The pad itself pivots at the last knuckle.
+		loft(parent,m["finger"],[base,base.lerp(mc,0.6),mc,mc.lerp(ip,0.2),mc.lerp(ip,0.78),ip],
+			[sec(1.26*r),sec(1.14*r),sec(1.10*r),sec(1.01*r),sec(0.96*r),sec(1.01*r)],up)
+		var d := tip-ip
+		loft(end,m["tip"],[d*0.05,d*0.32,d*0.72,d],
+			[sec(1.02*r),sec(1.03*r),sec(0.97*r),sec(0.83*r)],up)
+	else:
+		loft(parent,m["finger"],[base,base.lerp(mc,0.6),mc,mc.lerp(ip,0.2),mc.lerp(ip,0.78),ip,ip.lerp(tip,0.36)],
+			[sec(1.26*r),sec(1.14*r),sec(1.10*r),sec(1.01*r),sec(0.96*r),sec(1.01*r),sec(0.89*r)],up)
+		loft(parent,m["tip"],[ip.lerp(tip,0.11),ip.lerp(tip,0.34),ip.lerp(tip,0.74),tip],
+			[sec(1.02*r),sec(1.03*r),sec(0.97*r),sec(0.83*r)],up,false,true)
 	var t := (ip-mc).normalized()
 	var n := (up-t*up.dot(t)).normalized()
 	for i in 2:

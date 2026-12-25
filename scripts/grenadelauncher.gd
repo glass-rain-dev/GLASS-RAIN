@@ -54,6 +54,7 @@ const RK_DAMP := 15.0
 # load1), the hand swings the cylinder home and goes back to the foregrip.
 const RK := {"latch": 0.08, "swing": 0.15, "tip": 0.22, "eject": 0.28, "level": 0.34, "load0": 0.36,
 	"load1": 0.77, "close0": 0.81, "close": 0.86, "back": 0.96}
+const SEATED := 0.72    # fraction of a single feed when the chamber takes the round
 
 var _fcg: Node3D
 var _fore: Node3D
@@ -336,19 +337,11 @@ func _build_viewmodel() -> void:
 # The shared gloved hands, laid out as on the rifle: its trigger group and its
 # foregrip, each moved to where this gun carries them.
 
-const CUP_O := Vector3(0.0, 0.0123, -0.362)
-const CUP_AXIS := Vector3(0.0, 0.927, 0.375)
-
 func _build_hands() -> void:
 	var h := Hands.new("launcher")
 	_rifle_grip_hand(h)
+	h.load_by_hand = true
 	_afg_hand(h, _fore)
-
-# The support hand closed on something, as a motion of the whole hand in gun
-# space, so it can be chained with the crane's swing.
-func _hold(at: Vector3, axis: Vector3, fore: Vector3) -> Transform3D:
-	var tf := Transform3D(Basis.IDENTITY, FORE)
-	return tf * _grip_at(at - FORE, axis, fore) * tf.affine_inverse()
 
 func _crane_xf(k: float) -> Transform3D:
 	var b := Basis(Vector3.BACK, CRANE_OPEN * k)
@@ -557,22 +550,53 @@ func _animate(delta: float) -> void:
 		+ Vector3(-0.12, 0.07, -0.03) * load_k + CYL - tb * CYL)
 	_rig.transform = carry * load
 	_aim_forearm(hand, clampf(side_k + tip_k + load_k, 0.0, 1.0))
-	var release := 0.0
-	if _reloading:
-		var u := _reload_t/_reload_time
-		release = _reach(u,0.0,RK["latch"]) + _reach(u,RK["level"],RK["load0"]+0.055)
-		release += _reach(u,RK["load1"],RK["close0"]) + _reach(u,RK["close"],RK["back"])
-	_relax_hand(release)
 	var trig := Input.is_action_pressed("fire") and not _reloading or _since_shot < 0.08
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 	_press(_index_links,_trigger,_grip_thumb)
+
+# The index cradles the case from underneath. The thumb rides the top
+# and slides onto the head to seat it. All changes are relative to the AFG.
+const OPEN_HAND := [Vector3(-0.48,-0.91,-0.5),Vector3(-0.39,-0.82,-0.43),
+	Vector3(-0.3,-0.71,-0.31),Vector3(-0.24,-0.62,-0.26),Vector3(-0.28,0.17,0.15),Vector3(0,0.15,0),-0.065]
+const CRADLE := [Vector3(-0.62,-0.83,-0.25),Vector3(-0.64,-0.85,-0.36),
+	Vector3(-0.65,-0.81,-0.31),Vector3(-0.64,-0.61,-0.29),Vector3(0.32,-0.6,0.17),Vector3(0,-0.35,0),-0.025]
+const EJECT := [Vector3(-0.52,-0.95,-0.41),Vector3(-0.41,-0.68,-0.31),
+	Vector3(-0.22,-0.46,-0.04),Vector3(-0.04,-0.09,0.13),Vector3(0.36,-0.25,0.18),Vector3(0,-0.25,0),-0.051]
+const ROUND_GRIP := [Vector3(-0.22,-0.39,0.13),Vector3(-0.05,-0.02,0.09),
+	Vector3(0.06,0.17,0.15),Vector3(0.12,0.29,0.24),Vector3(0.59,-0.6,-0.1),Vector3(0,-0.51,0),-0.023]
+const SEAT := [Vector3(0.13,-0.02,0.17),Vector3(0.09,0.05,0.14),
+	Vector3(0.11,0.17,0.19),Vector3(0.17,0.25,0.25),Vector3(0.08,-0.35,-0.11),Vector3(0,-0.43,0),-0.042]
+
+# Rotate around the palm on the way between contacts, clearing the cylinder.
+func _sweep(a: Transform3D, b: Transform3D, t: float, arc: Vector3) -> Transform3D:
+	var basis := a.basis.slerp(b.basis,t)
+	var palm := _ap0.origin
+	var at := (a*palm).lerp(b*palm,t) + arc*sin(PI*t)
+	return Transform3D(basis,at-basis*palm)
+
+# Follow the centre of the cylinder. The drum rolls across the glove,
+# so the arm doesn't have to turn through the crane's full arc.
+func _on_drum(k: float) -> Transform3D:
+	var centre := _crane_xf(k)*CYL
+	var grip := Basis.from_euler(Vector3(0.11,-0.18,0.12+0.13*k))
+	return Transform3D(grip,centre+Vector3(-0.061,0.03,-0.002))*_ap0.affine_inverse()
+
+# Keep the thumb up and the elbow low from pickup to final press.
+func _on_round(rnd: Transform3D, press: float) -> Transform3D:
+	var basis := Basis.from_euler(Vector3(0.22,-0.31,0.48).lerp(Vector3(0.13,-0.41,0.45),press))
+	var grip := Vector3(-0.006,-0.024,0.015).lerp(Vector3(-0.01,-0.015,0.078),press)
+	return rnd*Transform3D(basis,grip)*_ap0.affine_inverse()
 
 # Where the reload is: the cants (side up, muzzle up, the back of the cylinder
 # to you), the support hand as a motion in gun space, the crane's swing, the
 # ejector's stroke, the round in the hand and whether it shows.
 func _reload_pose() -> Array:
 	if not _reloading:
+		if _hand_live:
+			Hands.transfer(_fingers,Hands.HOME,Hands.HOME,0.0)
+			_hand_live = false
 		return [0.0, 0.0, 0.0, Transform3D.IDENTITY, 0.0, 0.0, Transform3D.IDENTITY, false]
+	_hand_live = true
 	var u := clampf(_reload_t / _reload_time, 0.0, 1.0)
 	var latch: float = RK["latch"]
 	var swing: float = RK["swing"]
@@ -584,71 +608,82 @@ func _reload_pose() -> Array:
 	var close0: float = RK["close0"]
 	var close: float = RK["close"]
 	var back: float = RK["back"]
-	# the hand on the cylinder's flank, its grip running along the cylinder
-	var h_cyl := _hold(CYL + Vector3(-CYL_R - 0.008, -0.01, 0.0), Vector3.FORWARD, Vector3(-0.55, -0.65, 0.5))
-	var h_out := _crane_xf(1.0) * h_cyl
+	var h_cyl := _on_drum(0.0)
+	var h_out := _on_drum(1.0)
 	var cyl_out := _crane_xf(1.0) * Transform3D(Basis.IDENTITY, CYL)        # the swung-out cylinder's centre
 	var rod_tip := cyl_out * Vector3(0.0, 0.0, -CYL_LEN * 0.5 - 0.045)
-	var h_rod := _hold(rod_tip + Vector3(0.0, 0.0, -0.012), Vector3.FORWARD, Vector3(-0.4, -0.8, 0.35))
-	var h_low := Transform3D(Basis(Vector3.FORWARD, 0.5), Vector3(-0.08, -0.3, 0.14)) * h_out
+	var h_rod := Transform3D(Basis.from_euler(Vector3(0.28,-0.42,0.32)),
+		rod_tip+Vector3(-0.016,0.036,-0.009))*_ap0.affine_inverse()
+	# The exposed chamber is indexed to the same position on each feed.
+	var mouth := cyl_out*Vector3(0,R_CH,CYL_LEN*0.5+0.0052)
+	var seated := Transform3D(Basis.IDENTITY,mouth)
+	var below := Transform3D(Basis.from_euler(Vector3(0.26,0.14,-0.19)),mouth+Vector3(-0.095,-0.285,0.15))
+	var h_low := _on_round(below,0.0)
 	var hand := Transform3D.IDENTITY
 	var crane := 0.0
 	var rod := 0.0
 	var rnd := Transform3D.IDENTITY
 	var shown := false
 	if u < latch:
-		hand = Transform3D.IDENTITY.interpolate_with(h_cyl, smoothstep(0.0, latch, u))
+		var reach := u/latch
+		hand = _sweep(Transform3D.IDENTITY,h_cyl,smoothstep(0.11,1.0,reach),Vector3(-0.085,-0.038,0))
+		if reach < 0.5:
+			Hands.transfer(_fingers,Hands.HOME,OPEN_HAND,reach*2.0)
+		else:
+			Hands.transfer(_fingers,OPEN_HAND,CRADLE,reach*2.0-1.0)
 	elif u < swing:
 		crane = smoothstep(latch, swing, u)
-		hand = _crane_xf(crane) * h_cyl
+		hand = _on_drum(crane)
+		Hands.transfer(_fingers,CRADLE,OPEN_HAND,inverse_lerp(swing-0.019,swing,u))
 	elif u < tip:
 		crane = 1.0
-		hand = h_out.interpolate_with(h_rod, smoothstep(swing, tip, u))
+		hand = _sweep(h_out,h_rod,smoothstep(swing,tip,u),Vector3(-0.068,0.01,-0.032))
+		Hands.transfer(_fingers,OPEN_HAND,EJECT,inverse_lerp(swing,tip,u))
 	elif u < eject:
 		crane = 1.0
-		var k := smoothstep(tip, eject, u)
-		rod = sin(k * PI)                                    # stroked in, sprung back
-		hand = h_rod.interpolate_with(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.03)) * h_rod, sin(k * PI))
+		# Tap the rod, then follow the spring.
+		rod = smoothstep(tip,tip+0.02,u)*(1.0-smoothstep(tip+0.023,eject,u))
+		hand = h_rod.translated(Vector3.BACK*0.03*rod)
+		Hands.transfer(_fingers,EJECT,OPEN_HAND,inverse_lerp(tip+0.02,eject,u))
 	elif u < load0:
 		crane = 1.0
-		hand = h_rod.interpolate_with(h_low, smoothstep(eject, load0, u))
-	elif u < load1:
-		crane = 1.0
-		var n := maxi(1, _queue.size())
-		var sub := (u - load0) / (load1 - load0) * float(n)
-		var i := mini(int(sub), n - 1)
-		var f := sub - float(i)
-		# this round's chamber, turned up to the top of the swung-out cylinder
-		var ch_at := cyl_out * Vector3(0.0, R_CH, CYL_LEN * 0.5)      # the top chamber's mouth, at the back
-		var axis := (cyl_out.basis * Vector3.BACK).normalized()
-		var seated := Transform3D(cyl_out.basis, ch_at)
-		var behind := Transform3D(cyl_out.basis, ch_at + axis * 0.11)
-		var below := Transform3D(cyl_out.basis * Basis(Vector3.RIGHT, 0.6), ch_at + Vector3(-0.06, -0.24, 0.16))
-		var grip_on := Vector3(0.0, 0.0, 0.03)                       # the hand round the case, behind the head
-		if f < 0.42:
-			rnd = below.interpolate_with(behind, smoothstep(0.0, 0.42, f))
-		elif f < 0.75:
-			rnd = behind.interpolate_with(seated, smoothstep(0.42, 0.75, f))
-		else:
-			rnd = seated
-		shown = f < 0.75 and i < _queue.size()
-		var rp := rnd * grip_on
-		var h_round := _hold(rp, rnd.basis * Vector3.FORWARD, Vector3(-0.45, -0.7, 0.55))
-		if f < 0.75:
-			hand = h_round
-		else:
-			hand = h_round.interpolate_with(h_low, smoothstep(0.75, 1.0, f))
-		if i == 0 and f < 0.42:
-			hand = h_low.interpolate_with(h_round, smoothstep(0.0, 0.42, f))
+		hand = _sweep(h_rod,h_low,smoothstep(eject,load0,u),Vector3(-0.098,-0.028,0.035))
+		Hands.transfer(_fingers,OPEN_HAND,ROUND_GRIP,inverse_lerp(level-0.021,load0,u))
 	elif u < close0:
 		crane = 1.0
-		hand = h_low.interpolate_with(h_out, smoothstep(load1, close0, u))
+		var n := maxi(1,_queue.size())
+		var interval := (load1-load0)/float(n)
+		var sub := (u-load0)/interval
+		var i := mini(int(sub),n-1)
+		var f := sub-float(i)
+		if f < SEATED:
+			var lift := smoothstep(0.0,0.43,f)
+			var push := smoothstep(0.39,SEATED,f)
+			var behind := seated.translated(Vector3.BACK*(0.113*(1.0-push)))
+			rnd = below.interpolate_with(behind,lift)
+			rnd.origin += Vector3(-0.044-0.008*(i%2),0.017,0.012)*sin(PI*lift)
+			shown = i < _queue.size()
+			hand = _on_round(rnd,smoothstep(0.446,SEATED,f))
+			Hands.transfer(_fingers,ROUND_GRIP,SEAT,inverse_lerp(0.44,SEATED,f))
+		else:
+			# For the last round the same release goes straight into closing
+			# the cylinder. Otherwise end at the exact next pickup pose.
+			var last := i == n-1
+			var t := inverse_lerp(SEATED,1.0+((close0-load1)/interval if last else 0.0),f)
+			var arc := Vector3(-0.113,0.023,0.048) if last else Vector3(-0.056,-0.01,0.05)
+			hand = _sweep(_on_round(seated,1.0),h_out if last else h_low,smoothstep(0,1,t),arc)
+			if t < 0.43:
+				Hands.transfer(_fingers,SEAT,OPEN_HAND,t/0.43)
+			else:
+				Hands.transfer(_fingers,OPEN_HAND,CRADLE if last else ROUND_GRIP,inverse_lerp(0.43,1.0,t))
 	elif u < close:
 		var k := smoothstep(close0, close, u)
 		crane = 1.0 - k * k
-		hand = _crane_xf(crane) * h_cyl
+		hand = _on_drum(crane)
+		Hands.transfer(_fingers,CRADLE,OPEN_HAND,inverse_lerp(close-0.012,close,u))
 	else:
-		hand = h_cyl.interpolate_with(Transform3D.IDENTITY, smoothstep(close, back, u))
+		hand = _sweep(h_cyl,Transform3D.IDENTITY,smoothstep(close,back,u),Vector3(-0.08,-0.045,-0.018))
+		Hands.transfer(_fingers,OPEN_HAND,Hands.HOME,inverse_lerp(close+0.037,back+0.017,u))
 	var side_k := smoothstep(0.0, latch, u) * (1.0 - smoothstep(swing, tip, u)) \
 		+ smoothstep(load1, close0, u) * (1.0 - smoothstep(close, back, u))
 	var tip_k := smoothstep(swing, tip, u) * (1.0 - smoothstep(eject, level, u))
@@ -683,7 +718,7 @@ func _reload_events() -> void:
 		# turn the next chamber up while the hand is down fetching the round
 		var want := _angle_for(_queue[i])
 		_cyl_ang = lerpf(_cyl_ang, want, smoothstep(0.0, 0.35, f)) if f < 0.35 else want
-		var done := i + (1 if f >= 0.72 else 0)
+		var done := i + (1 if f >= SEATED else 0)
 		if done > _loaded_n:
 			while _loaded_n < done:
 				_ch[_queue[_loaded_n]] = 1
