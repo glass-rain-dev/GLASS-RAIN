@@ -1,7 +1,7 @@
 @echo off
 REM Launch GLASS RAIN directly - no editor, no console window.
 REM Double-click this file, or right-click > Send to > Desktop for a shortcut.
-set "GODOT=%USERPROFILE%\Downloads\Godot_v4.4-stable_win64.exe\Godot_v4.4-stable_win64.exe"
+set "GODOT=%USERPROFILE%\Downloads\Godot_v4.4.1-stable_win64.exe\Godot_v4.4.1-stable_win64.exe"
 if not exist "%GODOT%" (
   echo [!] Godot not found at:
   echo     %GODOT%

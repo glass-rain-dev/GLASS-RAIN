@@ -12,7 +12,7 @@ param(
     [int]$Warm = 22,
     [int]$Window = 15
 )
-$godot = "$env:USERPROFILE\Downloads\Godot_v4.4-stable_win64.exe\Godot_v4.4-stable_win64.exe"   # (not _console.exe: that is a wrapper that launches this one)
+$godot = "$env:USERPROFILE\Downloads\Godot_v4.4.1-stable_win64.exe\Godot_v4.4.1-stable_win64.exe"   # (not _console.exe: that is a wrapper that launches this one)
 $env:LVL = "$Lvl"; $env:STG = "$Stg"; $env:OFF = $Off; $env:WARM = "14"; $env:SECS = "$($Warm + $Window + 5)"
 $gargs = @("--path", "C:\GodotProjects\GLASS RAIN", "--resolution", "1280x720", "--script", "res://tools/probes/cpuprof.gd")
 $env:CAP = "$MaxFps"     # (cpuprof.gd sets Engine.max_fps from it: 0 uncapped)

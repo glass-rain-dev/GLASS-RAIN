@@ -10,6 +10,9 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["25 DEC 2026", "FIRST LAUNCH FREEZE", [
+		"Fixed: the game could freeze on the loading screen the first time it was opened on a PC. It now runs on Godot 4.4.1.",
+	]],
 	["24 DEC 2026", "ACT II", [
 		"ACT II is being built and is locked for now: its button on the title says COMING SOON. What is in it so far is below. It uses the same 25 waves, maps and bosses, and its story scenes are placeholders.",
 		"Act II: REMEMBRANCE. Press C to slow the whole world to a third of its speed for 5 seconds while you move, shoot and reload at full speed.",

@@ -5,8 +5,10 @@
 # the version (the patch notes' top entry, tools/version.gd), its notes end with
 # the commit it was built from, which is also stamped into the exe
 # (scripts/build_stamp.gd). Pushes that change only notes, docs or probes don't
-# build. Godot 4.4, its Windows export templates and rcedit (which puts the icon
-# into the exe) are fetched once and kept in the Actions cache.
+# build. Godot 4.4.1 (4.4.0 could hang for good as it loaded on a PC that had
+# never run it: godotengine/godot 102615), its Windows export templates and
+# rcedit (which puts the icon into the exe) are fetched once and kept in the
+# Actions cache.
 
 name: beta build
 
@@ -32,7 +34,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      GODOT: /c/godot/Godot_v4.4-stable_win64_console.exe
+      GODOT: /c/godot/Godot_v4.4.1-stable_win64_console.exe
     steps:
       - uses: actions/checkout@v7
 
@@ -41,22 +43,22 @@ jobs:
         uses: actions/cache@v6
         with:
           path: C:\godot
-          key: godot-4.4-stable-win64-templates-rcedit2
+          key: godot-4.4.1-stable-win64-templates-rcedit2
 
-      - name: Fetch Godot 4.4, its Windows templates and rcedit
+      - name: Fetch Godot 4.4.1, its Windows templates and rcedit
         if: steps.cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $ProgressPreference = 'SilentlyContinue'
-          $base = "https://github.com/godotengine/godot/releases/download/4.4-stable"
+          $base = "https://github.com/godotengine/godot/releases/download/4.4.1-stable"
           New-Item -ItemType Directory -Force C:\godot | Out-Null
-          Invoke-WebRequest "$base/Godot_v4.4-stable_win64.exe.zip" -OutFile C:\godot\godot.zip
+          Invoke-WebRequest "$base/Godot_v4.4.1-stable_win64.exe.zip" -OutFile C:\godot\godot.zip
           Expand-Archive C:\godot\godot.zip -DestinationPath C:\godot
           Remove-Item C:\godot\godot.zip
           # self-contained: its settings and templates live in editor_data beside it
           New-Item -ItemType File -Force C:\godot\._sc_ | Out-Null
-          Invoke-WebRequest "$base/Godot_v4.4-stable_export_templates.tpz" -OutFile C:\godot\t.zip
-          $tpl = "C:\godot\editor_data\export_templates\4.4.stable"
+          Invoke-WebRequest "$base/Godot_v4.4.1-stable_export_templates.tpz" -OutFile C:\godot\t.zip
+          $tpl = "C:\godot\editor_data\export_templates\4.4.1.stable"
           New-Item -ItemType Directory -Force $tpl | Out-Null
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $z = [IO.Compression.ZipFile]::OpenRead("C:\godot\t.zip")
