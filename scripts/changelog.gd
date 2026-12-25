@@ -12,7 +12,7 @@ const Build = preload("res://scripts/build.gd")
 const NOTES := [
 	["25 DEC 2026", "WEAPONS AND FIRST LAUNCH", [
 		"More detailed guns, gloves and arm guards. Moving trigger fingers, revised reloads and new details on the C4 and wrist blade.",
-		"Look down to see your armour and boots as you move, crouch, jump and slide.",
+		"Look down to see your armour and boots as you move, crouch, jump and slide. Camera movement and gun sway follow your footsteps.",
 		"Fixed: the game could freeze on the loading screen the first time it was opened on a PC. It now runs on Godot 4.4.1.",
 	]],
 	["24 DEC 2026", "ACT II", [

@@ -656,8 +656,13 @@ func _carry(delta: float) -> Array:
 	var run := clampf(hs / 15.0, 0.0, 1.0) if grounded else 0.0
 	_pace = lerpf(_pace,run,1.0-exp(-delta*12.0))
 	var amp := _pace * lerpf(1.0, _feel["bob_aim"], _aim)
-	var stride: Vector2 = _feel["stride"]
-	_bob_t += delta * (stride.x + hs * stride.y)
+	# Each gun lags the same heel strike by its own weight. Standalone
+	# viewmodel previews can still drive the cycle without a player.
+	if _player != null and _player.get("_bob_t") != null:
+		_bob_t = _player.get("_bob_t")
+	else:
+		var stride: Vector2 = _feel["stride"]
+		_bob_t += delta * (stride.x + hs * stride.y)
 	_breath_phase = fmod(_breath_phase+delta*1000.0*float(_feel["breath_rate"])*(1.+0.36*_pace),TAU)
 	var breath := (sin(_breath_phase)+0.14*sin(2.*_breath_phase+0.3))*(1.0-0.7*_aim)
 	# the sprint carry: muzzle down and across the body

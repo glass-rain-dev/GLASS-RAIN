@@ -88,6 +88,7 @@ var _spawn_pos := Vector3.ZERO
 var _dmg_t := 0.0
 var _aim_amt := 0.0
 var _bob_t := 0.0
+var _stride_weight := 0.0
 var _land_t := 0.0
 var _hit_kick := 0.0
 var _shake := 0.0
@@ -2186,16 +2187,22 @@ func _footstep(hspeed: float) -> void:
 
 func _update_view_feel(delta: float, grounded: bool) -> void:
 	var hspeed := Vector2(velocity.x, velocity.z).length()
-	if grounded and hspeed > 0.6:
+	var stepping := grounded and hspeed>0.6 and not _sliding
+	if stepping:
 		var prev := _bob_t
-		_bob_t += delta * (4.0 + hspeed * 0.7)
-		if int(prev / PI) != int(_bob_t / PI) and not _sliding:   # footstep at each bob extreme
+		_bob_t += delta*PlayerBody.stride_rate(hspeed,_bob_t)
+		if int(prev/PI)!=int(_bob_t/PI):
 			_footstep(hspeed)
-	else:
-		_bob_t = move_toward(_bob_t, 0.0, delta * 8.0)
-	var amp := clampf(hspeed / SPRINT_SPEED, 0.0, 1.0) * BOB_AMP * lerpf(1.0, 0.3, _aim_amt)
-	var bob_x := cos(_bob_t) * amp
-	var bob_y := sin(_bob_t * 2.0) * amp * 0.6
+		_bob_t = fmod(_bob_t,TAU*2.0)
+	# The foot takes weight just after contact. A brief dip and a longer
+	# rebound, with slight left/right variation. Leave pitch and yaw alone.
+	var pace := minf(hspeed/SPRINT_SPEED,1.0) if stepping else 0.0
+	_stride_weight = lerpf(_stride_weight,pace,1.0-exp(-16.0*delta))
+	var amp := _stride_weight*BOB_AMP*lerpf(1.0,0.18,_aim_amt)
+	var bob_x := cos(_bob_t-0.52)*amp*0.72
+	var impact := cos(_bob_t*2.0-0.94)+0.21*cos(_bob_t*4.0-1.38)
+	var bob_y := -amp*0.63*impact*(1.0+0.059*cos(_bob_t))
+	var roll := amp*0.139*sin(_bob_t-0.75)*(1.0-_aim_amt)
 	_land_t = maxf(0.0, _land_t - delta)
 	var dip := -sin((_land_t / LAND_TIME) * PI) * LAND_DIP if _land_t > 0.0 else 0.0
 	_hit_kick = move_toward(_hit_kick, 0.0, delta * 0.45)
@@ -2205,7 +2212,7 @@ func _update_view_feel(delta: float, grounded: bool) -> void:
 	var eye_y := lerpf(STAND_EYE, CROUCH_EYE, _crouch_t)
 	_cam.position.x = bob_x + randf_range(-_shake, _shake)
 	_cam.position.y = eye_y + bob_y + dip - _hit_kick - _step_smooth + randf_range(-_shake, _shake)
-	_cam.rotation.z = _rc_roll + puppet_roll
+	_cam.rotation.z = _rc_roll + puppet_roll + roll
 	if not _dying and not Main._noclip and _cam.current and _cam.rotation.x < -0.08 and (_cam.cull_mask & VIEW_LAYER) != 0:
 		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding)
 	else:

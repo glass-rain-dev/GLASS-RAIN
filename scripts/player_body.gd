@@ -15,6 +15,7 @@ var _ray := PhysicsRayQueryParameters3D.new()
 var _floor_y: Array[float] = [0.0,0.0]
 var _up: Array[Vector3] = [Vector3.UP,Vector3.UP]
 var _stride := Vector3.ZERO
+var _pace := 0.0
 var _air := 0.0
 var _slide := 0.0
 var _phase := 0.0
@@ -125,6 +126,9 @@ func _details(b: Soldier) -> void:
 		b.band("boot",Vector3(x,0.64,-0.006),Vector3.UP,Vector2(0.084,0.09),0.027,Vector3.FORWARD,{th:1.0},2.6)
 		b.rbox("steel",Vector3(0.039,0.048,0.027),Vector3(x+signum*0.075,0.798,-0.068),Vector3(0,-signum*42,0),4.5)
 		b.rbox("rubber",Vector3(0.13,0.104,0.085),Vector3(x,0.55,-0.046),Vector3.ZERO,2.8,{th:0.62,sh:0.38})
+		# Keep the neoprene under the knee cop round at full flexion, when
+		# the weighted cloth between the two bones folds down to a crease.
+		b.ball("rubber",0.069,Vector3(x,0.512,-0.014))
 		b.rbox("plate",Vector3(0.119,0.066,0.052),Vector3(x,0.571,-0.071),Vector3(9,0,0),3.5,{th:0.73,sh:0.27})
 		b.body(sh)
 		for s: float in [-1.0,1.0]:
@@ -138,16 +142,38 @@ func _details(b: Soldier) -> void:
 		for i in 6:
 			b.rbox("rubber",Vector3(0.124,0.021,0.028),Vector3(x,0.013,0.061-i*0.048),Vector3.ZERO,5.0)
 
-# The bob crosses a multiple of PI at each audible heel strike. Let a
-# planted boot travel rearward, roll off the toe and clear the ground
-# before the next strike. No backwards cycle when the camera bob settles.
+# Shared by the step sound, the camera, the weapon and the legs. Above
+# jogging speed gain ground by lengthening the stride more than the cadence.
+static func stride_rate(speed: float, bob: float) -> float:
+	var rate := 4.0+0.7*minf(speed,10.0)+0.32*clampf(speed-10.0,0.0,10.0)
+	return rate*(1.0+0.019*sin(bob*0.5)+0.012*cos(bob))
+
+# Fore/aft travel in half strides, sole lift in metres, and pitch in radians.
+# Contact starts at the audible strike. Sweep back at ground speed, push
+# off the toe and fold the heel high behind. The knee leads recovery, then
+# the lower leg reaches past the hip and pulls back to meet the ground.
+static func _cycle(phase: float, contact: float, drive: float) -> Vector3:
+	var push := lerpf(0.38,0.91,drive)
+	if phase<contact:
+		var t := phase/contact
+		var toe := 0.16*(1.0-smoothstep(0.0,0.31,t))-push*smoothstep(0.57,1.0,t)
+		return Vector3(1.0-2.0*t,0.0,toe)
+	var u := inverse_lerp(contact,1.0,phase)
+	var recovery := smoothstep(0.115,0.86,u)
+	var sweep := 1.0+(0.32*drive+0.09)*(1.0-pow(1.0-clampf(u/0.115,0.0,1.0),3.0))
+	var extend := 1.0+(0.16*drive+0.06)*(1.0-pow(clampf((u-0.86)/0.14,0.0,1.0),3.0))
+	var pitch := lerpf(-push,0.28,smoothstep(0.32,0.84,u))-0.12*smoothstep(0.86,1.0,u)
+	var lift := lerpf(0.091,0.302,drive)*sin(PI*u)*(1.0-0.28*sin(PI*2.0*u))
+	return Vector3(lerpf(-sweep,extend,recovery),lift,pitch)
+
 func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
 		bob: float, crouch: float, sliding: bool) -> void:
 	var reset := not visible
 	visible = true
 	var speed := player.basis.inverse()*player.velocity
 	speed.y = 0.0
-	var running := grounded and not sliding and speed.length()>0.6
+	var pace := speed.length()
+	var running := grounded and not sliding and pace>0.6
 	var response := 1.0 if reset else 1.0-exp(-17.0*delta)
 	var turn := 0.0 if reset else angle_difference(_last_yaw,player.rotation.y)
 	_last_yaw = player.rotation.y
@@ -155,19 +181,31 @@ func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
 	if running:
 		_phase = fposmod(bob/TAU,1.0)
 		_lead = 1.0 if _phase>0.5 else -1.0
-	var reach := lerpf(0.225,0.37,smoothstep(6.0,18.0,speed.length()))
-	var step := speed.normalized()*reach*smoothstep(0.5,4.0,speed.length()) if running else Vector3.ZERO
-	_stride = _stride.lerp(step,response)
+		_pace = lerpf(_pace,pace,response)
+	# Keep the last stride shape while settling. Switching straight to the
+	# walking contact time on a sudden stop would snap a raised boot back.
+	var drive := smoothstep(3.0,16.5,_pace)
+	var reach := lerpf(0.205,0.404,drive)
+	var step := speed.normalized()*smoothstep(0.55,3.5,pace) if running else Vector3.ZERO
+	var transition := 1.0-exp(-10.0*delta) if sliding and not reset else response
+	_stride = _stride.lerp(step,transition)
 	_air = lerpf(_air,0.0 if grounded else 1.0,response)
-	_slide = lerpf(_slide,1.0 if sliding else 0.0,response)
+	_slide = lerpf(_slide,1.0 if sliding else 0.0,transition)
 	_breath += delta*2.4
-	var effort := clampf(_stride.length()/0.36,0.0,1.0)
-	var sway := cos(TAU*_phase)*effort
-	var y := lerpf(0.855,0.49,crouch)-0.067*effort+dip*0.6
-	y += 0.004*sin(_breath) - 0.027*effort*cos(2.0*TAU*_phase)
-	var hips := Vector3(0.024*sway,lerpf(y,0.235,_slide),lerpf(0.317-0.15*effort,0.298,crouch))
-	var yaw := _turn*0.66-0.073*sway
-	var belt := Basis.from_euler(Vector3(0,yaw,-0.054*sway))
+	var weight := _stride.length()
+	var effort := weight*(0.42+0.58*drive)
+	# At speed both feet leave the ground. A full stride is two steps.
+	var contact := clampf(2.0*reach*stride_rate(_pace,bob)/(TAU*maxf(_pace,0.5)),0.084,0.46)
+	var a := TAU*_phase
+	var sway := cos(a-0.58)*effort
+	var load := cos(2.0*a-0.95)*effort
+	var y := lerpf(0.802,0.49,crouch)-0.031*effort+dip*0.6
+	y += 0.004*sin(_breath)-0.036*load
+	# Keep the belt behind the eyes as the player leans over a stride.
+	# The thighs can swing into view without the torso crowding the gun.
+	var hips := Vector3(0.033*sway,lerpf(y,0.235,_slide),lerpf(0.473-0.041*effort,0.333,crouch))
+	var yaw := _turn*0.66+0.18*cos(a+0.72)*effort
+	var belt := Basis.from_euler(Vector3(0.25,yaw,-0.069*sway))
 	_sk.set_bone_pose_position(Soldier.PELVIS,hips)
 	_sk.set_bone_pose_rotation(Soldier.PELVIS,belt.get_rotation_quaternion())
 	for i in 2:
@@ -175,14 +213,14 @@ func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
 		var th := Soldier.THIGH_R if i==0 else Soldier.THIGH_L
 		var hip: Vector3 = hips+belt*(Soldier.OFFSET[th] as Vector3)
 		var phase := fposmod(_phase+0.5*i,1.0)
-		var swing := clampf((phase-0.36)/0.64,0.0,1.0)
-		var travel := 1.0-2.0*phase/0.36 if phase<0.36 else -cos(PI*swing)
-		var lift := sin(PI*swing)*effort
-		var foot := Vector3(signum*(0.166+crouch*0.01),0.0,0.01+0.06*effort+signum*lerpf(0.065,0.025,effort))
-		foot += _stride*travel
-		foot.x = signum*clampf(foot.x*signum,0.072,0.43)
-		foot.y = lift*0.22
-		var toe := -0.52*lift*cos(PI*swing)
+		var stride := _cycle(phase,contact,drive)
+		var foot := Vector3(signum*(0.17+crouch*0.014),0.0,0.056+signum*0.055)
+		var track := Vector3(signum*(0.152-0.047*drive),0,hips.z-0.052+signum*0.017)
+		foot = foot.lerp(track,weight)+_stride*reach*stride.x
+		foot.x = signum*clampf(foot.x*signum,0.069,0.52)
+		var toe := stride.z*weight
+		var sole := 0.2 if toe<0.0 else 0.09
+		foot.y = weight*stride.y+maxf(0.0,sole*absf(sin(toe))-Soldier.ANKLE*(1.0-cos(toe)))
 		if _air>0.001:
 			var knee := smoothstep(-6.0,7.0,player.velocity.y)
 			var ahead := _lead==signum
@@ -213,7 +251,7 @@ func _leg(i: int, th: int, side: float, hip: Vector3, belt: Basis, foot: Vector3
 	_up[i] = _up[i].lerp(normal,response).normalized()
 	var floor_basis := Basis(Quaternion(Vector3.UP,_up[i]))*Basis(Vector3.UP,_turn-side*(0.14+0.19*crouch))
 	var ankle := foot+Vector3.UP*_floor_y[i]+floor_basis.y*Soldier.ANKLE
-	var pole := belt*Vector3(side*(0.16+0.095*crouch),_slide*0.86,-1)
+	var pole := belt*Vector3(side*(0.13+0.095*crouch),_slide*0.86,-1)
 	var ik := Bot._two_bone(hip,ankle,Soldier.THIGH,Soldier.SHIN,pole,true)
 	var thigh: Basis = ik[0]
 	var shin: Basis = ik[1]
