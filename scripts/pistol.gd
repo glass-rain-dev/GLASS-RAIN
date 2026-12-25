@@ -58,6 +58,7 @@ const RE := [0.10, 0.26, 0.46, 0.56, 0.66, 0.76]
 const PistolModel = preload("res://scripts/pistol_model.gd")
 
 var _slide: Node3D
+var _indicator: Node3D
 var _barrel: Node3D
 var _round: Node3D
 var _hammer: Node3D
@@ -152,6 +153,8 @@ func _build_viewmodel() -> void:
 	model.fit(_grip_piv, model.grip, materials)
 	model.fit(_magazine, model.magazine, materials)
 	model.fit(_round, model.cartridge, materials)
+	_indicator = _mount(_slide,Vector3(0,0.080,-0.052))
+	model.fit(_indicator,model.indicator,materials)
 
 	# ===================== HANDS =====================
 	_build_hands()
@@ -182,7 +185,7 @@ func _build_hands() -> void:
 	var mcp: Array = []
 	var ij := [Vector3(0.047, -0.011, 0.012), to_grip * Vector3(0.037, -0.025, -0.094),
 		to_grip * Vector3(0.012, -0.027, -0.120), to_grip * Vector3(-0.012, -0.028, -0.125)]
-	h.digit(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))   # its last pad on the trigger face
+	_index_links = h.trigger_finger(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
 	mcp.append(ij[0])
 	for f in [[-0.036, 0.0138, 0.0, [0.064, 0.041, 0.033]],
 			[-0.063, 0.0133, 0.009, [0.061, 0.039, 0.031]],
@@ -195,7 +198,7 @@ func _build_hands() -> void:
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.014, 0.002, 0.046), Vector3(0.014, -0.03, 0.056),
 		Vector3(0.022, -0.06, 0.068), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.03, 0.01), Vector2(0.034, 0.014), Vector2(0.034, 0.016), Vector2(0.03, 0.019)], Vector3.BACK)
-	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.054), Vector3(-0.028, -0.012, 0.036),
+	_grip_thumb = h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.054), Vector3(-0.028, -0.012, 0.036),
 		to_grip * Vector3(-0.035, -0.001, -0.040), to_grip * Vector3(-0.039, 0.002, -0.080),
 		to_grip * Vector3(-0.039, 0.004, -0.106)], 0.0138, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 
@@ -377,11 +380,16 @@ func _animate(delta: float) -> void:
 	_barrel.rotation.x = 0.035 * smoothstep(0.0, 0.39, sk)
 	_barrel.position = MUZZLE - _barrel.basis * MUZZLE
 	var fresh := _reloading and _reload_t >= _reload_time * float(RE[1] if _reload_empty else RT[1])
+	# The chamber indicator settles flush as the slide opens.
+	var loaded := _mag>0 or (fresh and _dropped)
+	var show_pin := (1.0-smoothstep(0.01,0.21,sk)) if loaded else 0.0
+	_indicator.rotation.x = 0.115*show_pin
 	_round.visible = _mag > 1 or fresh
 	# the hammer falls on the shot and is re-cocked as the slide rides over it
 	var hammer_x := 0.55 if (_cycle_t > 0.012 or locked) else -0.05
 	_hammer.rotation.x = maxf(1.26 * sk, lerpf(_hammer.rotation.x, hammer_x, 1.0 - exp(-45.0 * delta)))
 	_trigger.rotation.x = -0.32 if _trig_t < 0.06 else lerpf(_trigger.rotation.x, 0.0, 1.0 - exp(-22.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 	_stop.rotation.x = lerpf(_stop.rotation.x, 0.22 if locked else 0.0, 1.0 - exp(-30.0 * delta))
 
 # Where the reload is: the cant of the whole gun, the support hand (its motion

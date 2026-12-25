@@ -1,5 +1,5 @@
 extends RefCounted
-# First-person parts shared by the pistol and rifle optic. Coordinates here are thousandths
+# First-person parts shared by the guns, optics and wrist blade. Coordinates here are thousandths
 # of a scene unit. Each moving assembly shares one cached mesh across maps.
 # UV2 records edge polish and local occlusion for the existing gun finish.
 const Finish = preload("res://scripts/view_finish.gd")

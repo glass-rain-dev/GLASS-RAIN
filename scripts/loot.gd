@@ -165,19 +165,38 @@ static func c4() -> ArrayMesh:
 		return _meshes["c4"]
 	if not _mats.has("c4_brick"):
 		_mat("olive")                                 # (fills the table first)
-		_mats["c4_brick"] = Build.mat({albedo_color = Color(0.56, 0.54, 0.43), roughness = 0.7})
+		var canvas := preload("res://scripts/tex.gd").cloth(651)
+		_mats["c4_brick"] = Build.mat({albedo_color = Color(0.55,0.52,0.42), roughness = 0.76,
+			albedo_texture = canvas["albedo"], normal_enabled = true, normal_texture = canvas["normal"],
+			normal_scale = 0.34, uv1_triplanar = true, uv1_scale = Vector3.ONE*5.0})
 		_mats["c4_tape"] = Build.mat({albedo_color = Color(0.09, 0.09, 0.09), roughness = 0.6})
 		_mats["c4_box"] = Build.mat({albedo_color = Color(0.17, 0.18, 0.18), roughness = 0.45, metallic = 0.4})
 		_mats["c4_red"] = Build.mat({albedo_color = Color(0.7, 0.08, 0.06), roughness = 0.5})
 	var p: Array = []
 	var k := 1.5
-	p.append(["c4_brick", _box(Vector3(0.28, 0.07, 0.18)), _at(Vector3(0.0, 0.035, 0.0))])          # the brick
-	for sx: float in [-0.08, 0.08]:
-		p.append(["c4_tape", _box(Vector3(0.03, 0.074, 0.184)), _at(Vector3(sx, 0.035, 0.0))])       # the tape round it
-	p.append(["c4_box", _box(Vector3(0.1, 0.035, 0.07)), _at(Vector3(0.03, 0.088, -0.02))])          # the detonator
-	p.append(["steel", _cyl(0.006, 0.004, 0.09, 6), _at(Vector3(-0.012, 0.13, -0.03))])              # its antenna
-	p.append(["c4_red", _box(Vector3(0.012, 0.012, 0.09)), _at(Vector3(0.0, 0.074, 0.035), Basis(Vector3.RIGHT, 0.5))])    # its wires
-	p.append(["c4_tape", _box(Vector3(0.012, 0.012, 0.09)), _at(Vector3(0.03, 0.074, 0.035), Basis(Vector3.RIGHT, 0.5))])
+	const Shape = preload("res://scripts/view_finish.gd")
+	# The same wrapped block is in the hand and in the world. A folded seam
+	# runs under the tape. Keep the lamp directly under C4_LED.
+	p.append(["c4_brick",Shape.block(Vector3(0.28,0.07,0.18),0.013),_at(Vector3(0,0.035,0))])
+	p.append(["c4_brick",Shape.block(Vector3(0.282,0.008,0.182)),_at(Vector3(0,0.044,0))])
+	var wrap := Basis(Vector3.UP,PI*0.5)
+	for sx: float in [-0.08,0.08]:
+		p.append(["c4_tape",Shape.block(Vector3(0.187,0.076,0.031),0.011),_at(Vector3(sx,0.035,0),wrap)])
+		p.append(["c4_tape",Shape.block(Vector3(0.032,0.003,0.043)),_at(Vector3(sx,0.073,0.042))])
+		for end in [-1,1]:
+			p.append(["c4_tape",Shape.block(Vector3(0.019,0.027,0.004)),_at(Vector3(sx,0.047,end*0.094))])
+	p.append(["c4_box",Shape.block(Vector3(0.1,0.034,0.07),0.006),_at(Vector3(0.03,0.088,-0.02))])
+	p.append(["rubber",Shape.block(Vector3(0.102,0.005,0.072)),_at(Vector3(0.03,0.095,-0.02))])
+	p.append(["rubber",_cyl(0.011,0.009,0.004),_at(Vector3(0.053,0.105,-0.02))])
+	for sx in [-0.009,0.069]:
+		for sz in [-0.046,0.006]:
+			p.append(["steel",_cyl(0.0038,0.0035,0.002),_at(Vector3(sx,0.105,sz))])
+	p.append(["steel",_cyl(0.008,0.006,0.012),_at(Vector3(-0.008,0.11,-0.03))])
+	p.append(["c4_tape",_cyl(0.005,0.003,0.06),_at(Vector3(-0.008,0.145,-0.03))])
+	for sx in [0.0,0.03]:
+		var lead := "c4_red" if sx==0.0 else "c4_tape"
+		p.append([lead,_cyl(0.004,0.004,0.041),_at(Vector3(sx,0.09,0.031),Basis(Vector3.RIGHT,1.61))])
+		p.append([lead,_cyl(0.004,0.004,0.034),_at(Vector3(sx,0.08,0.061),Basis(Vector3.RIGHT,-0.86))])
 	for e: Array in p:
 		e[2] = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * k), Vector3.ZERO) * (e[2] as Transform3D)
 	_meshes["c4"] = _bake(p)

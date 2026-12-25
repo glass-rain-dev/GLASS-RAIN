@@ -729,6 +729,7 @@ func _c4_update(delta: float) -> void:
 var _c4_vm: Node3D                     # the hand and its brick, in the camera's space
 var _c4_vm_brick: Node3D
 var _throw_fingers: Array = []
+var _throw_arm: Node3D
 var _c4_anim := -1.0                   # time into the throw (-1: none)
 var _c4_thrown := false
 const C4_ANIM := 0.62
@@ -776,7 +777,8 @@ func _c4_build_vm() -> void:
 		mcp.append(finger["knuckle"])
 		sk += mcp[mcp.size() - 1] / 4.0
 	var fore := gb.inverse() * Vector3(-0.55, -0.55, 0.62)
-	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore)
+	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore, true)
+	_throw_arm = h.forearm
 	var tx := -hd.x - 0.013
 	h.thumb(gf, [sk.lerp(wrist, 0.5) + Vector3(-0.004, 0.03, 0.01), Vector3(tx, 0.065, 0.03),
 		Vector3(tx, 0.088, 0.016), Vector3(tx + 0.002, 0.108, 0.004), Vector3(tx + 0.004, 0.124, -0.004)],
@@ -798,6 +800,12 @@ func _c4_anim_update(delta: float) -> void:
 	_c4_vm.visible = true
 	_c4_vm.position = (a[1] as Vector3).lerp(b[1], k)
 	_c4_vm.rotation = (a[2] as Vector3).lerp(b[2], k)
+	# The elbow leads into the throw. The wrist follows through after release.
+	var lead := smoothstep(0.17,0.29,t)*(1.0-smoothstep(0.29,C4_RELEASE,t))
+	var cast := smoothstep(0.29,C4_RELEASE,t)*(1.0-smoothstep(C4_RELEASE,0.49,t))
+	var follow := smoothstep(C4_RELEASE,0.435,t)*(1.0-smoothstep(0.435,C4_ANIM,t))
+	_throw_arm.rotation = Vector3(0.04*lead,-0.19*lead+0.24*cast-0.1*follow,0.1*cast)
+	_c4_vm.rotation += Vector3(-0.17,0.09,-0.18)*follow
 	var spread := smoothstep(C4_RELEASE-0.045,C4_RELEASE+0.053,t) * (1.0-smoothstep(C4_RELEASE+0.105,C4_ANIM,t))
 	Hands.pose_fingers(_throw_fingers, Hands.blend(_throw_fingers, Vector3(0,-1,-1), Vector3(-0.61,0.22,0.14), spread))
 	_c4_vm_brick.visible = not _c4_thrown

@@ -95,7 +95,10 @@ var _left_arm: Node3D
 var _lgun: Node3D
 var _lbolt: Node3D
 var _ltrigger: Node3D
+var _left_index: Array[Node3D] = []
+var _left_thumb: Node3D
 var _lmagazine: Node3D
+var _left_rounds: Node3D
 var _lflash_root: Node3D
 var _lflash_star: MeshInstance3D
 var _ltongues: Array[MeshInstance3D] = []
@@ -173,7 +176,6 @@ func _build_viewmodel() -> void:
 	var steel := _tmat("steel", Color(0.19, 0.195, 0.21), 22.0, 0.38, 0.85, 0.7)
 	var ctrl := _tmat("steel", Color(0.42, 0.43, 0.45), 30.0, 0.36, 0.9, 0.5)
 	var barrelm := _tmat("steel", Color(0.48, 0.49, 0.51), 30.0, 0.32, 0.9, 0.4)
-	var brass := _tmat("steel", Color(0.9, 0.68, 0.32), 30.0, 0.3, 0.95, 0.4)
 	var black := _plain(Color(0.03, 0.03, 0.035), 0.85)
 	var bore := _plain(Color(0.008, 0.008, 0.008), 1.0)
 	var fiber := _glow(Color(0.3, 1.0, 0.5), 1.8)
@@ -182,17 +184,12 @@ func _build_viewmodel() -> void:
 	_gpart(poly, Vector3(0.06, 0.058, 0.34), Vector3(0.0, 0.008, -0.14))
 	_gpart(poly, Vector3(0.02, 0.02, 0.345), Vector3(0.027, -0.018, -0.14), Vector3(0, 0, 45))    # lower chamfers
 	_gpart(poly, Vector3(0.02, 0.02, 0.345), Vector3(-0.027, -0.018, -0.14), Vector3(0, 0, -45))
-	_gpart(steel, Vector3(0.062, 0.024, 0.34), Vector3(0.0, 0.049, -0.14))
-	_gpart(steel, Vector3(0.018, 0.018, 0.34), Vector3(0.026, 0.057, -0.14), Vector3(0, 0, 45))   # top chamfers
-	_gpart(steel, Vector3(0.018, 0.018, 0.34), Vector3(-0.026, 0.057, -0.14), Vector3(0, 0, -45))
+	_fit(_gun,_parts.compact_upper)
 	for side in [0.031, -0.031]:
 		_gpart(steel, Vector3(0.003, 0.004, 0.2), Vector3(side, 0.046, -0.19))     # stamped stiffening ribs
 		_gpart(poly, Vector3(0.003, 0.004, 0.18), Vector3(side, -0.004, -0.2))
 		_gpart(black, Vector3(0.002, 0.03, 0.002), Vector3(side, 0.022, -0.31))    # the lower's parting line
-	_gpart(steel, Vector3(0.056, 0.05, 0.012), Vector3(0.0, 0.03, 0.028))         # rear end cap
 	_finish.relief(_gun, steel, "smg", [
-		[Basis.IDENTITY, Vector3(-19, 16, 34), 4.0],
-		[Basis.IDENTITY, Vector3(19, 16, 34), 4.0],
 		[ViewFinish.SIDE, Vector3(-30, 16, -85), 4.5],
 	])
 	# a rail along the top, with its cross-slots
@@ -210,8 +207,7 @@ func _build_viewmodel() -> void:
 	_gpart(black, Vector3(0.004, 0.006, 0.08), Vector3(-0.0305, 0.045, -0.09))
 	_charger = Node3D.new()
 	_gun.add_child(_charger)
-	_part_on(_charger, ctrl, Vector3(0.03, 0.012, 0.012), Vector3(-0.045, 0.045, -0.115))
-	_cyl_on(_charger, ctrl, 0.008, 0.01, Vector3(-0.062, 0.045, -0.115), Vector3(0, 0, 90))      # its knob
+	_fit(_charger,_parts.compact_handle)
 	# fire selector and bolt catch on the left, the mag release on the right
 	_gpart(ctrl, Vector3(0.006, 0.02, 0.028), Vector3(-0.033, 0.0, -0.005))
 	_gcyl(ctrl, 0.006, 0.004, Vector3(-0.034, 0.0, 0.006), Vector3(0, 0, 90))
@@ -261,11 +257,6 @@ func _build_viewmodel() -> void:
 	_gpart(steel, Vector3(0.006, 0.026, 0.008), Vector3(0.0, 0.087, -0.49))          # the post, its tip at 0.100
 	_gpart(fiber, Vector3(0.005, 0.006, 0.005), Vector3(0.0, 0.099, -0.487))
 	_torus_on(_gun, steel, 0.013, 0.017, Vector3(0.0, 0.091, -0.49), Vector3(90, 0, 0))   # the hood
-	_gpart(steel, Vector3(0.04, 0.008, 0.016), Vector3(0.0, 0.072, 0.0))              # rear sight base
-	for side in [0.014, -0.014]:
-		_gpart(steel, Vector3(0.008, 0.026, 0.012), Vector3(side, 0.089, 0.0))       # the notch's sides
-	for side in [0.025, -0.025]:
-		_gpart(steel, Vector3(0.005, 0.03, 0.018), Vector3(side, 0.086, 0.0))        # protective ears
 
 	# ===== trigger and guard =====
 	_gpart(poly, Vector3(0.024, 0.006, 0.066), Vector3(0.0, -0.038, -0.056))
@@ -293,16 +284,11 @@ func _build_viewmodel() -> void:
 	# ===== the magazine: its own node so the support hand can swap it =====
 	_magazine = Node3D.new()
 	_gun.add_child(_magazine)
-	_part_on(_magazine, poly, Vector3(0.038, 0.13, 0.07), Vector3(0.0, -0.075, -0.155), Vector3(6, 0, 0))
-	_part_on(_magazine, poly, Vector3(0.038, 0.11, 0.068), Vector3(0.0, -0.175, -0.175), Vector3(18, 0, 0))
-	for k in 3:
-		_part_on(_magazine, black, Vector3(0.041, 0.004, 0.05), Vector3(0.0, -0.12 - float(k) * 0.035, -0.165 - float(k) * 0.011), Vector3(14, 0, 0))
-	_part_on(_magazine, ctrl, Vector3(0.04, 0.02, 0.072), Vector3(0.0, -0.23, -0.19), Vector3(18, 0, 0))
-	_part_on(_magazine, brass, Vector3(0.012, 0.008, 0.028), Vector3(0.0, -0.007, -0.152))     # the top round
+	_fit(_magazine,_parts.compact_mag)
+	_top_rounds = _fit(_magazine,_parts.top_rounds)
+	_top_rounds.position = Vector3(0,-0.01,-0.151)
 
 	# ===== the end cap's buffer knob and sling plate (no stock) =====
-	_gcyl(steel, 0.012, 0.012, Vector3(0.0, 0.03, 0.04), Vector3(90, 0, 0), 16)
-	_gcyl(black, 0.007, 0.002, Vector3(0.0, 0.03, 0.047), Vector3(90, 0, 0), 12)
 	_gpart(ctrl, Vector3(0.004, 0.03, 0.022), Vector3(-0.0295, 0.02, 0.022))
 	# cross pins through the lower, a brass deflector behind the port, sling loops
 	for pz in [-0.03, -0.265]:
@@ -357,7 +343,7 @@ func _build_hands() -> void:
 	var mcp: Array = []
 	var ij := [Vector3(0.036, -0.008, 0.008), to_grip * Vector3(0.034, -0.022, -0.028),
 		to_grip * Vector3(0.013, -0.024, -0.058), to_grip * Vector3(-0.01, -0.025, -0.061)]
-	h.digit(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))   # its last pad on the trigger
+	_index_links = h.trigger_finger(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
 	mcp.append(ij[0])
 	for f in [[-0.034, 0.0138, -0.004, [0.062, 0.04, 0.032]],
 			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
@@ -368,7 +354,7 @@ func _build_hands() -> void:
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
 		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
-	h.thumb(_grip_piv, [Vector3(0.018, -0.04, 0.058), Vector3(-0.018, -0.014, 0.026),   # (its root inside the hand: proud of it, it lay on it like a sausage)
+	_grip_thumb = h.thumb(_grip_piv, [Vector3(0.018, -0.04, 0.058), Vector3(-0.018, -0.014, 0.026),   # (its root inside the hand: proud of it, it lay on it like a sausage)
 		to_grip * Vector3(-0.036, -0.006, 0.0), to_grip * Vector3(-0.04, -0.002, -0.038),
 		to_grip * Vector3(-0.041, 0.0, -0.062)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 	_afg_hand(h, _gun, SUP_LEAN)
@@ -388,7 +374,11 @@ func _build_left() -> void:
 	_lgun = _twin(_gun)
 	_lbolt = _twin(_bolt)
 	_ltrigger = _twin(_trigger)
+	_left_thumb = _twin(_grip_thumb)
+	for link in _index_links:
+		_left_index.append(_twin(link))
 	_lmagazine = _twin(_magazine)
+	_left_rounds = _twin(_top_rounds)
 	_lflash_root = _twin(_flash_root)
 	_lflash_star = _twin(_flash_star) as MeshInstance3D
 	for tq in _tongues:
@@ -587,8 +577,16 @@ func _animate(delta: float, held: bool) -> void:
 	_support.transform = hand
 	_magazine.transform = mag
 	_charger.position.z = charge
+	var swap := float(RE["swap"] if _reload_empty else RT["swap"])
+	_top_rounds.visible = _mag>1 or (_reloading and _reload_t>=_reload_time*(0.40 if _dual else swap))
 	if _dual:
 		_lmagazine.transform = mag
+		_left_rounds.visible = _top_rounds.visible
+		if _reloading:
+			# The left magazine follows the second pair of release and seating sounds.
+			var phase := _reload_t/_reload_time
+			var drop := smoothstep(0.16,0.38,phase)*(1.0-smoothstep(0.48,0.69,phase))
+			_lmagazine.position = Vector3(0,-0.4,0.05)*drop
 
 	# how the hands move with you (sway, bob, breathing): the same way for both
 	# guns, so the mirrored left one is given it mirrored back...
@@ -621,15 +619,20 @@ func _animate(delta: float, held: bool) -> void:
 	# ---- the action: the bolt runs, locks back on empty; the trigger breaks ----
 	var locked := _mag == 0 and not _released
 	_bolt.position.z = _bolt_travel(_cycle_t, locked)
-	var trig := held and _mag > 0 and not _reloading or _since_shot < 0.05
+	var trig := _cycle_t < 0.05 or (held and _mag>0 and not _reloading and not _dual)
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 	if _dual:
 		_lbolt.position.z = _bolt_travel(_lcycle_t, locked)
-		_ltrigger.rotation.x = _trigger.rotation.x
+		_ltrigger.rotation.x = lerpf(_ltrigger.rotation.x,-0.3 if _lcycle_t<0.05 else 0.0,1.0-exp(-40.0*delta))
+		_press(_left_index,_ltrigger,_left_thumb)
 
 # Where a bolt is, `t` after its gun last fired: thrown back, run home by the
 # spring, or held back on an empty magazine.
 func _bolt_travel(t: float, locked: bool) -> float:
+	if _reloading and _reload_empty and _released:
+		var released_at := 0.82 if _dual else float(RE["let"])
+		return BOLT_TRAVEL*(1.0-smoothstep(0.0,0.045,_reload_t-_reload_time*released_at))
 	var bk := 0.0
 	if locked:
 		bk = 1.0

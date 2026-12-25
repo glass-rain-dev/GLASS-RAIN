@@ -130,7 +130,6 @@ func _build_viewmodel() -> void:
 	var grip := _tmat("grip", Color(0.1, 0.098, 0.094), 34.0, 0.9, 0.0, 1.4)
 	var fde := _tmat("poly", Color(0.36, 0.3, 0.2), 30.0, 0.7, 0.0, 0.9)             # flat dark earth furniture
 	var fde_grip := _tmat("grip", Color(0.34, 0.28, 0.19), 34.0, 0.88, 0.0, 1.2)
-	var brass := _tmat("steel", Color(0.9, 0.68, 0.32), 30.0, 0.3, 0.95, 0.4)
 	var black := _plain(Color(0.03, 0.03, 0.035), 0.85)
 	var rubber := _plain(Color(0.035, 0.035, 0.04), 0.95)
 	var bore := _plain(Color(0.008, 0.008, 0.008), 1.0)
@@ -145,15 +144,13 @@ func _build_viewmodel() -> void:
 		_gpart(black, Vector3(0.002, 0.03, 0.002), Vector3(side, -0.043, -0.097))
 		_gcyl(steel, 0.0045, 0.004, Vector3(side, 0.03, 0.14), Vector3(0, 0, 90), 10)
 	# ===== upper receiver: chamfered, flat top rail, port, assist, deflector =====
-	_gpart(anod, Vector3(0.064, 0.07, 0.40), Vector3(0.0, 0.08, -0.04))
+	_fit(_gun,_parts.rifle_upper)
 	_finish.relief(_gun, anod, "rifle", [
 		[ViewFinish.SIDE, Vector3(-32, 82, -44), 6.5, 94.0],
 		[ViewFinish.SIDE, Vector3(-32, 65, -105), 5.3],
 		[ViewFinish.SIDE, Vector3(-32, 65, 86), 5.0],
 		[ViewFinish.SIDE, Vector3(-30, 28, -66), 6.5],
 	])
-	_gpart(anod, Vector3(0.02, 0.02, 0.40), Vector3(0.029, 0.112, -0.04), Vector3(0, 0, 45))
-	_gpart(anod, Vector3(0.02, 0.02, 0.40), Vector3(-0.029, 0.112, -0.04), Vector3(0, 0, -45))
 	_gpart(anod, Vector3(0.03, 0.01, 0.46), Vector3(0.0, 0.121, -0.10))
 	_rail_teeth(steel, 0.128, -0.31, 20, 0.022)
 	_gpart(bore, Vector3(0.003, 0.03, 0.09), Vector3(0.0325, 0.086, -0.01))          # the port
@@ -170,17 +167,13 @@ func _build_viewmodel() -> void:
 	_gpart(anod, Vector3(0.016, 0.026, 0.016), Vector3(0.038, 0.072, 0.05))         # brass deflector
 	_gcyl(steel, 0.011, 0.026, Vector3(0.04, 0.094, 0.075), Vector3(0, 0, 90))      # forward assist
 	_gcyl(bright, 0.009, 0.006, Vector3(0.054, 0.094, 0.075), Vector3(0, 0, 90))
-	_gpart(anod, Vector3(0.068, 0.03, 0.09), Vector3(0.0, 0.092, 0.115))            # charging-handle housing
-	_gpart(steel, Vector3(0.02, 0.016, 0.06), Vector3(0.0, 0.118, 0.14))            # charging handle
-	_gpart(steel, Vector3(0.05, 0.012, 0.02), Vector3(0.0, 0.118, 0.168))           # its wings
 	# ===== controls: selector, mag release, bolt catch =====
 	_gcyl(steel, 0.008, 0.02, Vector3(-0.036, 0.012, 0.09), Vector3(0, 0, 90))
 	_gpart(poly, Vector3(0.008, 0.016, 0.026), Vector3(-0.043, 0.008, 0.09))
 	_gpart(bright, Vector3(0.012, 0.014, 0.014), Vector3(0.036, -0.005, -0.02))     # mag release
 	_catch = Node3D.new()
 	_gun.add_child(_catch)
-	_part_on(_catch, steel, Vector3(0.006, 0.026, 0.018), Vector3(-0.034, 0.028, -0.03))
-	_part_on(_catch, grip, Vector3(0.004, 0.012, 0.016), Vector3(-0.0375, 0.02, -0.03))     # its paddle
+	_fit(_catch,_parts.rifle_catch)
 	# ===== trigger and guard =====
 	_gpart(anod, Vector3(0.016, 0.006, 0.095), Vector3(0.0, -0.062, 0.035))
 	_gpart(anod, Vector3(0.016, 0.04, 0.006), Vector3(0.0, -0.044, -0.012))
@@ -204,21 +197,15 @@ func _build_viewmodel() -> void:
 	# ===== the magazine: its own node so the support hand can swap it =====
 	_magazine = Node3D.new()
 	_gun.add_child(_magazine)
-	_part_on(_magazine, anod, Vector3(0.05, 0.11, 0.072), Vector3(0.0, -0.095, -0.062), Vector3(6, 0, 0))
-	_part_on(_magazine, anod, Vector3(0.048, 0.1, 0.07), Vector3(0.0, -0.19, -0.085), Vector3(16, 0, 0))
-	for i in 4:
-		_part_on(_magazine, black, Vector3(0.052, 0.004, 0.072), Vector3(0.0, -0.075 - float(i) * 0.045, -0.06 - float(i) * 0.012), Vector3(12, 0, 0))
-	_part_on(_magazine, poly, Vector3(0.054, 0.024, 0.078), Vector3(0.0, -0.245, -0.104), Vector3(16, 0, 0))   # floor plate
-	_part_on(_magazine, brass, Vector3(0.012, 0.01, 0.05), Vector3(0.0, -0.038, -0.058))      # the top round
+	_fit(_magazine,_parts.rifle_mag)
+	_top_rounds = _fit(_magazine,_parts.top_rounds)
+	_top_rounds.position = Vector3(0,-0.04,-0.06)
 	# ===== handguard: free-float, stippled FDE, slotted, rail on top =====
 	_gpart(fde, Vector3(0.062, 0.062, 0.34), Vector3(0.0, 0.085, -0.31))
 	_gpart(fde, Vector3(0.02, 0.02, 0.34), Vector3(0.027, 0.054, -0.31), Vector3(0, 0, 45))   # lower chamfers
 	_gpart(fde, Vector3(0.02, 0.02, 0.34), Vector3(-0.027, 0.054, -0.31), Vector3(0, 0, -45))
 	_gpart(anod, Vector3(0.03, 0.01, 0.34), Vector3(0.0, 0.121, -0.31))
 	_rail_teeth(steel, 0.128, -0.47, 7, 0.022)
-	for sx in [-1.0, 1.0]:
-		for i in 5:
-			_gpart(black, Vector3(0.004, 0.012, 0.032), Vector3(sx * 0.031, 0.088, -0.21 - float(i) * 0.054))   # M-LOK slots
 	for i in 4:
 		_gpart(black, Vector3(0.012, 0.004, 0.032), Vector3(0.0, 0.0535, -0.23 - float(i) * 0.06))
 	_gtorus(steel, 0.006, 0.009, Vector3(-0.032, 0.085, -0.17), Vector3(0, 0, 90))   # QD sling cup
@@ -421,7 +408,11 @@ func _animate(delta: float, held: bool) -> void:
 		pressed = r[4]
 	_support.transform = hand
 	_magazine.transform = mag
-	_catch.position.x = 0.003 * pressed
+	_top_rounds.visible = _mag>1 or (_reloading and _reload_t>=_reload_time*float(RE["swap"] if _reload_empty else RT["swap"]))
+	# Rock the paddle about its upper pin as the thumb hits the lower tab.
+	var pin := Vector3(-0.039,0.036,-0.030)
+	_catch.rotation.z = 0.18*pressed
+	_catch.position = pin - _catch.basis*pin
 
 	var rp: Vector3 = c[0] + c[2]
 	var rr: Vector3 = c[1] + c[3]
@@ -463,10 +454,13 @@ func _animate(delta: float, held: bool) -> void:
 		bk = _cycle_t / 0.02                                       # thrown back
 	elif _cycle_t < 0.075:
 		bk = 1.0 - smoothstep(0.02, 0.075, _cycle_t)               # run home by the buffer spring
+	if _reloading and _reload_empty and _released:
+		bk = 1.0-smoothstep(0.0,0.052,_reload_t-_reload_time*float(RE["slap"]))
 	_bolt.position.z = bk * BOLT_TRAVEL
 	_dust.rotation.z = lerpf(_dust.rotation.z, -1.9 if _dust_open else 0.0, 1.0 - exp(-30.0 * delta))
 	var trig := held and _mag > 0 and not _reloading or _since_shot < 0.06
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 
 # Where the reload is: the gun's cant, the turn to show the catch, the support
 # hand, the magazine riding in it, and the catch pressed in. The magazine is

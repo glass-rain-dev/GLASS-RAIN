@@ -102,6 +102,24 @@ static func _patch(st: SurfaceTool, centre: Vector3, lengthwise: Vector3, out: V
 		st.add_vertex(previous[(i+1)%16])
 		st.add_vertex(previous[i])
 
+# Flush snap through a reinforced seat. Bake it into the forearm surface.
+static func _snap(st: SurfaceTool, p: Vector3, n: Vector3, fd: Vector3) -> void:
+	var across := fd.cross(n)
+	var prev := PackedVector3Array()
+	var value := 0.26
+	for shape: Vector3 in [Vector3(5,-1.5,0.25),Vector3(4.8,0.5,0.44),Vector3(4,1,1.75),
+			Vector3(3.2,1,0.58),Vector3(3,1.6,2.1),Vector3(1.6,1.6,1.25),Vector3(1,1,0.27),Vector3(0,1,0.28)]:
+		var row := PackedVector3Array()
+		for k in 12:
+			var a := k*TAU/12.0
+			row.append(p+0.001*(n*shape.y+(fd*cos(a)+across*sin(a))*shape.x))
+		if not prev.is_empty():
+			for k in 12:
+				var j := (k+1)%12
+				_quad(st,[prev[k],prev[j],row[j],row[k]],n,Vector2(value,shape.z))
+		prev = row
+		value = shape.z
+
 # A curved piece of forearm armour. The short cuff section and the longer
 # guard ride over a woven undersleeve. Gaps at the sides expose the flex seam.
 static func _plate(st: SurfaceTool, wrist: Vector3, fd: Vector3, face: Vector3, start: float, end: float, arc: float, skew: float) -> void:
@@ -123,8 +141,11 @@ static func _plate(st: SurfaceTool, wrist: Vector3, fd: Vector3, face: Vector3, 
 			var bevel := minf(shape.y, 0.0055-0.011*pow(edge,15.0))
 			var width := lerpf(0.044,0.052,r) + bevel
 			var deep := lerpf(0.037,0.046,r) + bevel
-			var crest := 0.003*(1.0-smoothstep(0.12,0.52,edge))
-			row.append(wrist + fd*z + side*sin(a)*width + face*(cos(a)*deep + crest))
+			# Two pressed channels run out into the rounded ends.
+			var form := smoothstep(0.002,0.012,shape.x)
+			var channel := (1.0-smoothstep(0.0,0.16,absf(edge-0.5)))*form
+			var crown := 0.0032*(1.0-smoothstep(0.15,0.5,edge))*form
+			row.append(wrist + fd*z + side*sin(a)*(width-0.002*channel) + face*(cos(a)*(deep-0.003*channel) + crown))
 		if j > 0:
 			var last: Vector3 = profile[j-1 if j<=5 else 10-j]
 			# Smooth across the radius, leaving a crisp break at each bevel.
@@ -146,6 +167,12 @@ func _plates(parent: Node3D, wrist: Vector3, fd: Vector3, up: Vector3) -> void:
 		for signum: float in [-1.0,1.0]:
 			var face := up.rotated(fd,0.26)*signum
 			_plate(st,wrist,fd,face,0.056,0.103,1.43,0.003*signum)
+			for z in [0.078,0.135,0.224]:
+				var r := smoothstep(0.04,0.235,z)
+				for s in [-1,1]:
+					var n := face.rotated(fd,s*0.98)
+					var loc: Vector3 = wrist+fd*z+face*0.557*(0.0425+0.009*r)+fd.cross(face)*s*0.831*(0.0495+0.008*r)
+					_snap(st,loc,n,fd)
 			_plate(st,wrist,fd,face,0.108,0.249,1.43,0.003*signum)
 		st.index()
 		_meshes.append(st.commit())
@@ -159,7 +186,10 @@ func _knuckles(parent: Node3D, mcp: Array, back: Vector3, dors: Vector3, wrist: 
 			var at: Vector3 = mcp[i] + back*0.006 + dors*0.013
 			var small := 0.86 if i==3 else 1.0
 			_patch(st,at,back,dors,0.0122*small,0.017*small,0.007)
-		_patch(st,wrist-back*0.036+dors*0.019,back,dors,0.028,0.022,0.005)
+			_patch(st,at+back*0.023-dors*0.0008,back,dors,0.0092*small,0.005,0.0048)
+		var ridge := back.cross(dors).normalized()
+		for s in [-1,1]:
+			_patch(st,wrist-back*0.032+dors*0.019+ridge*s*0.013,back+ridge*s*0.20,dors,0.012,0.020,0.006)
 		st.index()
 		_meshes.append(st.commit())
 	_attach(parent,m["armor"])
@@ -216,8 +246,8 @@ func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Ve
 	var srad: Array = []
 	for a in [-1.15, -0.6, 0.0, 0.6, 1.15]:
 		strap.append(cc + ca * sin(a) * 0.0372 + cu * cos(a) * 0.0302)
-		srad.append(Vector2(0.0085, 0.0022))
-	loft(parent, m["fabric"], strap, srad, (strap[0] - cc).normalized())
+		srad.append(Vector2(0.0105, 0.0026))
+	loft(parent, m["shell"], strap, srad, (strap[0] - cc).normalized())
 	var tab: Vector3 = strap[strap.size() - 1]
 	pad(parent, m["rubber"], tab + (tab - cc).normalized() * 0.002, (tab - strap[strap.size() - 2]), (tab - cc).normalized(), 0.014, 0.0075, 0.003)
 	# Cloth folds start at the binding, flatten under the guards and bunch
@@ -233,7 +263,42 @@ func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Ve
 		sr.append(Vector2(st[1],st[2]))
 	loft(parent,m["shell"],sp,sr,cu,false,true)
 	_plates(parent,wrist,fd,cu)
+	# A webbing keeper around the long plate, with the free end doubled back.
+	var band := wrist+fd*0.187
+	loft(parent,m["cuff"],[band-fd*0.013,band-fd*0.011,band-fd*0.009,band+fd*0.009,band+fd*0.011,band+fd*0.013],
+		[Vector2(0.053,0.048),Vector2(0.057,0.055),Vector2(0.058,0.056),Vector2(0.058,0.056),
+		Vector2(0.057,0.055),Vector2(0.053,0.048)],cu.rotated(fd,0.26),false,false)
+	var flap := cu.rotated(fd,0.74)
+	pad(parent,m["tip"],band+flap*0.056,fd.cross(flap),flap,0.031,0.011,0.0034)
 	return w0
+
+# Keep the sculpted contact points of each trigger finger. Its three pivots
+# turn in the gun's axes, including on the almost horizontal shotgun wrist.
+func trigger_finger(parent: Node3D, joints: Array, r: float, up: Vector3) -> Array[Node3D]:
+	var links: Array[Node3D] = []
+	var axes := parent.basis
+	var anchor := Node3D.new()
+	anchor.transform = Transform3D(axes.inverse(),joints[0])
+	parent.add_child(anchor)
+	var at := anchor
+	var radii := [1.04,1.0,0.95]
+	for i in 3:
+		var part := Node3D.new()
+		at.add_child(part)
+		if i>0:
+			part.position = axes*(joints[i]-joints[i-1])
+		links.append(part)
+		var d: Vector3 = axes*(joints[i+1]-joints[i])
+		var n := (axes*up).slide(d.normalized()).normalized()
+		if i<2:
+			loft(part,m["finger"],[Vector3.ZERO,d*0.25,d*0.64,d*0.88,d],
+				[sec(r*radii[i]),sec(r*0.96),sec(r*0.93),sec(r*0.97),sec(r*radii[i+1])],n)
+			pad(part,m["rubber"],d*0.45+n*r*0.85,d,n,d.length()*0.52,r*0.76,r*0.2)
+		else:
+			loft(part,m["tip"],[Vector3.ZERO,d*0.26,d*0.58,d],
+				[sec(r*0.96),sec(r),sec(r*0.93),sec(r*0.82)],n)
+		at = part
+	return links
 
 # A finger closed round an outline at height `y`: its joints laid round the loop
 # at the phalanx lengths `lens` starting `s0` along it, then pushed out wherever
@@ -402,7 +467,7 @@ func digit(parent: Node3D, j: Array, r: float, up: Vector3) -> void:
 	var d1: Vector3 = j[3]
 	pts.append_array([d0, d0.lerp(d1, 0.45)])
 	rads.append_array([sec(r * jr[2]), sec(r * 0.9)])
-	loft(parent, m["fabric"], pts, rads, up)
+	loft(parent, m["finger"], pts, rads, up)
 	# the reinforced tip, a shade proud of the fabric so its seam shows
 	loft(parent, m["tip"], [d0.lerp(d1, 0.3), d0.lerp(d1, 0.6), d1],
 		[Vector2(r, r) * 0.99, Vector2(r, r) * 0.95, Vector2(r, r) * 0.9], up, false, true)
@@ -424,33 +489,40 @@ func digit(parent: Node3D, j: Array, r: float, up: Vector3) -> void:
 # A thumb from its root in the palm through the thenar pad, the knuckle and the
 # last joint to the tip (`j`, five points): thick and flat at the root, a
 # leather tip like the fingers.
-func thumb(parent: Node3D, j: Array, r: float, up: Vector3) -> void:
+func thumb(parent: Node3D, j: Array, r: float, up: Vector3) -> Node3D:
 	# The thumb web stays anchored while the thumb lifts away from the palm.
 	var base: Vector3 = j[1]
 	var mc: Vector3 = j[2]
 	var ip: Vector3 = j[3]
 	var tip: Vector3 = j[4]
-	loft(parent,m["fabric"],[j[0],(j[0] as Vector3).lerp(base,0.59),base,base.lerp(mc,0.37)],
-		[Vector2(1.74,1.48)*r,Vector2(1.69,1.47)*r,Vector2(1.45,1.19)*r,sec(r*1.08)],up)
+	loft(parent,m["finger"],[j[0],(j[0] as Vector3).lerp(base,0.59),base,base.lerp(mc,0.37)],
+		[Vector2(1.56,1.34)*r,Vector2(1.53,1.36)*r,Vector2(1.34,1.16)*r,sec(r*1.08)],up)
+	var web := (base-(j[0] as Vector3)).normalized()
+	var normal := up.slide(web).normalized()
+	pad(parent,m["tip"],(j[0] as Vector3).lerp(base,0.58)+normal*r*1.17,web,normal,
+		base.distance_to(j[0])*0.91,r*1.05,r*0.29)
+	var pivot := Node3D.new()
+	parent.add_child(pivot)
+	pivot.position = base
 	if not _last_joint.is_empty():
-		var pivot := Node3D.new()
-		parent.add_child(pivot)
-		pivot.position = base
 		_last_joint["thumb"] = pivot
 		_last_joint["axis"] = (tip-base).cross(up).normalized()
 		_last_joint = {}
-		parent = pivot
-		mc -= base
-		ip -= base
-		tip -= base
-		base = Vector3.ZERO
+	parent = pivot
+	mc -= base
+	ip -= base
+	tip -= base
+	base = Vector3.ZERO
 	loft(parent,m["finger"],[base,base.lerp(mc,0.6),mc,mc.lerp(ip,0.2),mc.lerp(ip,0.78),ip,ip.lerp(tip,0.36)],
 		[sec(1.26*r),sec(1.14*r),sec(1.10*r),sec(1.01*r),sec(0.96*r),sec(1.01*r),sec(0.89*r)],up)
 	loft(parent,m["tip"],[ip.lerp(tip,0.11),ip.lerp(tip,0.34),ip.lerp(tip,0.74),tip],
 		[sec(1.02*r),sec(1.03*r),sec(0.97*r),sec(0.83*r)],up,false,true)
 	var t := (ip-mc).normalized()
 	var n := (up-t*up.dot(t)).normalized()
-	pad(parent,m["rubber"],mc.lerp(ip,0.46)+n*r*0.86,t,n,mc.distance_to(ip)*0.74,r*0.74,r*0.19)
+	for i in 2:
+		var at := mc.lerp(ip,0.22+i*0.43)+n*r*0.89
+		pad(parent,m["rubber"],at,t,n,mc.distance_to(ip)*0.35,r*0.79,r*0.23)
+	return pivot
 
 static func sec(r: float) -> Vector2:
 	return Vector2(r * 1.03, r * 0.94)      # a finger is a little wider than it is deep

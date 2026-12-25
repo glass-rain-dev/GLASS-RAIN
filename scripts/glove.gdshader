@@ -37,9 +37,9 @@ void fragment() {
 		float rim = max(UV2.x-1.,0.);
 		vec3 q = pos*6.6;
 		vec3 rub = texture(wear,q.zy).rgb*w.x + texture(wear,q.zx).rgb*w.y + texture(wear,q.xy).rgb*w.z;
-		light *= UV2.x * (0.78 + 0.20*rub.r + 0.24*rub.g);
-		gloss += 0.19 * (1.-UV2.x) + 0.21*(rub.r-0.5) - 0.16*rub.b;
-		col = mix(col,vec3(0.076,0.079,0.08),rim*(0.10+0.48*rub.r)+0.26*rub.b);
+		light *= UV2.x * (0.72 + 0.30*rub.r + 0.29*rub.g);
+		gloss += 0.21 * (1.-UV2.x) + 0.23*(rub.r-0.5) - 0.19*rub.b;
+		col = mix(col,vec3(0.094,0.099,0.105),clamp(rim*(0.12+0.48*rub.r)+0.24*rub.b,0.,1.));
 	} else if (surface==3 || surface==4 || surface==1) {
 		// The length coordinate runs continuously over each sewn piece.
 		float a = UV.x * 6.2831853;
@@ -49,15 +49,29 @@ void fragment() {
 		float welt = 1.-smoothstep(0.02,0.085+aa,side);
 		float line = (1.-smoothstep(0.01,0.032+aa,abs(side-0.125))) * max(0.,1.-aa*3.);
 		float stitch = smoothstep(-0.1,0.35,cos(along*1550.)) * (1.-smoothstep(0.001,0.003,fwidth(along)));
-		light *= 1.0 - 0.38 * welt + line * (0.55+0.94*stitch);
+		float second = 1.-smoothstep(0.015,0.038+aa,abs(side-0.214));
+		light *= 1.0 - 0.46 * welt + (line+second*0.55) * (0.38+0.92*stitch);
+		gloss += 0.11*welt - 0.08*line;
 		if (surface==1) {
-			float join = 1.-smoothstep(0.001,0.002,abs(along-0.003));
-			light *= 1.-join*0.52;
-		}
-		if (surface==4) {
-			float pad = smoothstep(0.46,0.87,sin(a)) * smoothstep(0.08,0.23,UV2.y) * (1.-smoothstep(0.69,0.92,UV2.y));
-			light *= 1.-0.15*pad;
-			gloss -= 0.20*pad;
+			// The leather turns over into a sewn edge at the fingertips.
+			float join = 1.-smoothstep(0.0005,0.0016,abs(along-0.003));
+			float welt_stitch = smoothstep(-0.3,0.4,cos(19.*a))*(1.-smoothstep(0.08,0.22,fwidth(a)));
+			float thread = 1.-smoothstep(0.0003,0.0009,abs(along-0.005));
+			light *= 1.-join*0.56+thread*welt_stitch*1.3;
+			gloss -= 0.11*smoothstep(0.28,0.85,UV2.y);
+		} else if (surface==3) {
+			// Diagonal twill at the cuff and sleeve, fading before it shimmers.
+			float repeat = a*48.0 + along*1820.;
+			float rib = sin(repeat)*(1.-smoothstep(0.7,3.0,fwidth(repeat)));
+			float binding = 1.-smoothstep(0.002,0.0035,min(along,abs(along-0.023)));
+			light *= 0.96+0.19*rib-0.18*binding;
+			gloss -= 0.09*binding;
+		} else {
+			float pad = smoothstep(0.43,0.84,sin(a)) * smoothstep(0.08,0.23,UV2.y) * (1.-smoothstep(0.69,0.92,UV2.y));
+			float pleat = 0.5+0.5*cos(along*1040.+1.9*sin(a));
+			float flex = (1.-smoothstep(0.06,0.20,abs(UV2.y-0.69))) * (1.-smoothstep(0.001,0.004,fwidth(along)));
+			light *= 1.-0.20*pad-0.36*flex*pleat;
+			gloss -= 0.18*pad-0.08*flex*pleat;
 		}
 	}
 	ALBEDO = col*light;
@@ -68,7 +82,7 @@ void fragment() {
 	NORMAL = FRONT_FACING ? n : -n;
 	// Keep the folds legible on maps with no sky reflections.
 	float sky = 0.45 + 0.55 * smoothstep(-0.8,0.85,dot(reflect(-VIEW,n),vec3(-0.6,0.74,0.29)));
-	RADIANCE = vec4(vec3(0.48)*sky,0.23);
+	RADIANCE = vec4(vec3(0.46,0.48,0.5)*sky,surface==2 ? 0.32 : 0.21);
 	float fill = smoothstep(-0.65,0.92,dot(n,vec3(-0.50,0.75,0.43)));
 	IRRADIANCE = vec4(vec3(0.08+0.27*fill),0.20);
 }

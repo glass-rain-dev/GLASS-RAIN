@@ -96,6 +96,7 @@ var _want_close := false         # a trigger pull waiting for the barrels to fin
 var _muzzles: Array[Marker3D] = []
 var _barrels: Node3D            # barrel group that hinges open on reload
 var _lever: Node3D              # top opening lever (swings on reload)
+var _rear_trigger := 0.0
 var _trig: Array[Node3D] = []   # per barrel: the rear trigger fires the left, the front the right
 var _trig_t: Array[float] = [1.0, 1.0]
 var _cock: Array[Node3D] = []   # per barrel: the gold cocking indicator on the top strap
@@ -185,7 +186,7 @@ func _build_viewmodel() -> void:
 	_barrels.position = Vector3(0.0, 0.07, -0.15)   # break-action hinge point
 	_gun.add_child(_barrels)
 	var blue := _tmat("steel", Color(0.26, 0.27, 0.32), 14.0, 0.34, 0.8, 0.8)     # blued tubes
-	var bright := _tmat("steel", Color(0.78, 0.79, 0.83), 14.0, 0.26, 0.9, 0.6)   # polished parts
+	var bright := _tmat("steel", Color(0.42, 0.43, 0.45), 14.0, 0.26, 0.9, 0.6)   # polished parts
 	var matte := _tmat("steel", Color(0.30, 0.31, 0.34), 30.0, 0.7, 0.6, 1.2)     # file-cut rib
 	var case := _tmat("case", Color(1.0, 1.0, 1.0), 6.0, 0.42, 0.5, 1.0)         # receiver
 	var walnut := _tmat("walnut", Color(1.0, 1.0, 1.0), 5.0, 0.40, 0.0, 1.0)
@@ -215,18 +216,16 @@ func _build_viewmodel() -> void:
 		_part_on(_barrels, blue, Vector3(0.012, 0.010, 0.008), Vector3(0.0, 0.043, -0.06 - float(k) * 0.062))   # rib posts
 	_sphere_on(_barrels, brass, 0.0075, Vector3(0.0, 0.066, -0.585))                       # front bead
 	_sphere_on(_barrels, brass, 0.005, Vector3(0.0, 0.064, -0.33))                         # mid bead
-	_part_on(_barrels, blue, Vector3(0.088, 0.064, 0.09), Vector3(0.0, 0.008, 0.02))       # breech monoblock
+	_fit(_barrels,_parts.breech)
 	_part_on(_barrels, blue, Vector3(0.05, 0.03, 0.06), Vector3(0.0, -0.036, 0.0))         # barrel lump
 	_part_on(_barrels, blue, Vector3(0.04, 0.02, 0.03), Vector3(0.0, -0.05, 0.04))         # its hook
-	_part_on(_barrels, bright, Vector3(0.062, 0.016, 0.01), Vector3(0.0, 0.016, 0.066))    # extractor
 	for mx in [-0.027, 0.027]:
 		# the shell head in each chamber, brass and primer: there while the chamber
 		# holds a shell, live or fired, lifted by the extractor as the action opens
 		var sh := Node3D.new()
 		sh.position = Vector3(mx, 0.015, 0.0)
 		_barrels.add_child(sh)
-		_cyl_on(sh, brass, 0.0215, 0.006, Vector3(0.0, 0.0, 0.068), Vector3(90, 0, 0))
-		_cyl_on(sh, bright, 0.0055, 0.003, Vector3(0.0, 0.0, 0.072), Vector3(90, 0, 0))
+		_fit(sh,_parts.shell_base)
 		_fresh.append(sh)
 	# fore-end: a walnut forearm with a rounded belly, checkered both sides,
 	# a steel tip with the Anson release and the Deeley latch underneath
@@ -244,37 +243,16 @@ func _build_viewmodel() -> void:
 		_part_on(_barrels, bright, Vector3(0.002, 0.012, 0.05), Vector3(sxx * 0.0362, -0.03, -0.04))   # its bright border
 		_cyl_on(_barrels, bright, 0.0032, 0.003, Vector3(sxx * 0.0368, -0.03, -0.062), Vector3(0, 0, 90))   # a screw
 	# ===== receiver / action (fixed) =====
-	_chamfered(_gun, case, Vector3(0.098, 0.104, 0.19), Vector3(0.0, 0.06, -0.05), 0.011)   # action body, its edges taken off
+	_fit(_gun,_parts.action)
 	_gcyl(case, 0.027, 0.094, Vector3(0.0, 0.052, -0.15), Vector3(0, 0, 90), 28)    # the knuckle the barrels turn on
 	_gpart(case, Vector3(0.09, 0.03, 0.05), Vector3(0.0, 0.03, -0.17))             # the bar under the breech
 	_ellipse_on(_gun, case, 0.049, 0.03, 0.19, Vector3(0.0, 0.012, -0.05), Vector3(90, 0, 0))   # rounded belly
-	_gpart(case, Vector3(0.106, 0.06, 0.15), Vector3(0.0, 0.05, -0.045))          # side plates
-	for sxx in [1.0, -1.0]:
-		# each plate framed in a bright cut line, a rosette of it in the middle
-		for ly in [0.0215, 0.0785]:
-			_gpart(bright, Vector3(0.002, 0.0022, 0.142), Vector3(sxx * 0.0535, ly, -0.045))
-		for lz in [-0.1165, 0.0265]:
-			_gpart(bright, Vector3(0.002, 0.057, 0.0022), Vector3(sxx * 0.0535, 0.05, lz))
-		_torus_on(_gun, bright, 0.008, 0.0098, Vector3(sxx * 0.0535, 0.05, -0.06), Vector3(0, 0, 90))
-		_torus_on(_gun, bright, 0.0035, 0.0047, Vector3(sxx * 0.0535, 0.05, -0.06), Vector3(0, 0, 90))
-	for sxx in [1.0, -1.0]:
-		for pz in [-0.105, -0.045, 0.02]:
-			_gcyl(bright, 0.0035, 0.004, Vector3(sxx * 0.054, 0.028, pz), Vector3(0, 0, 90))   # plate pins
-		_gcyl(bright, 0.0035, 0.004, Vector3(sxx * 0.054, 0.072, -0.02), Vector3(0, 0, 90))
-	_gpart(bright, Vector3(0.094, 0.05, 0.028), Vector3(0.0, 0.10, -0.075))       # standing breech
 	for mx in [-0.027, 0.027]:
 		_gcyl(bore, 0.004, 0.004, Vector3(mx, 0.085, -0.09), Vector3(90, 0, 0))     # firing-pin holes
 	_sphere_on(_gun, case, 0.03, Vector3(-0.027, 0.098, -0.115))                  # fence L
 	_sphere_on(_gun, case, 0.03, Vector3(0.027, 0.098, -0.115))                   # fence R
 	_gcyl(bright, 0.011, 0.108, Vector3(0.0, 0.07, -0.15), Vector3(0, 0, 90))      # hinge pin
-	for sxx in [1.0, -1.0]:
-		_gcyl(bright, 0.014, 0.004, Vector3(sxx * 0.054, 0.07, -0.15), Vector3(0, 0, 90))   # its caps
-	_gpart(case, Vector3(0.024, 0.016, 0.16), Vector3(0.0, 0.115, 0.04))          # top tang
-	_gpart(check, Vector3(0.014, 0.010, 0.026), Vector3(0.0, 0.126, 0.01))        # tang safety, serrated
 	_gcyl(gold, 0.003, 0.002, Vector3(0.0, 0.124, 0.03), Vector3(0, 0, 0))         # its gold dot
-	for tz in [0.075, 0.105]:
-		_gcyl(bright, 0.0042, 0.003, Vector3(0.0, 0.1235, tz))                        # tang screws, slotted
-		_gpart(bore, Vector3(0.0075, 0.0012, 0.0011), Vector3(0.0, 0.1252, tz))
 	for mx in [-0.006, 0.006]:
 		var ci := Node3D.new()                                                     # cocking indicators: one per lock,
 		ci.position = Vector3(mx, COCK_Y, -0.02)                                    # standing while it is cocked
@@ -284,10 +262,7 @@ func _build_viewmodel() -> void:
 	_lever = Node3D.new()
 	_lever.position = Vector3(0.0, 0.108, -0.045)   # kept below the rib's sight line
 	_gun.add_child(_lever)
-	_part_on(_lever, bright, Vector3(0.05, 0.011, 0.036), Vector3(0.016, 0.005, 0.0))    # lever arm
-	_part_on(_lever, check, Vector3(0.02, 0.02, 0.018), Vector3(0.036, 0.004, 0.0))      # thumb piece
-	_part_on(_lever, bright, Vector3(0.018, 0.009, 0.026), Vector3(0.05, 0.008, 0.008), Vector3(0, -28, 0))   # its spur, swept back
-	_cyl_on(_lever, bright, 0.008, 0.004, Vector3(0.0, 0.012, 0.0))                       # pivot cap
+	_fit(_lever,_parts.top_lever)
 	_gpart(case, Vector3(0.032, 0.012, 0.11), Vector3(0.0, 0.004, 0.02))          # trigger plate
 	_torus_on(_gun, bright, 0.0275, 0.034, Vector3(0.0, 0.002, 0.03), Vector3(0, 0, 90)).scale = Vector3(1.0, 1.0, 1.5)   # guard bow
 	# the triggers, each on its own pivot under the plate so it breaks rearward:
@@ -361,7 +336,7 @@ func _build_hands() -> void:
 	var mcp: Array = []
 	var ij := [to_w * Vector3(0.041, 0.0334, 0.0658), to_w * Vector3(0.036, -0.004, 0.036),
 		to_w * Vector3(0.014, -0.015, 0.004), to_w * Vector3(-0.01, -0.017, 0.0)]
-	h.digit(wp, ij, 0.0125, Vector3.RIGHT)         # its last pad on the front trigger
+	_index_links = h.trigger_finger(wp, ij, 0.0125, Vector3.RIGHT)
 	mcp.append(ij[0])
 	for f in [[0.007, 0.0138, 0.005, [0.064, 0.041, 0.033]],
 			[-0.019, 0.0133, 0.005, [0.061, 0.039, 0.031]],
@@ -375,7 +350,7 @@ func _build_hands() -> void:
 	h.loft(wp, h.m["fabric"], [to_w * Vector3(0.045, 0.05, 0.08), to_w * Vector3(0.028, 0.074, 0.098),
 		to_w * Vector3(0.002, 0.08, 0.108)],
 		[Vector2(0.014, 0.012), Vector2(0.016, 0.013), Vector2(0.016, 0.013)], to_w.basis * Vector3(0.6, 0.8, 0.0))
-	h.thumb(wp, [wrist.lerp(mcp[0], 0.45), to_w * Vector3(-0.01, 0.075, 0.11),
+	_grip_thumb = h.thumb(wp, [wrist.lerp(mcp[0], 0.45), to_w * Vector3(-0.01, 0.075, 0.11),
 		to_w * Vector3(-0.032, 0.062, 0.088), to_w * Vector3(-0.046, 0.056, 0.06),
 		to_w * Vector3(-0.056, 0.052, 0.038)], 0.0136, to_w.basis * Vector3(-0.6, 0.8, 0.0))
 
@@ -416,12 +391,10 @@ func _shell_mesh() -> Node3D:
 	if not t.has("hull_mat"):
 		t["hull_mat"] = _tmat("shell", Color(1.0, 1.0, 1.0), 24.0, 0.4, 0.0, 1.0)
 		t["brass_mat"] = _tmat("steel", Color(0.95, 0.72, 0.32), 20.0, 0.30, 0.95, 0.5)
-		t["primer_mat"] = _tmat("steel", Color(0.78, 0.79, 0.83), 14.0, 0.26, 0.9, 0.6)
 	var s := Node3D.new()
 	_cyl_on(s, t["hull_mat"], 0.018, 0.075, Vector3.ZERO, Vector3(90, 0, 0), 16)
 	_cyl_on(s, t["brass_mat"], 0.0195, 0.02, Vector3(0.0, 0.0, 0.03), Vector3(90, 0, 0), 16)
-	_cyl_on(s, t["brass_mat"], 0.0215, 0.004, Vector3(0.0, 0.0, 0.0405), Vector3(90, 0, 0), 16)
-	_cyl_on(s, t["primer_mat"], 0.0055, 0.003, Vector3(0.0, 0.0, 0.0425), Vector3(90, 0, 0), 10)
+	_fit(s,_parts.shell_base).position.z = -0.0285
 	return s
 
 # Where the support hand is this frame. On the fore-end it simply rides the
@@ -704,6 +677,9 @@ func _animate(delta: float) -> void:
 		var cy := COCK_Y if _cocked[i] else COCK_Y - 0.003
 		_cock[i].position.y = lerpf(_cock[i].position.y, cy, 1.0 - exp(-40.0 * delta))
 		_fresh[i].position.z = 0.008 * minf(open, 1.0)   # the extractor lifts the heads as it opens
+	var rear := not _live[1] and (_live[0] or _trig_t[0] < 0.12) and _trig_t[1] > 0.08
+	_rear_trigger = lerpf(_rear_trigger,1.0 if rear else 0.0,1.0-exp(-23.0*delta))
+	_press(_index_links,_trig[0 if rear else 1],_grip_thumb,_rear_trigger)
 
 # A smooth hump from 0 at `a` to 1 halfway and back to 0 at `b`.
 func _bump(u: float, a: float, b: float) -> float:

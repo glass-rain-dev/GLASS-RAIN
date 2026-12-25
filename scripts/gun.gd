@@ -36,6 +36,8 @@ const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
 const ViewFinish = preload("res://scripts/view_finish.gd")
 var _finish := ViewFinish.new()
+var _parts := preload("res://scripts/gun_parts.gd").new()
+var _finishes := {}
 
 # how spent brass flies and lands (the rifle's); a gun's BRASS overrides any of it
 const BRASS_DEFAULT := {
@@ -84,9 +86,13 @@ var _wrist: Node3D             # the recoil spring turns this, about the shoulde
 var _gun: Node3D
 var _main_arm: Node3D
 var _arm_follow := Vector3.ZERO
+var _index_links: Array[Node3D] = []
+var _grip_thumb: Node3D
+var _indexed := 0.0
 var _grip_piv: Node3D
 var _afg: Node3D               # an angled foregrip's frame (Y up its length)
 var _magazine: Node3D          # its own node: stripped, swapped and seated by the support hand
+var _top_rounds: Node3D
 var _trigger: Node3D
 var _support: Node3D           # the support hand: on the gun, leaves to reload
 var _flash_root: Node3D
@@ -356,6 +362,18 @@ func _gcyl(mat: Material, r: float, h: float, pos: Vector3, rot := Vector3.ZERO,
 func _chamfered(parent: Node3D, mat: Material, sz: Vector3, pos: Vector3, c: float) -> void:
 	_part_on(parent,mat,sz,pos,Vector3.ZERO,c)
 
+func _fit(parent: Node3D, build: Callable) -> MeshInstance3D:
+	if _finishes.is_empty():
+		_finishes = {
+			"oxide": _finish.surface(_tmat("steel",Color(0.196,0.205,0.22),22.0,0.42,0.8,0.68)),
+			"dark": _finish.surface(_tmat("steel",Color(0.09,0.097,0.108),25.0,0.51,0.66,0.5)),
+			"steel": _finish.surface(_tmat("steel",Color(0.38,0.395,0.41),28.0,0.35,0.88,0.42)),
+			"recess": _plain(Color(0.016,0.017,0.02),0.92),
+			"brass": _plain(Color(0.72,0.53,0.26),0.38,0.78),
+			"copper": _plain(Color(0.56,0.29,0.15),0.41,0.73),
+		}
+	return _parts.fit(parent,build,_finishes)
+
 # A textured material, triplanar in object space so the texture rides with the part.
 func _tmat(kind: String, tint: Color, uv: float, rough: float, metal := 0.0, nscale := 1.0) -> StandardMaterial3D:
 	var t: Dictionary = _textures()[kind]
@@ -516,7 +534,7 @@ func _rifle_grip_hand(h: Hands) -> void:
 	var mcp: Array = []
 	var ij := [Vector3(0.034, -0.008, 0.008), to_grip * Vector3(0.034, -0.04, 0.055),
 		to_grip * Vector3(0.014, -0.044, 0.014), to_grip * Vector3(-0.008, -0.045, 0.01)]
-	h.digit(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
+	_index_links = h.trigger_finger(_grip_piv, ij, 0.0125, to_grip.basis * Vector3(1.0, 0.2, 0.0))
 	mcp.append(ij[0])
 	for f in [[-0.034, 0.0138, -0.004, [0.062, 0.04, 0.032]],
 			[-0.061, 0.0133, 0.004, [0.059, 0.038, 0.03]],
@@ -527,7 +545,7 @@ func _rifle_grip_hand(h: Hands) -> void:
 	h.loft(_grip_piv, h.m["fabric"], [Vector3(0.012, 0.0, 0.029), Vector3(0.012, -0.03, 0.039),
 		Vector3(0.02, -0.06, 0.051), wrist + Vector3(-0.006, 0.012, -0.004)],
 		[Vector2(0.026, 0.01), Vector2(0.03, 0.013), Vector2(0.03, 0.015), Vector2(0.028, 0.018)], Vector3.BACK)
-	h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
+	_grip_thumb = h.thumb(_grip_piv, [Vector3(-0.004, -0.03, 0.037), Vector3(-0.022, -0.012, 0.022),
 		to_grip * Vector3(-0.042, -0.013, 0.112), to_grip * Vector3(-0.048, -0.009, 0.085),
 		to_grip * Vector3(-0.042, -0.004, 0.06)], 0.0136, to_grip.basis * Vector3(-0.8, 0.6, 0.0))
 
@@ -584,6 +602,16 @@ func _spring(x: float, v: float, delta: float) -> Vector2:
 # and your breathing, drops into the sprint carry and comes up from the draw.
 # Returns the rig's offsets in two parts, [sway pos, sway rot, carry pos, carry
 # rot]: most guns add them, the SMG mirrors the first for its left gun.
+func _press(links: Array[Node3D], trigger: Node3D, thumb: Node3D, rear := 0.0) -> void:
+	# Extend along the outside of the guard while handling the weapon.
+	# The last two joints take up most of the travel as the sear breaks.
+	var pull := -trigger.rotation.x
+	var rest := _indexed
+	thumb.rotation.x = 0.122*rest - 0.068*pull
+	links[0].rotation = Vector3(0.16*rest,lerpf(0.05*pull,-0.32,rest),0)
+	links[1].rotation.y = lerpf(0.24*pull + 0.30*rear,-0.46,rest)
+	links[2].rotation.y = lerpf(0.34*pull + 0.40*rear,-0.58,rest)
+
 func _carry(delta: float) -> Array:
 	var s := _spring(_rp, _rpv, delta); _rp = s.x; _rpv = s.y
 	s = _spring(_rb, _rbv, delta); _rb = s.x; _rbv = s.y
@@ -641,6 +669,11 @@ func _carry(delta: float) -> Array:
 	var u := clampf(_draw_t/_draw_time,0.,1.)
 	var undrawn := 1.0-smoothstep(-0.08,0.75+0.09*weight,u)
 	var lift := sin(PI*u)
+	var clear := maxf(1.0-smoothstep(0.42,0.83,u),_sprint_k)
+	if _reloading:
+		var progress := _reload_t / maxf(0.001,_reload_time)
+		clear = maxf(clear,smoothstep(0.0,0.09,progress)*(1.0-smoothstep(0.82,0.98,progress)))
+	_indexed = lerpf(_indexed,clear,1.0-exp(-delta*34.0))
 	var sweep := lift*lift*side*free
 	var settle := sin(PI*smoothstep(0.53,1.0,u))*free
 	var bob: Vector3 = _feel["bob"]
@@ -680,8 +713,12 @@ func _carry(delta: float) -> Array:
 		var gait := sin(phase-0.57)*amp
 		var roll := 0.046*gait + 0.013*breath + 0.12*sweep - 0.015*_follow.x
 		var lift_arm := 0.018*cos(phase*2.0)*amp - 0.09*lift - 0.012*_follow.y
-		_main_arm.rotation = Vector3(lift_arm - 0.32*_rp,0.021*gait - 0.4*_sway.x,roll - 0.5*_rr)
-		_arm_follow = Vector3(-lift_arm,0.32*_sway.x,-roll)*0.62
+		# The sleeve compresses after the initial kick, then settles against
+		# the wrist as the weight comes back down. Keep the aim transform fixed.
+		var age := _since_shot/(0.75+0.43*weight)
+		var brace := sin(38.0*age)*exp(-13.0*age)*(0.038+weight*0.055)
+		_main_arm.rotation = Vector3(lift_arm - 0.32*_rp - brace,0.021*gait - 0.4*_sway.x,roll - 0.5*_rr)
+		_arm_follow = Vector3(-lift_arm-0.8*brace,0.32*_sway.x,-roll+0.35*brace)*0.62
 		if _forearm:
 			_forearm.rotation = _arm_follow
 	return [sp, sr, cp, cr]

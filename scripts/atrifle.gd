@@ -171,11 +171,9 @@ func _build_viewmodel() -> void:
 
 	# ===== the receiver: a tube, a collar at its front, the breech's port on
 	# top, the bolt's slots on the left, a cap at the back =====
-	_gcyl(blued, 0.036, 0.46, Vector3(0.0, BORE_Y, -0.03), along, 20)
-	_gcyl(blued, 0.042, 0.05, Vector3(0.0, BORE_Y, -0.235), along, 20)
-	_gcyl(worn, 0.031, 0.02, Vector3(0.0, BORE_Y, 0.205), along, 16)
-	_gpart(bore, Vector3(0.03, 0.004, 0.12), Vector3(0.0, BORE_Y + 0.036, -0.12))
-	_port_bolt = _part_on(_gun, worn, Vector3(0.024, 0.003, 0.11), Vector3(0.0, BORE_Y + 0.0375, -0.12))
+	_fit(_gun,_parts.heavy_receiver)
+	_port_bolt = _fit(_gun,_parts.heavy_body)
+	_port_bolt.position.y = BORE_Y
 	var up := Vector3(-cos(BOLT_TURN), sin(BOLT_TURN), 0.0)
 	_gpart(bore, Vector3(0.004, 0.013, 0.14), Vector3(0.0, BORE_Y, 0.125) + up * 0.0365, Vector3(0, 0, -rad_to_deg(BOLT_TURN)))
 	_gpart(bore, Vector3(0.004, 0.013, 0.03), Vector3(-0.0365, BORE_Y, 0.06))
@@ -183,9 +181,7 @@ func _build_viewmodel() -> void:
 	_bolt = Node3D.new()
 	_bolt.position = Vector3(0.0, BORE_Y, 0.0)
 	_gun.add_child(_bolt)
-	_cyl_on(_bolt, worn, 0.0075, 0.06, Vector3(-0.058, 0.0, KNOB.z), Vector3(0, 0, 90), 10)
-	_cyl_on(_bolt, worn, 0.016, 0.034, KNOB, Vector3(0, 0, -90), 14, 0.012)
-	_cyl_on(_bolt, worn, 0.012, 0.012, Vector3(-0.036, 0.0, KNOB.z), Vector3(0, 0, 90), 12)
+	_fit(_bolt,_parts.heavy_handle)
 	# ===== the trigger group under it =====
 	_gpart(blued, Vector3(0.05, 0.085, 0.24), Vector3(0.0, 0.0175, 0.03))
 	_finish.relief(_gun, blued, "atrifle", [
@@ -228,9 +224,6 @@ func _build_viewmodel() -> void:
 	for sx in [-0.012, 0.012]:
 		_gpart(blued, Vector3(0.003, 0.03, 0.012), Vector3(-0.055 + sx, 0.118, -1.02))
 	_gpart(paint, Vector3(0.03, 0.014, 0.03), Vector3(-0.042, 0.1, -0.08))
-	_gpart(blued, Vector3(0.03, 0.016, 0.008), Vector3(-0.055, 0.112, -0.08))
-	for sx in [-0.0105, 0.0105]:
-		_gpart(blued, Vector3(0.009, 0.011, 0.008), Vector3(-0.055 + sx, 0.1255, -0.08))
 	# ===== the carry handle at the balance =====
 	_gcyl(paint, 0.03, 0.04, Vector3(0.0, BORE_Y, -0.52), along, 16)
 	for z in [-0.47, -0.57]:
@@ -422,7 +415,8 @@ func _animate(delta: float, _held := false) -> void:
 	var k := _bolt_k()
 	_bolt.rotation.z = -BOLT_TURN * clampf(k / 0.4, 0.0, 1.0)
 	_bolt.position.z = BOLT_TRAVEL * clampf((k - 0.4) / 0.6, 0.0, 1.0)
-	_port_bolt.visible = k < 0.4
+	_port_bolt.position.z = _bolt.position.z
+	_port_bolt.rotation.z = _bolt.rotation.z
 	var rp: Vector3 = c[0] + c[2]
 	var rr: Vector3 = c[1] + c[3]
 	var rb := Basis.from_euler(rr)
@@ -445,6 +439,7 @@ func _animate(delta: float, _held := false) -> void:
 	_relax_hand(release)
 	var trig := _since_shot < 0.08 or Input.is_action_pressed("fire") and _mag > 0 and not _reloading
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 
 # How far open the bolt is: 0 closed and turned down, 0.4 turned up, 1 back.
 func _bolt_k() -> float:

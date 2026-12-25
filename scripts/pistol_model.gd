@@ -73,9 +73,17 @@ func slide() -> void:
 	_pin("steel",Vector3(0,51,-15.77),2.68)
 	for side: float in [-1,1]:
 		_pin("oxide",Vector3(side*19.2,51,-18.06),2.6)
+		for level in [38,41,44,58,61,64]:
+			_block("oxide",Vector3(side*8.3,level,-15.69),Vector3(7,1.1,0.85),0.24)
 		for j in 4:
 			_block("oxide",Vector3(side*19.3,58+j*2.35,-17.95),Vector3(5.8,0.84,0.55),0.16)
+	_block("recess",Vector3(0,80.08,-64),Vector3(8.6,0.55,28),0.18)
 	_sights()
+
+func indicator() -> void:
+	_profile("steel",[Vector2(-3,-3),Vector2(-3,0),Vector2(-2,0.6),Vector2(2,0.6),
+		Vector2(3,0),Vector2(3,-3)],-24,1,0.46)
+	_pin("dark",Vector3(0,0.57,-3),1.65,UP)
 
 func _sights() -> void:
 	# Rear dovetail and a low bridge. The inserts sit proud of the steel

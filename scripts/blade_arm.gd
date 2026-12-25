@@ -21,12 +21,20 @@ uniform float cut = 0.0;
 uniform vec4 col : source_color = vec4(0.32, 0.7, 1.0, 1.0);
 uniform float power = 1.0;
 varying float lz;
-void vertex() { lz = VERTEX.z; }
+varying float edge;
+void vertex() {
+	lz = VERTEX.z;
+	edge = UV.x;
+}
 void fragment() {
 	if (lz > cut) { discard; }
 	float rim = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.5);
 	float shimmer = 0.85 + 0.15 * sin(TIME * 23.0 + lz * 40.0);
-	ALBEDO = mix(col.rgb * 1.9, vec3(1.6), 0.25 + 0.6 * rim) * power * shimmer;
+	float hone = smoothstep(0.75,0.98,edge);
+	float spine = 1.0-smoothstep(0.0,0.15,edge);
+	float glint = 0.22*pow(max(cos(19.0*lz+TIME*7.0),0.0),12.0);
+	vec3 metal = mix(col.rgb*(1.12+glint),vec3(1.52),0.16+0.43*rim+0.50*hone+0.23*spine);
+	ALBEDO = metal * power * shimmer;
 }
 """
 const HALO_SHADER := """
@@ -49,6 +57,7 @@ void fragment() {
 var blade: Node3D
 var mats: Array = []
 var light: OmniLight3D
+var gates: Array[Node3D] = []
 
 func _init() -> void:
 	# the grip's frame: its Y across the knuckles (index to little finger, right
@@ -69,6 +78,19 @@ func _init() -> void:
 	var wrist := h.hand_body(gf, mcp, Vector3.RIGHT, Vector3.BACK, Vector3(-0.04, 0.0, 0.0), Vector3(-0.15, 0.0, 1.0))
 	h.thumb(gf, [sk.lerp(wrist, 0.55) + Vector3(-0.02, 0.012, 0.0), Vector3(-0.024, 0.05, 0.02), Vector3(-0.034, 0.046, -0.006),
 		Vector3(-0.036, 0.03, -0.026), Vector3(-0.031, 0.012, -0.034)], 0.0132, Vector3(-1.0, 0.0, -0.4).normalized())
+	var parts := preload("res://scripts/gun_parts.gd").new()
+	var finish := {
+		"dark": Build.mat({albedo_color=Color("16191c"),metallic=0.55,roughness=0.54}),
+		"oxide": Build.mat({albedo_color=Color("34383b"),metallic=0.66,roughness=0.44}),
+		"steel": Build.mat({albedo_color=Color("777b80"),metallic=0.83,roughness=0.32}),
+		"recess": h.m["seam"],
+	}
+	var guide := parts.fit(self,parts.guide,finish)
+	guide.position = Vector3(0,BLADE_Y,SLIT)
+	for side in [-1,1]:
+		var gate := parts.fit(guide,parts.shutter,finish)
+		gate.rotation.z = PI if side<0 else 0.0
+		gates.append(gate)
 	# the blade: double-edged, flat to the floor, a diamond in section; and the
 	# light round it, both cut off at the slit so it comes out of the arm
 	blade = Node3D.new()
@@ -99,6 +121,9 @@ func _init() -> void:
 func slide(out: float, power := 1.0) -> void:
 	var z := lerpf(SLIT + BLADE_LEN + 0.02, SLIT + 0.03, out)
 	blade.position = Vector3(0.0, BLADE_Y, z)
+	var spread := 0.004+0.006*smoothstep(0.0,0.075,out)
+	gates[0].position.y = -spread
+	gates[1].position.y = spread
 	for m in mats:
 		(m as ShaderMaterial).set_shader_parameter("cut", SLIT - z)
 		(m as ShaderMaterial).set_shader_parameter("power", (0.6 + 0.6 * out) * power)
@@ -124,9 +149,12 @@ static func _blade_mesh() -> ArrayMesh:
 			var c: Vector3 = ring[i + 1][k]
 			var d: Vector3 = ring[i + 1][(k + 1) % 4]
 			var n := (b - a).cross(c - a).normalized()
-			for v in [a, b, c, b, d, c]:
+			var vertices := [a,b,c,b,d,c]
+			for j in 6:
 				st.set_normal(n)
-				st.add_vertex(v)
+				var on_edge := (k+int(j in [1,3,4]))%2==0
+				st.set_uv(Vector2(1.0 if on_edge else 0.0,0))
+				st.add_vertex(vertices[j])
 	return st.commit()
 
 static func _halo_mesh() -> ArrayMesh:

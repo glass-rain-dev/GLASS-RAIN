@@ -244,7 +244,7 @@ func _build_viewmodel() -> void:
 	])
 	_part_on(_cover, park, Vector3(0.03, 0.012, 0.27), Vector3(0.0, 0.036, 0.145))
 	_teeth(_cover, steel, 0.045, 0.025, 12, 0.022)
-	_part_on(_cover, bright, Vector3(0.05, 0.012, 0.018), Vector3(0.0, 0.016, 0.305))       # the latch at its rear edge
+	_fit(_cover,_parts.feed_cover)
 	for sx in [-1.0, 1.0]:
 		_part_on(_cover, steel, Vector3(0.006, 0.014, 0.02), Vector3(sx * 0.03, 0.004, 0.0))   # hinge knuckles
 	_cyl_on(_cover, steel, 0.005, 0.088, Vector3(0.0, 0.0, 0.0), Vector3(0, 0, 90), 10)       # hinge pin
@@ -257,9 +257,6 @@ func _build_viewmodel() -> void:
 	_cyl_on(_cover, steel, 0.008, 0.012, Vector3(0.031, 0.066, oz + 0.04), Vector3(0, 0, 90), 12)   # its cap
 	for bx in [-0.012, 0.0, 0.012]:
 		_part_on(_cover, rubber, Vector3(0.008, 0.004, 0.008), Vector3(bx, 0.078, oz + 0.042))    # buttons
-	for sx in [-1.0, 1.0]:
-		_part_on(_cover, optic, Vector3(0.006, 0.054, 0.07), Vector3(sx * 0.026, SIGHT + cy + 0.003, oz - 0.012))
-	_part_on(_cover, optic, Vector3(0.058, 0.008, 0.074), Vector3(0.0, SIGHT + cy + 0.033, oz - 0.012))   # the hood
 	_part_on(_cover, glass, Vector3(0.046, 0.05, 0.002), Vector3(0.0, SIGHT + cy, oz - 0.045))
 	_part_on(_cover, glass, Vector3(0.046, 0.05, 0.002), Vector3(0.0, SIGHT + cy, oz + 0.022))
 	var ret := _glow(Color(1.0, 0.16, 0.1), 12.0)
@@ -362,11 +359,11 @@ func _build_viewmodel() -> void:
 	_box = Node3D.new()
 	_box.position = BOX0
 	_gun.add_child(_box)
-	_part_on(_box, pouch, Vector3(0.09, 0.15, 0.15), Vector3.ZERO)
-	_part_on(_box, pouch, Vector3(0.094, 0.02, 0.154), Vector3(0.0, 0.066, 0.0))       # its rolled top seam
+	_chamfered(_box, pouch, Vector3(0.09,0.15,0.15),Vector3.ZERO,0.013)
+	_chamfered(_box, pouch, Vector3(0.094,0.02,0.154),Vector3(0,0.066,0),0.006)
+	_fit(_box,_parts.pouch_clips)
 	for sz in [-0.045, 0.045]:
 		_part_on(_box, web, Vector3(0.094, 0.15, 0.022), Vector3(0.0, 0.0, sz))        # webbing straps round it
-		_part_on(_box, black, Vector3(0.012, 0.022, 0.026), Vector3(-0.047, -0.03, sz))   # their buckles
 	_part_on(_box, pouch, Vector3(0.004, 0.06, 0.13), Vector3(-0.047, 0.035, 0.0))     # the flap down its side
 	_part_on(_box, black, Vector3(0.002, 0.05, 0.11), Vector3(-0.0495, 0.035, 0.0))    # stitching shadow
 	_part_on(_box, steel, Vector3(0.07, 0.008, 0.11), Vector3(0.008, 0.077, 0.0))      # the frame that clips it on
@@ -377,19 +374,13 @@ func _build_viewmodel() -> void:
 # The belt: one node per link, each a brass case and a copper ball round (every
 # fifth a red-tipped tracer) in a dark steel link, carried by the pouch.
 func _build_belt() -> void:
-	var brass := _tmat("steel", Color(0.9, 0.68, 0.32), 30.0, 0.3, 0.95, 0.4)
-	var copper := _plain(Color(0.62, 0.34, 0.18), 0.32, 0.9)
 	var red := _plain(Color(0.55, 0.06, 0.04), 0.5)
-	var link := _plain(Color(0.12, 0.12, 0.13), 0.42, 0.85)
 	for i in BELT_SEGS:
 		var s := Node3D.new()
 		_box.add_child(s)
-		_cyl_on(s, brass, 0.0048, 0.038, Vector3(0.0, 0.0, 0.007), Vector3(90, 0, 0), 10)
-		_cyl_on(s, copper, 0.0045, 0.017, Vector3(0.0, 0.0, -0.0205), Vector3(-90, 0, 0), 10, 0.0012)
+		_fit(s,_parts.linked_round)
 		if i % 5 == 2:
 			_cyl_on(s, red, 0.0022, 0.006, Vector3(0.0, 0.0, -0.0265), Vector3(-90, 0, 0), 8, 0.0011)
-		_torus_on(s, link, 0.0047, 0.0059, Vector3(0.0, 0.0, 0.014), Vector3(90, 0, 0), 12)
-		_torus_on(s, link, 0.0047, 0.0059, Vector3(0.0, 0.0, -0.002), Vector3(90, 0, 0), 12)
 		for c in s.get_children():
 			(c as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # too small to shadow anything
 		_belt.append(s)
@@ -650,6 +641,7 @@ func _animate(delta: float, held: bool) -> void:
 		_set_fingers(r["pose"] if _reloading else _fingers_at(P_GRIP, P_GRIP, 0.0))
 	var trig := held and _mag > 0 and not _reloading or _since_shot < 0.06
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 
 # Lay the belt's links along its line: between laid and loose by `_belt_k`,
 # pulled one link on after every shot, and only as many links as there are
@@ -687,7 +679,11 @@ func _layout_belt() -> void:
 		var t := (line[j] - line[j - 1]).normalized()
 		var bx := Vector3(t.x, t.y, 0.0)
 		var b := Basis(bx, Vector3.BACK.cross(bx), Vector3.BACK)
-		node.transform = inv * Transform3D(b, Vector3(p.x, p.y, BELT_Z))
+		# The pull travels down the unsupported span. Ends stay pinned to tray and pouch.
+		var age := _cycle_t - 0.038*(1.0-sd/total)
+		var kick := sin(PI*sd/total)*sin(76.0*maxf(age,0.0))*exp(-24.0*maxf(age,0.0))*_belt_k
+		var centre := Vector3(p.x-0.004*kick,p.y,BELT_Z+0.002*kick)
+		node.transform = inv * Transform3D(b*Basis(Vector3.RIGHT,0.12*kick), centre)
 		j = 1
 
 # The cants the gun is brought to, each [turn, shift]: nose down and across to

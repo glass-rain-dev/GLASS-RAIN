@@ -43,17 +43,21 @@ void fragment() {
 		// A subdued blue-black oxide. Let grazing highlights from the scene
 		// describe the steel. Longitudinal grain breaks up the reflection.
 		vec3 fine = wear_at(p * vec3(33.0, 33.0, 1.8), w);
+		// Milling marks run with the parts, with finer cross-grain on end caps.
 		float brush = fine.g - 0.5;
+		float draw = fine.r - 0.5;
+		float burnish = smoothstep(0.32,0.81,rub.g*0.45 + fine.r*0.55);
 		float value = dot(dye, vec3(0.24, 0.68, 0.08));
 		float ridge = UV2.x * smoothstep(0.38, 0.78, rub.r + 0.12 * brush);
-		float scratches = (rub.b + fine.b * 0.21) * (0.15 + 0.31 * ridge);
-		exposed = clamp(0.39 * ridge + scratches, 0.0, 0.64);
-		dye = vec3(0.94, 0.985, 1.055) * (value * 1.52 + 0.007);
-		dye *= 0.90 + 0.16 * oil + 0.09 * rub.g + 0.15 * brush;
-		dye = mix(dye, vec3(0.235, 0.25, 0.26), exposed);
+		float scratches = (rub.b + fine.b * 0.16) * (0.12 + 0.41 * ridge);
+		exposed = clamp((0.32 + 0.22 * burnish) * ridge + scratches, 0.0, 0.62);
+		dye = vec3(0.94, 0.99, 1.045) * (value * 1.60 + 0.009);
+		dye *= 0.80 + 0.24 * oil + 0.17 * rub.g + 0.15 * brush + 0.21 * draw;
+		dye = mix(dye, vec3(0.245, 0.255, 0.26), exposed);
 		dye *= UV2.y > 0.0 ? UV2.y : 1.0;
 		METALLIC = clamp(0.35 + 0.54 * metal + 0.19 * exposed, 0.0, 0.91);
-		ROUGHNESS = clamp(matte * rough + 0.115 - 0.085 * oil + 0.095 * brush - 0.19 * exposed, 0.26, 0.68);
+		ROUGHNESS = clamp(matte*rough + 0.16 - 0.105*oil + 0.09*brush - 0.14*draw - 0.19*exposed, 0.25, 0.72);
+		strength = 0.21;
 	} else if (timber) {
 		// Dark oil-finished walnut. Grain follows the local length of each form.
 		vec3 wood = UV2.y < 0.5 ? p.xzy : p;
@@ -61,15 +65,19 @@ void fragment() {
 		float warp = texture(patina, uv * vec2(2.9, 2.1)).r;
 		vec2 q = vec2(uv.x + 0.012 * warp + 0.005 * sin(uv.y * 36.0), uv.y);
 		float curl = texture(patina, q * vec2(17.0, 1.3)).r;
-		float pores = texture(patina, q * vec2(5.2, 0.45)).g;
-		vec3 heart = mix(vec3(0.044, 0.015, 0.006), vec3(0.192, 0.074, 0.026), smoothstep(0.16, 0.85, curl));
-		dye = mix(dye, heart, 0.84) * (0.78 + 0.42 * pores);
+		vec2 fibres = texture(patina,q*vec2(35.,1.15)).rg;
+		float pores = smoothstep(0.2,0.78,fibres.y);
+		float rings = smoothstep(0.20,0.78,curl*0.73 + fibres.x*0.27);
+		vec3 heart = mix(vec3(0.026,0.008,0.003), vec3(0.225,0.086,0.03), rings);
+		dye = mix(dye,heart,0.89)*(0.74 + 0.42*pores + 0.15*oil);
 		METALLIC = 0.0;
 		ROUGHNESS = 0.48 + 0.12 * pores - 0.06 * oil;
 		strength = 0.056;
 	} else {
 		// Fabric, rubber and the remaining original small coloured details.
-		dye *= 0.91 + 0.14 * oil + 0.09 * rub.g;
+		float scuff = UV2.x * (0.14 + 0.42*oil);
+		dye *= 0.78 + 0.19*oil + 0.22*rub.g + scuff;
+		dye += vec3(0.004,0.004,0.0045) * (1.0-metal) * (1.0+scuff);
 		METALLIC = metal;
 		ROUGHNESS = clamp(matte * mix(0.85, 1.10, rough) + 0.045 - 0.04 * oil, 0.28, 0.98);
 	}
@@ -84,5 +92,8 @@ void fragment() {
 	// a dim reflection, broadest on the upper planes, through the steel BRDF.
 	vec3 reflected = reflect(-VIEW, NORMAL);
 	float bounce = smoothstep(-0.58, 0.82, dot(reflected, vec3(-0.49, 0.82, -0.28)));
-	RADIANCE = vec4(vec3(0.48, 0.53, 0.62) * (0.35 + 0.65 * bounce), ferrous ? 0.22 : 0.0);
+	float softbox = smoothstep(0.44,0.96,dot(reflected,normalize(vec3(0.65,0.50,0.62))));
+	vec3 light = vec3(0.46,0.50,0.56)*(0.36+0.73*bounce+0.27*softbox);
+	RADIANCE = vec4(light,ferrous ? 0.31 : 0.065);
+	IRRADIANCE = vec4(vec3(0.19+0.20*max(NORMAL.y,0.0)),ferrous ? 0.16 : 0.08);
 }

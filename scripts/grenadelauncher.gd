@@ -143,8 +143,7 @@ func _build_round(parent: Node3D) -> Array:
 	var case := Node3D.new()
 	parent.add_child(case)
 	_cyl_on(case, m["case"], 0.0212, 0.046, Vector3(0.0, 0.0, -0.025), Vector3(90, 0, 0), 18)
-	_cyl_on(case, m["head"], 0.0228, 0.005, Vector3(0.0, 0.0, -0.0025), Vector3(90, 0, 0), 18)
-	_cyl_on(case, m["head"], 0.0045, 0.002, Vector3(0.0, 0.0, 0.0005), Vector3(90, 0, 0), 10)   # primer
+	_fit(case,_parts.launcher_head)
 	var proj := Node3D.new()
 	parent.add_child(proj)
 	_cyl_on(proj, m["band"], 0.0214, 0.006, Vector3(0.0, 0.0, -0.05), Vector3(90, 0, 0), 18)
@@ -194,9 +193,8 @@ func _build_viewmodel() -> void:
 	# ===== the front frame: a quad rail round the barrel's back half =====
 	_chamfered(_gun, anod, Vector3(0.092, 0.088, 0.23), Vector3(0.0, 0.079, -0.25), 0.012)
 
+	_fit(_gun,_parts.launcher_frame)
 	for sx in [-1.0, 1.0]:
-		for i in 6:
-			_part_on(_gun, steel, Vector3(0.006, 0.026, 0.011), Vector3(sx * 0.049, 0.079, -0.33 + float(i) * 0.03))   # side rails
 		for i in 4:
 			_part_on(_gun, black, Vector3(0.003, 0.012, 0.03), Vector3(sx * 0.0465, 0.048, -0.31 + float(i) * 0.045))   # vents
 	_part_on(_gun, steel, Vector3(0.03, 0.006, 0.12), Vector3(0.0, 0.033, -0.28))      # bottom rail, under the foregrip
@@ -212,8 +210,6 @@ func _build_viewmodel() -> void:
 		[ViewFinish.SIDE, Vector3(-50, 99, 23), 5.0],
 		[ViewFinish.SIDE, Vector3(-50, 66, 81), 5.0],
 		[ViewFinish.SIDE, Vector3(-50, 94, 62), 5.5, 39.0],
-		[Basis.IDENTITY, Vector3(-33, 106, 130), 4.5],
-		[Basis.IDENTITY, Vector3(33, 106, 130), 4.5],
 	])
 	_part_on(_gun, anod, Vector3(0.062, 0.05, 0.13), Vector3(0.0, 0.015, 0.065))
 	_part_on(_gun, anod, Vector3(0.016, 0.04, 0.02), Vector3(-0.035, -0.025, 0.012))    # the crane's rear lug
@@ -238,7 +234,7 @@ func _build_viewmodel() -> void:
 	_cyl.position = CYL - CRANE
 	_crane.add_child(_cyl)
 	_cyl_on(_cyl, cylm, CYL_R, CYL_LEN, Vector3.ZERO, Vector3(90, 0, 0), 32)
-	_torus_on(_cyl, cylm, CYL_R - 0.006, CYL_R + 0.001, Vector3(0.0, 0.0, -CYL_LEN * 0.5), Vector3(90, 0, 0), 32)   # bevelled front edge
+	_fit(_cyl,_parts.cylinder)
 	for k in 4:
 		var a := PI * 0.5 + PI * 0.5 * float(k)
 		var fa := a + PI * 0.25
@@ -265,22 +261,18 @@ func _build_viewmodel() -> void:
 		var head := Node3D.new()
 		head.position = cp + Vector3(0.0, 0.0, CYL_LEN * 0.5 + 0.0012)
 		_cyl.add_child(head)
-		_cyl_on(head, _round_mats()["head"], 0.0228, 0.004, Vector3(0.0, 0.0, 0.002), Vector3(90, 0, 0), 18)
-		_cyl_on(head, _round_mats()["case"], 0.0045, 0.002, Vector3(0.0, 0.0, 0.0045), Vector3(90, 0, 0), 10)   # primer
+		_fit(head,_parts.launcher_head).position.z = 0.004
 		_ch_case.append(head)
 		_ch_proj.append(nose)
-	_part_on(_cyl, bright, Vector3(0.03, 0.03, 0.004), Vector3(0.0, 0.0, CYL_LEN * 0.5 + 0.001), Vector3(0, 0, 45))   # ejector star
 	_rod = Node3D.new()
 	_cyl.add_child(_rod)
+	_fit(_rod,_parts.extractor)
 	_cyl_on(_rod, steel, 0.0055, 0.05, Vector3(0.0, 0.0, -CYL_LEN * 0.5 - 0.015), Vector3(90, 0, 0), 12)
 	_cyl_on(_rod, grip, 0.009, 0.014, Vector3(0.0, 0.0, -CYL_LEN * 0.5 - 0.04), Vector3(90, 0, 0), 14)   # its knurled head
 	# ===== the reflex sight: an open hood, an angled window, a ranging chevron =====
 	var sz := -0.035
 	_part_on(_gun, anod, Vector3(0.042, 0.01, 0.07), Vector3(0.0, 0.145, sz + 0.01))
 	_part_on(_gun, steel, Vector3(0.012, 0.012, 0.024), Vector3(0.026, 0.142, sz + 0.02))   # clamp knob
-	for sx in [-1.0, 1.0]:
-		_part_on(_gun, anod, Vector3(0.006, 0.05, 0.016), Vector3(sx * 0.025, 0.172, sz + 0.012))
-	_part_on(_gun, anod, Vector3(0.056, 0.008, 0.02), Vector3(0.0, 0.2, sz + 0.012))
 	_part_on(_gun, anod, Vector3(0.03, 0.008, 0.03), Vector3(0.0, 0.149, sz + 0.035))      # emitter housing, low under the sight line
 	_part_on(_gun, glass, Vector3(0.044, 0.048, 0.002), Vector3(0.0, 0.174, sz + 0.012), Vector3(-8, 0, 0))
 	var ret := _glow(Color(1.0, 0.55, 0.12), 10.0)
@@ -545,6 +537,9 @@ func _animate(delta: float) -> void:
 	var hand: Transform3D = r[3]
 	_crane.rotation.z = CRANE_OPEN * float(r[4])
 	_rod.position.z = float(r[5]) * 0.03
+	for i in _ch_case.size():
+		# The star lifts spent rims only. Unfired rounds stay seated on partial reloads.
+		_ch_case[i].position.z = CYL_LEN*0.5 + 0.0012 + (_rod.position.z if int(_ch[i]) == 2 else 0.0)
 	var hr: Transform3D = r[6]
 	_hand_round.visible = bool(r[7])
 	_hand_round.transform = hr
@@ -570,6 +565,7 @@ func _animate(delta: float) -> void:
 	_relax_hand(release)
 	var trig := Input.is_action_pressed("fire") and not _reloading or _since_shot < 0.08
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
+	_press(_index_links,_trigger,_grip_thumb)
 
 # Where the reload is: the cants (side up, muzzle up, the back of the cylinder
 # to you), the support hand as a motion in gun space, the crane's swing, the
