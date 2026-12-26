@@ -600,7 +600,7 @@ var _g_ex_both: Array[RID] = []
 const RELOAD_CUES := [[0.13, 1, "ar_mag_out"], [0.68, 2, "ar_mag_in"], [0.76, 4, "ar_bolt"]]
 var _off: Array = Soldier.OFFSET                 # this body's bone rests (a brute's limbs sit wider: Soldier.offsets)
 var _arm_len := Vector2(Soldier.UPPER, Soldier.FORE)
-var _plate_mat: StandardMaterial3D = null        # a brute's iron, an elite's plate: it flashes, burns and greys with his cloth (_tint)
+var _plate_mat: StandardMaterial3D = null        # a brute's iron, an elite's plate: it burns and greys with his cloth (_tint)
 var _plate_col := Color.BLACK
 var _swing_t := 0.0
 var _jump_cd := 0.0
@@ -1136,7 +1136,7 @@ func _build_visuals() -> void:
 	if is_elite and not is_brute:
 		# black plate over black serge, the kit under it black too, and the first
 		# rank's mark in bone white: a double chevron on the breast, a stripe over
-		# the crown. The plate flashes, burns and greys with him (_tint).
+		# the crown. The plate burns and greys with him (_tint).
 		_plate_col = Color(0.115, 0.12, 0.14)       # (a shade off black, with a sheen: dead black and he was a hole in the picture)
 		_plate_mat = _rig_mat("plate", _plate_col, 1.7, 0.34, 0.7, 0.8)
 		if drowned:
@@ -1155,7 +1155,7 @@ func _build_visuals() -> void:
 			(mats["apron"] as StandardMaterial3D).albedo_color = Color(0.36, 0.25, 0.15).lerp(Color(0.1, 0.15, 0.2), 0.55)
 	if is_sniper:
 		# the ghillie mantle's burlap, dead-grass olive over his dark green: most of
-		# what you see of him, so it flashes, burns and greys with him (_tint)
+		# what you see of him, so it burns and greys with him (_tint)
 		_plate_col = Color(0.31, 0.28, 0.17)
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.55)
@@ -1166,7 +1166,7 @@ func _build_visuals() -> void:
 		# the runner's (soldier.gd _runner_kit, _head 10): a breacher in black kit
 		# (carrier, helmet, night sight, pads) over grey fatigues, a black
 		# balaclava, and the runners' orange as his ID (tape, panels), what you
-		# know him by across a map, so it flashes, burns and greys with him (_tint)
+		# know him by across a map, so it burns and greys with him (_tint)
 		_plate_col = Color(0.62, 0.29, 0.09)   # (a dull orange; 0.9, 0.38, 0.05 and glowing until 2026-11-21: goofy)
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.55)
@@ -1183,7 +1183,7 @@ func _build_visuals() -> void:
 		# Daybreak's plate, an older make: greyer than his and worn dull (a drowned
 		# one's blue-black and wet), the black suit under it; the line in the
 		# helmet lit dimmer than his, white (a drowned one's THE RAIN's cold blue).
-		# The plate is most of what you see of him, so it flashes, burns and greys
+		# The plate is most of what you see of him, so it burns and greys
 		# with him (_tint).
 		_plate_col = Color(0.135, 0.137, 0.145)
 		var rough := 0.66
@@ -1235,7 +1235,7 @@ func _build_visuals() -> void:
 				_pitch(mats[k])
 		_pitch(_body_mat)
 		if _plate_mat != null:
-			_plate_col = Color(0.0, 0.0, 0.0)   # (_tint flashes it from here)
+			_plate_col = Color(0.0, 0.0, 0.0)   # (_tint works from here)
 			_pitch(_plate_mat)
 	if is_signalman:
 		# the lamp at his antenna's tip and on the set: a dull red that flares
@@ -1716,10 +1716,10 @@ func _build_weapon(b) -> void:
 			b.cyl("helm", 0.024, 0.024, 0.022, Vector3(-0.003, -0.068, 0.0), Vector3(0, 0, 90), HD, 12)                 # mouthpiece
 			b.body(Soldier.CHEST)
 
-# Tint the body: the hit flash, the burn, the signalman's pulse, the corpse's
-# grey. A brute is mostly iron, so his plate takes the same change (brighter
-# leans it toward the cloth's tint, darker scales it alike), or most of him
-# would never flash when shot.
+# Tint the body: the burn, the signalman's pulse, the corpse's grey, and a
+# drone's hit flash. A brute is mostly iron, so his plate takes the same change
+# (brighter leans it toward the cloth's tint, darker scales it alike), or most of
+# him would never show it.
 func _tint(c: Color) -> void:
 	_body_mat.albedo_color = c
 	if _plate_mat == null:
@@ -1730,7 +1730,7 @@ func _tint(c: Color) -> void:
 	p.a = 1.0
 	_plate_mat.albedo_color = p
 	if _plate_mat.emission_enabled:
-		_plate_mat.emission = p        # (the runner's tape: it flashes and greys with the rest)
+		_plate_mat.emission = p        # (the runner's tape: it burns and greys with the rest)
 
 # A material made pitch black (THE HOST's raised): no colour, no metal, the
 # faintest edge of sheen, nothing lit.
@@ -2471,7 +2471,8 @@ func take_damage(amount: float, point: Vector3) -> void:
 	amount = Main.execute(amount, _hp, _hp_max, is_subop, head)   # (a SubOperative is a miniboss: a boss's lines)
 	Main.dealt(amount, _hp)
 	_hp -= amount
-	_flash_hit = 0.12
+	if is_gargoyle:
+		_flash_hit = 0.12                # (a machine's hull; a man only bleeds: 2026-12-26, asked for, as a brute's iron went white all over)
 	_gun_recoil = maxf(_gun_recoil, 0.22)   # whole-body flinch (feeds the torso lean)
 	_last_hit = amount
 	# the wound: a mist and droplets thrown on along the round's path, and a
@@ -2712,7 +2713,8 @@ func _physics_process(delta: float) -> void:
 			_burn_tick = 0.5
 			Main.dealt(5.0 * Main.mark_mult(self), _hp, "burning")
 			_hp -= 5.0 * Main.mark_mult(self)   # DRAGON'S BREATH: a little stronger (and SUNDER's mark)
-			_flash_hit = maxf(_flash_hit, 0.06)
+			if is_gargoyle:
+				_flash_hit = maxf(_flash_hit, 0.06)
 			if _hp <= 0.0:
 				_die()
 				return

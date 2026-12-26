@@ -6,7 +6,9 @@ extends SceneTree
 # HOLD=rifle the gun in your hands.
 # LVL default 8 (3 the shop: nothing fades), STG, BOSS=badman (a boss's wave: no
 # count, TAB or not), POD=1 come in by pod (when the count and the rest go),
-# LOW=1 men killed down to 6 and then the sixth: the count flashing (a line every
+# MARKS=1 (headless will do) the count itself run down from 57 a man every 0.2 s, up by one and
+# down again about each ten, then up to 24 and down: every flash as it starts, and how long it was.
+# LOW=1 men killed down to 6 and then the sixth: the count's one flash (a line every
 # third frame, out/tab_<LVL>_low.png; use a STG with no reserve, 2), UPG=key,..., GUNS=rifle,shotgun, OUT=name for the pictures.
 var _t0 := -1
 var _step := 0
@@ -15,11 +17,17 @@ var _done := 0.0
 var _shots := 0
 var _tag := ""
 var _ms: Script
+var _lit := false
+var _lit_at := 0.0
+var _counts: Array[int] = []
 
 func _env(k: String, d: String) -> String:
 	return OS.get_environment(k) if OS.get_environment(k) != "" else d
 
 func _init() -> void:
+	for from: int in [57, 24]:
+		for n in range(from, 1, -1):
+			_counts.append_array([n, n + 1, n] if from == 57 and n % 10 < 2 else [n])
 	_ms = load("res://scripts/main.gd")
 	_ms.set("_level", int(_env("LVL", "8")))
 	_ms.set("_stage", int(_env("STG", "6")))
@@ -67,6 +75,23 @@ func _process(_d: float) -> bool:
 		var box: Control = current_scene.get("_count_box")
 		print("TAB %.2f s: held %s, up %.2f, TAB's %.2f, the count %s, perks at %.2f" % [s, str(_ms.call("enemies_held")), float(_ms.get("_status_k")), float(_ms.get("_tab_k")),
 			"none" if box == null else "%.2f%s '%s'" % [box.modulate.a, "" if (current_scene.get("_enemy_caption") as Control).visible else " (hidden)", (current_scene.get("_enemy_caption") as Label).text], (p.get("_perk_list") as Control).modulate.a])
+	if _env("MARKS", "") == "1":
+		var box: Control = current_scene.get("_count_box")
+		if s < 4.2:
+			return false
+		var lit := box.modulate.a > 0.5
+		if lit != _lit:
+			_lit = lit
+			print("MARK %d left: %s" % [int(current_scene.get("_bots_alive")), "lit" if lit else "out, %.2f s" % (s - _lit_at)])
+			_lit_at = s
+		if s - _done > 0.2:
+			_done = s
+			if _step >= _counts.size():
+				quit(); return true
+			current_scene.set("_bots_alive", _counts[_step])
+			current_scene.call("_update_enemy_label")
+			_step += 1
+		return false
 	if _env("LOW", "") == "1" and s > 4.2:
 		var box: Control = current_scene.get("_count_box")
 		if _step < 10:

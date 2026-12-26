@@ -27,6 +27,7 @@ const Dress = preload("res://scripts/slum_dress.gd")
 const Far = preload("res://scripts/slum_far.gd")
 const Storm = preload("res://scripts/slum_storm.gd")
 const Life = preload("res://scripts/slum_life.gd")
+const Tower = preload("res://scripts/slum_tower.gd")
 const GROUND = preload("res://scripts/slum_ground.gdshader")
 const SKIN = preload("res://scripts/slum_skin.gdshader")
 
@@ -443,6 +444,7 @@ func build() -> void:
 	if gale:
 		storm = Storm.new(self, rng.randi())
 		storm.go()
+	Tower.new(self, 4100).build()
 	_edge()
 
 func finish() -> void:

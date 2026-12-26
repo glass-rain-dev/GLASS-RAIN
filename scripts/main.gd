@@ -17515,20 +17515,26 @@ func flash_hitmarker(killed := false) -> void:
 # for: until then the count began as the pod let you out, about 5 s in). They
 # stand in the shop. TAB held (action "status") has them all back at once, and
 # your guns with them. AREA PACIFIED comes up by itself and stays.
-# With POINTER_COUNT men left the count comes up by itself, amber, and flashes
-# for LOW_FOR (the same day, asked for), as the pointer to them does.
+# As the men left come down to each of LOW_AT the count comes up by itself, amber,
+# once, and goes again (2026-12-26, asked for: "just flash it once, not the
+# repetition"; until then only at five, blinking for 2.2 s). A mark is good again
+# once LOW_AGAIN more men than it are alive (a reserve in): one man more and one
+# fewer about it does not set it off over and over.
 const STATUS_FOR := 2.0
 const STATUS_FADE := 0.4
-const LOW_BEAT := 0.4              # a flash of the count (2.5 a second: under 3, which can hurt some people)
-const LOW_FOR := LOW_BEAT * 5.5    # (it ends as one goes out)
+const LOW_AT := [50, 40, 30, 20, 10, POINTER_COUNT]
+const LOW_AGAIN := 5
+const LOW_IN := 0.08
+const LOW_FOR := 1.2               # all of it, in and out
+const LOW_OUT := 0.35
 static var _status_k := 1.0        # how far up they are
 static var _tab_k := 0.0           # ...and TAB's own, your guns
 var _status_t := 0.0
 var _count_box: Control
 var _wave_box: Control
 var _pacified := false
-var _low_armed := false            # more men than that have been alive
-var _low_t := 0.0                  # what is left of the flashing
+var _low_next := 0                 # the marks still to come are those under this many men
+var _low_t := 0.0                  # what is left of the flash
 
 func _status_tick(delta: float) -> void:
 	if not (_pod_node != null and is_instance_valid(_pod_node) and _pod_node.in_the_dark()):
@@ -17539,10 +17545,9 @@ func _status_tick(delta: float) -> void:
 	var up := tab or _level == MAP_SHOP or _status_t < STATUS_FOR
 	_status_k = move_toward(_status_k, 1.0 if up else 0.0, delta / (0.08 if up else (0.2 if _status_t > STATUS_FOR + STATUS_FADE else STATUS_FADE)))
 	if _count_box != null:
-		if _low_t > 0.0 and not _pacified:
-			_count_box.modulate = Color(Hud.AMBER, 0.5 + 0.5 * cos(TAU * (LOW_FOR - _low_t) / LOW_BEAT))
-		else:
-			_count_box.modulate = Color(1.0, 1.0, 1.0, 1.0 if _pacified else _status_k)
+		var low := 0.0 if _pacified else minf(smoothstep(0.0, LOW_IN, LOW_FOR - _low_t), smoothstep(0.0, LOW_OUT, _low_t))
+		var a := maxf(low, 1.0 if _pacified else _status_k)
+		_count_box.modulate = Color(Color.WHITE.lerp(Hud.AMBER, low / maxf(a, 0.001)), a)
 		_wave_box.modulate.a = _status_k
 
 func _update_enemy_label() -> void:
@@ -17555,11 +17560,13 @@ func _update_enemy_label() -> void:
 	_enemy_caption.text = "HOSTILES" if left else "AREA PACIFIED"
 	_enemy_caption.add_theme_color_override("font_color", Hud.DIM if left else Hud.AMBER)
 	_pacified = not left
-	if _bots_alive > POINTER_COUNT:
-		_low_armed = true
-	elif _low_armed and left and not _cleared and not _is_boss_stage():
-		_low_armed = false
-		_low_t = LOW_FOR
+	if _bots_alive >= _low_next + LOW_AGAIN or _low_next == 0:
+		_low_next = _bots_alive
+	for mark: int in LOW_AT:
+		if mark < _low_next and _bots_alive <= mark:
+			_low_next = mark
+			if left and not _cleared and not _is_boss_stage():
+				_low_t = LOW_FOR
 	var waiting := _reserve.size() + _capped.size()
 	_enemy_label.text = str(_on_field()) + ("  +%d" % waiting if waiting > 0 else "")   # (and the men still to come)
 	(_enemy_label.get_parent() as Control).visible = left and not fight

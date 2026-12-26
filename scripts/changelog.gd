@@ -10,6 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
+		"The Slums: the raised room in the middle of the map now stands on a scrap metal tower.",
+		"Brutes no longer flash white when shot.",
+		"The enemy count flashes once when 5 enemies are left (it blinked repeatedly before). It also flashes once at 50, 40, 30, 20 and 10.",
+	]],
 	["25 DEC 2026", "THE SLUMS, YOUR BODY, WEAPONS, FIRST LAUNCH", [
 		"New map, THE SLUMS: a hill of shacks stacked up to five high behind a street of four shops (a plasma and gene donation clinic, a bail bondsman, a genes market and a foods market that has shut). Nearly all of it is close quarters, with several ways to anywhere: over, under and through.",
 		"The Slums has a typhoon. The street, the shops and the lowest ways are under 1.4 m of water, a third of the roofs are gone, and you come in at the top of the hill.",
