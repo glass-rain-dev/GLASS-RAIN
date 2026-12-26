@@ -28,8 +28,8 @@ func _process(_d: float) -> bool:
 	var p := get_first_node_in_group("player") as CharacterBody3D
 	var start := NavigationServer3D.map_get_closest_point(map, p.global_position)
 	var checks := []
-	var sites: Dictionary = ms.get_script_constant_map()["POD_SITES"]
-	var arrive: Dictionary = ms.get_script_constant_map()["POD_ARRIVE"]
+	var sites: Dictionary = ms.get("POD_SITES")
+	var arrive: Dictionary = ms.get("POD_ARRIVE")
 	if OS.get_environment("CAND") != "":
 		sites = {}
 		arrive = {}

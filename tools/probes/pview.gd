@@ -1,5 +1,6 @@
 extends SceneTree
 # One or more views of a level: env LVL, VIEWS="name:x,y,z:tx,ty,tz;..." (bots removed).
+# MEN=kind:x,y,z;... stands men there (rifle, brute, runner...), held still as they first pose.
 # LOOT=x,y,z drops an ammo can and a medkit side by side there, to look at.
 # TWEAK=a,b,... takes things out to see past them: fog, ssr, glow, ssil, ssao,
 # refl, storm (the sun), omni (the lamps), matte, noemit, rain (every particle:
@@ -85,6 +86,13 @@ func _process(_d: float) -> bool:
 				a.set_script(load(e[0]))
 				current_scene.add_child(a)
 				a.global_position = lp + Vector3(float(e[1]), 0.0, 0.0)
+		if OS.get_environment("MEN") != "":
+			for e in OS.get_environment("MEN").split(";"):
+				var p := e.split(":")
+				current_scene.call("_spawn_kind", p[0], _v3(p[1]))
+			for b in get_nodes_in_group("bots"):
+				if not b.is_queued_for_deletion():
+					create_timer(0.35).timeout.connect(b.set_physics_process.bind(false))
 		_cam = Camera3D.new()
 		_cam.fov = 75.0
 		current_scene.add_child(_cam)
@@ -101,6 +109,8 @@ func _process(_d: float) -> bool:
 	_cam.look_at(v[2], Vector3.UP)
 	_cam.current = true
 	_f += 1
+	if _i == 0 and _f < 8 and OS.get_environment("MEN") != "" and Time.get_ticks_msec() - _t0 < 4200:
+		_f = 0                 # (till they have posed)
 	if _f == 6 and OS.get_environment("FLASH") == "1":
 		current_scene.call("_lightning")
 	if _f < 8:

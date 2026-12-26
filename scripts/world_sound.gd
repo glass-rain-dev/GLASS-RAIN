@@ -4,7 +4,7 @@ extends RefCounted
 const Surfaces = preload("res://scripts/surfaces.gd")
 const Build = preload("res://scripts/build.gd")
 const RATE := 24000
-const BEDS := ["trees", "surf", "vault", "works", "draft", "hollow", "marsh"]
+const BEDS := ["trees", "surf", "vault", "works", "draft", "hollow", "marsh", "slum"]
 const RINGS := {
 	"stone": [294, 659, 1143, 2354], "wood": [156, 266, 478, 912],
 	"steel": [232, 538, 1247, 2491, 4021], "glass": [864, 1490, 2646, 3923, 5417],
@@ -168,6 +168,10 @@ static func _bed(kind: String, rng: RandomNumberGenerator) -> AudioStreamWAV:
 				v += (air - bass) * 0.06 + 0.016 * gust * (sin(83.0 * TAU * t) + sin(124.1 * TAU * t))
 			"draft":
 				v += (air - bass) * 0.23 * gust + 0.012 * gust * sin(253.0 * TAU * t + sin(t * 3.0) * 6.0)
+			"slum":
+				# somebody's generator two ways off, and the wind getting in under loose iron
+				var chug := fposmod(t * 11.6, 1.0)
+				v += (air - bass) * (0.14 * gust + 0.09 * exp(-chug * 7.0)) + 0.055 * exp(-chug * 5.0) * sin(TAU * 71.0 * chug / 11.6) + 0.009 * sin(TAU * 99.6 * t)
 			"hollow":
 				v += (air - bass) * 0.11 + 0.018 * sin(112.0 * TAU * t) * breath
 		a[i] = v
@@ -188,6 +192,17 @@ static func _bed(kind: String, rng: RandomNumberGenerator) -> AudioStreamWAV:
 			else:
 				_tone(a, t, 0.21, rng.randf_range(260, 495), 0.036, -0.012, HZ)
 				_noise(a, rng, t, 0.11, 0.18, 0.38, 0.12, 0.006, HZ)
+	if kind == "slum":
+		# a sheet lifting on its nails and coming down
+		for i in 5:
+			var t := rng.randf_range(0.6, 8.0)
+			var hz := rng.randf_range(210.0, 420.0)
+			for tap in rng.randi_range(2, 5):
+				var gain := rng.randf_range(0.05, 0.11)
+				_tone(a, t, 0.05, hz, gain, 0.2, HZ)
+				_tone(a, t, 0.03, hz * 2.73, gain * 0.6, 0.1, HZ)
+				_noise(a, rng, t, 0.03, gain * 1.6, 0.7, 0.2, 0.003, HZ)
+				t += rng.randf_range(0.07, 0.19)
 	for i in seam:
 		var k := float(i) * PI * 0.5 / seam
 		a[i] = a[length + i] * cos(k) + a[i] * sin(k)

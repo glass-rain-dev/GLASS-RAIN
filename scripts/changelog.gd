@@ -10,9 +10,13 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["25 DEC 2026", "WEAPONS AND FIRST LAUNCH", [
+	["25 DEC 2026", "THE SLUMS, YOUR BODY, WEAPONS, FIRST LAUNCH", [
+		"New map, THE SLUMS: a hill of shacks stacked up to five high behind a street of four shops (a plasma and gene donation clinic, a bail bondsman, a genes market and a foods market that has shut). Nearly all of it is close quarters, with several ways to anywhere: over, under and through.",
+		"The Slums has a typhoon. The street, the shops and the lowest ways are under 1.4 m of water, a third of the roofs are gone, and you come in at the top of the hill.",
 		"More detailed guns, gloves and arm guards. Moving trigger fingers, revised reloads and new details on the C4 and wrist blade.",
-		"Look down to see your armour and boots as you move, crouch, jump and slide. Camera movement and gun sway follow your footsteps.",
+		"Look down to see your own body: it walks, runs, strafes, crouches, jumps and slides as you do, and climbs stairs and slopes. Each boot stays where it is put down, and even a quick tap of a movement key is a proper step.",
+		"Looking down, the arm supporting your gun reaches back to your shoulder.",
+		"Camera movement and gun sway follow your footsteps.",
 		"Fixed: the game could freeze on the loading screen the first time it was opened on a PC. It now runs on Godot 4.4.1.",
 	]],
 	["24 DEC 2026", "ACT II", [

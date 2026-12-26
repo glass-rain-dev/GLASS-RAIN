@@ -22,6 +22,7 @@ const ROOMS := {
 	17: ["draft", "works", 0.73, 0.39, 0.19, 26.0],
 	18: ["draft", "vault", 0.78, 0.33, 0.26, 32.0],
 	15: ["works", "works", 0.76, 0.35, 0.24, 27.0],
+	19: ["slum", "hollow", 0.34, 0.5, 0.19, 8.0],
 }
 var _level: int
 var _storm: bool

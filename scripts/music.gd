@@ -40,7 +40,7 @@ static var _busy_id := 99           # the id composing right now (99: none)
 static var _task := -1
 static var _abort := false          # set at quit so a long render bails out
 static var _waiting: Array = []      # the live music nodes waiting on a track to compose (a cutscene's can wait alongside the level's)
-const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
+const ALL_TRACKS := [-1, 0, 1, 2, 3, 4, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
 
 # Every track at once behind the title's LOADING card (warm_all, 2026-12-09,
 # asked for: what would be warmed in play warmed there instead). One at a time
@@ -262,6 +262,7 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		25: return _compose_host_frantic()
 		26: return _compose_emplacement()
 		27: return _compose_dam()
+		29: return _compose_slum()
 		_: return _compose_fort()
 
 # The Dam. Two interlocking lines across the gorge. A low D pedal,
@@ -320,6 +321,309 @@ func _compose_dam() -> AudioStreamWAV:
 		right[i] *= 0.89/peak
 	return _wav_loop_stereo(left,right)
 
+# --------------------------------------------------------------- 29 · ANTHILL
+# The slums' (main.gd level 19): 132 BPM in E minor with its second flattened,
+# all of it struck on what is lying about. The beat is baile funk's, broken
+# over the bar (3+3+..), on oil drums, tins and a blown speaker; the tune is a
+# wire strung on a stick with a gourd at the end of it, two notes a tone apart
+# and a buzz between them. Under it low strings that never settle.
+#
+#   bars 0-3    the wire, a shaker, an oil drum a long way off
+#   bars 4-7    the beat comes in under it, and the bass
+#   bars 8-15   all of the beat
+#   bars 16-23  the strings on the off beats, the plucked line
+#   bars 24-27  it drops away: the wire low, the pad, a roll building on the tins
+#   bars 28-35  everything, the strings an octave up
+func _compose_slum() -> AudioStreamWAV:
+	var step := 60.0 / 132.0 / 4.0
+	var bars := 36
+	var n := int(bars * 16 * step * RATE)
+	var left := PackedFloat32Array()
+	var right := PackedFloat32Array()
+	var wet := PackedFloat32Array()
+	left.resize(n)
+	right.resize(n)
+	wet.resize(n)
+	var e2 := 82.407
+	# the wire: open, and with the stone pressed to it; low, and the buzz of it half pressed
+	var wire := {
+		"o": _slum_wire(e2 * 2.0, 0.0, 1.1), "p": _slum_wire(e2 * 2.0 * pow(2.0, 1.0 / 12.0), 0.1, 0.9), "x": _slum_wire(e2 * 2.0 * 1.03, 1.0, 0.16),
+		"h": _slum_wire(e2 * 2.0 * pow(2.0, 3.0 / 12.0), 0.15, 0.8), "l": _slum_wire(e2, 0.0, 1.5),
+	}
+	var lines := [
+		"x.x.o..p..x.o...", "x.x.p..o..x.xx..", "x.x.o..p..x.h...", "x.xxp..o....xx.x",
+	]
+	var drum := [_slum_barrel(1.0), _slum_barrel(1.24), _slum_barrel(1.56)]
+	var tin := [_slum_tin(1.0), _slum_tin(1.33), _slum_tin(0.74), _slum_tin(1.71)]
+	var shake := [_slum_shake(0.05), _slum_shake(0.1)]
+	var slap := _slum_slap()
+	var kick := _kick_cata()
+	var crash := _crash()
+	for hit: PackedFloat32Array in [kick, crash]:      # (half a millisecond of attack, or it clicks)
+		for i in 14:
+			hit[i] *= smoothstep(0.0, 14.0, float(i))
+	# the beat, two bars turning about: the low drum, the slap, and what fills it
+	var low := ["x......x..x.....", "x.......x.x...x."]
+	var high := ["...x..x.....x...", "...x..x....xx..."]
+	var fill := ["..............t.", ".........t......", ".....t........t.", "..t......t..t.tt"]
+	# semitones over E, a bar each, four bars about: E, E, F, and down through G to F sharp
+	var roots := [0, 0, 1, -2]
+	var subs := {}
+	var pads := {}
+	var bows := {}
+	var picks := {}
+	for r: int in roots:
+		var f := e2 * 0.5 * pow(2.0, r / 12.0)
+		if not subs.has(r):
+			subs[r] = [_slum_sub(f, step * 5.5, 1.0), _slum_sub(f, step * 3.0, 1.0), _slum_sub(f * 1.4983, step * 3.4, 0.6674)]
+			pads[r] = _wyn_pad([f * 2.0, f * 2.9966, f * 4.0 * pow(2.0, (3.0 if r != 1 else 4.0) / 12.0)], 15.0 * step)
+	for bar in bars:
+		var at := func(k: float) -> int: return roundi((float(bar) * 16.0 + k) * step * RATE)
+		var turn := bar % 4
+		var root: int = roots[turn]
+		var beat := (bar >= 4 and bar < 24) or bar >= 28
+		var full := (bar >= 8 and bar < 24) or bar >= 28
+		var last := bar >= 28
+		# ---- the wire ----
+		var line: String = lines[turn]
+		for k in 16:
+			var c := line[k]
+			if c == ".":
+				continue
+			var g := 0.5 if not full else 0.52
+			if c == "x":
+				g *= 0.62
+			_lay(left, right, wet, wire["l" if bar >= 24 and bar < 28 and c == "o" else c], at.call(k), g * _rng.randf_range(0.9, 1.06), -0.16, 0.42)
+		# ---- the shaker, a hair behind on the off ones ----
+		for k in 16:
+			if bar >= 24 and bar < 27 and k % 4 != 2:
+				continue
+			var hard := k % 4 == 2
+			_lay(left, right, wet, shake[1 if hard else 0], at.call(k + (0.12 if k % 2 == 1 else 0.0)), (0.2 if hard else 0.095) * (1.2 if last else 1.0), 0.42, 0.18)
+		# ---- a drum a long way off, before the beat ----
+		if not beat:
+			_lay(left, right, wet, drum[0], at.call(0), 0.2, 0.3, 1.6)
+			if turn == 3 and bar < 24:
+				for k in [10, 12, 14]:
+					_lay(left, right, wet, drum[1], at.call(k), 0.1 + 0.02 * k, 0.1, 1.0)
+		# ---- the beat ----
+		if beat:
+			for k in 16:
+				if low[bar % 2][k] == "x":
+					_lay(left, right, wet, kick, at.call(k), 0.36, 0.0, 0.05)
+					_lay(left, right, wet, drum[0], at.call(k), 0.24, -0.08, 0.2)
+				if high[bar % 2][k] == "x":
+					_lay(left, right, wet, slap, at.call(k), 0.56 if full else 0.32, 0.07, 0.24)
+					_lay(left, right, wet, drum[2 if k == 6 else 1], at.call(k), 0.3, 0.3 if k == 3 else -0.3, 0.24)
+				if full and fill[turn][k] == "t":
+					_lay(left, right, wet, tin[(bar + k) % 4], at.call(k), 0.3, -0.55 if k % 3 == 0 else 0.6, 0.4)
+				if last and k % 2 == 1 and _rng.randf() < 0.4:
+					_lay(left, right, wet, tin[3], at.call(k), 0.12, 0.65, 0.3)
+			# the bass goes with the low drum, and slides down into the turn
+			var hits := [0, 7, 10] if bar % 2 == 0 else [0, 8, 10, 14]
+			for h in hits.size():
+				var s: PackedFloat32Array = subs[root][0 if h == 0 else 1]
+				if turn == 3 and h == hits.size() - 1:
+					s = subs[root][2]
+				_lay(left, right, wet, s, at.call(hits[h]), 0.3 if full else 0.22, 0.0, 0.02)
+		# ---- the roll, before each new part ----
+		if bar in [7, 15, 23]:
+			for k in [8, 10, 12, 13, 14, 15]:
+				_lay(left, right, wet, drum[(k + bar) % 3], at.call(k), 0.12 + 0.014 * k, 0.5 - 0.066 * k, 0.4)
+		if bar == 27:
+			for k in 16:
+				_lay(left, right, wet, tin[k % 4], at.call(k), 0.07 + 0.017 * k, -0.6 + 0.08 * k, 0.4)
+				if k >= 8:
+					_lay(left, right, wet, drum[k % 3], at.call(k), 0.1 + 0.016 * k, 0.4 - 0.05 * k, 0.3)
+		if bar in [8, 16, 28]:
+			_lay(left, right, wet, crash, at.call(0), 0.24, 0.2, 0.5)
+		# ---- the pad: always there, hardly ---- 
+		if bar >= 2:
+			_lay(left, right, wet, pads[root], at.call(-0.6), 0.26 if bar >= 24 and bar < 28 else 0.17, 0.05, 0.6)
+		# ---- the strings, off the beat, and the plucked line ----
+		if (bar >= 16 and bar < 24) or last:
+			var oct := 2.0 if last else 1.0
+			for k in [2, 5, 8, 11, 14]:
+				var semi: int = root + (7 if k == 8 else (12 if k == 14 else (3 if root != 1 else 4) if k == 11 else 0))
+				var hz := e2 * oct * pow(2.0, semi / 12.0)
+				var key := semi + int(oct) * 100
+				if not bows.has(key):
+					bows[key] = _em_string(hz, 0.8)
+				_lay(left, right, wet, bows[key], at.call(k), 0.42, -0.4, 0.34)
+				if last:
+					_lay(left, right, wet, bows[key], at.call(k) + 260, 0.26, 0.55, 0.5)
+			var tune := [[0, 12], [3, 15], [6, 13], [10, 12], [13, 7]] if turn % 2 == 0 else [[0, 13], [3, 12], [6, 10], [9, 8], [12, 7], [14, 8]]
+			for p: Array in tune:
+				if not picks.has(p[1]):
+					picks[p[1]] = _wyn_pluck(e2 * 4.0 * pow(2.0, float(p[1]) / 12.0) * 0.5)
+				_lay(left, right, wet, picks[p[1]], at.call(p[0]), 0.32 if last else 0.26, 0.4, 0.7)
+	var echo := _reverb(wet, 1.5, 0.38)
+	var peak := 0.001
+	for i in n:
+		# a little too loud for the speaker it is coming out of
+		left[i] = tanh((left[i] + echo[i] * 0.24) * 1.15)
+		right[i] = tanh((right[i] + echo[(i + 317) % n] * 0.24) * 1.15)
+		peak = maxf(peak, maxf(absf(left[i]), absf(right[i])))
+	for i in n:
+		left[i] *= 0.89 / peak
+		right[i] *= 0.89 / peak
+	return _wav_loop_stereo(left, right)
+
+# A steel wire struck with a stick, a gourd at its foot opening and shutting on
+# it (`buzz` 1: the stone held loosely against it, so it rattles and is gone).
+func _slum_wire(f: float, buzz: float, secs: float) -> PackedFloat32Array:
+	var n := int((secs + 0.05) * RATE)
+	var b := PackedFloat32Array()
+	b.resize(n)
+	var d := float(RATE) / f - 0.5
+	var size := int(d) + 2
+	var line := PackedFloat32Array()
+	line.resize(size)
+	# struck near its end: a sharp bump, and its shadow coming back off the end
+	for i in size:
+		var u := float(i) / d
+		line[i] = (exp(-pow((u - 0.13) * 22.0, 2.0)) - exp(-pow((u - 0.87) * 22.0, 2.0))) * 0.9 + _rng.randf_range(-0.22, 0.22) * exp(-u * 3.0)
+	var w := 0
+	var keep := pow(0.001, 1.0 / (f * secs * (1.0 if buzz < 0.5 else 1.4)))
+	var last := 0.0
+	var b1 := 0.0
+	var b2 := 0.0
+	var c1 := 0.0
+	var c2 := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var r := float(w) - d
+		if r < 0.0:
+			r += float(size)
+		var r0 := int(r)
+		var fr := r - float(r0)
+		var v := line[r0 % size] * (1.0 - fr) + line[(r0 + 1) % size] * fr
+		var y := (v + last) * 0.5 * keep
+		last = v
+		if buzz > 0.0:
+			y -= clampf(y - 0.12 / (0.2 + buzz), 0.0, 1.0) * 0.5 * buzz      # (it strikes the stone and comes back short)
+		line[w] = y
+		w = (w + 1) % size
+		# the gourd: two resonances, the lower one sliding up as it opens
+		var body := 320.0 + 260.0 * (1.0 - exp(-t * 9.0)) * (0.5 + 0.5 * cos(t * 7.0))
+		var k1 := 2.0 * sin(PI * body / RATE)
+		b1 += k1 * b2
+		b2 += k1 * (v - b1 - 0.24 * b2)
+		var k2 := 2.0 * sin(PI * 1180.0 / RATE)
+		c1 += k2 * c2
+		c2 += k2 * (v - c1 - 0.4 * c2)
+		var stick := _rng.randf_range(-1.0, 1.0) * exp(-t * 420.0) * 0.5
+		var rattle := _rng.randf_range(-1.0, 1.0) * absf(v) * buzz * 1.4 * exp(-t * 20.0)
+		b[i] = (v * 0.42 + b2 * 0.5 + c2 * 0.34 + stick + rattle) * (1.0 - smoothstep(secs - 0.05, secs + 0.05, t))
+	return _peak1(b)
+
+# An oil drum struck on its end: a boom with a dent in it, and the steel ringing.
+func _slum_barrel(k: float) -> PackedFloat32Array:
+	var secs := 0.62
+	var b := PackedFloat32Array()
+	b.resize(int(secs * RATE))
+	var parts := [[173.0, 0.5, 8.0], [291.0, 0.42, 10.0], [422.0, 0.3, 13.0], [668.0, 0.22, 17.0], [1043.0, 0.16, 24.0], [1720.0, 0.1, 34.0]]
+	var phs := []
+	for p in parts:
+		phs.append(_rng.randf() * TAU)
+	var ph := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += 71.0 * k * (1.0 + 0.7 * exp(-t * 34.0)) / RATE
+		var v := sin(TAU * ph) * exp(-t * 9.0) * 1.1
+		for j in parts.size():
+			v += sin(TAU * float(parts[j][0]) * k * t + float(phs[j])) * float(parts[j][1]) * exp(-t * float(parts[j][2]))
+		lp += 0.35 * (_rng.randf_range(-1.0, 1.0) - lp)
+		v += lp * exp(-t * 70.0) * 1.1
+		b[i] = v * minf(t * 2200.0, 1.0) * minf((secs - t) * 24.0, 1.0)
+	return _peak1(b)
+
+# A paint tin, or a hubcap, or a length of gutter.
+func _slum_tin(k: float) -> PackedFloat32Array:
+	var secs := 0.3
+	var b := PackedFloat32Array()
+	b.resize(int(secs * RATE))
+	var parts := [[612.0, 0.8, 21.0], [1033.0, 0.9, 25.0], [1571.0, 0.7, 30.0], [2468.0, 0.5, 38.0], [3517.0, 0.4, 47.0], [5190.0, 0.22, 60.0]]
+	var phs := []
+	for p in parts:
+		phs.append(_rng.randf() * TAU)
+	var x1 := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var v := 0.0
+		for j in parts.size():
+			var f := float(parts[j][0]) * k
+			if f < 9800.0:
+				v += sin(TAU * f * t + float(phs[j])) * float(parts[j][1]) * exp(-t * float(parts[j][2]))
+		var x := _rng.randf_range(-1.0, 1.0)
+		v += (x - x1) * 0.5 * exp(-t * 130.0)
+		x1 = x
+		b[i] = v * minf(t * 3500.0, 1.0) * minf((secs - t) * 30.0, 1.0)
+	return _peak1(b)
+
+# Seeds, or gravel, in something woven.
+func _slum_shake(secs: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int((secs + 0.03) * RATE))
+	var x1 := 0.0
+	var x2 := 0.0
+	var grain := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		if _rng.randf() < 0.09:
+			grain = _rng.randf_range(0.4, 1.0)
+		grain *= 0.86
+		var x := _rng.randf_range(-1.0, 1.0)
+		var v := x - 1.2 * x1 + 0.5 * x2
+		x2 = x1
+		x1 = x
+		b[i] = v * (0.35 + grain) * smoothstep(0.0, secs * 0.35, t) * exp(-maxf(0.0, t - secs * 0.35) * 3.4 / secs) * minf((secs + 0.03 - t) * 90.0, 1.0)
+	return _peak1(b)
+
+# The slap: a hand on a drum's skin, a sheet of iron under it.
+func _slum_slap() -> PackedFloat32Array:
+	var secs := 0.24
+	var b := PackedFloat32Array()
+	b.resize(int(secs * RATE))
+	var ph := 0.0
+	var lp := 0.0
+	var bp := 0.0
+	var bv := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += (238.0 + 190.0 * exp(-t * 60.0)) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		lp += 0.5 * (x - lp)
+		var k := 2.0 * sin(PI * 1750.0 / RATE)
+		bv += k * bp
+		bp += k * (x - bv - 0.5 * bp)
+		# three hands not quite together
+		var hands := exp(-t * 46.0) + 0.6 * exp(-absf(t - 0.011) * 160.0) + 0.45 * exp(-absf(t - 0.021) * 150.0)
+		b[i] = (sin(TAU * ph) * exp(-t * 24.0) * 0.7 + bp * hands * 0.7 + (x - lp) * exp(-t * 38.0) * 0.2) * minf(t * 3000.0, 1.0) * minf((secs - t) * 40.0, 1.0)
+	return _peak1(b)
+
+# The bass, out of a speaker with a torn cone: a sine driven until it squares,
+# sliding to `to` of itself by its end.
+func _slum_sub(f: float, secs: float, to: float) -> PackedFloat32Array:
+	var n := int((secs + 0.05) * RATE)
+	var b := PackedFloat32Array()
+	b.resize(n)
+	var ph := 0.0
+	var lp := 0.0
+	var hp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		var g := lerpf(1.0, to, smoothstep(secs * 0.25, secs * 0.8, t)) * (1.0 + 0.5 * exp(-t * 60.0))
+		ph += f * g / RATE
+		ph -= floorf(ph)
+		var s := sin(TAU * ph)
+		var torn := tanh(s * 4.2) + 0.28 * sin(TAU * ph * 3.0 + 0.6) * absf(s)
+		lp += 0.3 * (torn - lp)
+		hp += 0.03 * (lp - hp)
+		b[i] = (s * 0.4 + (lp - hp) * 0.9) * minf(t * 260.0, 1.0) * exp(-t * 0.9 / maxf(secs, 0.1)) * (1.0 - smoothstep(secs - 0.03, secs + 0.05, t))
+	return _peak1(b)
+
 func _vol_for(id: int) -> float:
 	match id:
 		-1: return -12.0
@@ -327,7 +631,7 @@ func _vol_for(id: int) -> float:
 		9: return -8.5
 		11, 23: return -10.5     # thin pulse waves read loud; this sits under the scream
 		22: return -12.5     # (the march is 3 dB hotter than the other maps' themes)
-		0, 26, 27: return -11.5  # (2 dB hotter, as the Homestead's)
+		0, 26, 27, 29: return -11.5  # (2 dB hotter, as the Homestead's)
 		4: return -11.5      # (the remix of 2026-11-29 runs 2 dB hotter than the other maps' themes)
 		18: return -13.0     # (under the talking)
 		19, 20: return -11.0     # (the lullaby runs a little hot)

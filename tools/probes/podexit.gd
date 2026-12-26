@@ -74,7 +74,8 @@ func _score(at: Vector3, yaw: float) -> Array:
 func _process(_d: float) -> bool:
 	for b in get_nodes_in_group("bots"):
 		b.queue_free()
-	if _done or Time.get_ticks_msec() - _t0 < 9000:
+	if _done or Time.get_ticks_msec() - _t0 < 9000 \
+			or NavigationServer3D.map_get_iteration_id(get_root().get_world_3d().navigation_map) == 0 or bool(_m.get("_nav_baking")):
 		return false
 	_done = true
 	var lvl := int(OS.get_environment("LVL"))
@@ -92,10 +93,10 @@ func _process(_d: float) -> bool:
 			var v := cs.split(",")
 			checks.append(["cand", Vector3(float(v[0]), float(v[1]), float(v[2])), float(v[3]) if v.size() > 3 else null])
 	else:
-		if cm["POD_ARRIVE"].has(lvl):
-			var ar: Array = cm["POD_ARRIVE"][lvl]
+		if (ms.get("POD_ARRIVE") as Dictionary).has(lvl):
+			var ar: Array = (ms.get("POD_ARRIVE") as Dictionary)[lvl]
 			checks.append(["arrive", ar[0], float(ar[1])])
-		for s in cm["POD_SITES"].get(lvl, []):
+		for s in (ms.get("POD_SITES") as Dictionary).get(lvl, []):
 			checks.append(["land", s[0], null])
 	for c in checks:
 		var at: Vector3 = c[1]

@@ -27,13 +27,13 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 # -1 = menu, 0 = the Stronghold, 1 = the Catacombs, 2 = the Rooftops, 3 = shop.
 static var _level := -1
 static var _input_done := false
-const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16, 17]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
-const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice), the Plant (15: THE HOST's) and the Hospital (18: THE RAIN's)
-const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27, 18: 16}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
+const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16, 17, 19]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
+const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice), the Plant (15: THE HOST's) and the Hospital (18: THE RAIN's)
+const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27, 18: 16, 19: 29}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
 const MAP_SHOP := 3
 const SKY_MAPS := [0, 2, 4, 8, 10, 16, 17]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0), 18: Vector3(0.0, 0.6, 5.4)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0), 18: Vector3(0.0, 0.6, 5.4), 19: Vector3(4.5, 9.2, -33.6)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss but Wynard (he fights alone) calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -122,7 +122,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # whatever is done to the map is done to both.
 static var _typhoon := false
 const TYPHOON_ODDS := 1.0
-const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16, 17]
+const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16, 17, 19]
 static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
@@ -150,7 +150,7 @@ static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _surge_push := Vector3.ZERO   # THE RAIN's flood on the player, stood in it (m/s; rain_flood.gd sets it)
 static var _storm_sight := 9999.0        # how far anyone sees through it
 const SNOW_MAPS := [4, 16]       # (where the storm is snow: the Homestead, the Emplacement)
-const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 1}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
+const STORM_MAPS := {0: 2, 1: 2, 2: 0, 4: 0, 5: 0, 8: 0, 9: 0, 10: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 1, 19: 0}   # map: the state it was built in (9, the Cathedral: only the garth outside its offices' window). Every new fight map goes in here (asked for 2026-11-29, when Breachsite and the City had been left out)
 var _storm_rose := false
 var _yard_storm := false          # the catacombs: the storm has the drowned yard's weather (its lightning among it)
 var _grave_moon_rest := 6.5       # the yard's moonlight between strikes (the storm sets it)
@@ -180,12 +180,12 @@ var _dbg_ui := {}                  # the debug panel's live controls, read on DE
 const MAP_NAMES := {
 	0: "THE STRONGHOLD", 1: "THE CATACOMBS", 2: "THE ROOFTOPS", 4: "THE HOMESTEAD",
 	6: "THE PENTHOUSE", 8: "THE SHORELINE", 9: "THE CATHEDRAL", 10: "THE CAUSEWAY", 5: "THE AUDITORIUM",
-	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT", 17: "THE DAM", 18: "THE HOSPITAL",
+	12: "THE BREACHSITE", 13: "THE CITY", 14: "THE FALLBACK", 15: "THE PLANT", 16: "THE EMPLACEMENT", 17: "THE DAM", 18: "THE HOSPITAL", 19: "THE SLUMS",
 }
 # Where the drop pod comes down on each map once it is cleared: [ground point,
 # roofed (it breaks in through a ceiling to get there)]. It takes the nearest
 # that is not right on top of you, and turns its hatch to you.
-const POD_SITES := {
+static var POD_SITES := {     # (static, not const: the slums' typhoon has grounds of its own, SLUM_PODS)
 	0: [[Vector3(-43.0, -7.5, 169.0), false], [Vector3(-151.0, -23.4, 170.0), false], [Vector3(153.0, -25.2, 166.0), false]],   # (the camp, FORT_CAMP_Y; the grounds in the valleys, FORT_FLATS)
 	1: [[Vector3(0.0, 0.95, 58.0), false], [Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],   # the rotunda's dais, down its oculus (_cata_oculus); the drowned yard
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
@@ -204,13 +204,14 @@ const POD_SITES := {
 	16: [[Vector3(0.0, 0.0, 33.0), false], [Vector3(33.0, 0.0, 32.0), false], [Vector3(-33.0, 0.0, 33.0), false], [Vector3(-33.0, 0.0, -34.0), false],
 		[Vector3(33.0, 0.0, -34.0), false]],   # inside the wire: the south side, the four corners
 	17: [[Vector3(-99.54, 0, 72.51), false], [Vector3(-42.21, 0, 7.17), false], [Vector3(48.72, 0, 10.35), false], [Vector3(98.73, 0, 69.93), false]],
+	19: [[Vector3(0.0, 0.0, 32.4), false], [Vector3(-28.0, 0.0, 32.4), false], [Vector3(-2.5, 8.0, -37.0), false], [Vector3(28.0, 0.0, 2.0), false]],   # the street before the shops and its west end, the pitch at the top, the scrapyard
 	18: [[Vector3(0.0, 0.0, 19.0), false], [Vector3(-17.0, 0.0, -14.0), false], [Vector3(17.0, 0.0, -14.0), false]],   # the plaza (his fight ends in the ending, not a pod: for a deploy with no boss, or another's)
 }
 # Where it sets you down when you arrive on each map: [ground point, yaw (its
 # hatch faces -Z turned through this, as the player's view does), roofed (it
 # came in through the roof: the hole over it, _hole_begin, is open as you land,
 # and it lifts out through it)].
-const POD_ARRIVE := {
+static var POD_ARRIVE := {
 	0: [Vector3(-5.0, -7.5, 162.0), 0.0, false],              # (the camp's terrace, FORT_CAMP_Y)
 	1: [Vector3(0.0, 0.95, 58.0), 0.0, false],                 # the rotunda's dais, down its oculus, hatch on into the warren (2026-12-17, asked for: _cata_oculus; that day the drowned yard first, and the antechamber under its vault before)
 	4: [Vector3(-24.0, 0.0, 34.0), 0.0, false],                   # the forecourt, hatch to the house
@@ -226,6 +227,7 @@ const POD_ARRIVE := {
 	15: [Vector3(18.0, 0.0, 14.6), 0.0, false],                 # the plant's yard, hatch toward the office's breach
 	16: [Vector3(0.0, 0.0, 33.0), 0.0, false],                  # inside the wire on the south side, hatch to the gun
 	17: [Vector3(-99.54, 0, 72.51), -0.288, false],            # along the crest from the west abutment
+	19: [Vector3(0.0, 0.0, 32.4), 0.0, false],                  # the street, hatch to the shops
 	18: [Vector3(0.0, 0.0, 19.0), 0.0, false],                  # the plaza's south side, hatch to the statue (and him before it)
 }
 const BOSS_CHOICES := [["AUTO  (EVERY 5TH)", "auto"], ["NONE", "none"], ["RANDOM", "random"],
@@ -834,6 +836,8 @@ func _ready() -> void:
 			_build_emplacement_level()
 		17:
 			_build_dam_level()
+		19:
+			_build_slum_level()
 		LEVEL_PLANT:
 			_build_plant_level()
 		LEVEL_HOSPITAL:
@@ -976,7 +980,7 @@ func _rehearse_fx() -> void:
 # puts the project's own settings back (_render_quality(false)); switched in
 # play it goes on or comes off at once (apply_graphics).
 const HIFI_SSR := []          # (maps with floors or water worth reflecting that do not reflect already)
-const HIFI_NO_SDFGI := [4, 18]     # (the Hospital comes down: SDFGI would go on lighting round walls that are not there) (sky-lit, but half indoors since 2026-11-26: the Homestead's house would go black round you as you ran through it, as the Catacombs did)
+const HIFI_NO_SDFGI := [4, 18, 19]     # (the Hospital comes down: SDFGI would go on lighting round walls that are not there) (sky-lit, but half indoors since 2026-11-26: the Homestead's house would go black round you as you ran through it, as the Catacombs did)
 # SDFGI's reach: its cascades, and the nearest one's cell in m. It reaches cell
 # x 64 x 2^cascades from the eye (46 m) and the plain ambient takes over past
 # that, which on the open maps is the sky's light anyway (HF_CASC, HF_CELL to try more)
@@ -1329,7 +1333,7 @@ func _brazier(pos: Vector3, sc := 1.0) -> void:
 		if _ct_pit_at(pos):
 			return                                   # (the Catacombs' typhoon: under a sinkhole's heap)
 		cold = _ty_hash(pos) < CT_DARK               # (...or put out: the bowl and its legs, no fire)
-	elif _typhoon and _level in [0, 4, 16]:
+	elif _typhoon and _level in [0, 4, 16, 19]:
 		cold = _ty_hash(pos) < GALE_COLD             # (the Stronghold's and the Homestead's typhoons: the gale has put them out)
 	if _ember_mat == null:
 		var sh := Shader.new()
@@ -1491,6 +1495,7 @@ const GRADE := {
 	15: [Color(0.94, 0.98, 1.06), Color(1.06, 1.0, 0.92), 1.05, 1.02],   # the Plant: the storm's grey outside, the heaters' amber in
 	16: [Color(0.92, 0.98, 1.1), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Emplacement: last light on snow, the trenches' red lamps
 	17: [Color(0.93, 0.99, 1.07), Color(0.99, 1.0, 1.035), 1.04, 0.92],   # the Dam, overcast
+	19: [Color(0.95, 0.99, 1.07), Color(1.05, 1.0, 0.93), 1.07, 1.02],   # the Slums: the last hard sun, slate in the shade
 	18: [Color(0.96, 0.97, 1.06), Color(1.03, 1.0, 0.985), 1.05, 0.98],   # the Hospital: a pale light, violet in the shade
 }
 const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
@@ -16335,7 +16340,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60, 19: 64}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -16980,7 +16985,7 @@ func _out_of_sight(from: Array, pl: Node3D) -> Array:
 # there are waves without one. Never in the penthouse, where it could not stand
 # up, nor on the rooftops, whose roofs are islands to the navmesh (joined only
 # by plank bridges it would never find): it could only stand on one and wait.
-const NO_MANGLER := [6, 2, 5]
+const NO_MANGLER := [6, 2, 5, 19]
 const MANGLER_ROLLS := [   # [the wave it opens, its chance there, gained each wave, its ceiling]
 	[7, 0.15, 0.05, 0.8],
 	[13, 0.05, 0.04, 0.5],
@@ -27842,3 +27847,69 @@ func _spawn_hospital_bots() -> void:
 				field.append(Vector3(x, 0.6, z))
 	_pool("field", field)
 	_muster()
+
+# ==== LEVEL 19: THE SLUMS ====
+# A hill of shacks behind a row of four shops (scripts/slum.gd and the scripts
+# beside it build it all; slum_plan.gd is its plan). Here: its light, its
+# navmesh and its place in the run.
+var _slum: RefCounted = null
+
+# The pods' grounds there, and where you come in: the street under the shops;
+# in the typhoon that is under water, and it is the pitch at the top of the hill.
+const SLUM_PODS := [
+	[[[Vector3(0.0, 0.0, 32.4), false], [Vector3(-28.0, 0.0, 32.4), false], [Vector3(-2.5, 8.0, -37.0), false], [Vector3(28.0, 0.0, 2.0), false]],
+		[Vector3(0.0, 0.0, 32.4), 0.0, false]],
+	[[[Vector3(-10.9, 8.0, -36.6), false], [Vector3(5.3, 8.0, -36.6), false]], [Vector3(-2.5, 8.0, -37.0), PI * 0.5, false]],
+]
+
+func _build_slum_level() -> void:
+	POD_SITES[19] = SLUM_PODS[1 if _typhoon else 0][0]
+	POD_ARRIVE[19] = SLUM_PODS[1 if _typhoon else 0][1]
+	_setup_input()
+	_build_materials()
+	_slum_env()
+	_new_navregion(AABB(Vector3(-43.0, -1.0, -49.0), Vector3(86.0, 24.0, 88.5)))
+	_navregion.navigation_mesh.sample_partition_type = NavigationMesh.SAMPLE_PARTITION_MONOTONE
+	_slum = load("res://scripts/slum.gd").new(self, _typhoon)
+	_slum.call("build")
+	_slum.call("finish")
+	_play_rect = Rect2(-41.4, -46.6, 82.8, 86.2)
+	_slum.call("bar")
+	_bake_nav()
+	_slum.call("unbar")
+	_spawn_player(POD_ARRIVE[19][0] + Vector3.UP * 1.2, POD_ARRIVE[19][1])
+	if not _boss_stage_setup(Vector3(0.0, 30.0, 20.0)):
+		_slum.call("garrison")
+	_slum.call("release")
+	_slum = null
+	_build_hud()
+	_start_music()
+
+func _slum_env() -> void:
+	# a last hard sun, low in the south west under a lid of slate cloud: the
+	# shops take it full in the face, and the ways behind them hardly at all
+	var sun := DirectionalLight3D.new()
+	Build.props(sun, {
+		light_color = Color(1.0, 0.88, 0.7), light_energy = 3.4, shadow_enabled = true,
+		directional_shadow_max_distance = 130.0, light_angular_distance = 0.8, light_volumetric_fog_energy = 1.3,
+	})
+	add_child(sun)
+	sun.look_at_from_position(Vector3(-0.52, 0.5, 0.78), Vector3.ZERO)
+	var mat := FortKit.sky_material()
+	var shades := {
+		zenith = Color("5f7893"), horizon = Color("a9aebb"), glow = Color("ffc78a"), ground = Color("5a5a5e"),
+		cloud_lit = Color("ffe0b4"), cloud_dark = Color("3b4356"), coverage = 0.4, sun_amt = 1.0,
+	}
+	for k in shades:
+		mat.set_shader_parameter(k, shades[k])
+	var sky := Sky.new()
+	sky.sky_material = mat
+	var env := Environment.new()
+	Build.props(env, {
+		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
+		ambient_light_color = Color("8fa4c4"), ambient_light_energy = 2.3 if _typhoon else 1.5, background_energy_multiplier = 3.6 if _typhoon else 1.7, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.0, ssao_enabled = true, ssao_radius = 1.2, ssao_intensity = 2.0,
+		glow_enabled = true, glow_intensity = 0.6, glow_bloom = 0.02, glow_hdr_threshold = 1.15,
+		fog_enabled = true, fog_density = 0.0021, fog_light_color = Color("7c8aa4"), fog_light_energy = 0.85, fog_sun_scatter = 0.25, fog_sky_affect = 0.05,
+	})
+	_add_env(env)
