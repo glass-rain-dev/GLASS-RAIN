@@ -40,12 +40,28 @@ static func dress(b, look: Dictionary) -> void:
 		"warden": _watch(b, C)
 
 static func _courier(b, C: Dictionary) -> void:
-	# A soft high collar and folded neckerchief. The short tails ride
-	# different bones so they fan over the back of the vest when he turns.
-	for i in 3:
-		var r := 0.135 - 0.009 * i
-		b.band("sash" if i != 1 else "web", Vector3(0, 1.497 + i * 0.026, 0.002),
-			Vector3(0.18 - i * 0.13, 1, -0.18), Vector2(r, r * 0.86), 0.039, Vector3.FORWARD, C)
+	# Each row bleeds a little more weight from neck to vest, letting the
+	# cloth twist when the head turns without opening a gap at the collar.
+	const SIDES := 28
+	const CUT := [[1577, 65, 70], [1580, 88, 89], [1571, 98, 97], [1556, 100, 99],
+		[1552, 94, 93], [1548, 106, 106], [1535, 115, 111], [1524, 111, 108],
+		[1518, 126, 116], [1502, 137, 122], [1484, 140, 126], [1472, 126, 110]]
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var per := []
+	for row: Array in CUT:
+		var neck := smoothstep(1490.0, 1580.0, row[0]) * 0.84
+		var bw: Array = b._bw({b.NECK: neck, b.CHEST: 1.0 - neck})
+		for j in SIDES + 1:
+			var a := TAU * j / SIDES - PI
+			var bias := 8.0 * sin(a * 2 + 0.03 * row[0]) + 6.0 * sin(a)
+			var fold := 3.5 * sin(5.0 * a + row[0] * 0.065)
+			var p := Vector3(-sin(a) * (row[1] + fold), row[0] + bias, -cos(a) * (row[2] + fold)) * 0.001
+			v.append(p)
+			uv.append(Vector2(a * 0.107, p.y))
+			per.append(bw)
+	b._closed_rows("sash", v, uv, SIDES, per)
+	# The short tails fan over the back of the vest as he runs.
 	for s: float in [-1.0, 1.0]:
 		var end := Vector3(0.067 + s * 0.071, 1.06 + 0.06 * s, 0.212)
 		b.tube("sash", [Vector3(0, 1.522, 0.075), Vector3(0.025 + s * 0.036, 1.422, 0.18),
@@ -59,7 +75,7 @@ static func _courier(b, C: Dictionary) -> void:
 		var sh: int = b.SHIN_R if s > 0 else b.SHIN_L
 		b.band("sash", Vector3(s * 0.095, 0.283, 0.008), Vector3(s * 0.17, 1, 0), Vector2(0.065, 0.073), 0.025, Vector3.FORWARD, {sh: 1.0})
 		b.rbox("sash", Vector3(0.026, 0.115, 0.009), Vector3(s * 0.107, 1.314, -0.17), Vector3(0, 0, -s * 8), 4.0, C)
-		b.rbox("tape", Vector3(0.051, 0.01, 0.005), Vector3(s * 0.064, 1.42, -0.177), Vector3(0, 0, s * 20), 4.0, C)
+
 
 static func _watch(b, C: Dictionary) -> void:
 	for s: float in [-1.0, 1.0]:
@@ -229,13 +245,10 @@ static func head(b, hg: int) -> void:
 				b.rbox("rubber", Vector3(0.009, 0.051 - absf(i - 2) * 0.008, 0.018),
 					Vector3((i - 2) * 0.022, 1.584 if brute else 1.612, zy), Vector3(-5, 0, (2 - i) * 6), 3.0, H)
 	elif hg == 8:
-		b.band("mark", Vector3(0, 1.768, 0), Vector3(0, 1, 0.06), Vector2(0.121, 0.133), 0.012, Vector3.FORWARD, H, 2.3)
-		b.rbox("glove", Vector3(0.139, 0.092, 0.064), Vector3(0, 1.622, -0.088), Vector3(-11, 0, 0), 2.4, H)
-		for s: float in [-1.0, 1.0]:
-			b.cyl("metal", 0.026, 0.022, 0.035, Vector3(s * 0.051, 1.62, -0.116), Vector3(89, -s * 24, 0), H)
-			b.cyl("rubber", 0.019, 0.017, 0.014, Vector3(s * 0.059, 1.62, -0.132), Vector3(89, -s * 24, 0), H)
+		b.band("mark", Vector3(0, 1.768, 0), Vector3(0, 1, 0.06), Vector2(0.118, 0.131), 0.012, Vector3.FORWARD, H, 2.3)
+
 	elif hg == 5:
-		b.band("tape", Vector3(0, 1.765, 0.004), Vector3(0, 1, 0.12), Vector2(0.106, 0.12), 0.009, Vector3.FORWARD, H, 2.4)
+		b.band("tape", Vector3(0, 1.765, 0.004), Vector3(0, 1, 0.12), Vector2(0.098, 0.114), 0.009, Vector3.FORWARD, H, 2.4)
 		b.rbox("tape", Vector3(0.024, 0.024, 0.009), Vector3(0, 1.753, -0.12), Vector3(0, 0, 45), 4.0, H)
 		for s: float in [-1.0, 1.0]:
 			b.cyl("rubber", 0.039, 0.042, 0.029, Vector3(s * 0.089, 1.666, 0.01), Vector3(0, 0, 90), H)

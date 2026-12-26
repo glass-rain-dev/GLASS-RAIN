@@ -6,6 +6,37 @@ extends RefCounted
 # The arm solver can then reach the same grip at low port and on aim.
 const SUPPORT := [Vector3(0.0, 0.058, -0.535), Vector3(-0.35, 0.23, -0.91), Vector3(-0.55, -0.83, 0.0)]
 
+# A continuous ripstop weave for the carrier and gaiter. The doubled yarn
+# catches light on its raised edge while the narrow channel between strands
+# collects grime. Use one tile across all the cached uniforms.
+static func ripstop() -> Dictionary:
+	const SIZE := 256
+	var fabric := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
+	var height := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
+	var rough := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4807
+	for y in SIZE:
+		for x in SIZE:
+			var grain := rng.randf_range(-0.045, 0.045)
+			var warp := cos(TAU * x / 4.0)
+			var weft := cos(TAU * y / 4.0)
+			var twill := lerpf(warp, weft, 0.5 + 0.48 * sin(TAU * (x + y) / 16.0))
+			var rib := maxi(x % 32, y % 32)
+			var thread := 1.0 if rib in [28, 30] else (-0.65 if rib in [27, 29, 31] else 0.0)
+			var crease := sin(TAU * (2 * x + y) / SIZE + 1.4 * sin(TAU * y / SIZE))
+			var fold := smoothstep(0.55, 1.0, crease) * (0.5 + 0.5 * cos(TAU * x / SIZE))
+			var shade := 0.85 + 0.045 * twill + 0.078 * thread + grain - 0.15 * fold
+			fabric.set_pixel(x, y, Color(shade, shade, shade - 0.02 * fold))
+			var h := 0.54 + 0.028 * twill + 0.052 * thread + grain * 0.6 - 0.17 * fold
+			height.set_pixel(x, y, Color(h, h, h))
+			rough.set_pixel(x, y, Color(0.90 + 0.06 * twill + grain - thread * 0.10, 0, 0))
+	height.bump_map_to_normal_map(1.65)
+	for im: Image in [fabric, height, rough]:
+		im.generate_mipmaps()
+	return {"albedo": ImageTexture.create_from_image(fabric), "normal": ImageTexture.create_from_image(height),
+		"rough": ImageTexture.create_from_image(rough)}
+
 # A pressed or sewn face with cut corners and a rolled lip. Its back sits
 # against a garment, so only the lip and face need triangles.
 static func _panel(b, mat: String, at: Vector3, size: Vector2, out: Vector3,
@@ -38,10 +69,66 @@ static func _panel(b, mat: String, at: Vector3, size: Vector2, out: Vector3,
 			indices.append_array([8, i + 8, i + 9])
 	b._emit(mat, b.frame, v, normals, uv, indices, w)
 
+# Same cut as extras/redoubt/redoubt-stamp.svg. Split at the centre rib
+# so the two pyramid faces are empty and the patch shows through. Ink is
+# part of the existing skinned rubber surface, including at lower LODs.
+static func stamp(b, at: Vector3, out: Vector3, height: float, w: Dictionary) -> void:
+	const HALF := [Vector2(16, 270), Vector2(116, 270), Vector2(294, 108), Vector2(258, 382),
+		Vector2(352, 540), Vector2(280, 540), Vector2(344, 622), Vector2(228, 756), Vector2(164, 796),
+		Vector2(80, 922), Vector2(16, 922), Vector2(16, 760), Vector2(224, 692), Vector2(16, 336)]
+	var right := Vector3.UP.cross(out)
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for s: float in [-1, 1, 0]:
+		var shape := PackedVector2Array()
+		if s == 0:
+			shape = PackedVector2Array([Vector2(-16, 270), Vector2(16, 270), Vector2(16, 922), Vector2(-16, 922)])
+		else:
+			for pt: Vector2 in HALF:
+				shape.append(Vector2(s * pt.x, pt.y))
+		var start := v.size()
+		for pt in shape:
+			var xy := Vector2(pt.x, 515.0 - pt.y) * (height / 814.0)
+			v.append(at + right * xy.x + Vector3.UP * xy.y)
+			uv.append(xy)
+			n.append(out)
+		for k in Geometry2D.triangulate_polygon(shape):
+			idx.append(start + k)
+	b._emit("rubber", b.frame, v, n, uv, idx, w)
+
 static func _keeper(b, at: Vector3, out: Vector3, w: Dictionary, width := 0.036) -> void:
 	_panel(b, "helm", at, Vector2(width + 0.014, 0.044), out, w, 0.008)
 	_panel(b, "rubber", at + out * 0.008, Vector2(width + 0.004, 0.033), out, w, 0.002)
 	_panel(b, "web", at + out * 0.010, Vector2(width, 0.021), out, w, 0.003, 0.1)
+
+# Taper a soft magazine pocket round its load, then pinch it at the
+# binding. The rounded gusset and the flap share the same waist weights.
+static func pouch(b, x: float) -> void:
+	var mid := {b.SPINE: 0.4, b.CHEST: 0.6}
+	var base := {b.SPINE: 0.58, b.CHEST: 0.42}
+	var top := {b.SPINE: 0.3, b.CHEST: 0.7}
+	var z := -0.152 + absf(x) * 0.035
+	b.tube("web", [Vector3(x, 1.219, z), Vector3(x, 1.204, z), Vector3(x, 1.183, z),
+			Vector3(x, 1.159, z), Vector3(x, 1.122, z), Vector3(x, 1.098, z + 0.004)],
+		[Vector2(0.036, 0.021), Vector2(0.041, 0.03), Vector2(0.04, 0.028),
+			Vector2(0.039, 0.029), Vector2(0.041, 0.03), Vector2(0.038, 0.024)],
+		Vector3.FORWARD, [top, top, mid, mid, base, base], 3.5, true, true, 10, 1)
+	b._binding("web", [Vector3(x - 0.037, 1.119, z - 0.019), Vector3(x - 0.029, 1.101, z - 0.024),
+		Vector3(x, 1.096, z - 0.025), Vector3(x + 0.029, 1.101, z - 0.024), Vector3(x + 0.037, 1.119, z - 0.019)],
+		0.006, Vector3.FORWARD, base, 0.0025)
+
+# A continuous shoulder cup and its underturned rim. It stays on the
+# upper arm so its lower edge can pass the chest straps when aiming.
+static func shoulder(b, s: float, x: float, U: Dictionary) -> void:
+	var at := x + s * 0.006
+	b.tube("gear", [Vector3(x, 1.51, 0), Vector3(at, 1.49, 0), Vector3(at, 1.461, 0),
+			Vector3(at, 1.433, 0), Vector3(at, 1.417, 0), Vector3(at, 1.411, 0)],
+		[Vector2(0.045, 0.05), Vector2(0.064, 0.067), Vector2(0.076, 0.079),
+			Vector2(0.081, 0.083), Vector2(0.081, 0.082), Vector2(0.075, 0.077)],
+		Vector3.FORWARD, [U, U, U, U, U, U], 2.12, true, false, 16, 1)
+	b.band("strap", Vector3(at, 1.417, 0), Vector3.UP, Vector2(0.082, 0.084), 0.011, Vector3.FORWARD, U, 2.15)
 
 static func carrier(b, kit: int) -> void:
 	var C := {b.CHEST: 1.0}
@@ -215,6 +302,30 @@ static func limbs(b, kit: int) -> void:
 			Vector3(tx + 0.057, 0.081, -0.121), Vector3(tx + 0.061, 0.051, -0.129)], 0.008, Vector3.FORWARD, B)
 	b.body(b.CHEST)
 
+# Shoe last in horizontal sections. A broad toe, narrow arch and raised
+# instep meet the tongue, with the welt sitting just above the tread.
+static func boot(b, x: float, foot: int) -> void:
+	const CUT := [[144, 47, 66, 55], [124, 54, 70, 83], [108, 58, 74, 109],
+		[99, 60, 76, 139], [91, 62, 78, 174], [77, 63, 79, 192],
+		[56, 64, 80, 198], [36, 64, 81, 199], [32, 61, 79, 195]]
+	const SIDES := 28
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for row: Array in CUT:
+		for j in SIDES + 1:
+			var a := TAU * j / SIDES - PI
+			var u: float = b._spow(sin(a), 0.69)
+			var f: float = 0.5 + 0.5 * b._spow(cos(a), 0.72)
+			var z := lerpf(row[2], -row[3], f)
+			var arch := 1.0 - smoothstep(0.0, 62.0, absf(z + 0.8))
+			var width: float = row[1] - 6.0 * arch - 4.0 * (1.0 - f)
+			v.append(Vector3(x - (width * u - 2.5 * signf(x) * f) * 0.001, 0.001 * row[0], 0.001 * z))
+			uv.append(Vector2(0.097 * a, (row[0] - z * 0.3) * 0.001))
+	b._closed_rows("glove", v, uv, SIDES)
+	var F := {foot: 1.0}
+	b.rbox("strap", Vector3(0.132, 0.015, 0.294), Vector3(x, 0.04, -0.056), Vector3.ZERO, 4.0, F, false, 16, 6)
+	b.rbox("rubber", Vector3(0.135, 0.03, 0.298), Vector3(x, 0.025, -0.056), Vector3.ZERO, 4.6, F, false, 16, 6)
+
 # Four articulated profiles curl round the same grip axis the arm solver
 # targets. The support palm wraps a thicker handguard than the pistol grip.
 static func fingers(b, s: float, x: float, h: Dictionary) -> void:
@@ -258,38 +369,207 @@ static func carbine(b) -> void:
 		_panel(b, "metal", Vector3(s * 0.023, 0.017, -0.399), Vector2(0.019, 0.01), side, G, 0.002)
 		_panel(b, "metal", Vector3(s * 0.021, 0.019, -0.293), Vector2.ONE * 0.009, side, G, 0.003, 0.32)
 
-# A folded gaiter. Tuck the first row into the face, draw the cloth up
-# toward the ears, then gather it under the chin and into the collar.
-static func wrap(b) -> void:
-	const SIDES := 24
-	# Height at the lip, half width, depth, forward offset and rise, in mm.
-	const CUT := [[1635, 72, 81, 23, 15], [1638, 79, 90, 22, 16],
-		[1634, 81, 91, 23, 16], [1628, 81, 91, 24, 15],
-		[1624, 79, 88, 25, 15], [1612, 80, 89, 30, 16],
-		[1605, 78, 87, 29, 15], [1602, 76, 84, 29, 14],
-		[1593, 74, 85, 34, 12], [1579, 67, 83, 31, 7],
-		[1564, 62, 76, 25, 6], [1553, 61, 68, 12, 1]]
+
+# Close-talk radio cup on a sprung boom. It sits just off the lips,
+# leaving the sides of the nose, jaw and chin exposed.
+static func microphone(b, officer: bool) -> void:
+	var H := {b.HEAD: 1.0}
+	var pivot := Vector3(-0.112, 1.658, -0.008) if officer else Vector3(-0.127, 1.668, -0.01)
+	b.cyl("gun", 0.011, 0.01, 0.012, pivot, Vector3(0, 0, 90), H, 10)
+	b._binding("rubber", [pivot, pivot + Vector3(0, -0.016, -0.024),
+		Vector3(-0.101, 1.62, -0.072), Vector3(-0.068, 1.611, -0.111),
+		Vector3(-0.029, 1.619, -0.129)], 0.009, Vector3.UP, H, 0.004)
+	var at := Vector3(-0.004, 1.628, -0.129)
+	b.rbox("rubber", Vector3(0.076, 0.055, 0.038), at, Vector3(-17, -6, 0), 2.6, H, false, 16, 8)
+	b.rbox("gun", Vector3(0.06, 0.042, 0.02), at + Vector3(0.001, 0, -0.014), Vector3(-17, -6, 0), 3.0, H)
+	for i in range(-2, 3):
+		b.rbox("dark", Vector3(0.032 - 0.003 * absf(i), 0.003, 0.004), at + Vector3(0.002, i * 0.006, -0.025 - 0.0017 * i),
+			Vector3(-17, -6, 0), 2.8, H)
+
+# A bowed splinter guard attached to the helmet by two side arms.
+# It narrows above the vents so the cheekbones remain visible.
+static func guard(b, runner: bool) -> void:
+	const SIDES := 16
+	const CUT := [[1665, 16, 136, 8], [1667, 18, 137, 9], [1655, 36, 143, 19],
+		[1638, 52, 145, 31], [1624, 64, 144, 48], [1605, 68, 140, 53],
+		[1589, 52, 128, 41], [1580, 33, 108, 19]]
+	var H := {b.HEAD: 1.0}
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for row: Array in CUT:
+		for j in SIDES + 1:
+			var t := 1.0 - 2.0 * j / SIDES
+			var x: float = row[1] * t
+			var y: float = row[0] + (5.0 if row[0] < 1632 else -5.0) * t * t
+			var depth: float = row[2] - row[3] * t * t
+			v.append(Vector3(x, y, -depth) * 0.001)
+			uv.append(Vector2(x, y) * 0.001)
+	b._closed_rows("helm", v, uv, SIDES, [], false)
+	for s: float in [-1, 1]:
+		var arm := [Vector3(s * 0.048, 1.621, -0.114), Vector3(s * 0.067, 1.622, -0.091),
+			Vector3(s * 0.086, 1.635, -0.055), Vector3(s * (0.105 if runner else 0.095), 1.667, -0.028),
+			Vector3(s * 0.104, 1.721, -0.034)]
+		b._binding("helm", arm, 0.033 if runner else 0.018, Vector3(s, 0, -0.3), H, 0.005)
+		b.cyl("metal", 0.005, 0.005, 0.014, arm[2], Vector3(0, 0, 90), H, 10)
+		b._binding("rubber", [Vector3(0, 1.667, -0.137), Vector3(s * 0.018, 1.662, -0.128),
+			Vector3(s * 0.036, 1.65, -0.124), Vector3(s * 0.052, 1.633, -0.114),
+			Vector3(s * 0.064, 1.629, -0.096)], 0.004, Vector3.FORWARD, H, 0.002)
+	if runner:
+		b._binding("gun", [Vector3(-0.076, 1.619, -0.078), Vector3(-0.062, 1.598, -0.104),
+			Vector3(-0.035, 1.587, -0.119), Vector3(0, 1.586, -0.131), Vector3(0.035, 1.587, -0.119),
+			Vector3(0.062, 1.598, -0.104), Vector3(0.076, 1.619, -0.078)], 0.019, Vector3.FORWARD, H, 0.006)
+	for j in (3 if runner else 4):
+		var y := 1.642 - j * 0.011
+		var z := -0.146 + maxf(0.0, j - 1) * 0.0016
+		b._binding("dark", [Vector3(-0.031, y, z + 0.011), Vector3(-0.016, y, z + 0.003),
+			Vector3(0, y, z), Vector3(0.016, y, z + 0.003), Vector3(0.031, y, z + 0.011)],
+			0.005, Vector3.FORWARD, H, 0.002)
+
+static func wrap(b, tied: bool) -> void:
+	const SIDES := 32
+	# A fitted gaiter rises over the bridge. The hem disappears under
+	# the scarf, with the bias folds gathering on either side of the jaw.
+	const CUT := [[1669, 76, 93, 12, -7], [1671, 82, 98, 12, -7],
+		[1667, 84, 99, 12, -8], [1655, 84, 99, 13, -5],
+		[1643, 85, 98, 18, -2], [1636, 83, 95, 20, -2],
+		[1625, 83, 99, 21, 3], [1614, 81, 97, 22, 6],
+		[1607, 80, 95, 22, 9], [1602, 81, 99, 23, 8],
+		[1591, 78, 94, 24, 6], [1576, 72, 91, 23, 6],
+		[1564, 66, 83, 20, 5], [1543, 65, 74, 12, 1]]
 	var v := PackedVector3Array()
 	var uv := PackedVector2Array()
 	for row: Array in CUT:
 		for j in SIDES + 1:
 			var a := TAU * j / SIDES - PI
 			var side := sin(a)
-			var y: float = row[0] + row[4] * (1.0 - maxf(cos(a), 0.0)) + side * 3.0 * sin(row[0] * 0.08)
-			v.append(Vector3(-side * row[1], y, -cos(a) * row[2] - row[3]) * 0.001)
+			var front := maxf(cos(a), 0.0)
+			var pleat := sin(row[0] * 0.112 + 4.2 * side)
+			var bridge := pow(front, 13.0) * smoothstep(1614, 1653, row[0])
+			var y: float = row[0] + row[4] * (1.0 - front) + side * 4.0 * pleat + 4.5 * bridge
+			if tied:
+				# The tied scarf falls away from the cheekbones and gathers at one side.
+				y -= (14.0 * absf(side) + 6.0 * side) * smoothstep(1550, 1670, row[0])
+			var depth: float = cos(a) * (row[2] + 2.0 * pleat) + row[3] + 23.0 * bridge
+			v.append(Vector3(-side * row[1], y, -depth) * 0.001)
 			uv.append(Vector2(a * 0.084, y * 0.001))
-	b._closed_rows("strap", v, uv, SIDES)
+	b._closed_rows("web" if tied else "cover", v, uv, SIDES)
+	var H := {b.HEAD: 1.0}
+	var seam := []
+	for j in range(9, 24):
+		seam.append(v[SIDES + 1 + j] + Vector3.FORWARD * 0.001)
+	b._binding("cloth" if tied else "web", seam, 0.004, Vector3.FORWARD, H, 0.002)
+
+# Both eyes share a little lit texture. The iris is drawn at full diameter
+# and cropped by the eyelids, so the neutral gaze never becomes a pair of dots.
+static var _eyes: ImageTexture
+static func eyes() -> ImageTexture:
+	if _eyes:
+		return _eyes
+	var im := Image.create(128, 64, false, Image.FORMAT_RGB8)
+	for y in 64:
+		for x in 128:
+			var p := Vector2(x - 63.5, y - 29.0) / 25.0
+			var r := p.length()
+			var fibre := sin(p.angle() * 32.0 + 3.0 * r) * 0.034
+			var iris := Color(0.23 + fibre, 0.20 + fibre, 0.148 + fibre)
+			iris = iris.lerp(Color("171715"), smoothstep(0.71, 0.98, r))
+			iris = Color("0c0e10").lerp(iris, smoothstep(0.4, 0.47, r))
+			var c := iris.lerp(Color("716e68"), smoothstep(0.97, 1.035, r))
+			c *= (0.39 + 0.61 * smoothstep(-0.72, 0.32, p.y)) * (1.0 - 0.31 * smoothstep(1.25, 2.5, absf(p.x)))
+			c = c.lerp(Color("bdbfb9"), 1.0 - smoothstep(0.045, 0.14, p.distance_to(Vector2(-0.31, -0.17))))
+			im.set_pixel(x, y, c)
+	im.generate_mipmaps()
+	_eyes = ImageTexture.create_from_image(im)
+	return _eyes
+
+static func eye(b, s: float) -> void:
+	var H := {b.HEAD: 1.0}
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var n := PackedVector3Array()
+	var idx := PackedInt32Array()
+	var z := -0.0885
+	var upper := []
+	var lower := []
+	for j in 5:
+		for i in 13:
+			var u := i / 12.0
+			var x := (0.5 - u) * 0.030
+			var dome := 0.04 + 0.96 * sin(PI * u)
+			var h := (0.0034 - 0.0076 * j / 4.0) * dome + 0.082 * x * s
+			var p := Vector3(0.033 * s + x, 1.688 + h, z + x * s * 0.36 - 0.005 * dome + 44.0 * h * h)
+			v.append(p)
+			uv.append(Vector2(u, 0.50 - h / 0.015))
+			n.append(Vector3(x * 37.0 + 0.18 * s, h * 72.0, -1.0).normalized())
+			if j == 0 and i % 3 == 0: upper.append(p + Vector3(0, 0.0013, 0.0002))
+			if j == 4 and i % 3 == 0: lower.append(p - Vector3(0, 0.0012, 0))
+			if i < 12 and j < 4:
+				var a := j * 13 + i
+				idx.append_array([a, a+1, a+13, a+1, a+14, a+13])
+	b._emit("eye", b.frame, v, n, uv, idx, H)
+	# Two tapered lids follow the surface of the eye back to the socket.
+	for j in 2:
+		var edge: Array = upper if j == 0 else lower
+		var radii := [Vector2(0.001, 0.001), Vector2(0.002, 0.0016), Vector2(0.0021, 0.0016),
+			Vector2(0.002, 0.0016), Vector2(0.001, 0.001)]
+		b.tube("skin", edge, radii, Vector3.FORWARD, [H, H, H, H, H], 2.1, false, false, 8, 2)
+
+# A continuous stretch hood. The profile follows the brow, nose bridge
+# and chin, then runs into the scarf without a separate block for a nose.
+static func balaclava(b) -> void:
+	const SIDES := 32
+	const CUT := [[1790, 9, 12, -5, 0], [1760, 72, 84, -2, 0], [1722, 86, 100, 0, 0],
+		[1703, 86, 102, 0, 4], [1693, 84, 97, 1, 8], [1687, 84, 95, 1, 10],
+		[1678, 84, 98, 1, 11], [1663, 83, 99, 3, 20], [1653, 81, 97, 6, 22],
+		[1644, 80, 94, 9, 14], [1631, 78, 90, 16, 7], [1613, 74, 86, 22, 5],
+		[1597, 69, 80, 29, 2], [1576, 60, 75, 28, 0], [1554, 57, 68, 12, 0]]
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for row: Array in CUT:
+		for i in SIDES + 1:
+			var angle := TAU * i / SIDES - PI
+			var z := cos(angle)
+			var x := sin(angle)
+			var pleat := smoothstep(0.0, 60.0, 1660.0 - row[0]) * sin(row[0] * 0.118 + 3.8 * x)
+			var depth: float = z * (row[2] + 3.0 * pleat) + row[3] + row[4] * pow(maxf(0.0, z), 28.0)
+			v.append(Vector3(-x * row[1], row[0] + 4.0 * pleat, -depth) * 0.001)
+			uv.append(Vector2(0.092 * angle, row[0] * 0.001))
+	b._closed_rows("bala", v, uv, SIDES)
+	b._line_mask()
+
+# A hood cut open in front, running from the crown into the scarf.
+static func cowl(b) -> void:
+	const CUT := [[1832, 4, 6, 0.0], [1824, 48, 54, 0.0], [1800, 84, 94, 0.0],
+		[1760, 102, 115, 0.0], [1745, 107, 120, 0.0], [1740, 108, 120, 0.21], [1720, 111, 120, 0.67],
+		[1680, 112, 121, 0.84], [1630, 108, 123, 0.76], [1580, 105, 122, 0.63],
+		[1540, 101, 110, 0.32], [1515, 105, 100, 0.12]]
+	const SIDES := 32
+	var H := {b.HEAD: 1.0}
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var lip := []
+	for row: Array in CUT:
+		var gap: float = row[3]
+		for i in SIDES + 1:
+			var a := lerpf(gap, TAU - gap, float(i) / SIDES)
+			var flare := (3.0 * sin(7.0 * a + row[0] * 0.023) + 1.4 * sin(12.0 * a)) * smoothstep(0.0, 130.0, 1810.0 - row[0])
+			var p := Vector3(-sin(a) * (row[1] + flare), row[0], 8.0 - cos(a) * (row[2] + flare)) * 0.001
+			v.append(p)
+			uv.append(Vector2(0.111 * a, p.y))
+			if i == 0 and gap > 0.0: lip.append(p)
+	b._closed_rows("web", v, uv, SIDES, [], false)
+	for s: float in [-1, 1]:
+		var edge := [Vector3(s * 0.003, 1.744, -0.113)]
+		for pt: Vector3 in lip:
+			edge.append(Vector3(s * pt.x, pt.y, pt.z))
+		b._binding("strap", edge, 0.012, Vector3(s, 0, -1), H, 0.005)
+
 
 static func face(b, look: Dictionary) -> void:
 	b.body(b.HEAD)
 	var H := {b.HEAD: 1.0}
 	var masked: bool = look.get("masked", false)
 	for s: float in [-1, 1]:
-		# Lower lid, cheek plane and the fold under the brow.
-		b._binding("skin", [Vector3(s * 0.015, 1.681, -0.099), Vector3(s * 0.026, 1.678, -0.099),
-			Vector3(s * 0.041, 1.679, -0.093), Vector3(s * 0.054, 1.687, -0.083)], 0.004, Vector3.FORWARD, H, 0.002)
-		b._binding("skin", [Vector3(s * 0.012, 1.695, -0.102), Vector3(s * 0.026, 1.698, -0.101),
-			Vector3(s * 0.041, 1.699, -0.096), Vector3(s * 0.055, 1.696, -0.082)], 0.005, Vector3.FORWARD, H)
 		if masked:
 			# The rubber face seal and adjustable tabs behind the filters.
 			b._binding("strap", [Vector3(0, 1.668, -0.13), Vector3(0.024 * s, 1.66, -0.121),
@@ -335,6 +615,8 @@ static func face(b, look: Dictionary) -> void:
 			_panel(b, "gear", Vector3(s * 0.124, 1.669, 0), Vector2(0.035, 0.044), side, H, 0.005, 0.35)
 			b.cyl("metal", 0.007, 0.007, 0.008, Vector3(s * 0.13, 1.67, -0.009), Vector3(0, 0, 90), H, 8)
 	if look.get("ears", false):
+		if not masked and not look.get("scarf", false):
+			return # The radio cup already has a boom.
 		var end := Vector3(-0.052, 1.641, -0.141 if masked else -0.109)
 		b._binding("rubber", [Vector3(-0.127, 1.667, -0.011), Vector3(-0.116, 1.653, -0.052),
 			Vector3(-0.09, 1.646, -0.094), end], 0.005, Vector3.FORWARD, H, 0.0026)
@@ -359,7 +641,17 @@ static func shade(piece: Dictionary) -> void:
 			var y := p.y
 			var x := absf(p.x)
 			var c := Color.WHITE
-			var light := 0.89 + 0.11 * n[i].y
+			var light := 0.92 + 0.08 * n[i].y
+			if mat in ["cloth", "gear", "web", "cover"]:
+				# Lay grime into cloth folds and fade the exposed ridges.
+				var ridge := sin(27.0 * p.z + 8.0 * y) * sin(52.0 * x + 15.0 * y)
+				var grain := 0.045 * ridge + 0.023 * sin(93.0 * y - 38.0 * p.z)
+				var wear := smoothstep(0.22, 0.91, n[i].y) * (0.56 + 0.44 * ridge)
+				light *= 1.0 + grain + 0.15 * wear
+				c = c.lerp(Color(1.0, 0.96, 0.87), wear)
+				if mat == "cloth" and x > 0.137:
+					var seam := minf(absf(y - 1.31), absf(y - 1.012))
+					light *= 0.78 + 0.22 * smoothstep(0.0, 0.064, seam)
 			if mat == "skin":
 				var eye := Vector2((x - 0.034) / 0.036, (y - 1.688) / 0.023).length()
 				var front := smoothstep(0.035, 0.078, -p.z)
@@ -374,7 +666,8 @@ static func shade(piece: Dictionary) -> void:
 				light *= 0.55 + 0.45 * smoothstep(1.548, 1.605, y)
 				light *= 1.0 - 0.44 * smoothstep(1.676, 1.718, y)
 			elif mat == "lens":
-				c = Color(0.34, 0.45, 0.51).lerp(Color.WHITE, smoothstep(1.762, 1.79, y))
+				var lit := smoothstep(1.68, 1.712, y) if y < 1.74 else smoothstep(1.756, 1.794, y)
+				c = Color(0.28, 0.38, 0.44).lerp(Color(0.88, 0.96, 1.0), lit)
 			elif y < 0.95:
 				var stain := 1.0 - smoothstep(0.14, 0.43, y + 0.034 * sin(p.x * 83.0 + p.z * 35.0))
 				c = c.lerp(Color(0.74, 0.65, 0.55), stain)

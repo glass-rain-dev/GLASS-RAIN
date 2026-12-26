@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Redoubt Unitary State</title>
+  <rect width="1024" height="1024" fill="#F27320"/>
+  <path fill="#292C30" fill-rule="evenodd" d="
+    M218 108 L396 270 H628 L806 108 L770 382
+    L864 540 H792 L856 622 L740 756 L676 796 L592 922
+    H432 L348 796 L284 756 L168 622 L232 540 H160 L254 382 Z
+    M496 336 L288 692 L496 760 Z
+    M528 336 L736 692 L528 760 Z"/>
+</svg>

@@ -13,6 +13,8 @@ const NOTES := [
 	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
 		"The Slums: the raised room in the middle of the map now stands on a scrap metal tower.",
 		"Brutes no longer flash white when shot.",
+		"Runners and riflemen move more smoothly. Fixed the runner's knife flipping as he sprints and his arm snapping during a slash.",
+		"Updated soldier uniforms, Redoubt insignia and face gear. Exposed eyes no longer glow.",
 		"The enemy count flashes once when 5 enemies are left (it blinked repeatedly before). It also flashes once at 50, 40, 30, 20 and 10.",
 	]],
 	["25 DEC 2026", "THE SLUMS, YOUR BODY, WEAPONS, FIRST LAUNCH", [

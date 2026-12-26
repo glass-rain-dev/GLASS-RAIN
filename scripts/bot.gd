@@ -705,6 +705,13 @@ var _death_t := 0.0
 # ---- the skinned body (every man but the gargoyle): see soldier.gd ----
 var _sk: Skeleton3D
 var _kind := ""
+var _field := false              # a standard rifleman or a runner
+var _pace := 0.0
+var _flight := 0.0
+var _jump_right := false
+var _lunge_pose := 0.0
+var _bank := 0.0
+var _body_turn := 0.0
 var _gait := 0.0                 # the stride cycle, 0..1 (the right foot plants at 0)
 var _gait_w := 0.0               # how much of the stride shows: 0 standing, 1 walking
 var _stride := Vector3.FORWARD   # the way the feet are travelling (body space)
@@ -996,6 +1003,7 @@ static func _rig_textures() -> Dictionary:
 			"cloth": Tex.cloth(501), "plate": Tex.plate(502), "skin": Tex.skin(503),
 			"leather": Tex.leather(504), "gunmetal": Tex.gunmetal(505), "camo": Tex.camo(506),
 			"canvas": Tex.camo(507, false),
+			"ripstop": Soldier.Line.ripstop(),
 			"twill": Tex.uniform(508), "enamel": Tex.uniform(509, true),
 		}
 		_blob_tex = Tex.blob()
@@ -1033,7 +1041,7 @@ func _build_visuals() -> void:
 	var lk := _look_of({
 		"kit3": (look / 29) % 3 if force_kit < 0 else force_kit,
 		"kit4": [0, 0, 1, 2][(look / 29) % 4] if force_kit < 0 else force_kit,
-		"hr": look % 100, "masked": (look / 100) % 100 < 45, "cap": (look / 3) % 2,
+		"hr": look % 100, "masked": (look / 100) % 100 < 23, "cap": (look / 3) % 2,
 		"goggles": (look / 11) % 3 == 0, "ears": (look / 13) % 2 == 0, "beard": (look / 17) % 3 == 0,
 	})
 	var built: Dictionary = Soldier.mesh_for(lk, _build_weapon)
@@ -1049,7 +1057,7 @@ func _build_visuals() -> void:
 	# the plain rifleman's fatigues are camouflage (2026-11-22: Tex.camo, its blotches
 	# tinted by _base_col like the plain twill), every other man's plain twill
 	var infantry := _kind == "rifle" and not is_elite and not is_subop
-	_body_mat = _rig_mat("camo", _base_col, 1.95, 0.96, 0.0, 0.68) if infantry \
+	_body_mat = _rig_mat("camo", _base_col, 2.35, 0.93, 0.0, 0.64) if infantry \
 			else _rig_mat("twill", _base_col, 2.1, 0.96, 0.0, 0.77)
 	var mats := {
 		"cloth": _body_mat,
@@ -1063,7 +1071,7 @@ func _build_visuals() -> void:
 	if infantry:
 		mats["gear"] = _rig_mat("twill", Color(0.206, 0.225, 0.188), 2.85, 0.95, 0.0, 0.65)
 		mats["helm"] = _rig_mat("enamel", Color(0.148, 0.158, 0.133), 3.35, 0.76, 0.09, 0.7)
-		mats["cover"] = _rig_mat("twill", Color(0.17, 0.181, 0.145), 3.75, 0.91, 0.0, 0.76)
+		mats["cover"] = _rig_mat("ripstop", Color(0.17, 0.182, 0.146), 6.1, 0.96, 0.0, 0.73)
 		mats["tape"] = _rig_mat("canvas", Color(0.69, 0.61, 0.43), 6.0, 0.94, 0.0, 0.48)
 	else:
 		mats["gear"] = _rig_mat("plate", Color(0.17, 0.19, 0.15), 2.4, 0.9, 0.03, 0.6)
@@ -1088,18 +1096,20 @@ func _build_visuals() -> void:
 	})
 	mats["dark"] = dark
 	var ember := Build.mat({
-		# the ember in the eye and the chest
+		# Identification lamp, visor or illuminated optic. Exposed eyes are lit normally.
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
-		albedo_color = EYE_GLOW if not drowned else Color(0.62, 0.86, 1.0),   # (THE RAIN's men's eyes burn cold, like his)
+		albedo_color = EYE_GLOW if not drowned else Color(0.62, 0.86, 1.0),
 	})
 	if infested:
-		# THE HOST's raised dead: their eyes (and every ember on them) burn its
+		# THE HOST's raised dead: the embers on their kit burn
 		# green, lit far past white so they bloom, the one light on a black body
 		ember = Build.mat({
 			albedo_color = Color(0.0, 0.25, 0.0), roughness = 1.0, emission_enabled = true,
 			emission = INFESTED_EYE, emission_energy_multiplier = INFESTED_EYE_GLOW,
 		})
 	mats["ember"] = ember
+	if "eye" in built.slots:
+		mats["eye"] = Build.mat({albedo_texture = Soldier.Line.eyes(), roughness = 0.42})
 	var lens := Build.mat({
 		# optic glass, goggles: faint tint, a hard sheen
 		albedo_color = Color(0.03, 0.05, 0.06), roughness = 0.08, metallic = 0.6,
@@ -1109,6 +1119,7 @@ func _build_visuals() -> void:
 		lens.albedo_color = Color(0.109, 0.148, 0.168)
 		lens.metallic = 0.24
 		lens.roughness = 0.19
+	if infantry or is_runner:
 		for slot in Soldier.Line.TINTED:
 			mats[slot].vertex_color_use_as_albedo = true
 	var wood := Build.mat({albedo_color = Color(0.15, 0.09, 0.06), roughness = 0.9})
@@ -1175,10 +1186,11 @@ func _build_visuals() -> void:
 		mats["blade"] = Build.mat({albedo_color = Color(0.5, 0.51, 0.53), metallic = 0.45, roughness = 0.32})
 		mats["edge"] = Build.mat({albedo_color = Color(0.82, 0.84, 0.87), metallic = 0.5, roughness = 0.2})
 		var kit := Color(0.075, 0.078, 0.084) if not drowned else Color(0.06, 0.08, 0.1)
-		(mats["gear"] as StandardMaterial3D).albedo_color = kit
+		mats["gear"] = _rig_mat("ripstop", kit.lightened(0.038), 5.6, 0.93, 0.0, 0.68)
+		mats["gear"].vertex_color_use_as_albedo = true
 		(mats["helm"] as StandardMaterial3D).albedo_color = kit.lightened(0.04)
 		(mats["web"] as StandardMaterial3D).albedo_color = Color(0.1, 0.1, 0.105)
-		mats["bala"] = _rig_mat("cloth", Color(0.05, 0.05, 0.055), 5.0, 0.98, 0.0, 0.8)
+		mats["bala"] = _rig_mat("twill", Color(0.084, 0.085, 0.09), 4.1, 0.95, 0.0, 0.6)
 	if is_subop:
 		# Daybreak's plate, an older make: greyer than his and worn dull (a drowned
 		# one's blue-black and wet), the black suit under it; the line in the
@@ -1358,7 +1370,7 @@ func _look_of(r: Dictionary) -> Dictionary:
 	elif is_elite:
 		headgear = 7                 # the closed helm, a lit chevron for its visor (soldier.gd _head)
 	elif is_runner:
-		# his helmet, balaclava, jaw guard and night sight (soldier.gd _head, _runner_kit);
+		# A helmet with a jaw guard and night sight (soldier.gd _head, _runner_kit),
 		# or a hood with goggles up; or the helmet bare with goggles and a respirator
 		headgear = [10, 14, 15][kit3]
 	elif is_subop:
@@ -1366,30 +1378,16 @@ func _look_of(r: Dictionary) -> Dictionary:
 	_headgear = headgear
 	_masked = masked
 	_kind = _kind_name()
-	var lk := {"kind": _kind, "headgear": headgear, "masked": masked, "cap": r["cap"],
+	_field = is_runner or (_kind == "rifle" and not (is_elite or is_subop or is_sentry or _rush))
+	# Only include rolls used by this head in its cache key. The old beard
+	# roll picks a field scarf. The assault helmet takes a guard or radio
+	# boom, while porters and watch caps favour soft kit.
+	var scarf := headgear < 3 and not masked and (headgear == 2 or kit4 == 2 or (kit4 == 0 and bool(r["beard"])))
+	var lk := {"kind": _kind, "headgear": headgear, "masked": masked, "cap": r["cap"] if headgear == 2 else 0,
 		"goggles": headgear < 2 and r["goggles"], "ears": headgear < 2 and r["ears"],
-		"holster": _kind != "runner", "beard": r["beard"], "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
-	if is_signalman:
-		lk["cap"] = 0                # (his cap ignores the roll: two cached heads, with and without the wrap)
-	if is_artillery:
-		lk["cap"] = 0                # (one cached head: the wrap over his mouth always)
-		lk["beard"] = true
-		lk["goggles"] = false
-		lk["ears"] = false
-	if is_sniper:
-		lk["cap"] = 0                # (one cached head: the hood ignores the rolls)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
-	if is_elite and not is_brute:
-		lk["elite"] = true           # (the plate over his kit: soldier.gd _elite_plate)
-		lk["cap"] = 0                # (one cached head)
-		lk["beard"] = false
-	if is_runner:
-		lk["cap"] = 0                # (one cached head: his helmet ignores the rolls)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
+		"holster": _kind != "runner", "scarf": scarf, "gun_rest": _gun_rest(), "mag_rest": _mag_rest()}
+	if is_elite:
+		lk["elite"] = true
 	# which of his type's kits he wears (2026-12-08, asked for: "some model variants for
 	# the base soldiers, runners, and brutes"): a plain rifleman's pack, an
 	# assaulter's kit or a porter's rucksack (soldier.gd _rifle_kit, _rifle_kit_b);
@@ -1398,13 +1396,6 @@ func _look_of(r: Dictionary) -> Dictionary:
 		lk["kit"] = kit4
 	if is_brute and not is_elite and kit3 == 2:
 		lk["kit"] = 2
-	if is_brute:
-		lk["cap"] = 0                # (his helm ignores these: one cached head, not four)
-		lk["beard"] = false
-		lk["goggles"] = false
-		lk["ears"] = false
-		if is_elite:
-			lk["elite"] = true       # (the first rank's plate on the brute's body: soldier.gd _brute_torso, _brute_arms)
 	if is_subop:
 		# Daybreak's armour, head to foot (soldier.gd _daybreak_body), round the
 		# line's carbine (_build_weapon: his kind is still "rifle")
@@ -3111,6 +3102,17 @@ func _crowd_step() -> void:
 		velocity.x = s.x
 		velocity.z = s.z
 
+# Keep the capsule and the moving skeleton on the same ticks. A runner
+# covers half a metre in three frames, enough to skip his whole foot plant.
+func _field_every(d2: float, every: int) -> int:
+	if not _field or velocity.length_squared() < 1.0 or not _in_view():
+		return every
+	if d2 < (1444.0 if is_runner else 676.0):
+		return 1
+	if d2 < (3969.0 if is_runner else 1521.0):
+		return mini(every, 2)
+	return every
+
 func _move_lod(delta: float) -> void:
 	# a man standing still on the floor goes nowhere: he skips the slide, but
 	# still slides every 8th tick so a floor blown out from under him is noticed
@@ -3122,7 +3124,8 @@ func _move_lod(delta: float) -> void:
 	_move_acc += delta
 	var every := 1
 	if _player != null and not is_subop:      # (a SubOperative's leaps are aimed: he slides every tick)
-		every = _lod_every(global_position.distance_squared_to(_player.global_position), LOD_MOVE)
+		var d2 := global_position.distance_squared_to(_player.global_position)
+		every = _field_every(d2, _lod_every(d2, LOD_MOVE))
 	if every > 1 and (Engine.get_physics_frames() + _anim_phase) % every != 0:
 		return
 	var f := Engine.get_process_frames()
@@ -3628,7 +3631,7 @@ func _animate_lod(delta: float) -> void:
 	var d2 := 0.0
 	if _player != null:
 		d2 = global_position.distance_squared_to(_player.global_position)
-		every = _lod_every(d2, LOD_ANIM)     # (beyond 80 m: a speck)
+		every = _field_every(d2, _lod_every(d2, LOD_ANIM))
 	# out of the camera's view he is posed far less often: his body casts no
 	# shadow, so nobody can tell (within earshot, 24 m, his footfalls keep every
 	# second tick); a warden's pose also moves his shield, so he keeps his rate
@@ -3728,7 +3731,108 @@ func _springs(delta: float) -> void:
 		_kickv += (-kk * _kick - kc * _kickv) * h
 		_kick += _kickv * h
 
+# The foot rolls about the heel and toe rather than the ankle. In flight,
+# keep travelling back at ground speed on both sides of the contact, folding
+# the heel early, passing the other shin and reaching ahead before touchdown.
+# Returns distance along the stride, ankle lift and boot pitch.
+static func _field_step(p: float, duty: float, span: float, run: float) -> Vector3:
+	var land := span * lerpf(0.49, 0.39, run)
+	var heel := lerpf(0.22, 0.035, run)
+	var push := lerpf(0.44, 0.89, run)
+	var pitch: float
+	var along: float
+	var lift := 0.0
+	if p < duty:
+		var t := p / duty
+		along = land - span * t
+		pitch = heel * (1.0 - smoothstep(0.0, 0.30, t)) - push * smoothstep(0.46, 1.0, t)
+	else:
+		var t := (p - duty) / (1.0 - duty)
+		var speed := span * (1.0 - duty) / duty
+		var back := 1.0 - clampf(t / 0.125, 0.0, 1.0)
+		var front := clampf((t - 0.87) / 0.13, 0.0, 1.0)
+		var trail := land - span - speed * (0.125 / 3.0) * (1.0 - back * back * back)
+		var reach := land + speed * (0.13 / 3.0) * (1.0 - front * front * front)
+		along = lerpf(trail, reach, smoothstep(0.08, 0.87, t))
+		pitch = lerpf(-push, 0.27, smoothstep(0.31, 0.81, t)) - (0.27 - heel) * smoothstep(0.81, 1.0, t)
+		lift = lerpf(0.057, 0.345, run) * sin(PI * t) * (1.0 + 0.12 * sin(TAU * t))
+		lift *= smoothstep(0.0, 0.12, t) * smoothstep(0.0, 0.12, 1.0 - t)
+	var edge := 0.19 if pitch < 0.0 else 0.065
+	lift += edge * absf(sin(pitch)) + Soldier.ANKLE * (cos(pitch) - 1.0)
+	return Vector3(along, lift, pitch)
+
+# Riflemen and runners. Ease stride length separately from the clock so a
+# sudden stop or reversal doesn't teleport a planted foot across the body.
+func _field_stride(delta: float, lv: Vector3, yawrate: float) -> void:
+	var flat := Vector3(lv.x, 0.0, lv.z)
+	var speed := flat.length()
+	var turn := minf(absf(yawrate) / 3.0, 1.0)
+	var response := 1.0 - exp(-14.0 * delta)
+	_pace = lerpf(_pace, speed, response)
+	_spr = smoothstep(3.2, 8.0, _pace)
+	var run := smoothstep(1.85, 7.5, _pace)
+	var stepping := maxf(smoothstep(0.08, 1.2, speed), 0.56 * turn)
+	_gait_w = lerpf(_gait_w, stepping, 1.0 - exp(-10.0 * delta))
+	if speed > 0.20:
+		_stride = _stride.lerp(flat / speed, response)
+	elif turn > 0.2:
+		_stride = _stride.lerp(Vector3(signf(yawrate), 0.0, 0.0), response)
+	# Carry a split stance over the whole jump, including the apex. Extend
+	# the leading leg on descent, then compress as the weight comes down.
+	var flying := not is_on_floor() and (absf(lv.y) > 1.5 or (_flight > 0.1 and not is_zero_approx(lv.y)) or _lunge_t > 0.0)
+	if flying and _flight < 0.1:
+		_jump_right = (_feet[0] as Vector3).z < (_feet[1] as Vector3).z
+	_flight = lerpf(_flight, 1.0 if flying else 0.0, 1.0 - exp(-18.0 * delta))
+	_lunge_pose = lerpf(_lunge_pose, 1.0 if _lunge_t > 0.0 else 0.0, response)
+	var pace := maxf(_pace, turn * 0.92)
+	var freq := lerpf(1.0 + 0.34 * pace, minf(1.54 + 0.078 * pace, 2.65), run)
+	freq *= minf(1.0, pace / 1.65)
+	_gait = fposmod(_gait + freq * delta * (1.0 - _flight), 1.0)
+	var cycle := pace / maxf(freq, 0.01)
+	var duty := minf(lerpf(0.59, 0.33, run), lerpf(0.62, 0.745, run) / maxf(cycle, 0.01))
+	var weight := _gait_w * (1.0 - _flight)
+	var brace := _ready_amt * (1.0 - _gait_w)
+	var beat := TAU * (_gait - duty * 0.49)
+	var sway := lerpf(0.032, 0.016, run) * weight * cos(beat)
+	var lead := cos(TAU * (_gait + 0.04)) * weight
+	var twist := lead * lerpf(0.12, 0.19, run) * -_stride.z - 0.07 * brace
+	_pel_rot = Vector3(-0.095 * run, twist, -1.45 * sway)
+	var height := 0.933 - 0.038 * _ready_amt - 0.037 * run - _dip
+	height -= (0.014 + 0.023 * run) * weight * cos(2.0 * beat)
+	if not flying:
+		height -= 0.18 * _flight * (1.0 - _flight)
+	for side in 2:
+		var s := 1.0 if side == 0 else -1.0
+		var p := fposmod(_gait + 0.5 * side, 1.0)
+		var step := _field_step(p, duty, cycle * duty, run)
+		var foot := Vector3(s * (0.112 + 0.028 * brace), Soldier.ANKLE, s * 0.086 * brace)
+		foot += (_stride * step.x + Vector3.UP * step.y) * _gait_w
+		foot.x = s * maxf(0.063, foot.x * s)
+		var toe := step.z * _gait_w
+		if _flight > 0.001:
+			var up := smoothstep(-4.0, 3.5, lv.y)
+			var ahead := _jump_right == (side == 0)
+			var tuck := Vector3(0.13 * s, 0.13 + 0.19 * up, -0.35 + 0.13 * up) if ahead else Vector3(0.13 * s, 0.29, 0.40)
+			foot = foot.lerp(tuck, _flight)
+			toe = lerpf(toe, 0.08 - 0.46 * up if ahead else -0.92, _flight)
+		var down := p < duty and not flying
+		if down and not _planted[side] and weight > 0.35:
+			_footstep(speed)
+		_planted[side] = down
+		_feet[side] = foot
+		_toe[side] = toe
+		# Account for the hip travelling with its leg. Keep some bend even
+		# at full extension so the knee doesn't lock and pop on the next tick.
+		var dx := foot.x - s * 0.095 - sway
+		var dz := foot.z + s * 0.095 * twist
+		var limit := sqrt(maxf(0.01, 0.832 * 0.832 - dx * dx - dz * dz)) + foot.y + 0.03
+		height = minf(height, limit)
+	_pel = Vector3(sway, lerpf(_pel.y, height, 1.0 - exp(-33.0 * delta)), 0.0)
+
 func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
+	if _field:
+		_field_stride(delta, lv, yawrate)
+		return
 	if is_subop and (_so_dash_t > 0.0 or _so_air or (not is_on_floor() and absf(velocity.y) > 2.5)):
 		if _so_dash_t > 0.0:
 			_so_dash_pose(delta, lv)
@@ -3893,13 +3997,16 @@ func _footstep(hs: float) -> void:
 # The upper body: lean, twist onto the target, breathing, the weapon's own
 # motion per variant.
 func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
-	var hs := Vector2(lv.x, lv.z).length()
+	if is_runner:
+		# Shoulder, elbow, blade and guard all read the same frame of the cut.
+		_swing_t = maxf(0.0, _swing_t - delta)
+	var hs := _pace if _field else Vector2(lv.x, lv.z).length()
 	var run := clampf((hs - 2.6) / 4.0, 0.0, 1.0)
 	var dist := global_position.distance_to(_player.global_position) if _player != null else 99.0
 	# is he up and fighting? (the runner raises his blade as he closes)
 	var want_ready := (_amb_sight > 0.0 if ambient else (_can_see or dist < FIRE_RANGE * 1.2)) and _reload_t < 0.0
 	if _rush:
-		want_ready = _can_see and dist < RUNNER_MELEE_RANGE + 8.0
+		want_ready = (_can_see and dist < RUNNER_MELEE_RANGE + 8.0) or (is_runner and _swing_t > 0.0)
 	if routed:
 		want_ready = false                # (running: the weapon down)
 	_ready_amt = lerpf(_ready_amt, 1.0 if want_ready else 0.0, 1.0 - exp(-6.0 * delta))
@@ -3911,9 +4018,11 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		lean -= 0.07                                   # hunched in behind the plate
 	if _rush:
 		lean -= 0.05 + 0.05 * _ready_amt                # a predator's crouch, over his blade as he closes
-		if _lunge_t > 0.0:
+		if is_runner:
+			lean += 0.09 * _spr - 0.16 * _lunge_pose
+		elif _lunge_t > 0.0:
 			lean -= 0.22                               # thrown forward into the leap
-		lean -= 0.24 * _cut_k()                        # and he drives down into the cut
+		lean -= (0.16 if is_runner else 0.24) * _cut_k()
 	if is_subop:
 		lean -= 0.3 * _thrust_k()                      # a SubOperative: in behind the bayonet
 		lean -= 0.18 * _spr + 0.42 * _so_crouch() / SUBOP_CROUCH   # ...low in his run, over his knees as he lands
@@ -3938,11 +4047,23 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		blade_to = BRUTE_BLADE * _ready_amt      # left shoulder into the target, the Maul on his right hip
 	_blade = lerpf(_blade, blade_to, 1.0 - exp(-6.0 * delta))
 	var yaw := _aim_twist + _blade - _pel_rot.y * (1.3 + 0.5 * _spr)
+	if _field:
+		# Shoulder mass follows a cut in direction a little after the hips.
+		_body_turn = lerpf(_body_turn, _aim_twist, 1.0 - exp(-17.0 * delta))
+		_bank = lerpf(_bank, bank, 1.0 - exp(-10.0 * delta))
+		bank = _bank
+		yaw = _body_turn + _blade - _pel_rot.y * (1.48 if is_runner else 1.38 - 0.32 * _ready_amt)
+		if not is_runner:
+			bank -= 0.024 * _gait_w * sin(TAU * _gait - 0.37)
+			lean += 0.014 * _gait_w * cos(2.0 * TAU * _gait - 0.82)
 	if _rush:
 		# the blade arm's shoulder drawn back while it is raised, then the whole
 		# torso thrown round through the cut
 		var twist := 0.3 * _ready_amt
-		if _swing_t > 0.0:
+		if is_runner:
+			# Forward is -Z. Negative yaw draws back the right shoulder.
+			twist = lerpf(-0.21 * _ready_amt, 0.38, _cut_k())
+		elif _swing_t > 0.0:
 			var u := 1.0 - _swing_t / RUNNER_SWING_TIME
 			twist = lerpf(twist, -0.55, smoothstep(0.0, 0.38, u)) * (1.0 - smoothstep(0.5, 1.0, u)) + twist * smoothstep(0.5, 1.0, u)
 		yaw += twist
@@ -3955,7 +4076,8 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 	# chest-hung weapons swing as the old ones did; shouldered ones are solved in _pose
 	_gun_recoil = lerpf(_gun_recoil, 0.0, 1.0 - exp(-11.0 * delta))
 	if _rush:
-		_swing_t = maxf(0.0, _swing_t - delta)         # the blade itself is posed from his hand (_runner_hand)
+		if not is_runner:
+			_swing_t = maxf(0.0, _swing_t - delta)
 	elif is_signalman:
 		_lamp_mat.emission_energy_multiplier = 0.6 + _lamp_glow * 9.0   # (his hold is the handset's: _handset_hold)
 	elif not _shouldered() and not is_brute:      # (the brute's Maul is laid from his hip: _brute_hold)
@@ -4033,9 +4155,9 @@ func _load_shift() -> void:
 		_spine_rot.z += 0.037 * breath
 		_chest_rot.x -= 0.062 * free + 0.022 * swing
 	elif is_runner:
-		_spine_rot.x -= 0.075 * _gait_w
-		_chest_rot.y += 0.098 * swing
-		_chest_rot.z += 0.038 * swing
+		_spine_rot.x -= 0.033 * _gait_w + 0.018 * plant
+		_chest_rot.y += 0.048 * swing
+		_chest_rot.z += 0.033 * swing
 	elif is_signalman or is_artillery:
 		_spine_rot.x -= 0.066 + 0.016 * plant
 		_chest_rot.z += (0.049 if is_signalman else 0.031) * swing
@@ -4066,8 +4188,8 @@ func _role_motion() -> void:
 		_head_rot.z += 0.095 * cos(t * 1.05)
 		_neck_rot.x -= 0.089 * free
 	elif is_runner:
-		_neck_rot.x -= 0.057 * _gait_w
-		_head_rot.z -= 0.081 * turn
+		_neck_rot.x += (0.27 * free + 0.08) * _spr
+		_head_rot.z -= 0.041 * turn
 		_head_rot.y += 0.115 * sin(t * 3.1) * free
 	elif is_signalman:
 		_head_rot.z -= 0.123 + 0.069 * sin(t * 1.87)
@@ -4103,7 +4225,7 @@ func _weapon_pose(gc: Transform3D, aim: Vector3) -> void:
 	if not _shouldered():
 		if is_runner:
 			# the knife goes where his fist goes: pumping, on guard, slashing
-			var hand := _runner_hand(gc)
+			var hand := _knife_hand(gc)
 			var k := _grip_xf(Transform3D.IDENTITY, grips[0], 1.0)
 			_gun_xf = gc.affine_inverse() * (hand * k.affine_inverse())
 			_hands[0] = hand
@@ -4135,6 +4257,12 @@ func _weapon_pose(gc: Transform3D, aim: Vector3) -> void:
 	var low: Transform3D
 	if infantry:
 		low = gc * Transform3D(Basis.from_euler(Vector3(-0.61, 0.71, -0.24)), Vector3(0.12, 0.079, -0.113))
+		if _field:
+			# Give the supported rifle a little inertia before he shoulders it.
+			var phase := _gait * TAU - 0.44
+			var roll := sin(phase) * _gait_w
+			var dip := cos(2.0 * phase) * _gait_w
+			low *= Transform3D(Basis.from_euler(Vector3(0.036 * dip, 0.042 * roll, 0.024 * roll)), Vector3(0.012 * roll, -0.009 * dip, 0.0))
 	else:
 		low = gc * Transform3D(Basis.from_euler(Vector3(-0.75, 0.55, -0.3)), Vector3(0.11, 0.0, -0.17))
 	var hold := low.interpolate_with(aimed, _ready_amt)
@@ -4238,6 +4366,15 @@ func _reload_hand(gg: Transform3D, gc: Transform3D, u: float) -> Transform3D:
 # chin half a stride later.
 func _pump_hand(side: int, gc: Transform3D) -> Transform3D:
 	var s := 1.0 if side == 0 else -1.0
+	if is_runner:
+		# The empty hand follows an elbow swinging from the shoulder.
+		# Its return passes lower than its drive up towards the chin.
+		var phase := TAU * _gait - 0.22
+		var arm := 0.91 * cos(phase) - 0.085
+		var fore := arm + 1.58 + 0.18 * cos(phase + 0.78)
+		var wrist := Vector3(-0.235 + 0.056 * cos(phase), 0.15, 0.0)
+		wrist -= Vector3(0.0, cos(arm), sin(arm)) * 0.28 + Vector3(0.0, cos(fore), sin(fore)) * 0.245
+		return gc * Transform3D(Basis.from_euler(Vector3(fore, 0.0, 0.26)), wrist)
 	var k := 0.5 - 0.5 * cos(TAU * fposmod(_gait + 0.5 * float(side), 1.0))
 	var back := Vector3(0.22 * s, -0.3, 0.18)
 	var front := Vector3(0.06 * s, 0.07, -0.32)
@@ -4266,6 +4403,41 @@ const RUNNER_OVERHEAD := [Vector3(0.12, 0.02, -0.42), Vector3(0.0, 0.1, -1.0), V
 const RUNNER_COCK := [Vector3(0.25, 0.14, 0.0), Vector3(-0.3, 0.45, -0.84), Vector3(0.9, 0.3, -0.1)]
 const RUNNER_CUT := [Vector3(-0.2, -0.3, -0.34), Vector3(-0.62, -0.62, -0.47), Vector3(0.25, 0.92, -0.2)]
 
+# Orient the knife from a stable grip, independently of the arm pump.
+# Blending a swinging fist with a backwards blade used to cross 180 degrees
+# twice a stride, reversing the shortest rotation and flipping the wrist.
+func _knife_hand(gc: Transform3D) -> Transform3D:
+	var phase := TAU * _gait - 0.23
+	var swing := cos(phase) * _gait_w
+	var guard := smoothstep(0.0, 1.0, _ready_amt)
+	var hand := _grip_xf(Transform3D.IDENTITY, RUNNER_RAISED, 1.0)
+	hand.origin += Vector3(0.019 * sin(_breath_t * 2.3), 0.014 * sin(_breath_t * 4.6), 0.018 * cos(_breath_t * 2.3))
+	hand = hand.interpolate_with(_grip_xf(Transform3D.IDENTITY, RUNNER_OVERHEAD, 1.0), _lunge_pose)
+	# Turn the point outboard on the way up. The elbow clears his ribs
+	# and the wrist stays below the shoulder through the backswing.
+	var low := Vector3(0.29, -0.125 - 0.072 * swing, 0.192 * swing - 0.085)
+	hand.origin = low.lerp(hand.origin, guard)
+	hand.origin.x += 0.086 * sin(PI * guard)
+	var trail := 1.0 - guard
+	if _swing_t > 0.0:
+		# Sweep around the shoulder, with a shorter path back inside. Passing
+		# through the shoulder used to make the elbow reverse mid-cut.
+		var wind := _grip_xf(Transform3D.IDENTITY, RUNNER_COCK, 1.0)
+		wind.origin = Vector3(0.38, 0.16, -0.21)
+		var end := _grip_xf(Transform3D.IDENTITY, RUNNER_CUT, 1.0)
+		end.origin = Vector3(-0.084, -0.12, -0.31)
+		var u := 1.0 - _swing_t / RUNNER_SWING_TIME
+		var through := smoothstep(0.24, 0.62, u)
+		var slash := wind.interpolate_with(end, through)
+		slash.origin.z -= 0.168 * sin(PI * through)
+		hand = hand.interpolate_with(slash, smoothstep(0.0, 0.24, u) * (1.0 - smoothstep(0.62, 1.0, u)))
+		# If he attacks straight out of a sprint, finish turning the knife
+		# as he brings it through, instead of snapping to the high guard.
+		trail *= 1.0 - smoothstep(0.0, 0.5, u) * (1.0 - smoothstep(0.62, 1.0, u))
+	hand.basis = Basis(Vector3.UP, -PI * trail) * hand.basis * Basis(Vector3.RIGHT, (0.14 * swing - 1.12) * trail)
+	return gc * hand
+
+# The Host's empty-handed rush.
 func _runner_hand(gc: Transform3D) -> Transform3D:
 	var trail := _pump_hand(0, gc).interpolate_with(_grip_xf(gc, RUNNER_TRAIL, 1.0), 0.7)
 	var raised := _grip_xf(gc, RUNNER_RAISED, 1.0)
@@ -4293,6 +4465,8 @@ func _cut_k() -> float:
 	if _swing_t <= 0.0:
 		return 0.0
 	var u := 1.0 - _swing_t / RUNNER_SWING_TIME
+	if is_runner:
+		return smoothstep(0.12, 0.54, u) * (1.0 - smoothstep(0.60, 1.0, u))
 	return smoothstep(0.1, 0.4, u) * (1.0 - smoothstep(0.48, 1.0, u))
 
 # A hand closed on a grip [bar, index side, palm side] in `frame`: where the
@@ -4352,6 +4526,8 @@ func _arm(side: int, gc: Transform3D) -> void:
 	else:
 		hand = _hands[side]
 	var pole := Vector3(0.75 * s, -0.45, 0.5).lerp(Vector3(0.35 * s, -0.2, 1.0), _spr if (free or _rush) else 0.0)
+	if is_runner:
+		pole = Vector3(0.85, -0.52, 0.78) if side == 0 else Vector3(-0.36, -0.43, 0.95)
 	if is_brute and not free and side == 0:
 		pole = Vector3(0.45, -0.4, 1.0)    # the gun elbow tucked back along his ribs
 	elif is_signalman and side == 0:
