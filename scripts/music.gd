@@ -116,10 +116,10 @@ static func _queue_first(id: int) -> void:
 		_queue.push_front(id)
 	# THE RAIN breaks and rises mid-fight: his next two themes compose right
 	# behind his first, so each is there when he screams
-	if id == 16:
-		for next: int in [28, 17]:
-			if not _cache.has(next) and _busy_id != next and not _queue.has(next):
-				_queue.append(next)
+	# (and BEN's second half behind his first)
+	for next: int in ([28, 17] if id == 16 else ([31] if id == 30 else [])):
+		if not _cache.has(next) and _busy_id != next and not _queue.has(next):
+			_queue.append(next)
 	if not calm:
 		return
 	var rest := [18, 9]    # (18 first, so a cutscene is never silent: the story opens on one; then the slow one)
@@ -127,6 +127,14 @@ static func _queue_first(id: int) -> void:
 	for t in rest:
 		if not _cache.has(t) and t != _busy_id and not _queue.has(t) and not _batch_ids.has(t):
 			_queue.append(t)
+
+# Tracks no list has, for whoever has just asked for them (BEN's: main.gd
+# be_ben): composed behind whatever is already waiting.
+static func ask(ids: Array) -> void:
+	for id: int in ids:
+		if not _cache.has(id) and id != _busy_id and not _queue.has(id):
+			_queue.append(id)
+	_warm_next()
 
 # Every track not yet composed, at once (above). The one the queue's composer
 # is on is left to it.
@@ -263,6 +271,8 @@ func _compose_for(id: int) -> AudioStreamWAV:
 		26: return _compose_emplacement()
 		27: return _compose_dam()
 		29: return _compose_slum()
+		30: return _compose_ben(false)
+		31: return _compose_ben(true)
 		_: return _compose_fort()
 
 # The Dam. Two interlocking lines across the gorge. A low D pedal,
@@ -637,6 +647,8 @@ func _vol_for(id: int) -> float:
 		19, 20: return -11.0     # (the lullaby runs a little hot)
 		25: return -12.0     # (its frantic remix, hotter still)
 		28: return -10.2     # (a little hotter than his other two)
+		30: return -9.0       # (BEN's: his tape is quieter than the Bad Man's box...
+		31: return -10.5      # ...and his gallop is not)
 		_: return -9.5
 
 func _saw(ph: float) -> float:
@@ -3410,6 +3422,200 @@ func _compose_badman(hot := false) -> AudioStreamWAV:
 	for i in n:
 		buf[i] *= g
 	return _wav_loop(buf)
+
+# --------------------------------------------------------- 30 / 31 · BATHTIME
+# BEN's (ben.gd: a joke, so it is in no list and is only composed once asked
+# for, `ask`). A bath-time waltz of our own, sixteen bars in F, the first half in
+# the minor and the second in the major, on a music box and a toy reed organ;
+# and none of it is heard that way round. It is laid on a tape and the tape is
+# played backward: each note swells up out of its own echo and is bitten off, the
+# tune goes from its last note to its first, and the happy half comes before the
+# sad one. The tape drags and flutters, it is all heard through bath water, held
+# in as few bits as a cartridge had, and here and there it sticks. Bubbles, a
+# low hum and one struck glass every four bars go the right way over it.
+#
+# His second half (31, `hot`) is the same tape at a gallop, twice, the second
+# time three semitones up, over a band going forward: a fat bass on the one, and
+# him laughing on the two and the three.
+var BEN_TUNE := [[7, 1], [12, 1], [15, 1], [14, 2], [11, 1], [12, 1], [8, 1], [5, 1], [7, 3],
+	[3, 1], [7, 1], [12, 1], [11, 2], [7, 1], [8, 1], [5, 1], [2, 1], [3, 3],
+	[7, 1], [16, 1], [14, 1], [12, 2], [9, 1], [5, 1], [9, 1], [14, 1], [11, 3],
+	[12, 1], [7, 1], [4, 1], [5, 2], [9, 1], [7, 1], [2, 1], [-1, 1], [0, 3]]      # semitones from F4, beats
+var BEN_CHORDS := [[0, 0, 3, 7], [-5, -1, 2, 7], [-7, 0, 5, 8], [-5, -1, 2, 7], [0, 0, 3, 7], [-5, -1, 2, 7], [2, 2, 5, 8], [0, 0, 3, 7],
+	[0, 0, 4, 7], [-3, 0, 4, 9], [2, 2, 5, 9], [-5, -1, 2, 7], [0, 0, 4, 7], [-7, 0, 5, 9], [-5, -1, 2, 5], [0, 0, 4, 7]]   # a bar each: its bass from F2, its three notes from F3
+
+func _compose_ben(hot: bool) -> AudioStreamWAV:
+	var beat := 60.0 / (216.0 if hot else 84.0)
+	var passes := 2 if hot else 1
+	var beats := 48 * passes
+	var n := int(RATE * beat * float(beats))
+	var L := PackedFloat32Array(); L.resize(n)
+	var R := PackedFloat32Array(); R.resize(n)
+	var W := PackedFloat32Array(); W.resize(n)
+
+	# the tape, the right way round
+	for p in passes:
+		var up := pow(2.0, 3.0 / 12.0) if hot and p == 0 else 1.0       # (first on it, so heard second)
+		var at := float(48 * p)
+		for nt: Array in BEN_TUNE:
+			var f := 349.23 * up * pow(2.0, float(nt[0]) / 12.0)
+			var secs := float(nt[1]) * beat
+			var i0 := int(at * beat * RATE)
+			_lay(L, R, W, _tine(f * 2.0, 0.7 if hot else 2.3), i0, 0.34, 0.22, 0.5)
+			_lay(L, R, W, _ben_reed(f, secs + 0.05), i0, 0.2, -0.25, 0.35)
+			at += float(nt[1])
+		if not hot:
+			for b in 16:
+				var c: Array = BEN_CHORDS[b]
+				var i0 := int(float(b) * 3.0 * beat * RATE)
+				_lay(L, R, W, _tine(87.31 * pow(2.0, float(c[0]) / 12.0), 2.6), i0, 0.42, 0.0, 0.3)
+				for k in 2:
+					for v: int in [1 + k, 3]:
+						_lay(L, R, W, _tine(174.61 * pow(2.0, float(c[v]) / 12.0), 1.3), i0 + int(float(k + 1) * beat * RATE), 0.13, -0.4 + 0.8 * float(k), 0.4)
+	# its echo, already going as the tape begins, so the loop has no seam in it
+	var lead := RATE * (1 if hot else 3)
+	var wet := _reverb(W.slice(n - lead) + W, 1.1 if hot else 3.4, 0.42).slice(lead)
+	for i in n:
+		L[i] += wet[i] * 0.8
+		R[i] += wet[(i + 379) % n] * 0.8
+	L.reverse()
+	R.reverse()
+	W.fill(0.0)
+	if _abort:
+		return null
+
+	# over it, going forward
+	var secs_all := float(n) / float(RATE)
+	if hot:
+		for b in 16 * passes:
+			var from := 16 * passes - 1 - b                     # the bar of the tape now under it
+			var up := 3 if from < 16 else 0
+			var c: Array = BEN_CHORDS[from % 16]
+			var i0 := int(float(b) * 3.0 * beat * RATE)
+			var late := b >= 16
+			_lay(L, R, W, _ben_oom(87.31 * pow(2.0, float(int(c[0]) + up) / 12.0)), i0, 0.62, 0.0, 0.0)
+			for k in 3:
+				var ik := i0 + int(float(k) * beat * RATE)
+				if k == 0 or late:
+					_lay(L, R, W, _ben_kick(), ik, 0.6 if k == 0 else 0.4, 0.0, 0.0)
+				if k > 0:
+					_lay(L, R, W, _ben_ha(349.23 * pow(2.0, float(int(c[k + 1]) + up) / 12.0)), ik, 0.42, -0.45 if k == 1 else 0.45, 0.0)
+					_lay(L, R, W, _hat_cata(0.09), ik, 0.2, 0.0, 0.0)
+				for h in (4 if late else 2):
+					_lay(L, R, W, _hat_cata(0.03), ik + int(float(h) * beat * RATE / (4.0 if late else 2.0)), 0.09, 0.3, 0.0)
+			if b % 4 == 3:
+				_lay(L, R, W, _hat_cata(0.5), i0 + int(2.0 * beat * RATE), 0.22, -0.2, 0.0)
+	else:
+		for k in 4:
+			var c: Array = BEN_CHORDS[15 - k * 4]
+			_lay(L, R, W, _glass(349.23 * pow(2.0, float(c[0]) / 12.0), 3.2), int(float(k) * 12.0 * beat * RATE), 0.17, 0.35, 0.0)
+		var hum := [[43.65, 0.07], [87.31, 0.045], [65.41, 0.035], [130.9, 0.018]]
+		for h: Array in hum:
+			var f := roundf(float(h[0]) * secs_all) / secs_all      # (whole turns of it to the loop)
+			for i in n:
+				var v := sin(TAU * f * float(i) / RATE) * float(h[1]) * (0.75 + 0.25 * sin(TAU * 5.0 * float(i) / float(n) + float(h[0])))
+				L[i] += v
+				R[i] += v
+	for k in (10 if hot else 22):
+		var i0 := _rng.randi_range(0, n - 1)
+		var pan := _rng.randf_range(-0.7, 0.7)
+		for j in _rng.randi_range(1, 4):
+			_lay(L, R, W, _droplet(_rng.randf_range(260.0, 900.0)), i0 + int(float(j) * 0.07 * RATE), 0.1, pan, 0.0)
+	if _abort:
+		return null
+
+	# played on what it is played on
+	var stuck := [[21.0, 1.0, 5.0], [40.5, 1.5, 7.0]] if not hot else [[46.0, 2.0, 8.0], [94.0, 2.0, 8.0]]    # [beat, for so many, cut so fine]
+	var out: Array[PackedFloat32Array] = []
+	var peak := 0.01
+	for src: PackedFloat32Array in [L, R]:
+		var o := PackedFloat32Array()
+		o.resize(n)
+		var wow := (0.014 if hot else 0.0085) * float(n) / (TAU * 3.0)
+		var flut := 0.0022 * float(n) / (TAU * 101.0)
+		var lp := 0.0
+		var held := 0.0
+		for i in range(-600, n):                   # (the filter let settle on the loop's own end)
+			var j := posmod(i, n)
+			var u := float(j) / float(n)
+			var bt := u * float(beats)
+			var at := float(j)
+			for s: Array in stuck:
+				if bt >= float(s[0]) and bt < float(s[0]) + float(s[1]):
+					var a := float(s[0]) * beat * RATE
+					at = a + fmod(at - a, beat * RATE / float(s[2]) * 0.98)
+			at += wow * sin(TAU * 3.0 * u) + flut * sin(TAU * 101.0 * u)
+			var k := int(floorf(at))
+			var x := lerpf(src[posmod(k, n)], src[posmod(k + 1, n)], at - floorf(at))
+			var open := (0.62 + 0.16 * sin(TAU * 7.0 * u)) if hot else (0.36 + 0.2 * sin(TAU * 4.0 * u - 1.0))
+			lp += open * (x - lp)
+			if j % 2 == 0:
+				held = roundf(lp * 90.0) / 90.0
+			if i >= 0:
+				o[i] = lerpf(lp, held, 0.75)
+				peak = maxf(peak, absf(o[i]))
+		out.append(o)
+	for o in out:
+		var g := (1.9 if hot else 1.5) / peak
+		for i in n:
+			o[i] = tanh(o[i] * g) * 0.86
+	return _wav_loop_stereo(out[0], out[1])
+
+# A toy organ's reed.
+func _ben_reed(f: float, secs: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(secs * RATE))
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += TAU * f * (1.0 + 0.004 * sin(TAU * 5.1 * t)) / RATE
+		b[i] = (sin(ph) + 0.4 * sin(3.0 * ph) + 0.22 * sin(5.0 * ph) + 0.12 * sin(2.0 * ph)) * 0.6 * (1.0 + 0.13 * sin(TAU * 5.1 * t + 1.0)) * minf(t / 0.03, 1.0) * minf((secs - t) / 0.07, 1.0)
+	return b
+
+# One "ha" of his laugh, to a note.
+func _ben_ha(f: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(0.13 * RATE))
+	var fa := 2.0 * sin(PI * 850.0 / RATE)
+	var fb := 2.0 * sin(PI * 2700.0 / RATE)
+	var ph := 0.0
+	var lo1 := 0.0
+	var bd1 := 0.0
+	var lo2 := 0.0
+	var bd2 := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		var u := float(i) / float(b.size())
+		ph += f * (1.05 - 0.14 * u) / RATE
+		var x := _saw(ph) * 0.8 + _rng.randf_range(-1.0, 1.0) * 0.9 * exp(-t * 60.0)
+		lo1 += fa * bd1
+		bd1 += fa * (x - lo1 - 0.25 * bd1)
+		lo2 += fb * bd2
+		bd2 += fb * (x - lo2 - 0.3 * bd2)
+		b[i] = tanh((bd1 * 0.8 + bd2 * 0.5 + x * 0.08) * 0.8) * minf(t / 0.008, 1.0) * pow(1.0 - u, 0.8)
+	return b
+
+func _ben_oom(f: float) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(0.24 * RATE))
+	var ph := 0.0
+	var lp := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += f * (1.0 + 0.05 * exp(-t * 40.0)) / RATE
+		lp += 0.16 * (_saw(ph) * 0.7 + _sqr(ph * 0.5, 0.5) * 0.35 - lp)
+		b[i] = lp * 1.5 * minf(t / 0.006, 1.0) * exp(-t * 6.5) * minf((0.24 - t) / 0.02, 1.0)
+	return b
+
+func _ben_kick() -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(0.14 * RATE))
+	var ph := 0.0
+	for i in b.size():
+		var t := float(i) / RATE
+		ph += TAU * (44.0 + 130.0 * exp(-t * 34.0)) / RATE
+		b[i] = sin(ph) * exp(-t * 17.0) * minf((0.14 - t) / 0.02, 1.0)
+	return b
 
 # 4-bit volume, as the hardware's envelopes stepped it.
 func _q4(x: float) -> float:

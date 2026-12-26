@@ -487,6 +487,7 @@ static var _godmode := false
 # it stays off BEST RUNS (_record_score; asked for 2026-12-23).
 static var _cheated := false
 static var _act_two_open := OS.get_environment("ACT") == "2"    # `act2` typed in it: ACT II can be played (open_act_two; asked for 2026-12-24, while it is being made)
+static var _ben := OS.get_environment("BEN") == "1"    # `bendrowned` typed in it, a joke: BEN in the Bad Man's place (ben.gd, be_ben; asked for 2026-12-25)
 static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the title (debug_menu; asked for 2026-12-22)
 
 # A ray cast for one of your rounds: as it is, or with WALLHACKS on, cast again
@@ -4342,7 +4343,22 @@ func _story_boss() -> String:
 		return ""
 	return str(STORY_BOSSES.get(_stage, ""))
 
-# A run is over, dead, won or left: NOCLIP, WALLHACKS and GODMODE go off with it,
+# `bendrowned` in the console (console.gd): BEN in the Bad Man's place, or him
+# back, on the field there and then if he is on it. BEN's sounds and tune are made
+# now, on the workers: no launch pays for them that never asked for him.
+func be_ben(on: bool) -> void:
+	_ben = on
+	if not _walked_in.is_empty():
+		_walked_in["_ben"] = on    # (and in his rematch)
+	if on:
+		var ben: GDScript = load("res://scripts/ben.gd")
+		Sfx.warm_more(ben.SOUNDS.values())
+		load("res://scripts/music.gd").ask([ben.TRACK, ben.TRACK_HOT])
+	for b in get_tree().get_nodes_in_group("bots"):
+		if b.has_method("redress"):
+			b.call("redress")
+
+# A run is over, dead, won or left: NOCLIP, WALLHACKS and GODMODE go off with it (BEN too),
 # so the next starts without them (asked for 2026-12-23; DEBUG MENU stays unlocked).
 func _console_off() -> void:
 	var p := get_tree().get_first_node_in_group("player")
@@ -4853,12 +4869,16 @@ func _pack() -> Dictionary:
 		"_saved_rem": _saved_rem,
 		"_saved_hp": _saved_hp, "_saved_kits": _saved_kits, "_saved_c4": _saved_c4, "_saved_c4_fill": _saved_c4_fill,
 		"_saved_adren": _saved_adren, "_saved_weapon": _saved_weapon, "_saved_ammo": _saved_ammo.duplicate(true),
-		"_boss_log": _boss_log.duplicate(),
+		"_boss_log": _boss_log.duplicate(), "_ben": _ben,
 	}
 
 # The boss this fight is with, as the cards name him.
 func _boss_title() -> String:
-	return str(FOE_NAMES.get(str(_boss_log.back()), "")) if not _boss_log.is_empty() else ""
+	if _boss_log.is_empty():
+		return ""
+	if str(_boss_log.back()) == "badman" and (_ben or _walked_in.get("_ben", false)):
+		return "BEN"       # (the switch goes off as you die; what you came with remembers it)
+	return str(FOE_NAMES.get(str(_boss_log.back()), ""))
 
 # The choice, under the death card. Everything behind it stops: the boss would
 # otherwise be heard through it for as long as you took. It sits well under the

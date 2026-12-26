@@ -218,7 +218,7 @@ func _process(_d: float) -> bool:
 			if _t < 9.0:
 				return false
 			var b: Node = m.get("_boss_node")
-			_say("the boss: %s, log %s" % [(b.get_script() as Script).resource_path.get_file() if is_instance_valid(b) else "none", str(_ms.get("_boss_log"))])
+			_say("the boss: %s (his bar says %s), log %s" % [(b.get_script() as Script).resource_path.get_file() if is_instance_valid(b) else "none", (current_scene.get("_boss_name_lbl") as Label).text, str(_ms.get("_boss_log"))])
 			if not is_instance_valid(b) or not (b.get_script() as Script).resource_path.ends_with(_boss + ".gd"):
 				_wrong("not him")
 			if _do == "lost":

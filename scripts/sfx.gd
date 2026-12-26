@@ -7,6 +7,7 @@ const ViewSound = preload("res://scripts/view_sound.gd")
 const WorldSound = preload("res://scripts/world_sound.gd")
 const BossSound = preload("res://scripts/boss_sound.gd")
 const ActTwoSound = preload("res://scripts/act_two_sound.gd")
+const BenSound = preload("res://scripts/ben_sound.gd")
 
 const RATE := 44100
 
@@ -86,12 +87,29 @@ static func _warm_all() -> void:
 			return
 		_stream(n)
 
+# Sounds most runs never ask for, made on a worker once one does (BEN's:
+# main.gd be_ben).
+static var _more: Array[int] = []
+static func warm_more(names: Array) -> void:
+	_more.append(WorkerThreadPool.add_task(func() -> void:
+		for n: String in names:
+			if _warm_stop:
+				return
+			_stream(n), false, "sfx warm more"))
+
 static func _warm_halt() -> void:
 	_warm_stop = true
 	WorkerThreadPool.wait_for_task_completion(_warm_task)
+	for t in _more:
+		WorkerThreadPool.wait_for_task_completion(t)
+	_more.clear()
+
+# A boss's blow, played at the level it was made at however close it lands.
+static func _is_blow(name: String) -> bool:
+	return BossSound.CUES.has(name) or name in BenSound.BLOWS
 
 static func _room_bus(scene: Node, name: String) -> StringName:
-	if name.begins_with("env_") or name.begins_with("step_") or name == "en_step" or BossSound.CUES.has(name):
+	if name.begins_with("env_") or name.begins_with("step_") or name == "en_step" or _is_blow(name):
 		return scene.get_meta(&"environment_bus", &"Master")
 	return &"Master"
 
@@ -118,7 +136,7 @@ static func play_3d(node: Node, pos: Vector3, name: String, vol := 0.0, pitch :=
 		return
 	var p := AudioStreamPlayer3D.new()
 	# Keep each close hit at its authored level, including in a volley.
-	if BossSound.CUES.has(name):
+	if _is_blow(name):
 		p.max_db = minf(0.0, vol)
 	Build.props(p, {
 		bus = _room_bus(scene, name) if world_bus == &"" else world_bus,
@@ -146,6 +164,8 @@ static func _synth(name: String) -> AudioStreamWAV:
 		return BossSound.make(name)
 	if ActTwoSound.CUES.has(name):
 		return ActTwoSound.make(name)
+	if BenSound.CUES.has(name):
+		return BenSound.make(name)
 	var s: AudioStreamWAV
 	match name:
 		"shoot": s = _make_shoot()

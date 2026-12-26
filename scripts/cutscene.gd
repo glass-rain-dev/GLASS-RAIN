@@ -48,6 +48,8 @@ const SPEAKERS := {
 	"queen": {"name": "MISSION", "col": Color(0.86, 0.08, 0.24), "text_col": Color(0.9, 0.14, 0.27), "side": 1, "portrait": "res://portraits/queen.res"},   # (MISSION after, the second form: hostqueen.gd, make_portrait.gd BOSS=queen)
 	"host": {"name": "THE HOST", "col": Color(0.72, 1.0, 0.3), "side": 1, "portrait": "res://portraits/host.res"},
 }
+# BEN, saying the Bad Man's lines while `bendrowned` is on (ben.gd)
+const BEN := {"name": "BEN", "col": Color(0.74, 1.0, 0.86), "side": 1, "portrait": "res://portraits/ben.res"}
 const TYPE_RATE := 52.0             # letters a second
 const FADE_HOLD := 0.5              # over black: black this long first
 const FADE_IN := 1.4                # then the scene fades up out of it over this
@@ -243,6 +245,8 @@ func _next() -> void:
 	var line: Dictionary = lines[_i]
 	var who: String = line.get("who", "player")
 	var sp: Dictionary = SPEAKERS.get(who, SPEAKERS["player"])
+	if who == "badman" and Main._ben:
+		sp = BEN
 	var col: Color = sp["col"]
 	_name.text = sp["name"]
 	_name.add_theme_color_override("font_color", col)

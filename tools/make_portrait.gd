@@ -19,7 +19,8 @@ extends SceneTree
 # skull and LOW 1.75 under it; Dr. Racquel's picture and MISSION's in him: the
 # spots her eyes open at as she talks, `_eye_spots`, kept on it as meta "eyes",
 # shown on out/portrait_host_eyes.png) or BOSS=queen (MISSION grown at the
-# Plant's nest, TOP 7.95 and LOW -0.4 over her floor). Env PREVIEW=1 writes out/portrait_<name>.png and
+# Plant's nest, TOP 7.95 and LOW -0.4 over her floor), or BOSS=ben (scripts/ben.gd, the
+# Bad Man's joke stand-in, no map: his small smile, his grin put away). Env PREVIEW=1 writes out/portrait_<name>.png and
 # leaves the .res alone. He is put on his own render layer and shot by a camera
 # in a SubViewport that sees only that layer, under its own clear environment. Its lights
 # must be on that layer too: a camera's cull mask hides lights as well (RAIN's,
@@ -38,10 +39,12 @@ func _env(k: String, d: String) -> String:
 	return OS.get_environment(k) if OS.get_environment(k) != "" else d
 
 func _init() -> void:
-	if _env("BOSS", "rain") in ["daybreak", "magdelaine"]:
+	if _env("BOSS", "rain") in ["daybreak", "magdelaine", "ben"]:
 		_m = Node3D.new()
 		get_root().add_child(_m); current_scene = _m
 		_b = load("res://scripts/%s.gd" % _env("BOSS", "rain")).new()
+		if _env("BOSS", "rain") == "ben":
+			_b.call("build", _b.call("ink_white"))
 		_m.add_child(_b)
 		_b.rotation.y = float(_env("TURN", "0.35" if _env("BOSS", "rain") == "daybreak" else "-0.2"))
 		return
@@ -79,6 +82,14 @@ func _process(_d: float) -> bool:
 			head = Vector3(0.0, 1.69, 0.0)
 			top = float(_env("TOP", "1.9"))
 			low = float(_env("LOW", "0.72"))      # (LOW=0 TOP=1.9: head to toe, to look him over)
+			fwd = Vector3(0.0, 0.0, -1.0)
+		elif _env("BOSS", "rain") == "ben":
+			# turned off you a little, all but his head, which is over to one side
+			(_b.get("head") as Node3D).rotation = Vector3(0.0, 0.2, 0.15)
+			(_b.get("tail") as Node3D).rotation.z = -0.15
+			head = Vector3(0.0, 2.85, 0.0)
+			top = float(_env("TOP", "3.4"))
+			low = float(_env("LOW", "1.7"))
 			fwd = Vector3(0.0, 0.0, -1.0)
 		elif _env("BOSS", "rain") == "magdelaine":
 			head = Vector3(0.0, 1.5, 0.0)
@@ -226,7 +237,7 @@ func _process(_d: float) -> bool:
 			background_mode = Environment.BG_CLEAR_COLOR, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
 			ambient_light_color = Color(0.55, 0.6, 0.72), ambient_light_energy = float(_env("AMB", {"daybreak": "0.35", "magdelaine": "0.2", "host": "0.25", "queen": "0.6"}.get(_env("BOSS", "rain"), "0.7"))),
 			tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = float(_env("EXPO", "0.8" if _env("BOSS", "rain") == "host" else "1.1")),
-			glow_enabled = _env("BOSS", "rain") in ["daybreak", "magdelaine", "host", "queen"], glow_intensity = 0.35, glow_hdr_threshold = 1.0,
+			glow_enabled = _env("BOSS", "rain") in ["daybreak", "magdelaine", "host", "queen", "ben"], glow_intensity = 0.35, glow_hdr_threshold = 1.0,
 			glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE,
 		})
 		var cam := Camera3D.new()

@@ -21,7 +21,9 @@ const DIM := 0.34           # the screen dimmed round the words
 const DROP := 0.07          # the share of a word's pixels out at any moment
 const SLAM := 0.18          # a word comes up this much bigger, for its first 0.07 s
 const WIDE := 0.62          # no word (slammed) wider than this of the screen
-const SOUND := "bm_tag"
+
+var sound := "bm_tag"       # (BEN's are his own, both of them: badman.gd)
+var ink := WHITE
 
 # 5 x 7, one string a row
 const GLYPHS := {
@@ -78,7 +80,7 @@ func _process(delta: float) -> void:
 			_tilt = randf_range(-0.07, 0.07)
 			_off = Vector2(randf_range(-0.05, 0.05), randf_range(-0.05, 0.04))   # (narrowed to the room a long word leaves, in _paint)
 			_ghost = Vector2(randf_range(-1.0, 1.0), randf_range(-0.4, 0.4)).normalized() * randf_range(0.5, 0.9)
-			Sfx.play_2d(self, SOUND, -3.0 if now < WORDS.size() - 1 else 0.0, randf_range(0.85, 1.05) if now < WORDS.size() - 1 else 0.7)
+			Sfx.play_2d(self, sound, -3.0 if now < WORDS.size() - 1 else 0.0, randf_range(0.85, 1.05) if now < WORDS.size() - 1 else 0.7)
 	else:
 		_wt += delta
 	_c.queue_redraw()
@@ -125,7 +127,7 @@ func _paint() -> void:
 	for p: Vector2 in lit:
 		_c.draw_rect(Rect2(p - halo, cell + halo * 2.0), Color(0.0, 0.0, 0.0, 0.4 * a))
 	for p: Vector2 in lit:
-		_c.draw_rect(Rect2(p + _ghost * px, cell), Color(WHITE, 0.2 * a))
+		_c.draw_rect(Rect2(p + _ghost * px, cell), Color(ink, 0.2 * a))
 	for p: Vector2 in lit:
-		_c.draw_rect(Rect2(p, cell), Color(WHITE, a))
+		_c.draw_rect(Rect2(p, cell), Color(ink, a))
 	_c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

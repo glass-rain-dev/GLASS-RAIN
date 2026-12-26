@@ -44,7 +44,7 @@ func _physics_process(_delta: float) -> bool:
 				stage = 1
 		1:
 			if boss._state == "turning" and boss._frown:
-				if lit != boss.GRIN.size() or boss._smile[0].position.y < boss._smile[-1].position.y:
+				if lit != boss._grin.size() or boss._smile[0].position.y < boss._smile[-1].position.y:
 					return _fail("missing frown in turn")
 				# Check actual mask geometry too. A material can be lit while
 				# its pixels are still on the wrong side of the face.
@@ -75,10 +75,10 @@ func _physics_process(_delta: float) -> bool:
 			if not boss._frown:
 				return _fail("lost frown")
 			peak = maxi(peak, lit)
-			if boss._calm_t > 6.0 and boss._calm_t < 6.2 and (lit == 0 or lit == boss.GRIN.size()):
+			if boss._calm_t > 6.0 and boss._calm_t < 6.2 and (lit == 0 or lit == boss._grin.size()):
 				return _fail("no partial frown halfway to the toll")
 			if boss._enraged:
-				if peak != boss.GRIN.size() or lit != peak:
+				if peak != boss._grin.size() or lit != peak:
 					return _fail("incomplete frown")
 				print("BMFACE OK: three rushes, full frown at 19% HP, ", boss._masks.size(), " masks")
 				quit()
@@ -91,7 +91,7 @@ func _is_frown(mask: Node) -> bool:
 		if piece is MeshInstance3D:
 			var i: int = boss._mask_grin.find(piece.material_override)
 			if i >= 0:
-				var row := -1.0 - float(boss.GRIN[i][1])
+				var row := -1.0 - float(boss._grin[i][1])
 				if not is_equal_approx(piece.position.y, 0.035 + row * boss.MASK_PX):
 					return false
 				pixels += 1

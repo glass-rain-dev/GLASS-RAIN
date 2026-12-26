@@ -13,13 +13,16 @@ extends CanvasLayer
 #   act2 1/0        ACT II, locked away until this is typed: its button on the
 #                   title, its BEST RUNS, the debug menu's ACT (main.gd open_act_two)
 #   remembrance     fills it (ACT II)
+#   bendrowned 1/0  a joke: BEN in the Bad Man's place (ben.gd), there and then
+#                   if he is on the field (main.gd be_ben)
 #   help            the list, all of them (COMMANDS: a new one gets its line there)
 #
-# A bare `noclip`, `wallhacks` or `godmode` flips it; a bare `debug` or `act2` unlocks. All are statics
-# on main.gd, so they hold from map to map; the first three go off as a run ends
+# A bare `noclip`, `wallhacks`, `godmode` or `bendrowned` flips it; a bare `debug` or `act2` unlocks. All are statics
+# on main.gd, so they hold from map to map; those four go off as a run ends
 # (run_over), `debug` and `act2` hold until the game is shut. main.gd adds
 # one of these to every level, the title too (2026-12-22, for `debug`). A run that
-# has one of the three switches on in a fight stays off BEST RUNS (main.gd _cheated).
+# has one of the first three on in a fight stays off BEST RUNS (main.gd _cheated);
+# BEN is only a look, and counts.
 
 const Main = preload("res://scripts/main.gd")
 const Hud = preload("res://scripts/hud.gd")
@@ -31,6 +34,7 @@ const COMMANDS := {
 	"godmode": "godmode 1/0    hits and falls take no health",
 	"act2": "act2 1/0       unlock ACT II on the title screen",
 	"remembrance": "remembrance    fill it (ACT II)",
+	"bendrowned": "bendrowned 1/0  a joke: BEN takes the Bad Man's place",
 	"debug": "debug 1/0      unlock the debug menu and open it (it is on the title screen)",
 	"help": "help           every command",
 }
@@ -91,7 +95,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()     # (not the pause menu as well)
 		_close()
 
-# The run is over (main.gd _console_off): whichever of the three is on goes off,
+# The run is over (main.gd _console_off): whichever of the four is on goes off,
 # and the log says so.
 static func run_over() -> void:
 	var off: Array[String] = []
@@ -101,6 +105,9 @@ static func run_over() -> void:
 		off.append("wallhacks")
 	if Main._godmode:
 		off.append("godmode")
+	if Main._ben:
+		off.append("bendrowned")
+	Main._ben = false
 	Main._noclip = false
 	Main._wallhack = false
 	Main._godmode = false
@@ -166,6 +173,13 @@ func _run(text: String) -> void:
 				"godmode":
 					Main._godmode = on
 			_say("  %s %s" % [cmd, "ON  (any run it is used in stays off BEST RUNS)" if on else "OFF"])
+		"bendrowned":
+			if not arg in ["", "0", "1", "on", "off"]:
+				_say("  bendrowned takes 1 or 0")
+				return
+			var ben: bool = not Main._ben if arg == "" else arg in ["1", "on"]
+			get_tree().call_group("game", "be_ben", ben)
+			_say("  bendrowned %s" % ("ON  (the Bad Man is BEN until the run ends)" if ben else "OFF"))
 		"debug":
 			var game := get_tree().get_first_node_in_group("game")
 			if arg == "0" or arg == "off":

@@ -30,6 +30,7 @@ const Cutscene = preload("res://scripts/cutscene.gd")
 const Build = preload("res://scripts/build.gd")
 const TagYou = preload("res://scripts/tagyou.gd")
 const Hitbox = preload("res://scripts/hitbox.gd")
+const Ben = preload("res://scripts/ben.gd")
 
 const MAX_HP := 6864.0          # (30% up from 2640, then doubled 2026-11-03: he died far too fast)
 const HEADSHOT := 1.5          # a round in the face, as the soldiers take one
@@ -145,6 +146,12 @@ var _mask_t := 0.0
 var _masks: Array = []          # his face, strapped over every soldier's in the fight
 var _mask_grin: Array = []      # one material per GRIN pixel step, shared by every mask
 var _mask_black: StandardMaterial3D
+# How he looks and sounds: himself, or BEN (`bendrowned` in the console: ben.gd),
+# with the face and its pixels that go with it (`_dress`)
+var _ben: Node3D
+var _grin: Array = GRIN
+var _px := 0.038                # a face-pixel
+var _mouth := -0.1              # the middle row of his grin, on his head
 
 func _ready() -> void:
 	add_to_group("bots")
@@ -173,10 +180,10 @@ func _ready() -> void:
 	_hitbox.add_child(hs)
 	add_child(_hitbox)
 	floor_snap_length = STEP_UP + 0.05   # held to a ramp or a stair at his speed, not thrown off its crest
-	get_tree().call_group("game", "boss_bar_init", "THE BAD MAN")
-	get_tree().call_group("game", "claim_music", HUSH)   # the dark brings his lullaby with it
+	get_tree().call_group("game", "boss_bar_init", _called())
+	get_tree().call_group("game", "claim_music", _track())   # the dark brings his lullaby with it
 	_shroud()
-	Sfx._stream("despair")   # synthesized now, not in the moment he is swatted
+	Sfx._stream(_v("despair"))   # synthesized now, not in the moment he is swatted
 	# arriving by drop pod, he waits unseen for the hatch: it opens on him
 	if _pod() != null and Main.enemies_held():
 		_taunt_wait = true
@@ -217,7 +224,7 @@ func _taunt() -> void:
 	if _player != null:
 		var look := (_player as Node3D).global_position - global_position
 		rotation.y = atan2(look.x, look.z) + PI          # (facing you from the first frame)
-	Sfx.play_2d(self, "laugh", 5.0 if _in_pod else 2.0, 0.7)
+	Sfx.play_2d(self, _v("laugh"), 5.0 if _in_pod else 2.0, 0.7)
 	if not _in_pod:
 		# first hide waits a beat for the nav bake so the snap lands somewhere real
 		# (and for him to have had his say: the clock stops while a cutscene is up)
@@ -329,40 +336,111 @@ func _gesture(delta: float) -> void:
 	var cant:=.2 if _state=="turning" else (-.23 if stagger else beat*.12)
 	_skull.rotation=_skull.rotation.lerp(Vector3(-_lean.rotation.x*.64,-cant*.44,cant),k)
 
-func _build_model() -> void:
-	var black:=Build.mat({albedo_color=Color("101016"), shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED,
+func _black() -> StandardMaterial3D:
+	return Build.mat({albedo_color=Color("101016"), shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED,
 		albedo_texture=preload("res://scripts/tex.gd").cloth(614)["albedo"],
 		uv1_triplanar=true,uv1_scale=Vector3(3.0,.64,3.0)})
-	var white := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(1.0, 1.0, 1.0), emission_energy_multiplier = 2.6, albedo_color = Color(1.0, 1.0, 1.0),
-		disable_fog = true,   # the face burns through the shroud — pure glow
-	})
-	                           # that casts no light on anything else
-	_white = white
+
+func _build_model() -> void:
 	_lean = Node3D.new()
 	add_child(_lean)
+	_dress()
+	scale = Vector3.ONE * 1.18   # just slightly taller than a man
+
+func _himself(black: Material, white: StandardMaterial3D) -> void:
 	_figure(black)
 	# the face, in chunky pixels (everything grid-aligned to one face-pixel `px`).
 	# At first only the eyes float in the dark; the grin draws itself on, wider and
 	# wider, as the calm timer counts toward the enraged rush — so the more visible
 	# he gets, the closer he is to coming for you.
-	var px := 0.038
+	var px := _px
 	# eyes: small square DOTS, a little too wide-set, unblinking
 	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(0.1, 0.11, -0.215))
 	_mesh(_skull, white, Vector3(px * 1.6, px * 1.6, 0.02), Vector3(-0.1, 0.11, -0.215))
 	# Each step carries both its pixels so a pair flickers on together.
-	for g in GRIN:
+	for g in _grin:
 		var step := Node3D.new()
-		step.position = Vector3(0.0, -0.1 + float(g[1]) * px, -0.215)
+		step.position = Vector3(0.0, _mouth + float(g[1]) * px, -0.215)
 		step.visible = false
 		_skull.add_child(step)
 		_smile.append(step)
-		_lit_at.append(-1.0)
 		var col: int = g[0]
 		for c in ([0] if col == 0 else [col, -col]):
 			_mesh(step, white, Vector3(px, px, 0.02), Vector3(float(c) * px, 0, 0))
-	scale = Vector3.ONE * 1.18   # just slightly taller than a man
+
+# His body and face put on him: his own, or BEN's (ben.gd). Called again by
+# main.gd `be_ben` if the word is typed with him on the field: he changes where
+# he stands, in the middle of whatever he is doing, and so do his men's masks,
+# the name over his bar and his music.
+func _dress() -> void:
+	for n in _lean.get_children():
+		_lean.remove_child(n)
+		n.queue_free()
+	_arms.clear()
+	_legs.clear()
+	_smile.clear()
+	_ben = null
+	if Main._ben:
+		_grin = Ben.GRIN
+		_px = Ben.PX
+		_mouth = Ben.MOUTH
+		_white = Ben.ink_white()
+		_ben = Ben.new()
+		_ben.set("him", self)
+		_ben.call("build", _white)
+		_lean.add_child(_ben)
+		_skull = _ben.get("head")
+		_smile.assign(_ben.get("grin"))
+	else:
+		_grin = GRIN
+		_px = 0.038
+		_mouth = -0.1
+		_white = Build.mat({
+			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
+			emission = Color(1.0, 1.0, 1.0), emission_energy_multiplier = 2.6, albedo_color = Color(1.0, 1.0, 1.0),
+			disable_fog = true,   # the face burns through the shroud: pure glow, that casts no light on anything else
+		})
+		_himself(_black(), _white)
+	_lit_at.resize(_smile.size())
+	_lit_at.fill(-1.0)
+
+# Changed on the spot (_dress, above).
+func redress() -> void:
+	if _dead:
+		return
+	var bright := _white.emission_energy_multiplier
+	_dress()
+	_white.emission_energy_multiplier = bright
+	for m in _masks:
+		if is_instance_valid(m):
+			(m as Node).queue_free()        # (each man gets the new one in a moment: _mask_bots)
+	_masks.clear()
+	_mask_grin.clear()
+	for b in get_tree().get_nodes_in_group("bots"):
+		b.remove_meta("badmask")
+	if _frown:
+		_invert_smile()
+	get_tree().call_group("game", "boss_bar_init", _called())
+	get_tree().call_group("game", "boss_hp", clampf(_hp / MAX_HP, 0.0, 1.0))
+	get_tree().call_group("game", "claim_music", _track(_phase2))
+
+func _called() -> String:
+	return Ben.CALLED if _ben != null else "THE BAD MAN"
+
+func _track(hot := false) -> int:
+	if _ben != null:
+		return Ben.TRACK_HOT if hot else Ben.TRACK
+	return HUSH_HOT if hot else HUSH
+
+# A sound of his, or BEN's in its place.
+func _v(sound: String) -> String:
+	return str(Ben.SOUNDS.get(sound, sound)) if _ben != null else sound
+
+# Gone from here: a clean cut, and the sound of it (BEN leaves a puddle).
+func _leave() -> void:
+	Sfx.play_3d(self, global_position, _v("bm_fold"), 0.0, 1.0)
+	if _ben != null:
+		_ben.call("leave", global_position)
 
 # Drown the arena in black fog (originals stored; restored when he dies).
 func _shroud() -> void:
@@ -416,7 +494,7 @@ func _face_progress() -> float:
 func _update_face() -> void:
 	var target := _face_progress()
 	for i in _smile.size():
-		var on := target >= float(GRIN[i][2])
+		var on := target >= float(_grin[i][2])
 		if on and _lit_at[i] < 0.0:
 			_lit_at[i] = _t
 		elif not on:
@@ -426,7 +504,7 @@ func _update_face() -> void:
 		_smile[i].visible = lit
 		if not _mask_grin.is_empty():
 			var m: StandardMaterial3D = _mask_grin[i]
-			m.albedo_color = Color.WHITE if lit else Color.BLACK
+			m.albedo_color = _white.albedo_color if lit else Color.BLACK
 			m.emission_energy_multiplier = _white.emission_energy_multiplier if lit else 0.0
 
 # A fresh hiding spot: a random point around the player snapped to the navmesh,
@@ -518,7 +596,8 @@ func _physics_process(delta: float) -> void:
 	var dist := global_position.distance_to(ppos)
 	if _player.has_method("haunt_torch"):
 		_player.call("haunt_torch", dist)     # (your flashlight fails near him: player.gd)
-	_gesture(delta)
+	if _ben == null:
+		_gesture(delta)                       # (BEN moves himself: ben.gd)
 	_deepen(delta)
 	_mask_t -= delta
 	if _mask_t <= 0.0:
@@ -535,7 +614,7 @@ func _physics_process(delta: float) -> void:
 			_laugh_t -= delta
 			if _laugh_t <= 0.0:
 				_laugh_t = randf_range(4.0, 7.0)
-				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "laugh", 9.0, randf_range(0.85, 1.1), 24.0)   # (loud and far: it is how you find him)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), _v("laugh"), 9.0, randf_range(0.85, 1.1), 24.0)   # (loud and far: it is how you find him)
 			# leave him alone too long and he stops waiting
 			_calm_t += delta
 			if Main.enemies_held():
@@ -596,7 +675,7 @@ func _physics_process(delta: float) -> void:
 						return
 					if _stuck_n >= 2:
 						_stuck_n = 0
-						Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
+						Sfx.play_3d(self, global_position, _v("bm_fold"), -2.0, 1.12)
 						global_position = _blink_spot(ppos)
 						_repath()
 					elif _gauntlet > 0:
@@ -613,7 +692,7 @@ func _physics_process(delta: float) -> void:
 				_rage_t += delta
 				if _rage_t >= 20.0:
 					_rage_t = 0.0
-					Sfx.play_3d(self, global_position, "bm_fold", -2.0, 1.12)
+					Sfx.play_3d(self, global_position, _v("bm_fold"), -2.0, 1.12)
 					global_position = _blink_spot(ppos)
 					_repath()
 			if dist < 2.4:
@@ -656,16 +735,20 @@ func _physics_process(delta: float) -> void:
 				if _hit_n >= FLURRY_HITS and _rushed:
 					_rushed = false
 					if _gauntlet <= 0 and not bool(_player.get("_dying")):
-						get_tree().current_scene.add_child(TagYou.new())
+						var tag := TagYou.new()
+						if _ben != null:
+							tag.ink = Ben.INK
+							tag.sound = _v("bm_tag")
+						get_tree().current_scene.add_child(tag)
 				if _player.has_method("force_look"):
 					_player.force_look(to_global(Vector3(0.0, 2.2 + RISE, -0.2)))
 				if _player.has_method("add_shake"):
 					_player.add_shake(0.12)
 				var contact:=global_position.lerp(ppos,0.38)+Vector3.UP*1.45
-				Strike.plume(get_tree().current_scene,contact,(global_position-ppos).normalized(),Color(0.035,0.033,0.045,0.68),.69,4.2,.28,7)
+				Strike.plume(get_tree().current_scene,contact,(global_position-ppos).normalized(),Color(0.035,0.033,0.045,0.68) if _ben==null else Color(0.3,0.46,0.46,0.55),.69,4.2,.28,7)
 				# Each blow comes from his new side. A counter stops the sequence here.
 				var claw := "bm_crush" if _hit_n >= FLURRY_HITS else ("bm_rake" if _hit_n == 1 else "bm_hook")
-				Sfx.play_3d(self, contact, claw, 0.0, randf_range(.96, 1.04))
+				Sfx.play_3d(self, contact, _v(claw), 0.0, randf_range(.96, 1.04))
 				if _hit_n >= FLURRY_HITS and _gauntlet > 0:
 					_gauntlet_next()   # (the second phase: the next rush, at once)
 				elif _hit_n >= FLURRY_HITS:
@@ -683,19 +766,19 @@ func _physics_process(delta: float) -> void:
 			if not _screamed and _turn_t <= PHASE2_PAUSE - PHASE2_SCREAM:
 				# in the silence, he screams: from where he is, and in your head
 				_screamed = true
-				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "scream", 9.0, 0.82, 30.0)
-				Sfx.play_2d(self, "scream", -3.0, 0.8)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), _v("scream"), 9.0, 0.82, 30.0)
+				Sfx.play_2d(self, _v("scream"), -3.0, 0.8)
 				if _player.has_method("add_shake"):
 					_player.add_shake(0.14)
 			if not _frown and _turn_t <= PHASE2_PAUSE * 0.4:
 				_frown = true
 				_invert_smile()
-				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "laugh", 6.0, 0.42)
+				Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), _v("laugh"), 6.0, 0.42)
 				if _player.has_method("add_shake"):
 					_player.add_shake(0.08)
 			if _turn_t <= 0.0:
 				_lean.rotation.z = 0.0
-				get_tree().call_group("game", "resume_music", HUSH_HOT)   # and the lullaby comes back, frantic
+				get_tree().call_group("game", "resume_music", _track(true))   # and the lullaby comes back, frantic
 				_gauntlet = PHASE2_RUSHES
 				_gauntlet_rush(true)
 		"stunned":
@@ -739,18 +822,18 @@ func _begin_charge(provoked := false) -> void:
 	_stuck_n = 0
 	_repath()
 	if _charge_mult < 1.0:
-		Sfx.play_3d(self, global_position, "shriek", 1.0, randf_range(0.74, 0.8))
+		Sfx.play_3d(self, global_position, _v("shriek"), 1.0, randf_range(0.74, 0.8))
 		_white.emission_energy_multiplier = 1.5
 	else:
 		# the real one: a scream from where he is, and the same scream in your head
 		# so it lands at any range — louder, and a harder jolt, the closer he is
-		Sfx.play_3d(self, global_position, "scream", 4.0, randf_range(0.96, 1.04))
+		Sfx.play_3d(self, global_position, _v("scream"), 4.0, randf_range(0.96, 1.04))
 		var near := 1.0
 		if _player != null:
 			near = 1.0 - clampf(global_position.distance_to(_player.global_position) / 50.0, 0.0, 1.0)
 			if _player.has_method("add_shake"):
 				_player.add_shake(0.05 + 0.08 * near)
-		Sfx.play_2d(self, "scream", lerpf(-14.0, -4.0, near), 1.0)
+		Sfx.play_2d(self, _v("scream"), lerpf(-14.0, -4.0, near), 1.0)
 
 # Where a flurry strike comes from: a new side each time, 1.6 m off you and a
 # good way round from `from` (the last), but never out of a wall or from behind
@@ -876,19 +959,17 @@ func _begin_phase2() -> void:
 	_calm_t = 0.0
 	velocity = Vector3.ZERO
 	get_tree().call_group("game", "stop_music")   # the music box stops dead (asked for 2026-11-29)
-	Sfx.play_2d(self, "toll", 3.0, 0.62)
+	Sfx.play_2d(self, _v("toll"), 3.0, 0.62)
 	if _player != null and _player.has_method("add_shake"):
 		_player.add_shake(0.1)
 
 # The grin upside down: every pixel of it mirrored about the mouth's middle row
-# (GRIN's rows run -2 to 1: a row r goes to -1 - r), so the corners hang where
+# (GRIN's rows run -2 to 1, BEN's the same: a row r goes to -1 - r), so the corners hang where
 # the middle was; and the same on every man wearing his face (asked for:
 # "have the soldiers change the faces as well on their masks").
 func _invert_smile() -> void:
-	var base := -0.1
-	var px := 0.038                    # (the face's pixel, as _build lays it)
 	for n in _smile:
-		n.position.y = 2.0 * base - px - n.position.y
+		n.position.y = 2.0 * _mouth - _px - n.position.y
 	# and on every man wearing his face, the same (the masks' grin is GRIN on
 	# MASK_PX, its middle row at 0.035): known by their grin's materials
 	for bone in _masks:
@@ -907,7 +988,7 @@ func _gauntlet_rush(first := false) -> void:
 		return
 	var far := _player != null and global_position.distance_to(_player.global_position) > 12.0
 	if not (first and far):
-		Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
+		_leave()
 		_model_home()
 		global_position = _hide_spot()
 		velocity = Vector3.ZERO
@@ -991,7 +1072,7 @@ func _rush() -> void:
 	_enraged = true
 	_rage_t = 0.0
 	_white.emission_energy_multiplier = 6.5
-	Sfx.play_2d(self, "toll", 4.0, 1.0)
+	Sfx.play_2d(self, _v("toll"), 4.0, 1.0)
 	_begin_charge()
 
 # Gone between one frame and the next, and stood somewhere else (he went in a
@@ -1001,7 +1082,7 @@ func _rush() -> void:
 func _vanish() -> void:
 	if _dead:
 		return
-	Sfx.play_3d(self, global_position, "bm_fold", 0.0, 1.0)
+	_leave()
 	_model_home()
 	global_position = _hide_spot()
 	velocity = Vector3.ZERO
@@ -1055,8 +1136,8 @@ func _stun() -> void:
 	_stun_t = STUN_TIME
 	_swat_frame = Engine.get_process_frames()
 	velocity = Vector3.ZERO
-	Sfx.play_3d(self, global_position + Vector3.UP * 1.9, "bm_parry", -1.0)
-	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), "despair", 4.0, randf_range(0.95, 1.05))
+	Sfx.play_3d(self, global_position + Vector3.UP * 1.9, _v("bm_parry"), -1.0)
+	Sfx.play_3d(self, global_position + Vector3(0.0, 2.0, 0.0), _v("despair"), 4.0, randf_range(0.95, 1.05))
 
 func melee_swung(_pos: Vector3) -> void:
 	pass                       # (a swing alone does nothing to him: only a hit, melee_struck)
@@ -1134,7 +1215,7 @@ func _hurt(amount: float) -> bool:
 		_begin_phase2()
 	# Keep the last-quarter laugh without losing the rush warning.
 	if _hp > 0.0 and _hp <= MAX_HP * 0.25 and _hp + amount > MAX_HP * 0.25:
-		Sfx.play_2d(self, "laugh", 4.0, 0.5)
+		Sfx.play_2d(self, _v("laugh"), 4.0, 0.5)
 	if _hp <= 0.0:
 		_die()
 		return true
@@ -1151,8 +1232,8 @@ func _die() -> void:
 	get_tree().call_group("game", "boss_defeat_scene", "badman", 1.6)   # (the story: his last words, once he is under; before the kill is reported, so the cleared card waits for it)
 	get_tree().call_group("game", "on_boss_killed")
 	get_tree().call_group("game", "rout_garrison")    # (the men he brought break and run: bot.gd THE ROUT)
-	Sfx.play_2d(self, "scream", 3.0, 0.6)   # dragged down: his death
-	Sfx.play_2d(self, "gore", 1.0, 0.8)
+	Sfx.play_2d(self, _v("scream"), 3.0, 0.6)   # dragged down: his death
+	Sfx.play_2d(self, _v("gore"), 1.0, 0.8)
 	# and down he goes, face up, through the floor
 	set_physics_process(false)
 	collision_layer = 0
@@ -1162,6 +1243,10 @@ func _die() -> void:
 	tw.tween_property(_lean, "position:y", -DRAG_DOWN, DRAG_T).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(_lean, "rotation:x", 0.5, DRAG_T * 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_method(func(u: float) -> void: _lean.rotation.z = 0.09 * sin(u * 71.0) * (1.0 - u), 0.0, 1.0, DRAG_T)
+	if _ben != null:
+		# BEN goes as water does, round and round
+		tw.tween_property(_lean, "rotation:y", TAU * 3.0, DRAG_T).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		_ben.call("drain", DRAG_T)
 	get_tree().create_timer(DRAG_T + 0.05, false).timeout.connect(queue_free)
 
 func _exit_tree() -> void:
@@ -1207,36 +1292,43 @@ func _mask_bots() -> void:
 		var bone := BoneAttachment3D.new()
 		(sk as Skeleton3D).add_child(bone)
 		bone.bone_name = "head"
-		var mask := _make_mask()
+		bone.transform = (sk as Skeleton3D).get_bone_global_pose((sk as Skeleton3D).find_bone("head"))     # (there now: else it lies at his feet till he next moves)
+		var mask := _make_mask(b.get("is_brute") == true)
 		if b.get("is_runner") == true:
 			mask.position = Vector3(0.0, 0.0, -0.02)    # (just out over his jaw guard; -0.075, out on his night sight's tubes, until they were flipped up 2026-11-21)
 		bone.add_child(mask)
 		_masks.append(bone)
 
 # His face for a man: a black plate strapped over the face, and on it his two
-# eyes and his grin in his own burning white, through the same fog.
-func _make_mask() -> Node3D:
+# eyes and his grin in his own burning white, through the same fog. (BEN's wear
+# his face too, and his hood.)
+func _make_mask(brute := false) -> Node3D:
 	if _mask_grin.is_empty():
-		for g in GRIN:
+		for g in _grin:
 			_mask_grin.append(_white.duplicate() as StandardMaterial3D)
 	if _mask_black == null:
 		_mask_black = Build.mat({
 			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.0, 0.0, 0.0),
 		})
 	var root := Node3D.new()
-	_mask_piece(root, _mask_black, Vector3(0.17, 0.21, 0.02), Vector3(0.0, 0.075, -0.125))
-	for sx in [1.0, -1.0]:
-		_mask_piece(root, _white, Vector3(MASK_PX * 1.6, MASK_PX * 1.6, 0.01), Vector3(sx * 0.04, 0.115, -0.137))
-	for i in GRIN.size():
-		var g: Array = GRIN[i]
+	if _ben != null:
+		root.add_child(Ben.mask(0.62 if brute else 0.5))
+	else:
+		_mask_piece(root, _mask_black, Vector3(0.17, 0.21, 0.02), Vector3(0.0, 0.075, -0.125))
+		for sx in [1.0, -1.0]:
+			_mask_piece(root, _white, Vector3(MASK_PX * 1.6, MASK_PX * 1.6, 0.01), Vector3(sx * 0.04, 0.115, -0.137))
+	for i in _grin.size():
+		var g: Array = _grin[i]
 		var col: int = g[0]
 		for c in ([0] if col == 0 else [col, -col]):
 			var row := -1.0 - float(g[1]) if _frown else float(g[1])   # (turned over, once his is: _invert_smile)
-			_mask_piece(root, _mask_grin[i], Vector3(MASK_PX, MASK_PX, 0.01),
+			var tooth := _mask_piece(root, _mask_grin[i], Vector3(MASK_PX, MASK_PX, 0.01),
 				Vector3(float(c) * MASK_PX, 0.035 + row * MASK_PX, -0.137))
+			if _ben != null:
+				tooth.add_child(Ben.gum(_mask_black))     # (white on a white face is no clock)
 	return root
 
-func _mask_piece(parent: Node3D, mat: Material, size: Vector3, pos: Vector3) -> void:
+func _mask_piece(parent: Node3D, mat: Material, size: Vector3, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = size
@@ -1245,3 +1337,4 @@ func _mask_piece(parent: Node3D, mat: Material, size: Vector3, pos: Vector3) -> 
 		position = pos,
 	})
 	parent.add_child(mi)
+	return mi

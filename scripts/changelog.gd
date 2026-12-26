@@ -21,6 +21,7 @@ const NOTES := [
 		"Shotgun: the supporting arm no longer bends at an odd angle at the wrist.",
 		"Shotgun: the hand no longer passes through the gun during a reload.",
 		"Fixed: the game could freeze on the loading screen the first time it was opened on a PC. It now runs on Godot 4.4.1.",
+		"Debug console (~): new command, bendrowned. It swaps the Bad Man for BEN, with his own look, music and sounds. The fight is the same, and it turns off when the run ends.",
 	]],
 	["24 DEC 2026", "ACT II", [
 		"ACT II is being built and is locked for now: its button on the title says COMING SOON. What is in it so far is below. It uses the same 25 waves, maps and bosses, and its story scenes are placeholders.",
