@@ -62,6 +62,7 @@ const R_AWAY := 0.32
 const R_OFFER := 0.46
 const R_IN := 0.54
 const R_BACK := 0.743   # wrist back under the wood, ready to lift the barrels
+const R_CATCH := 0.72   # and only then do the fingers close round it
 const R_CLOSE := 0.8
 const R_SHUT := 0.87
 const COCK_Y := 0.124          # a cocking indicator standing proud; it sinks 3 mm when its lock falls
@@ -96,6 +97,7 @@ var _want_close := false         # a trigger pull waiting for the barrels to fin
 var _muzzles: Array[Marker3D] = []
 var _barrels: Node3D            # barrel group that hinges open on reload
 var _lever: Node3D              # top opening lever (swings on reload)
+var _fences: Array[Node3D] = [] # the round fences behind the breech: put by once it has swung up over them
 var _rear_trigger := 0.0
 var _trig: Array[Node3D] = []   # per barrel: the rear trigger fires the left, the front the right
 var _trig_t: Array[float] = [1.0, 1.0]
@@ -252,8 +254,8 @@ func _build_viewmodel() -> void:
 	_ellipse_on(_gun, case, 0.049, 0.03, 0.19, Vector3(0.0, 0.012, -0.05), Vector3(90, 0, 0))   # rounded belly
 	for mx in [-0.027, 0.027]:
 		_gcyl(bore, 0.004, 0.004, Vector3(mx, 0.085, -0.09), Vector3(90, 0, 0))     # firing-pin holes
-	_sphere_on(_gun, case, 0.03, Vector3(-0.027, 0.098, -0.115))                  # fence L
-	_sphere_on(_gun, case, 0.03, Vector3(0.027, 0.098, -0.115))                   # fence R
+	for mx in [-0.027, 0.027]:
+		_fences.append(_sphere_on(_gun, case, 0.03, Vector3(mx, 0.098, -0.115)))
 	_gcyl(bright, 0.011, 0.108, Vector3(0.0, 0.07, -0.15), Vector3(0, 0, 90))      # hinge pin
 	_gcyl(gold, 0.003, 0.002, Vector3(0.0, 0.124, 0.03), Vector3(0, 0, 0))         # its gold dot
 	for mx in [-0.006, 0.006]:
@@ -313,10 +315,11 @@ const WRIST_K := 0.022
 # ...and the fore-end's, in barrel space (deep, across: the pivot's X is down).
 const FORE_O := Vector3(0.0, -0.034, -0.17)
 const FORE_C := Vector2(0.0, 0.0)
-const FORE_H := Vector2(0.039, 0.0525)
-const FORE_K := 0.02
-const SUP_FORE := Vector3(-0.45, -0.45, 0.75)
-const ROUND_BACK := Vector3(-0.30,-0.06,0.06)
+const FORE_H := Vector2(0.044, 0.0525)
+const FORE_K := 0.026
+const SUP_FORE := Vector3(-0.53, -0.52, 0.67)
+const OUT_BY := Vector3(-0.24,0.0,0.05)      # the way back to the wood: out from the action, in the gun's space...
+const UP_FROM := Vector3(-0.09,-0.26,0.0)    # ...and up to the fore-end from under it, in the barrels'
 
 func _build_hands() -> void:
 	var h := Hands.new("shotgun")
@@ -363,11 +366,11 @@ func _build_hands() -> void:
 		smcp.append(finger["knuckle"])
 	_ap0 = fp.transform
 	_fore_ap = (_ap0.basis.inverse() * SUP_FORE).normalized()
-	_wrist_ap = h.hand_body(fp, smcp, Vector3.RIGHT, Vector3.BACK, Vector3(0.3, 0.6, 0.0), _fore_ap, true)
+	_wrist_ap = h.hand_body(fp, smcp, Vector3(0.74, 0.0, -0.67), Vector3.BACK, Vector3(0.0, 0.5, 0.0), _fore_ap, true)
 	_forearm = h.forearm
 	# Oppose the thumb at the index knuckle so it can reach over a shell
 	# without dragging the palm around to the other side of the hand.
-	h.thumb(fp, [Vector3(0.05,0.009,0.031),Vector3(0.043,-0.031,0.046),Vector3(0.017,-0.046,0.061),
+	h.thumb(fp, [Vector3(0.077,-0.004,0.045),Vector3(0.043,-0.031,0.046),Vector3(0.017,-0.046,0.061),
 		Vector3(-0.008,-0.072,0.063),Vector3(-0.018,-0.098,0.064)],0.0136,Vector3(-0.5,0.0,0.85))
 	# Loose hulls stay in gun space, independent of the wrist.
 	_held = Node3D.new()
@@ -396,15 +399,15 @@ func _shell_mesh() -> Node3D:
 # the other fingers curl into the palm. Press the rims with the pads, then
 # open the hand on its way out. Only close on the wood as the wrist rolls in.
 const REACH := [Vector3(-0.21,-0.77,-0.02),Vector3(-0.16,-0.58,0.09),
-	Vector3(-0.08,-0.38,0.15),Vector3(0.03,-0.31,0.21),Vector3(0.51,-0.15,0.28),Vector3(0.09,0,0),-0.062]
+	Vector3(-0.08,-0.38,0.15),Vector3(0.03,-0.31,0.21),Vector3(-0.25,0,0.1),Vector3(0,0,0),-0.062]
 const PAIR := [Vector3(0.04,-0.07,0.16),Vector3(0.08,0.11,0.23),
 	Vector3(0.23,0.51,0.47),Vector3(0.35,0.56,0.47),Vector3(1.04,-0.55,0.48),Vector3(0.15,0,0),0.086]
 const SINGLE := [Vector3(0.17,0.21,0.23),Vector3(0.16,0.4,0.34),
 	Vector3(0.27,0.55,0.56),Vector3(0.35,0.6,0.52),Vector3(1.0,0.02,0.43),Vector3(0.22,0,0),0.045]
 const PRESS := [Vector3(0.04,-0.15,0.09),Vector3(0.04,0.19,0.26),
-	Vector3(0.22,0.41,0.52),Vector3(0.28,0.62,0.57),Vector3(1.49,0.22,0.81),Vector3(0.19,0,0),0.055]
+	Vector3(0.62,0.41,0.52),Vector3(0.68,0.62,0.57),Vector3(1.49,0.22,0.81),Vector3(0.19,0,0),0.055]
 const PRESS_ONE := [Vector3(0.14,0.18,0.31),Vector3(0.19,0.39,0.48),
-	Vector3(0.27,0.47,0.51),Vector3(0.35,0.63,0.56),Vector3(1.37,0.27,0.56),Vector3(0.22,0,0),0.036]
+	Vector3(0.67,0.47,0.51),Vector3(0.75,0.63,0.56),Vector3(1.37,0.27,0.56),Vector3(0.22,0,0),0.036]
 const PEEL := [Vector3(-0.26,-0.44,0.02),Vector3(-0.15,-0.23,0.14),
 	Vector3(0.09,0.14,0.37),Vector3(0.2,0.28,0.41),Vector3(0.78,-0.04,0.33),Vector3(0.08,0,0),-0.037]
 
@@ -419,8 +422,10 @@ func _shell_grip(u: float, both: bool, weight: float) -> void:
 		Hands.transfer(_fingers,hold,seat,inverse_lerp(0.461,R_IN,u),weight)
 	elif u < 0.603:
 		Hands.transfer(_fingers,seat,PEEL,inverse_lerp(R_IN,0.603,u),weight)
+	elif u < R_CATCH:
+		Hands.transfer(_fingers,PEEL,REACH,inverse_lerp(0.61,0.69,u),weight)
 	else:
-		Hands.transfer(_fingers,PEEL,Hands.HOME,inverse_lerp(0.662,R_BACK+0.016,u),weight)
+		Hands.transfer(_fingers,REACH,Hands.HOME,inverse_lerp(R_CATCH,R_CATCH+0.06,u),weight)
 
 # Reference the back of the rim throughout. In barrel space the seated
 # head is 71 mm behind the hinge, plus the extractor lift while open.
@@ -432,7 +437,12 @@ func _delivery(rest: Transform3D, u: float, centre: float, both: bool) -> Transf
 	var seat := 0.071 + 0.008*minf(-_barrels.rotation.x/0.7,1.0)
 	var target := rest*Vector3(centre,0.015,seat + 0.090*(1.0-push))
 	var low := rest*FORE_O + Vector3(-0.103,-0.36,0.205)
-	var rim := low.lerp(target,rise) + Vector3(-0.133,0.04,0.059)*sin(PI*rise)
+	# (up beside the action first, then in over its top: cut straight across, the
+	# knuckles went through the corner of it)
+	var climb := smoothstep(R_AWAY,R_OFFER-0.03,u)
+	var across := smoothstep(R_AWAY+0.04,R_OFFER,u)
+	var rim := Vector3(lerpf(low.x,target.x,across),lerpf(low.y,target.y,climb),lerpf(low.z,target.z,rise))
+	rim += Vector3(-0.133*sin(PI*across),0.04*sin(PI*climb),0.059*sin(PI*rise))
 	var angle := Vector3(0.24,0.16,-0.09)*swing + Vector3(0,0.12,-0.09)*sin(PI*rise)
 	var shells := Transform3D(rest.basis*Basis.from_euler(angle),rim)
 	_held.transform = shells
@@ -450,7 +460,10 @@ func _delivery(rest: Transform3D, u: float, centre: float, both: bool) -> Transf
 	var press := Vector3(-0.004,-0.05,0.072) if both else Vector3(0.002,-0.051,0.067)
 	var grip := Vector3(0.16,-0.48,0.18) if both else Vector3(0.22,-0.45,0.27)
 	var palm := Basis.from_euler(grip.lerp(Vector3(0.14,-0.38,0.23),slide))*Basis(Vector3.BACK,PI)
-	return shells*Transform3D(palm,carry.lerp(press,slide))*_ap0.affine_inverse()
+	# Rolled back about the rims, so the lower fingers lie over the action's top.
+	var roll := Basis(Vector3.RIGHT,-0.45)
+	var hold := roll*carry.lerp(press,slide) + Vector3(0,0.014,0)
+	return shells*Transform3D(roll*palm,hold)*_ap0.affine_inverse()
 
 func _pose_support(u: float) -> void:
 	var rest := _barrels.transform
@@ -470,20 +483,23 @@ func _pose_support(u: float) -> void:
 			# the heel of the glove comes in beside the fore-end.
 			var lift := smoothstep(R_IN,0.585,u)
 			delivery.origin += rest.basis*Vector3(-0.056,0.005,0.05)*lift
-			t = _round(delivery,rest,smoothstep(0.557,R_BACK,u),ROUND_BACK,smoothstep(0.618,R_BACK,u))
+			t = _homeward(delivery,rest,smoothstep(0.557,R_BACK,u),smoothstep(0.6,0.71,u))
 	if _hand_blend>0.0:
 		var phase := 1.0-_hand_blend/HAND_BLEND
 		var back := smoothstep(0.0,1.0,phase)
 		if _withdraw:
 			# Interrupted with a live barrel. Take the unspent shell down
 			# with the hand, let go below the frame and catch the fore-end.
-			t = _round(_hand_from,rest,back,Vector3(-0.36,-0.65,0.19),smoothstep(0.23,1.0,phase))
+			t = _homeward(_hand_from,rest,back,smoothstep(0.23,1.0,phase),3.2)
 			_held.transform = t*_in_hand
 			_held.visible = back < 0.5
 			_shell_grip(_grip_from,both,1.0-smoothstep(0.48,1.0,back))
 		else:
-			t = _round(_hand_from,rest,back,ROUND_BACK*minf(1.0,(_hand_from*FORE_O-rest*FORE_O).length()*4.0))
-			_shell_grip(_grip_from,both,1.0-back)
+			t = _homeward(_hand_from,rest,back,back)
+			if _grip_from >= R_IN:
+				_shell_grip(lerpf(_grip_from,maxf(_grip_from,R_CATCH+0.06),phase),both,1.0)     # (the same way home, hurried)
+			else:
+				_shell_grip(_grip_from,both,1.0-smoothstep(0.75,1.0,phase))
 	elif loading or _hand_live:
 		_shell_grip(u if loading else 0.0,both,1.0)
 	_hand_live = loading or _hand_blend > 0.0
@@ -494,6 +510,16 @@ func _pose_support(u: float) -> void:
 func _round(a: Transform3D, b: Transform3D, k: float, bow: Vector3, turn := -1.0) -> Transform3D:
 	var basis := a.basis.slerp(b.basis,k if turn<0.0 else turn)
 	var palm := (a*FORE_O).lerp(b*FORE_O,k) + bow*(2.0*k*(1.0-k))
+	return Transform3D(basis,palm-basis*FORE_O)
+
+# Back to the fore-end: out to the left and down past the action, then up under
+# the wood, square to it, so the open fingers go round it and never through.
+func _homeward(a: Transform3D, b: Transform3D, k: float, turn: float, deep := 1.0) -> Transform3D:
+	var from := a*FORE_O
+	var to := b*FORE_O
+	var far := minf(1.0,from.distance_to(to)*4.0)
+	var palm := from.bezier_interpolate(from+OUT_BY*far,to+b.basis*UP_FROM*deep*far,to,k)
+	var basis := a.basis.slerp(b.basis,turn)
 	return Transform3D(basis,palm-basis*FORE_O)
 
 # ---- the muzzle blast, in layers, all riding the barrels at the muzzle ----
@@ -714,6 +740,8 @@ func _animate(delta: float) -> void:
 	_rig.transform = carry * load
 
 	_barrels.rotation.x = -0.7 * open
+	for f in _fences:
+		f.visible = open < 0.5          # (the shells come in where they stand)
 	_lever.rotation.y = lever * 0.6 - 0.14 * (_bump(u, R_SHUT - 0.02, R_SHUT + 0.09) if _reloading else 0.0)   # it snaps back past centre
 	_pose_support(u)
 
@@ -820,7 +848,7 @@ func _hurry() -> void:
 	_withdraw = not shells_in and _held.visible
 	if _withdraw:
 		_in_hand = _hand_from.affine_inverse()*_held.transform
-	_hand_blend = HAND_BLEND
+	_hand_blend = HAND_BLEND if u < R_BACK else 0.0       # (already on the wood, it rides the barrels up)
 	_reload_t = _reload_time * R_CLOSE
 	_buffer = _reload_time * (1.0 - R_CLOSE) + 0.06
 

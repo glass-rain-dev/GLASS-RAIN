@@ -18,6 +18,8 @@ const NOTES := [
 		"Look down to see your own body: it walks, runs, strafes, crouches, jumps and slides as you do, and climbs stairs and slopes. Each boot stays where it is put down, and even a quick tap of a movement key is a proper step.",
 		"Looking down, the arm supporting your gun reaches back to your shoulder.",
 		"Camera movement and gun sway follow your footsteps.",
+		"Shotgun: the supporting arm no longer bends at an odd angle at the wrist.",
+		"Shotgun: the hand no longer passes through the gun during a reload.",
 		"Fixed: the game could freeze on the loading screen the first time it was opened on a PC. It now runs on Godot 4.4.1.",
 	]],
 	["24 DEC 2026", "ACT II", [
