@@ -56,6 +56,7 @@ func _water() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	game.add_child(mi)
 	game.set("_flood_y", flood)
+	game.set("_wade", true)           # (and it hobbles you: player.gd WADING)
 
 # What is left over a room with its roof gone: the poles that held it, some
 # down at one end, and a sheet of iron that caught on them.

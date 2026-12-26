@@ -10,6 +10,7 @@ extends CharacterBody3D
 const Sfx = preload("res://scripts/sfx.gd")
 const Hud = preload("res://scripts/hud.gd")     # the HUD's type, colour and pieces
 const Main = preload("res://scripts/main.gd")
+const Fx = preload("res://scripts/fx.gd")
 const Creep = preload("res://scripts/creep.gd")
 const Build = preload("res://scripts/build.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
@@ -612,7 +613,7 @@ func damage_mult() -> float:
 # and at III another 10% for every second you have been up.
 func _sky() -> float:
 	var sky := Main.tier("skyfall")
-	if sky == 0 or is_on_floor():
+	if sky == 0 or is_on_floor() or _wade_in > 0.5:
 		return 0.0
 	return (0.25 if sky == 1 else 0.4) + (0.1 * _air_t if sky >= 3 else 0.0)   # (+40% and +50% until 2026-11-29)
 
@@ -1248,8 +1249,9 @@ func _melee_begin() -> void:
 		go = go.normalized()
 		if go.length() > 0.5 and _melee_floor(go * 1.3):
 			dist = MELEE_STEP
+	dist *= lerpf(1.0, 0.4, _wade_in)           # (WADING: less than half as far, and slower)
 	if dist > 0.15:
-		_lunge_t = MELEE_LUNGE_T + MELEE_LUNGE_PER * dist
+		_lunge_t = MELEE_LUNGE_T + MELEE_LUNGE_PER * dist * lerpf(1.0, 2.2, _wade_in)
 		_lunge_v = dist / _lunge_t
 		_lunge_dir = go
 		# out of reach, the swing is held cocked until you arrive (or he is in
@@ -1388,6 +1390,7 @@ func _recoil_settle(delta: float) -> void:
 # Flung (a warden's bash, a mangler's throw, a boss's blow): take the velocity and
 # refresh air jumps so you can catch yourself with a double-jump.
 func launch(vel: Vector3) -> void:
+	vel *= lerpf(1.0, WADE_THROW, _wade_in)
 	if absf(vel.x) > 0.01 or absf(vel.z) > 0.01:
 		velocity.x = vel.x
 		velocity.z = vel.z
@@ -1402,6 +1405,7 @@ func launch(vel: Vector3) -> void:
 # the flight is the blast's: no steering or friction eats it, and letting go of
 # jump does not cut it.
 func blast_push(v: Vector3) -> void:
+	v *= lerpf(1.0, WADE_THROW, _wade_in)
 	if v.y > 0.0 and velocity.y < 0.0:
 		velocity.y = 0.0
 	velocity += v                 # (uncapped, asked for 2026-11-17: chained charges stack)
@@ -1915,6 +1919,8 @@ func _physics_process(delta: float) -> void:
 		wish = wish.normalized()
 	var moving := input_dir.length() > 0.01
 	var speed := SPRINT_SPEED if Input.is_action_pressed("sprint") else MOVE_SPEED
+	_wade_tick(delta)
+	speed *= lerpf(1.0, WADE_SPRINT if Input.is_action_pressed("sprint") else WADE_WALK, _wade)
 	speed *= _spd_mult
 	if Creep.player_on:
 		speed *= 1.0 - Creep.SLOW   # wading in the Host's creep
@@ -1944,6 +1950,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var sky_hook := Main.tier("triplejump")
 	var jump_v := JUMP_VEL * (sqrt(1.3) if sky_hook >= 2 else 1.0)   # SKYHOOK II: 30% higher
+	jump_v *= lerpf(1.0, WADE_JUMP, _wade)
 	speed *= lerpf(1.0, CROUCH_SPEED_MULT, _crouch_t)
 
 	if Input.is_action_just_pressed("jump"):
@@ -1972,7 +1979,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y *= JUMP_CUT
 
 	# crouch-slide: from a sprint, tapping crouch drops you into a fast low glide
-	if Input.is_action_just_pressed("crouch") and grounded and not _sliding:
+	if Input.is_action_just_pressed("crouch") and grounded and not _sliding and _wade_in < 0.3:
 		var hs0 := Vector2(velocity.x, velocity.z).length()
 		if Input.is_action_pressed("sprint") and hs0 > MOVE_SPEED * 0.9:
 			_sliding = true
@@ -1981,7 +1988,7 @@ func _physics_process(delta: float) -> void:
 			velocity.z = flat.z * hs0 * SLIDE_BOOST
 			add_shake(0.045)
 			Sfx.play_2d(self, "step", -5.0, 0.65)
-	if _sliding and (not want_crouch or not grounded or Vector2(velocity.x, velocity.z).length() < SLIDE_MIN):
+	if _sliding and (not want_crouch or not grounded or _wade_in > 0.5 or Vector2(velocity.x, velocity.z).length() < SLIDE_MIN):
 		_sliding = false
 
 	if _sliding:
@@ -1993,6 +2000,8 @@ func _physics_process(delta: float) -> void:
 		var accel := GROUND_ACCEL if grounded else (air if moving else 0.0)
 		if _blast_t > 0.0 and not grounded:
 			accel = 0.0                   # (a blast's flight: yours again after BLAST_HOLD)
+		if _wade_in > 0.0:                # (the water has you, moving or not, on the bottom or off it, and the harder the faster you go)
+			accel = lerpf(accel, WADE_ACCEL + 0.6 * maxf(0.0, Vector2(velocity.x, velocity.z).length() - speed), _wade_in)
 		if accel > 0.0:
 			var a := 1.0 - exp(-accel * delta)
 			velocity.x = lerpf(velocity.x, wish.x * speed, a)
@@ -2000,20 +2009,22 @@ func _physics_process(delta: float) -> void:
 	_lunge_tick(delta)
 	# DEATH FROM ABOVE II: on the way down you fall 30% slower (the rise is untouched)
 	var slow_fall := 0.7 if Main.tier("skyfall") >= 2 and velocity.y < 0.0 else 1.0
-	velocity.y -= GRAVITY * delta * slow_fall
+	velocity.y -= GRAVITY * delta * slow_fall * lerpf(1.0, WADE_WEIGHT, _float)
 	if velocity.y < -MAX_FALL * slow_fall:
 		velocity.y = -MAX_FALL * slow_fall
+	if _float > 0.0 and velocity.y < -WADE_SINK:
+		velocity.y = lerpf(velocity.y, -WADE_SINK, 1.0 - exp((1.8 * velocity.y - 4.0) * _float * delta))
 
 	var fall_v := velocity.y
 	# THE STORM: out in a downpour or a typhoon the wind leans on you (a wall
 	# at your back against it shelters you: weather.gd)
-	var wind := (Main._wind_push + Main._surge_push) / Main.mine     # (and THE RAIN's flood, while you stand in it: rain_flood.gd)
+	var wind := (Main._wind_push * lerpf(1.0, 0.3, _wade_in) + Main._surge_push) / Main.mine     # (and THE RAIN's flood, while you stand in it: rain_flood.gd)
 	velocity.x += wind.x
 	velocity.z += wind.z
 	var now_floor := _move_and_step(delta)
 	velocity.x -= wind.x
 	velocity.z -= wind.z
-	_air_t = 0.0 if now_floor else _air_t + delta
+	_air_t = 0.0 if now_floor or _wade_in > 0.5 else _air_t + delta     # (floating is not flying)
 	if now_floor and not _was_on_floor:
 		_jumps_left = _max_jumps
 		_air_refills = 0
@@ -2026,6 +2037,50 @@ func _physics_process(delta: float) -> void:
 		_coyote = COYOTE_TIME
 	_was_on_floor = now_floor
 	_after_move(delta, now_floor, moving)
+
+# WADING (2026-12-25, asked for, of the Slums' typhoon: "have it slow you down a
+# lot and make your movements floaty. you should not want to be here bc it
+# hobbles your movement"). Where a flood is deep (Main.wade_depth) your legs are
+# slow in it, and slow to start, turn and stop; it carries most of your weight,
+# so a jump is a push off the bottom that hangs and sinks back; you can't slide,
+# a charge or a blast takes you less far, and being off the bottom is not being
+# in the air. It takes no health and sends you nowhere.
+const WADE_FROM := 0.35        # to here it only wets your feet...
+const WADE_FULL := 1.1         # ...and from here it has all of you
+const WADE_WALK := 0.36        # of your walk (3.6 m/s)
+const WADE_SPRINT := 0.26      # and of your sprint (4.7)
+const WADE_ACCEL := 2.6        # GROUND_ACCEL's place in it (19)
+const WADE_WEIGHT := 0.07      # what you weigh in it, of GRAVITY
+const WADE_SINK := 1.1         # and the quickest you go down
+const WADE_JUMP := 0.32        # of a jump's speed
+const WADE_THROW := 0.65       # of what a blast or a blow throws you by
+var _wade_in := 0.0            # how much of you it has, 0 to 1
+var _wade := 0.0               # the same, but it runs off you for a moment as you come up out of it (your speed and your jumps: a stroke at the top of one is no jump from dry land)
+var _float := 0.0              # how much of your weight it carries
+var _swell_t := 0.0
+var _under := 0.0              # how deep your feet were a tick ago
+
+func _wade_tick(delta: float) -> void:
+	var deep := Main.wade_depth(global_position)
+	if deep <= 0.0 and _wade <= 0.0 and _under <= 0.0:
+		return
+	_wade_in = smoothstep(WADE_FROM, WADE_FULL, deep)
+	_wade = _wade_in if is_on_floor() else maxf(_wade_in, _wade - 0.7 * delta)
+	_float = smoothstep(0.0, 0.7, deep)
+	# in with a splash, as hard as you were going
+	var v := maxf(-velocity.y, 0.6 * Vector2(velocity.x, velocity.z).length() - 2.0)
+	if deep > 0.25 and _under <= 0.25 and v > 2.5:
+		var hard := clampf(v / 16.0, 0.0, 1.0)
+		var scene := get_tree().current_scene
+		Fx.impact(scene, _surface_at(), Vector3.UP, Color.WHITE, 1.2 + 2.4 * hard, false, false, "water")
+		Fx.ring(scene, _surface_at(), Vector3.UP, 2.0 + 3.0 * hard, 1.3, 0.2)
+		if not mute_steps:
+			Sfx.play_2d(self, "env_land_water", lerpf(-9.0, 1.0, hard), randf_range(0.74, 0.82) - 0.1 * hard)
+	_under = deep
+
+# Over your feet, where the water ends.
+func _surface_at() -> Vector3:
+	return Vector3(global_position.x, Main._flood_y, global_position.z)
 
 # NOCLIP (the debug console): no weight and nothing solid. You fly where you
 # look (WASD on the view, JUMP up, CROUCH down, SPRINT three times as fast),
@@ -2182,7 +2237,9 @@ func _footstep(hspeed: float) -> void:
 	if v >= _last_step:
 		v += 1                                  # (skips the last one)
 	_last_step = v
-	Sfx.play_2d(self, "env_step_%s_%d" % [kind, v], vol, randf_range(0.93, 1.05) + 0.05 * k)
+	Sfx.play_2d(self, "env_step_%s_%d" % [kind, v], vol + 4.0 * _wade_in, randf_range(0.93, 1.05) + 0.05 * k - 0.24 * _wade_in)
+	if _wade_in > 0.2:
+		Fx.ring(get_tree().current_scene, _surface_at(), Vector3.UP, randf_range(1.5, 2.1), 1.1, 0.45)
 
 func _update_view_feel(delta: float, grounded: bool, moving := true) -> void:
 	var hspeed := Vector2(velocity.x, velocity.z).length()
@@ -2199,6 +2256,12 @@ func _update_view_feel(delta: float, grounded: bool, moving := true) -> void:
 	var impact := cos(_bob_t*2.0-0.94)+0.21*cos(_bob_t*4.0-1.38)
 	var bob_y := -amp*0.63*impact*(1.0+0.059*cos(_bob_t))
 	var roll := amp*0.139*sin(_bob_t-0.75)*(1.0-_aim_amt)
+	if _wade_in > 0.0:
+		# the swell of it lifts you and tips you a little, more off your feet
+		_swell_t += delta
+		var lift := _wade_in * (1.0 if grounded else 1.8)
+		bob_y += (sin(_swell_t * 1.9) + 0.4 * sin(_swell_t * 3.1 + 1.0)) * 0.016 * lift
+		roll += sin(_swell_t * 1.27 + 0.6) * 0.012 * lift * (1.0 - _aim_amt)
 	_land_t = maxf(0.0, _land_t - delta)
 	var dip := -sin((_land_t / LAND_TIME) * PI) * LAND_DIP if _land_t > 0.0 else 0.0
 	_hit_kick = move_toward(_hit_kick, 0.0, delta * 0.45)

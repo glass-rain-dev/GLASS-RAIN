@@ -13,6 +13,7 @@ const NOTES := [
 	["25 DEC 2026", "THE SLUMS, YOUR BODY, WEAPONS, FIRST LAUNCH", [
 		"New map, THE SLUMS: a hill of shacks stacked up to five high behind a street of four shops (a plasma and gene donation clinic, a bail bondsman, a genes market and a foods market that has shut). Nearly all of it is close quarters, with several ways to anywhere: over, under and through.",
 		"The Slums has a typhoon. The street, the shops and the lowest ways are under 1.4 m of water, a third of the roofs are gone, and you come in at the top of the hill.",
+		"The Slums, typhoon: deep water slows you to about a third of your walking pace and a quarter of your sprint, and makes you float: slow to start and stop, long hanging jumps, no sliding. Soldiers wade at 60% speed.",
 		"More detailed guns, gloves and arm guards. Moving trigger fingers, revised reloads and new details on the C4 and wrist blade.",
 		"Look down to see your own body: it walks, runs, strafes, crouches, jumps and slides as you do, and climbs stairs and slopes. Each boot stays where it is put down, and even a quick tap of a movement key is a proper step.",
 		"Looking down, the arm supporting your gun reaches back to your shoulder.",

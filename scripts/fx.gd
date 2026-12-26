@@ -239,6 +239,18 @@ static func decal(scene: Node, kind: String, pos: Vector3, normal: Vector3, size
 
 # --------------------------------------------------------------- impacts --
 
+# A ring going out over water to `wide` across, in `life` seconds; `faint` how
+# much of it is not there to begin with.
+static func ring(scene: Node, pos: Vector3, normal: Vector3, wide: float, life: float, faint := 0.0) -> void:
+	var ripple := MeshInstance3D.new()
+	Build.props(ripple, {mesh = ContactArt.ripple(), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, transparency = faint})
+	scene.add_child(ripple)
+	ripple.global_transform = Transform3D(_onto(normal).scaled(Vector3.ONE * 0.09), pos + normal * 0.028)
+	var wave := ripple.create_tween().set_parallel()
+	wave.tween_property(ripple, "scale", Vector3.ONE * wide, life).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	wave.tween_property(ripple, "transparency", 1.0, life)
+	wave.chain().tween_callback(ripple.queue_free)
+
 # A round striking something hard. `mark` leaves a bullet hole; `light` a
 # moment of light (left off for the enemy's rounds, which come in numbers).
 static func impact(scene: Node, pos: Vector3, normal: Vector3, col: Color, power := 1.0, mark := true, light := true, surface := "") -> void:
@@ -283,14 +295,7 @@ static func impact(scene: Node, pos: Vector3, normal: Vector3, col: Color, power
 	})
 	ch.restart()
 	if splash:
-		var ripple := MeshInstance3D.new()
-		Build.props(ripple, {mesh = ContactArt.ripple(), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-		scene.add_child(ripple)
-		ripple.global_transform = Transform3D(_onto(normal).scaled(Vector3.ONE * 0.09), pos + normal * 0.028)
-		var wave := ripple.create_tween().set_parallel()
-		wave.tween_property(ripple, "scale", Vector3.ONE * power * 0.75, 0.46).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		wave.tween_property(ripple, "transparency", 1.0, 0.46)
-		wave.chain().tween_callback(ripple.queue_free)
+		ring(scene, pos, normal, power * 0.75, 0.46)
 		return
 	if not mark:
 		return

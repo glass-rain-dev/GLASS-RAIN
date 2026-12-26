@@ -2288,6 +2288,7 @@ func flinch() -> void:
 # is held at nothing, and everything he looses goes wide: every round from
 # `_shot_dir` SHOCK_WIDE looser and laid where you were, the marksman's too, and
 # a lobbed round or grenade put down SHOCK_MISS off. Bosses are not shocked.
+const WADE_PACE := 0.6           # a man's pace up to his chest in the Slums' flood (yours is about a third: player.gd WADING)
 const SHOCK_SLOW := 0.16         # (they go about a quarter of their pace: what jostles them adds a little)
 const SHOCK_WIDE := 0.3          # (a rifleman's round is 0.05 off at worst)
 const SHOCK_MISS := Vector2(5.0, 11.0)
@@ -2358,7 +2359,11 @@ static func shock_overlay(root: Node, on: bool, skip: Array = [], rest: Material
 func _shock_k() -> float:
 	if _skull_t > 0.0 and not _so_air:
 		return SKULL_STUN_SLOW                  # (SKULLCRACKER: reeling where he stands)
-	return SHOCK_SLOW if _shock_t > 0.0 and not _so_air and _lunge_t <= 0.0 else 1.0
+	if _so_air or _lunge_t > 0.0 or is_gargoyle and _shock_t <= 0.0:
+		return 1.0
+	if _shock_t > 0.0:
+		return SHOCK_SLOW
+	return lerpf(1.0, WADE_PACE, smoothstep(0.35, 1.1, Main.wade_depth(global_position))) if Main._wade else 1.0
 
 # A slide, slowed while shellshocked (a drone in all three, a man across).
 func _shock_slide() -> void:
@@ -3691,7 +3696,7 @@ func _animate(delta: float) -> void:
 		return
 	_breath_t += delta
 	var lv := (global_transform.basis.inverse() * velocity) / _scale
-	if _shock_t > 0.0:                     # (SHELLSHOCK: his legs go at the pace he really goes)
+	if _shock_t > 0.0 or Main._wade:       # (SHELLSHOCK, and wading: his legs go at the pace he really goes)
 		var sk := _shock_k()
 		lv.x *= sk
 		lv.z *= sk

@@ -126,6 +126,7 @@ const TYPHOON_MAPS := [9, 1, 2, 0, 4, 10, 13, 12, 6, 8, 14, 16, 17, 19]
 static var _torch_lit := false   # the flashlight on (player.gd: as you left it, map to map)
 static var _flood_y := -INF      # the flood's surface where there is one (the player's wet feet read it: wet_at)
 static var _flood_rects: Array = []   # ...and where it is, when it is not everywhere under that (the Rooftops' pooled roofs)
+static var _wade := false         # it is deep enough to hobble whoever is in it (the Slums' typhoon: wade_depth)
 static var _wet_fn := Callable()      # ...or the map's own test, where its water stands at more than one level (the Stronghold's: its ditch and the hollows of its field)
 
 # Whether a foot at p is in the flood.
@@ -145,6 +146,11 @@ static func water_height(p: Vector3) -> float:
 		if r.has_point(Vector2(p.x, p.z)):
 			return _flood_y
 	return -INF
+# How far under a flood that hobbles you these feet are: 0 out of it, and on every
+# map but the one that has one.
+static func wade_depth(p: Vector3) -> float:
+	return maxf(0.0, _flood_y - p.y) if _wade else 0.0
+
 static var _wind_push := Vector3.ZERO    # the wind on the player, out in it (m/s; weather.gd sets it)
 static var _wind_drift := Vector3.ZERO   # the wind on slow rounds (m/s^2)
 static var _surge_push := Vector3.ZERO   # THE RAIN's flood on the player, stood in it (m/s; rain_flood.gd sets it)
@@ -798,6 +804,7 @@ func _ready() -> void:
 		_typhoon = false
 	_flood_y = -INF
 	_flood_rects = []
+	_wade = false
 	_wet_fn = Callable()
 	if OS.get_environment("ACT") != "":
 		_act = int(OS.get_environment("ACT"))             # (the probes: a map as that act has it)
