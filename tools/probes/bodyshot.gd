@@ -19,6 +19,7 @@ extends SceneTree
 # weight, the most it moved in a tick, the hips' height and the knees' bend.
 # LOG=1 prints every tick. MAP=n on that map from where you come in, its garrison
 # cleared, instead of on the stage (YAW turns you first; half a minute to boot).
+# UPG=key,... the perks and mods held (wu_smg_dual: AKIMBO); ACT=2 the sword.
 const Main = preload("res://scripts/main.gd")
 const Soldier = preload("res://scripts/soldier.gd")
 
@@ -86,6 +87,10 @@ func _init() -> void:
 	Main._level = 8
 	Main._owned = {_env("HOLD_GUN", "pistol"): true}
 	Main._saved_weapon = _env("HOLD_GUN", "pistol")
+	for k: String in _env("UPG", "").split(",", false):
+		Main._upgrades[k] = true
+	if _env("ACT", "1") == "2":
+		Main._act = 2
 	var m: Node = Main.new()          # (only for the keys)
 	m.call("_setup_input")
 	m.free()
