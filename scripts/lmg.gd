@@ -639,6 +639,8 @@ func _animate(delta: float, held: bool) -> void:
 		_support.transform = Transform3D(Basis.IDENTITY, -FORE) * hand * Transform3D(Basis.IDENTITY, FORE)
 		_aim_forearm(hand, float(r["arm"]))
 		_set_fingers(r["pose"] if _reloading else _fingers_at(P_GRIP, P_GRIP, 0.0))
+	else:
+		_aim_forearm(hand, 0.0)
 	var trig := held and _mag > 0 and not _reloading or _since_shot < 0.06
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 	_press(_index_links,_trigger,_grip_thumb)

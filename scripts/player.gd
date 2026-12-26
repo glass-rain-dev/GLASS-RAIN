@@ -2022,11 +2022,10 @@ func _physics_process(delta: float) -> void:
 			var hard := clampf((-fall_v - 5.0) / 17.0, 0.0, 1.0)
 			if not mute_steps:
 				Sfx.play_2d(self, "env_land_" + _surface(), lerpf(-11.0, -1.0, hard), randf_range(1.02, 1.08) - 0.12 * hard)
-			_bob_t = 0.0                                         # (the next step falls a stride after landing)
 	elif _was_on_floor and not now_floor:
 		_coyote = COYOTE_TIME
 	_was_on_floor = now_floor
-	_after_move(delta, now_floor)
+	_after_move(delta, now_floor, moving)
 
 # NOCLIP (the debug console): no weight and nothing solid. You fly where you
 # look (WASD on the view, JUMP up, CROUCH down, SPRINT three times as fast),
@@ -2051,8 +2050,8 @@ func _fly(delta: float) -> void:
 
 # After the move: the view's feel, the hit flash, the vignette,
 # the damage arcs.
-func _after_move(delta: float, now_floor: bool) -> void:
-	_update_view_feel(delta, now_floor)
+func _after_move(delta: float, now_floor: bool, moving := false) -> void:
+	_update_view_feel(delta, now_floor, moving)
 
 	# brief red hit flash (full-screen sting on the moment of impact)
 	var flash_a := 0.0
@@ -2185,15 +2184,12 @@ func _footstep(hspeed: float) -> void:
 	_last_step = v
 	Sfx.play_2d(self, "env_step_%s_%d" % [kind, v], vol, randf_range(0.93, 1.05) + 0.05 * k)
 
-func _update_view_feel(delta: float, grounded: bool) -> void:
+func _update_view_feel(delta: float, grounded: bool, moving := true) -> void:
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	var stepping := grounded and hspeed>0.6 and not _sliding
-	if stepping:
-		var prev := _bob_t
-		_bob_t += delta*PlayerBody.stride_rate(hspeed,_bob_t)
-		if int(prev/PI)!=int(_bob_t/PI):
-			_footstep(hspeed)
-		_bob_t = fmod(_bob_t,TAU*2.0)
+	_bob_t = _body.advance(delta, self, grounded and not _sliding, moving, _crouch_t)
+	if _body.strike_speed>0.0:
+		_footstep(_body.strike_speed)
 	# The foot takes weight just after contact. A brief dip and a longer
 	# rebound, with slight left/right variation. Leave pitch and yaw alone.
 	var pace := minf(hspeed/SPRINT_SPEED,1.0) if stepping else 0.0
@@ -2214,7 +2210,7 @@ func _update_view_feel(delta: float, grounded: bool) -> void:
 	_cam.position.y = eye_y + bob_y + dip - _hit_kick - _step_smooth + randf_range(-_shake, _shake)
 	_cam.rotation.z = _rc_roll + puppet_roll + roll
 	if not _dying and not Main._noclip and _cam.current and _cam.rotation.x < -0.08 and (_cam.cull_mask & VIEW_LAYER) != 0:
-		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding)
+		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding, _step_smooth)
 	else:
 		_body.visible = false
 
@@ -2238,7 +2234,7 @@ func _puppet_tick(delta: float) -> void:
 	_lift_tick(delta)
 	var now_floor := _move_and_step(delta)
 	_was_on_floor = now_floor
-	_update_view_feel(delta, now_floor)
+	_update_view_feel(delta, now_floor, not puppet_go.is_zero_approx())
 
 # Your head turned for you: toward `at`, eased at `rate`.
 func look_toward(at: Vector3, rate: float, delta: float) -> void:
@@ -2328,9 +2324,10 @@ func _held_clear() -> void:
 			k = minf(k, space.cast_motion(_held_ball)[0])
 		k = 1.0 if k >= 1.0 else maxf(k * 0.85, HELD_LEAST)
 		# Looking down, the knees can come closer than the muzzle, especially
-		# in a crouch. Keep the same projected size and true muzzle position.
+		# in a crouch, and looking straight down so does his belly. Keep the
+		# same projected size and true muzzle position.
 		if _body.visible:
-			var room := lerpf(0.65,0.21,_crouch_t)
+			var room := lerpf(lerpf(0.65, 0.36, smoothstep(0.95, 1.3, -_cam.rotation.x)), 0.21, _crouch_t)
 			var down := smoothstep(0.25,0.83,-_cam.rotation.x)
 			k = minf(k,lerpf(1.0,room/reach,down))
 	if k == _held_k:

@@ -273,6 +273,28 @@ func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Ve
 	pad(parent,m["tip"],band+flap*0.056,fd.cross(flap),flap,0.031,0.011,0.0034)
 	return w0
 
+# The arm above the elbow, which only shows as you look down at yourself: along
+# +Z from the joint toward the shoulder, the guard on +Y, the outside of the bend
+# (gun.gd _aim_forearm hangs it from the end of a forearm and points it).
+func upper_arm(parent: Node3D) -> Node3D:
+	var arm := Node3D.new()
+	arm.name = "UpperArm"
+	parent.add_child(arm)
+	var sp: Array = []
+	var sr: Array = []
+	for st in [[-0.036,0.045,0.041],[-0.018,0.056,0.050],[0.004,0.059,0.053],[0.026,0.055,0.050],
+			[0.040,0.059,0.053],[0.055,0.056,0.051],[0.074,0.060,0.054],[0.135,0.063,0.057],
+			[0.21,0.067,0.061],[0.30,0.071,0.066],[0.40,0.074,0.069]]:
+		sp.append(Vector3(0.0,0.0,st[0]))
+		sr.append(Vector2(st[1],st[2]))
+	loft(arm,m["shell"],sp,sr,Vector3.UP)
+	# the elbow's guard on its padding, and the strap that keeps it there
+	pad(arm,m["cuff"],Vector3(0.0,0.042,0.002),Vector3.BACK,Vector3.UP,0.128,0.052,0.019)
+	pad(arm,m["armor"],Vector3(0.0,0.054,0.0),Vector3.BACK,Vector3.UP,0.098,0.041,0.016)
+	loft(arm,m["cuff"],[Vector3(0,0,0.081),Vector3(0,0,0.084),Vector3(0,0,0.104),Vector3(0,0,0.107)],
+		[Vector2(0.058,0.053),Vector2(0.0635,0.058),Vector2(0.0645,0.059),Vector2(0.059,0.054)],Vector3.UP,false,false)
+	return arm
+
 # Keep the sculpted contact points of each trigger finger. Its three pivots
 # turn in the gun's axes, including on the almost horizontal shotgun wrist.
 func trigger_finger(parent: Node3D, joints: Array, r: float, up: Vector3) -> Array[Node3D]:

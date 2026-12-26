@@ -205,6 +205,9 @@ func _ready() -> void:
 	_build_viewmodel()
 	_build_fx()
 	_built()
+	if _forearm != null:
+		_upper = Hands.new("upper_arm").upper_arm(_forearm)
+		_upper.visible = false
 	_build_hud()
 	_update_ammo()
 	add_to_group("weapon")
@@ -939,8 +942,17 @@ const P_PINCH := Vector3(-0.35, 1.0, 0.55)     # the belt's end in the fingertip
 # side) whatever the gun is doing: the wrist bends up to WRIST_MAX for it.
 const ELBOW := Vector3(-0.26, -0.55, 0.04)
 const WRIST_MAX := 1.2
+# Looking down at yourself, the whole arm shows, and it is joined to him: elbow and
+# upper arm to where the shoulder of the body under you is (from your eye: across,
+# up and behind it, his own and not the view's). Hung as it is looking ahead, a
+# sleeve came up out of the middle of his chest (2026-12-25, asked for).
+const SHOULDER := Vector3(-0.24, -0.36, 0.34)
+const SLEEVE := 0.365          # wrist to elbow, and elbow to shoulder
+const UPPER := 0.33
+const WRIST_LOW := 0.85
 var _fingers: Array = []        # the support hand's four fingers, jointed (hands.gd jointed_finger)
 var _forearm: Node3D            # its cuff and sleeve, hung from the wrist
+var _upper: Node3D              # ...and the arm above the elbow (hands.gd upper_arm), looking down
 var _ap0 := Transform3D.IDENTITY     # its frame as built, in gun space (Y up what it grips)
 var _grip0 := Transform3D.IDENTITY   # ...and the middle of its grip there
 var _wrist_ap := Vector3.ZERO   # its wrist, and the way its forearm was built to hang, in that frame
@@ -996,22 +1008,58 @@ func _reach_between(keys: Dictionary) -> void:
 	_relax_hand(amount)
 
 # Swing the forearm about the wrist to come from the elbow, `k` of the way
-# from how it was built to hang (on its grip, 0).
-func _aim_forearm(hand: Transform3D, k: float) -> void:
+# from how it was built to hang (on its grip, 0). `busy` is how far the hand is
+# off at something else (as much as `k`, unless told).
+func _aim_forearm(hand: Transform3D, k: float, busy := -1.0) -> void:
 	var holder := get_parent() as Node3D
 	var up := holder.get_parent() as Node3D              # (player.gd _lift: the gun brought up off a wall)
-	k = maxf(k, float(_player.get("_lift_k")) if _player != null else 0.0)
+	var lifted := float(_player.get("_lift_k")) if _player != null else 0.0
+	busy = maxf(k if busy < 0.0 else busy, lifted)
+	var low := 0.0
+	if _cam != null:
+		low = smoothstep(0.5, 1.2, -_cam.rotation.x) * (1.0 - _aim) * (1.0 - busy)
+	k = maxf(maxf(k, lifted), low)
+	if _upper != null:
+		_upper.visible = low > 0.0
 	if k <= 0.001:
 		_forearm.rotation = _arm_follow
 		return
 	# (your elbow stays by your side as the gun goes up)
-	var e: Vector3 = _gun.global_transform.affine_inverse() * (up.global_transform * up.transform.affine_inverse() * holder.transform * ELBOW)
+	var view := up.global_transform * up.transform.affine_inverse()
+	var gun := _gun.global_transform
 	var a := hand * _ap0
-	var d := (a.basis.inverse() * (e - a * _wrist_ap)).normalized()
+	var w := a * _wrist_ap
+	var e := view * holder.transform * ELBOW
+	var from := Vector3.ZERO
+	var out := Vector3.ZERO
+	if low > 0.0:
+		var his := Basis(Vector3.RIGHT, -_cam.rotation.x)
+		var flat := view.basis.z.length() / view.basis.x.length()       # (the view is squashed across)
+		from = view * (his * SHOULDER * Vector3(flat, flat, 1.0))
+		out = his * Vector3(-0.6, -1.0, 0.0)
+		e = e.lerp(view * _elbow(view.affine_inverse() * (gun * w), view.affine_inverse() * from, out), low)
+		out = view.basis * out
+	var d := (a.basis.inverse() * (gun.affine_inverse() * e - w)).normalized()
 	var q := Quaternion(_fore_ap, d)
-	if q.get_angle() > WRIST_MAX:
-		q = Quaternion(q.get_axis(), WRIST_MAX)
+	var most := lerpf(WRIST_MAX, WRIST_LOW, low)
+	if q.get_angle() > most:
+		q = Quaternion(q.get_axis(), most)
 	_forearm.quaternion = Quaternion.from_euler(_arm_follow).slerp(q, k)
+	if low > 0.0 and _upper != null:
+		var arm := _forearm.global_transform.affine_inverse()
+		var joint := _fore_ap * SLEEVE
+		var to := (arm * from - joint).normalized()
+		# the guard on the outside of the bend
+		var side := _fore_ap - to + 0.35 * (arm.basis * out).normalized()
+		_upper.transform = Transform3D(Basis.looking_at(-to, side), joint)
+
+# Where an elbow is, between a wrist and a shoulder, hung to the side `out`.
+static func _elbow(w: Vector3, s: Vector3, out: Vector3) -> Vector3:
+	var d := s - w
+	var l := maxf(d.length(), 0.05)
+	var along := clampf((l * l + SLEEVE * SLEEVE - UPPER * UPPER) / (2.0 * l), 0.05, SLEEVE)
+	var n := (out - d * (out.dot(d) / (l * l))).normalized()
+	return w + d / l * along + n * sqrt(maxf(SLEEVE * SLEEVE - along * along, 0.0))
 
 static func _ease(t: float) -> float:
 	return smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))

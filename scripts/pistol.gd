@@ -343,7 +343,7 @@ func _animate(delta: float) -> void:
 		var hand: Transform3D = r["hand"]
 		_support.transform = hand
 		_set_fingers(r["pose"] if _reloading else _fingers_at(P_GRIP, P_GRIP, 0.0))
-	_aim_forearm(r["hand"], 1.0)
+	_aim_forearm(r["hand"], 1.0, 1.0 if _reloading else 0.0)
 	_magazine.transform = r["mag"]
 	_magazine.visible = r["vis"]
 
