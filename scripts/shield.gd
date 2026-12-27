@@ -15,6 +15,7 @@ const Sfx = preload("res://scripts/sfx.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
 const FortKit = preload("res://scripts/fortkit.gd")
+const Line = preload("res://scripts/line_kit.gd")
 const Tex = preload("res://scripts/tex.gd")
 const Main = preload("res://scripts/main.gd")
 
@@ -90,13 +91,6 @@ func setup(sc: float, shield_hp: float, warden: Node, glow: Color) -> void:
 	var vy := h * 0.5 - 0.2 * sc
 	_box(Vector3(0.3 * sc, 0.09 * sc, t * 0.8), Vector3(0.0, vy, -t * 0.45), Vector3.ZERO, rim, false)
 	_box(Vector3(0.26 * sc, 0.058 * sc, t * 0.5), Vector3(0.0, vy, -t * 0.8), Vector3.ZERO, _glass, false)
-	# the garrison's ember, small, under the viewport, and a running lamp on each top corner
-	var em := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	Build.props(sm, {radius = 0.028 * sc, height = 0.056 * sc, material = ember})
-	em.mesh = sm
-	em.position = Vector3(0.0, vy - 0.15 * sc, -t * 0.7)
-	_plate.add_child(em)
 	for s in [1.0, -1.0]:
 		_box(Vector3(0.04, 0.025, 0.02) * sc, Vector3(s * (w * 0.5 - 0.05 * sc), h * 0.5 - 0.05 * sc, -t * 0.7), Vector3.ZERO, ember, false)
 	# the handle and the forearm cuff on the back, where his hand and arm go
@@ -145,18 +139,16 @@ static func _emboss() -> void:
 		for i in 7:
 			FortKit._frustum(steel, 0.013, 0.01, 0.013, 8, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5),
 				Vector3(s * 0.275, -0.644 + 0.21 * i, -0.044)), true, true)
-		# The broken diamond on the shoulder patches, on the scale of a door.
-		for j: float in [-1.0, 1.0]:
-			_strip(rim, Vector3(s * 0.094, 0.064 + j * 0.126, -0.03), Vector3(0.308, 0.052, 0.027), -s * j * 0.982)
-			_strip(orange, Vector3(s * 0.094, 0.064 + j * 0.126, -0.046), Vector3(0.265, 0.022, 0.01), -s * j * 0.982)
-		_strip(steel, Vector3(s * 0.045, 0.062, -0.034), Vector3(0.019, 0.134, 0.023), -s * 0.174)
 		for i in 4:
 			_strip(rim, Vector3(0.127 * s, -0.437 - i * 0.048, -0.032), Vector3(0.176, 0.032, 0.019), -s * 0.125)
 			_strip(steel, Vector3(0.127 * s, -0.428 - i * 0.048, -0.042), Vector3(0.168, 0.009, 0.01), -s * 0.125)
 		for j: float in [-1.0, 1.0]:
 			_strip(steel, Vector3(s * 0.226, j * 0.679, -0.045), Vector3(0.157, 0.04, 0.026), s * j * 0.559)
 	_strip(steel, Vector3(0, 0.616, -0.038), Vector3(0.36, 0.024, 0.032))
-	_strip(rim, Vector3(0, 0.4, -0.028), Vector3(0.09, 0.09, 0.018), PI / 4)
+	var mark := Line.stamp_geometry(Vector3(0, 0.008, -THICK * 0.5 - 0.002), Vector3.FORWARD, 0.25)
+	for i in mark.indices:
+		orange.set_normal(Vector3.FORWARD)
+		orange.add_vertex(mark.vertices[i])
 	_strip(rim, Vector3(0, -0.693, -0.028), Vector3(0.517, 0.069, 0.025))
 	for i in 7:
 		_strip(rim, Vector3((i - 3) * 0.074, -0.3, -0.037), Vector3(0.038, 0.112, 0.012), -0.47)

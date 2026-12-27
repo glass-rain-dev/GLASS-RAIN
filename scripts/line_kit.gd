@@ -70,9 +70,8 @@ static func _panel(b, mat: String, at: Vector3, size: Vector2, out: Vector3,
 	b._emit(mat, b.frame, v, normals, uv, indices, w)
 
 # Same cut as extras/redoubt/redoubt-stamp.svg. Split at the centre rib
-# so the two pyramid faces are empty and the patch shows through. Ink is
-# part of the existing skinned rubber surface, including at lower LODs.
-static func stamp(b, at: Vector3, out: Vector3, height: float, w: Dictionary) -> void:
+# so the two pyramid faces are empty and the patch shows through.
+static func stamp_geometry(at: Vector3, out: Vector3, height: float) -> Dictionary:
 	const HALF := [Vector2(16, 270), Vector2(116, 270), Vector2(294, 108), Vector2(258, 382),
 		Vector2(352, 540), Vector2(280, 540), Vector2(344, 622), Vector2(228, 756), Vector2(164, 796),
 		Vector2(80, 922), Vector2(16, 922), Vector2(16, 760), Vector2(224, 692), Vector2(16, 336)]
@@ -96,7 +95,11 @@ static func stamp(b, at: Vector3, out: Vector3, height: float, w: Dictionary) ->
 			n.append(out)
 		for k in Geometry2D.triangulate_polygon(shape):
 			idx.append(start + k)
-	b._emit("rubber", b.frame, v, n, uv, idx, w)
+	return {vertices = v, normals = n, uv = uv, indices = idx}
+
+static func stamp(b, at: Vector3, out: Vector3, height: float, w: Dictionary, ink := "rubber") -> void:
+	var mark := stamp_geometry(at, out, height)
+	b._emit(ink, b.frame, mark.vertices, mark.normals, mark.uv, mark.indices, w)
 
 static func _keeper(b, at: Vector3, out: Vector3, w: Dictionary, width := 0.036) -> void:
 	_panel(b, "helm", at, Vector2(width + 0.014, 0.044), out, w, 0.008)
@@ -147,10 +150,9 @@ static func carrier(b, kit: int) -> void:
 				Vector3(x + 0.015, y, -0.181), Vector3(x + 0.0225, y, -0.174)], 0.026, front, C, 0.0025)
 	b._binding("strap", [Vector3(-0.142, 1.237, -0.16), Vector3(-0.115, 1.237, -0.177),
 		Vector3(0.115, 1.237, -0.177), Vector3(0.142, 1.237, -0.16)], 0.008, front, C)
-	# The ember patch stays clear of the shoulder hardware.
 	_panel(b, "web", Vector3(0, 1.408, -0.175), Vector2(0.163, 0.081), front, C, 0.006)
 	_panel(b, "strap", Vector3(0, 1.408, -0.181), Vector2(0.145, 0.068), front, C, 0.004)
-	b._line_mark(Vector3(0, 1.408, -0.186), Vector3.RIGHT, front, C)
+	stamp(b, Vector3(0, 1.408, -0.186), front, 0.051, C, "tape")
 	for s: float in [-1, 1]:
 		var sx := 0.116 * s
 		var side := Vector3.RIGHT * s

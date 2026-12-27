@@ -11,6 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
+		"Redoubt troops now wear simpler insignia, with the wolf on riflemen’s vests and Warden shields.",
 		"The Slums: the raised room in the middle of the map now stands on a scrap metal tower.",
 		"Brutes no longer flash white when shot.",
 		"Runners and riflemen move more smoothly. Fixed the runner's knife flipping as he sprints and his arm snapping during a slash.",

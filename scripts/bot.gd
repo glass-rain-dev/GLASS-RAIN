@@ -423,7 +423,7 @@ const LOCK_GLEAM_OUT := 0.22  # toward you, out past his helmet
 const MAX_TWIST := 1.0     # how far (rad) the torso can twist to hold aim off the body's facing
 const BODY_SCALE := 1.2     # the soldier body is built man-sized; the garrison stands taller than you
 # Shared ominous accent tying every enemy together: a cursed amber ember that
-# glows from soldier visors, chest cores, and gargoyle eyes (echoes the torches).
+# glows from soldier visors, equipment lamps, and gargoyle eyes (echoes the torches).
 const EYE_GLOW := Color(1.0, 0.46, 0.16)
 const ERILIM_DROWNED_HP := 1.6    # (ACT II's drowned Erilim: 2240, not 3080)
 const DROWNED_HP := 2.2           # THE RAIN's men: this much tougher than the garrison's

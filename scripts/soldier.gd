@@ -802,8 +802,6 @@ func _torso(look: Dictionary) -> void:
 		Vector3.FORWARD, [C, C, C, C], 2.0, false, true, 6, 2)
 	flex_end("rubber", aerial, 6, 1.305, 0.35)
 	rbox("web", Vector3(0.06, 0.12, 0.07), Vector3(0.218, 1.24, 0.02), Vector3(0, 0, -4), 5.0, C)       # dump pouch
-	# the cursed ember under the plate's top edge: what marks the garrison
-	ball("ember", 0.017, Vector3(0.0, 1.408 if line else 1.405, -0.184 if line else -0.172), C)
 	# a small pack on the back, its straps and its lid (the plain rifleman's other
 	# kits carry something else there: _rifle_kit)
 	var kit: int = look.get("kit", 0) if line else 0
@@ -816,13 +814,6 @@ func _torso(look: Dictionary) -> void:
 	band("web", Vector3(0.0, 1.505, 0.005), Vector3.UP, Vector2(0.075, 0.072), 0.04, Vector3.FORWARD, {CHEST: 0.6, NECK: 0.4}, 2.0)
 	if line:
 		_rifle_kit(kit)
-
-# A broken lozenge sewn around the garrison ember and repeated on the sleeves.
-func _line_mark(c: Vector3, across: Vector3, out: Vector3, w: Dictionary) -> void:
-	for s: float in [-1.0, 1.0]:
-		var d := across * s
-		_binding("tape", [c + d * 0.004 + Vector3.UP * 0.024, c + d * 0.02,
-			c + d * 0.004 + Vector3.DOWN * 0.024], 0.006, out, w, 0.0014)
 
 func _line_webbing(kit: int) -> void:
 	var C := {CHEST: 1.0}
@@ -975,16 +966,6 @@ func _arms(look: Dictionary) -> void:
 			# a pocket on the outside of the sleeve under the shoulder plate, its flap
 			rbox("cloth", Vector3(0.02, 0.085, 0.072), Vector3(x + s * 0.06, 1.345, 0.002), Vector3(0, 0, -s * 3), 5.0, U)
 			rbox("cloth", Vector3(0.024, 0.026, 0.076), Vector3(x + s * 0.062, 1.392, 0.002), Vector3(0, 0, -s * 3), 6.0, U)
-		if infantry:
-			var px: float = x + s * (0.098 if assault else 0.071)
-			var py := 1.363 if assault else 1.341
-			rbox("strap", Vector3(0.01, 0.069, 0.062), Vector3(px, py, 0), Vector3.ZERO, 5.0, U)
-			if s < 0.0:
-				var patch := Vector3(px - 0.0054, py, 0)
-				Line._panel(self, "tape", patch, Vector2(0.052, 0.059), Vector3.LEFT, U, 0.0016, 0.13)
-				Line.stamp(self, patch + Vector3.LEFT * 0.0022, Vector3.LEFT, 0.045, U)
-			else:
-				_line_mark(Vector3(px + s * 0.006, py, 0), Vector3.BACK, Vector3.RIGHT, U)
 		band("web", Vector3(x, 0.976, 0), Vector3.UP, Vector2(0.054, 0.052), 0.042, Vector3.FORWARD, F)
 		band("strap", Vector3(x, 0.964, 0), Vector3.UP, Vector2(0.055, 0.053), 0.013, Vector3.FORWARD, F)
 		# Close the sleeve into the glove even when the wrist turns hard.
@@ -1027,14 +1008,13 @@ func _glove(s: float, x: float, wy: float, k := 1.0, line := false) -> void:
 # vambraces, a fauld off the belt, a tasset down the front of each thigh, knee
 # cops and greaves. All of it slot "armour". The first rank's mark, slot
 # "mark", is a double chevron on the breast (and a stripe over the helm's
-# crown: _head, headgear 7). The garrison's ember is moved out onto the plate.
+# crown: _head, headgear 7).
 func _elite_plate() -> void:
 	var P := {PELVIS: 1.0}
 	var C := {CHEST: 1.0}
 	body(CHEST)
-	rbox("armour", Vector3(0.37, 0.31, 0.084), Vector3(0.0, 1.335, -0.152), Vector3(-3, 0, 0), 3.2, C, false, 14, 8)    # the breastplate (deep enough to bury the carrier's ember)
+	rbox("armour", Vector3(0.37, 0.31, 0.084), Vector3(0.0, 1.335, -0.152), Vector3(-3, 0, 0), 3.2, C, false, 14, 8)    # the breastplate
 	rbox("armour", Vector3(0.37, 0.33, 0.06), Vector3(0.0, 1.33, 0.148), Vector3(3, 0, 0), 3.2, C, false, 14, 8)        # the back plate (the pack rides on it)
-	ball("ember", 0.016, Vector3(0.0, 1.452, -0.188), C)
 	for sx in [1.0, -1.0]:
 		rbox("armour", Vector3(0.05, 0.25, 0.23), Vector3(sx * 0.202, 1.29, 0.0), Vector3(0, 0, sx * 3), 3.4, C)        # a side plate under the arm
 		for row in 2:
@@ -1164,7 +1144,7 @@ const MANTLE_FRONT := [[1.46, 0.215], [1.3, 0.205], [1.1, 0.205], [0.95, 0.16], 
 # The rows of strips, as [from angle, to angle round him (0 straight behind,
 # positive to his right), how many, their top, the shortest and longest foot]:
 # the long ones down his back and sides to the knees, a shorter row laid over
-# them, and down his front either side of the vest's ember (shorter on the
+# them, and down his front on both sides of the vest (shorter on the
 # right, where the rifle's butt sits).
 const MANTLE_ROWS := [[-1.6, 1.6, 26, 1.44, 0.44, 0.7], [-1.25, 1.25, 15, 1.27, 0.84, 1.0],
 	[1.8, 2.5, 4, 1.44, 1.04, 1.18], [-2.5, -1.8, 5, 1.44, 0.88, 1.06]]
@@ -1257,7 +1237,7 @@ func _ghillie_strip(slot: String, a: float, top: float, foot: float, rng: Random
 # (bot.gd); on it two flashbangs, an empty knife sheath across his chest, and
 # his radio. The runners' orange (slot "sash": what flashes and greys with
 # him, and glows a little like reflective tape, bot.gd _plate_mat) is his ID:
-# a strip across his chest with the garrison's ember in it, a panel on his
+# a strip across his chest with the Redoubt wolf, a panel on his
 # back, tape round both arms, both thighs and his helmet. His head is
 # headgear 10 (_head), a high-cut helmet with a raised night sight and jaw guard.
 func _runner_kit() -> void:
@@ -1273,11 +1253,8 @@ func _runner_kit() -> void:
 	for sx in [1.0, -1.0]:
 		rbox("gear", Vector3(0.07, 0.028, 0.27), Vector3(sx * 0.12, 1.475, -0.004), Vector3(0, 0, -sx * 8), 5.0, C)   # shoulder straps
 		rbox("metal", Vector3(0.03, 0.02, 0.012), Vector3(sx * 0.12, 1.45, -0.137), Vector3.ZERO, 6.0, C)            # their buckles
-	# the ID: a strip across the top of the front plate with the garrison's ember
-	# in it (he is mostly seen coming at you), a panel across his back
 	rbox("sash", Vector3(0.24, 0.06, 0.008), Vector3(0.0, 1.42, -0.17), Vector3(-2, 0, 0), 6.0, C)
-	ball("ember", 0.017, Vector3(0.0, 1.42, -0.178), C)
-	Line.stamp(self, Vector3(0.064, 1.42, -0.176), Vector3.FORWARD, 0.042, C)
+	Line.stamp(self, Vector3(0, 1.42, -0.176), Vector3.FORWARD, 0.042, C)
 	rbox("sash", Vector3(0.19, 0.11, 0.008), Vector3(0.0, 1.38, 0.168), Vector3(2, 0, 0), 6.0, C)
 	rbox("web", Vector3(0.2, 0.075, 0.04), Vector3(0.0, 1.265, 0.182), Vector3(2, 0, 0), 5.0, C)          # a flat pouch under it
 	# his radio, low on the back plate's left edge (the headset's), a stub of an antenna
@@ -1356,7 +1333,6 @@ func _brute_torso(elite := false, drum := false) -> void:
 	for s in [1.0, -1.0]:
 		rbox("gear", Vector3(0.06, 0.11, 0.17), Vector3(s * 0.118, 1.52, 0.025), Vector3(0, 0, s * 12), 5.0, C)
 	rbox("gear", Vector3(0.2, 0.06, 0.05), Vector3(0.0, 1.495, -0.1), Vector3(14, 0, 0), 5.0, C)
-	ball("ember", 0.026, Vector3(0.0, 1.445, -0.215), C)              # the garrison's ember, set in the plate
 	if elite:
 		rbox("gear", Vector3(0.3, 0.17, 0.035), Vector3(0.0, 1.09, -0.172), Vector3(-6, 0, 0), 4.0, SP)           # the plackart
 		for row in 2:
@@ -1881,8 +1857,6 @@ func _line_helmet(look: Dictionary) -> void:
 			rbox("lens", Vector3(0.078, 0.039, 0.018), Vector3(0.051 * s, 0.068, -0.131), rot, 2.7, H, false, 14, 8)
 			if s < 0.0:
 				rbox("ember", Vector3(0.016, 0.003, 0.003), Vector3(-0.056, 0.074, -0.14), rot, 2.6, H)
-		else:
-			rbox("tape", Vector3(0.008, 0.018, 0.004), Vector3(s * 0.014, 0.042, -0.127), Vector3(-12, -s * 6, s * 28), 4.0, H)
 	if look.get("goggles", false):
 		rbox("rubber", Vector3(0.034, 0.023, 0.017), Vector3(0, 0.066, -0.132), Vector3.ZERO, 3.0, H)
 	rbox("web", Vector3(0.087, 0.041, 0.025), Vector3(0, 0.024, 0.128), Vector3(14, 0, 0), 4.0, H)
@@ -2000,7 +1974,6 @@ func _head(look: Dictionary) -> void:
 			rbox("cloth", Vector3(0.232, 0.05, 0.258), Vector3(0.0, 0.042, 0.004), Vector3.ZERO, 2.6, HD)      # the crown
 			rbox("rubber", Vector3(0.165, 0.007, 0.075), Vector3(0.0, -0.024, -0.124), Vector3(-20, 0, 0), 4.0, HD)   # the peak
 			rbox("metal", Vector3(0.13, 0.006, 0.006), Vector3(0.0, -0.008, -0.114), Vector3.ZERO, 6.0, HD)   # the cord
-			rbox("metal", Vector3(0.026, 0.03, 0.008), Vector3(0.0, 0.01, -0.117), Vector3(8, 0, 0), 4.0, HD)  # the badge
 			body(HEAD)
 		7:
 			# the elite's helm: a closed dome down over the ears, the jaw and the

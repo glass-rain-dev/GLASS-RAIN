@@ -1,4 +1,6 @@
 extends RefCounted
+const Line = preload("res://scripts/line_kit.gd")
+
 # Dress the specialist bodies in the builder's rest space. Each piece goes into
 # the same skinned surfaces and generated LODs as the underlying coat or plate.
 # The body and head caches have different keys. Keep head details by number.
@@ -22,7 +24,8 @@ static func dress(b, look: Dictionary) -> void:
 		if kind != "runner":
 			b.rbox("web", Vector3(0.038, 0.112, 0.093), Vector3(s * 0.253, 1.34, 0), Vector3(0, 0, -s * 4), 3.4, U)
 			b.rbox("strap", Vector3(0.04, 0.029, 0.098), Vector3(s * 0.256, 1.383, 0), Vector3.ZERO, 4.0, U)
-			b._line_mark(Vector3(s * 0.274, 1.337, 0), Vector3.BACK, Vector3.RIGHT * s, U)
+			if s < 0 and kind not in ["signalman", "warden"]:
+				Line.stamp(b, Vector3(-0.275, 1.337, 0), Vector3.LEFT, 0.046, U, "tape")
 		var th: int = b.THIGH_R if s > 0 else b.THIGH_L
 		b.body(th)
 		b._binding("web", [Vector3(s * 0.154, 0.894, -0.075), Vector3(s * 0.152, 0.81, -0.085),
@@ -103,7 +106,6 @@ static func _radio(b, C: Dictionary) -> void:
 		for i in 2:
 			var u: int = b.UARM_R if s > 0 else b.UARM_L
 			b.band("tape", Vector3(s * 0.195, 1.286 + i * 0.029, 0.004), Vector3.UP, Vector2(0.068, 0.067), 0.018, Vector3.FORWARD, {u: 1.0})
-		b.rbox("tape", Vector3(0.061, 0.012, 0.01), Vector3(s * 0.067, 1.421, -0.181), Vector3(0, 0, s * 22), 5.0, C)
 	for i in 3:
 		b.rbox("metal", Vector3(0.047, 0.021, 0.012), Vector3(0.091, 1.241 + i * 0.061, 0.415 + i * 0.004), Vector3(4, 0, 0), 4.0, C)
 
@@ -213,7 +215,6 @@ static func _envoy(b) -> void:
 			Vector3(s * 0.142, 1.297, 0.141), Vector3(s * 0.047, 1.183, 0.143)], 0.044, Vector3.FORWARD, C, 0.012)
 		for i in 3:
 			b.rbox("plate", Vector3(0.124, 0.068, 0.044), Vector3(s * 0.069, 1.294 + i * 0.055, -0.159), Vector3(-8, -9 * s, 21 * s), 3.3, C)
-		b.rbox("tape", Vector3(0.092, 0.011, 0.012), Vector3(s * 0.074, 1.413, -0.18), Vector3(0, -9 * s, 21 * s), 3.0, C)
 		var a: int = b.UARM_R if s > 0 else b.UARM_L
 		for i in 2:
 			b.rbox("plate", Vector3(0.124, 0.07, 0.181), Vector3(s * (0.226 + i * 0.018), 1.449 - i * 0.043, 0),
@@ -251,7 +252,8 @@ static func head(b, hg: int) -> void:
 
 	elif hg == 5:
 		b.band("tape", Vector3(0, 1.765, 0.004), Vector3(0, 1, 0.12), Vector2(0.098, 0.114), 0.009, Vector3.FORWARD, H, 2.4)
-		b.rbox("tape", Vector3(0.024, 0.024, 0.009), Vector3(0, 1.753, -0.12), Vector3(0, 0, 45), 4.0, H)
+		Line._panel(b, "strap", Vector3(0, 1.754, -0.116), Vector2(0.042, 0.04), Vector3.FORWARD, H, 0.004, 0.18)
+		Line.stamp(b, Vector3(0, 1.754, -0.121), Vector3.FORWARD, 0.032, H, "tape")
 		for s: float in [-1.0, 1.0]:
 			b.cyl("rubber", 0.039, 0.042, 0.029, Vector3(s * 0.089, 1.666, 0.01), Vector3(0, 0, 90), H)
 			b.cyl("helm", 0.026, 0.029, 0.019, Vector3(s * 0.106, 1.666, 0.01), Vector3(0, 0, 90), H)
@@ -298,8 +300,6 @@ static func layer(b, state: String, heavy: bool) -> ArrayMesh:
 				b.tube("layer", [arm + Vector3(-s * 0.036, 0.171, 0), arm + Vector3(s * 0.008, 0.128, 0),
 					arm + Vector3(s * 0.021, 0.059, 0)], [Vector2(0.078, 0.082), Vector2(0.094, 0.096), Vector2(0.092, 0.103)],
 					Vector3.FORWARD, [C, joint, U], 2.65, true, true, 12)
-				for j in 2:
-					b.rbox("layer", Vector3(0.087, 0.017, 0.009), Vector3(s * 0.073, 1.45 - 0.029 * j, -0.178), Vector3(0, 0, -s * 14), 4.0, C)
 			else:
 				# Ragged streamers bend from the mantle onto the upper arms.
 				for j in 6:
