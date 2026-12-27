@@ -52,6 +52,8 @@ var _floor: Array[float] = [NAN, NAN]       # the floor under each, in the world
 var _up: Array[Vector3] = [Vector3.UP, Vector3.UP]
 
 var strike_speed := 0.0     # how fast he was going as a boot came down this tick (0: none did)
+var shuffled := false       # ...and whether it was only his turning on the spot that moved it
+var _trod: Array[float] = [0.0, 0.0]        # how far he himself has gone since each boot last came down
 var _beat := 0.0
 var _rate := 0.0            # beats a second: 0 stood still
 var _way := Vector3.FORWARD # the way he is going
@@ -328,11 +330,14 @@ func advance(delta: float, player: CharacterBody3D, on_ground: bool, moving: boo
 		_at[1].y = 0.0
 	var stop := Vector3.ZERO if going else speed / BRAKE     # (from here to where he will stand)
 	for i in 2:
+		_trod[i] += went.length()
 		if _down[i]:
 			_at[i] = _at[i].rotated(Vector3.UP, -turned) - went
 			_yaw[i] = wrapf(_yaw[i] - turned, -PI, PI)
 	if _rate == 0.0:
 		var i := _lead_boot() if going else _astray(stop, crouch)
+		if i < 0:
+			_trod = [0.0, 0.0]          # stood square: any step from here is his turning
 		if i >= 0:
 			if posmod(int(_beat), 2) == i:
 				_beat += 1.0
@@ -373,6 +378,8 @@ func advance(delta: float, player: CharacterBody3D, on_ground: bool, moving: boo
 			_at[i].y = 0.0
 			if _far[i] > 0.12:
 				strike_speed = maxf(1.0, pace)
+				shuffled = _trod[i] < 0.1
+			_trod[i] = 0.0
 	if not going and _down[0] and _down[1]:
 		_rate = 0.0
 		_beat = roundf(_beat)

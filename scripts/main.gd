@@ -629,7 +629,7 @@ const WEAPON_UPGRADE := {
 # second tiers: each joins the shop's pool only once you hold its weapon's first
 # tier, and builds on it rather than replacing it
 const WEAPON_UPGRADE_2 := {
-	"pistol": {"key": "wu_pistol_head", "needs": "wu_pistol_bore", "name": "HEADHUNTER — PISTOL\nNO RECOIL · HEADSHOTS ARE FREE · +40% A SKULL, UP TO 3"},
+	"pistol": {"key": "wu_pistol_head", "needs": "wu_pistol_bore", "name": "HEADHUNTER — PISTOL\nNO RECOIL · HEADSHOTS ARE FREE · +30% A SKULL, UP TO 3, UNTIL YOU RELOAD"},
 	"smg": {"key": "wu_smg_dual", "needs": "wu_smg_momentum", "name": "AKIMBO — SMG\nA SECOND SMG: TWICE THE FIRE, TWICE THE MAG · NO AIMING"},
 	"launcher": {"key": "wu_launcher_cluster", "needs": "wu_launcher_blast", "name": "CLUSTER — GRENADE LAUNCHER\nEVERY BLAST THROWS THREE BOMBLETS"},
 	"rifle": {"key": "wu_rifle_tungsten", "needs": "wu_rifle_pierce", "name": "TUNGSTEN — RIFLE\n+20% FOR EVERY BODY A ROUND GOES THROUGH"},

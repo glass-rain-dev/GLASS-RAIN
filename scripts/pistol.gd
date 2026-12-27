@@ -25,7 +25,7 @@ const SPREAD := 0.012
 const MAG_SIZE := 15           # in the magazine; one more rides in the chamber
 const PICKUP_AMMO := 15        # a magazine (moot: the pistol's reserve is infinite)
 const RELOAD_TACTICAL := 1.15  # round still chambered: swap the magazine, keep the +1
-const HUNTER_SKULL := 0.40     # HEADHUNTER: each skull in the streak, on the shots that follow (was 0.25)
+const HUNTER_SKULL := 0.30     # HEADHUNTER: each skull held, on the shots that follow (0.40 until 2026-12-26, when a miss stopped losing them)
 const RELOAD_EMPTY := 1.45     # from slide-lock: swap it, then drop the slide
 const BUFFER := 0.12           # a click this close to the end of the cooldown is held, not dropped
 const DRAW_TIME := 0.34
@@ -66,7 +66,7 @@ var _stop: Node3D              # the slide stop: rises when the slide locks back
 var _dropped := false          # the slide has been dropped on this empty reload
 var _trig_t := 1.0
 # recoil spring: pitch (muzzle up), back (into your hand), roll, yaw — position and velocity
-var _skulls := 0              # HEADHUNTER: headshots in a row, up to 3, each +40% on the next shot
+var _skulls := 0              # HEADHUNTER: headshots since the last reload, up to 3, each +30% on the shots after
 
 const DRAW_SFX := Vector3(-8.0, 0.95, 1.05)   # the draw's sound: dB, pitch from, to
 const IMPACT_SIZE := 1.0
@@ -554,9 +554,10 @@ func _fire() -> void:
 	if Main._upgrades.get("wu_pistol_bore", false):
 		spread = 0.0   # MATCH BARREL: dead-on, hip or aim
 	var space := get_world_3d().direct_space_state
-	# HEADHUNTER: every headshot in a row adds a skull (up to three), each worth
-	# +40% (HUNTER_SKULL) on the shots that follow, and the round comes back. Anything but a
-	# headshot, a body shot, a wall, the air, and the skulls are gone.
+	# HEADHUNTER: every headshot adds a skull (up to three), each worth +30%
+	# (HUNTER_SKULL) on the shots that follow, and the round comes back. They are
+	# kept through a miss or a body shot, and go when you reload (_finish_reload;
+	# 2026-12-26, asked for: until then anything but a headshot lost them).
 	var hunter: bool = Main._upgrades.get("wu_pistol_head", false)
 	var headshot := false
 	var ends: Array[Vector3] = []
@@ -589,12 +590,9 @@ func _fire() -> void:
 				var sound := _spawn_impact(hit)
 				Sfx.play_3d(self, hit.position, sound, -3.0, randf_range(0.95, 1.08))
 		ends.append(endp)
-	if hunter:
-		if headshot:
-			_skulls = mini(_skulls + 1, 3)
-			_mag = mini(_mag + 1, Main.mag_cap(MAG_SIZE) + 1)   # the round comes back
-		else:
-			_skulls = 0
+	if hunter and headshot:
+		_skulls = mini(_skulls + 1, 3)
+		_mag = mini(_mag + 1, Main.mag_cap(MAG_SIZE) + 1)   # the round comes back
 		_update_ammo()
 	Sfx.play_2d(self, "pistol_shot", 0.0, randf_range(0.97, 1.04))
 	# now the kick: the camera, and the gun on its spring in the wrist.
@@ -631,6 +629,7 @@ func _start_reload() -> void:
 func _finish_reload() -> void:
 	_reloading = false
 	_mag = Main.mag_cap(MAG_SIZE) + (0 if _reload_empty else 1)   # from empty, the slide takes the first round
+	_skulls = 0                          # HEADHUNTER's go with the old magazine
 	_dropped = false
 	_update_ammo()
 

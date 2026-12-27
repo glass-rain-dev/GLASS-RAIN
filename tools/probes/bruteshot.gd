@@ -125,7 +125,7 @@ func _pose(name: String) -> void:
 		if (name == "swing" or name == "cut") and b.get("is_runner"):
 			# (the runner's cut, caught as the blade goes through: swing at 0.3 of it, cut at 0.5)
 			b.set("_ready_amt", 1.0)
-			b.set("_swing_t", float(b.get("RUNNER_SWING_TIME")) * (0.7 if name == "swing" else 0.5))
+			b.set("_swing_t", float(b.get("RUNNER_CUT_TIME")) * (0.7 if name == "swing" else 0.5))
 			b.call("_animate", 1.0 / 60.0)
 		if name == "lunge" and b.get("is_runner"):
 			b.set("_ready_amt", 1.0)

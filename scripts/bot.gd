@@ -122,6 +122,7 @@ const RUNNER_MELEE_RANGE := 2.6
 const RUNNER_MELEE_DAMAGE := 12.6
 const RUNNER_MELEE_CD := 0.8
 const RUNNER_SWING_TIME := 0.25
+const RUNNER_CUT_TIME := 0.34      # a runner's own cut, as it is seen (the blow lands as it starts): time to read it (the bare-handed keep the 0.25)
 const RUNNER_JUMP_VEL := 9.5
 const RUNNER_JUMP_CD := 2.2
 const RUNNER_LUNGE_SPEED := 12.5  # the leap at you from a few metres out: low, fast, ~4 m
@@ -3780,8 +3781,8 @@ func _springs(delta: float) -> void:
 # keep travelling back at ground speed on both sides of the contact, folding
 # the heel early, passing the other shin and reaching ahead before touchdown.
 # Returns distance along the stride, ankle lift and boot pitch.
-static func _field_step(p: float, duty: float, span: float, run: float) -> Vector3:
-	var land := span * lerpf(0.49, 0.39, run)
+static func _field_step(p: float, duty: float, span: float, run: float, sprint := false) -> Vector3:
+	var land := span * lerpf(0.49, 0.39 if not sprint else 0.3, run)     # (a runner lands under himself and drives it all back)
 	var heel := lerpf(0.22, 0.035, run)
 	var push := lerpf(0.44, 0.89, run)
 	var pitch: float
@@ -3831,6 +3832,8 @@ func _field_stride(delta: float, lv: Vector3, yawrate: float) -> void:
 	_lunge_pose = lerpf(_lunge_pose, 1.0 if _lunge_t > 0.0 else 0.0, response)
 	var pace := maxf(_pace, turn * 0.92)
 	var freq := lerpf(1.0 + 0.34 * pace, minf(1.54 + 0.078 * pace, 2.65), run)
+	if is_runner:
+		freq = lerpf(freq, 2.95, _spr)      # flat out his feet hammer: at a rifleman's cadence he bounded, and hung in the air
 	freq *= minf(1.0, pace / 1.65)
 	_gait = fposmod(_gait + freq * delta * (1.0 - _flight), 1.0)
 	var cycle := pace / maxf(freq, 0.01)
@@ -3844,13 +3847,21 @@ func _field_stride(delta: float, lv: Vector3, yawrate: float) -> void:
 	_pel_rot = Vector3(-0.095 * run, twist, -1.45 * sway)
 	var height := 0.933 - 0.038 * _ready_amt - 0.037 * run - _dip
 	height -= (0.014 + 0.023 * run) * weight * cos(2.0 * beat)
+	var back := 0.0
+	if is_runner:
+		# pitched forward from the hips, which run low and level behind his
+		# shoulders; stood to fight, down on his knees, and thrown in by the cut
+		_pel_rot.x -= 0.1 * _spr + 0.1 * _cut_k()
+		height -= 0.035 * _spr + 0.05 * brace
+		height += 0.014 * _spr * weight * cos(2.0 * beat)
+		back = 0.07 * _spr - 0.13 * _cut_k()
 	if not flying:
 		height -= 0.18 * _flight * (1.0 - _flight)
 	for side in 2:
 		var s := 1.0 if side == 0 else -1.0
 		var p := fposmod(_gait + 0.5 * side, 1.0)
-		var step := _field_step(p, duty, cycle * duty, run)
-		var foot := Vector3(s * (0.112 + 0.028 * brace), Soldier.ANKLE, s * 0.086 * brace)
+		var step := _field_step(p, duty, cycle * duty, run, is_runner)
+		var foot := Vector3(s * (0.112 + 0.028 * brace), Soldier.ANKLE, s * (0.2 if is_runner else 0.086) * brace)
 		foot += (_stride * step.x + Vector3.UP * step.y) * _gait_w
 		foot.x = s * maxf(0.063, foot.x * s)
 		var toe := step.z * _gait_w
@@ -3858,6 +3869,9 @@ func _field_stride(delta: float, lv: Vector3, yawrate: float) -> void:
 			var up := smoothstep(-4.0, 3.5, lv.y)
 			var ahead := _jump_right == (side == 0)
 			var tuck := Vector3(0.13 * s, 0.13 + 0.19 * up, -0.35 + 0.13 * up) if ahead else Vector3(0.13 * s, 0.29, 0.40)
+			if is_runner:
+				# the leading knee driven up at you, the other leg stretched out behind
+				tuck = Vector3(0.1 * s, 0.16 + 0.24 * up, -0.36 + 0.08 * up) if ahead else Vector3(0.12 * s, 0.3, 0.56)
 			foot = foot.lerp(tuck, _flight)
 			toe = lerpf(toe, 0.08 - 0.46 * up if ahead else -0.92, _flight)
 		var down := p < duty and not flying
@@ -3869,10 +3883,10 @@ func _field_stride(delta: float, lv: Vector3, yawrate: float) -> void:
 		# Account for the hip travelling with its leg. Keep some bend even
 		# at full extension so the knee doesn't lock and pop on the next tick.
 		var dx := foot.x - s * 0.095 - sway
-		var dz := foot.z + s * 0.095 * twist
+		var dz := foot.z - back + s * 0.095 * twist
 		var limit := sqrt(maxf(0.01, 0.832 * 0.832 - dx * dx - dz * dz)) + foot.y + 0.03
 		height = minf(height, limit)
-	_pel = Vector3(sway, lerpf(_pel.y, height, 1.0 - exp(-33.0 * delta)), 0.0)
+	_pel = Vector3(sway, lerpf(_pel.y, height, 1.0 - exp(-33.0 * delta)), back)
 
 func _locomote(delta: float, lv: Vector3, yawrate: float) -> void:
 	if _field:
@@ -4064,10 +4078,10 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 	if _rush:
 		lean -= 0.05 + 0.05 * _ready_amt                # a predator's crouch, over his blade as he closes
 		if is_runner:
-			lean += 0.09 * _spr - 0.16 * _lunge_pose
+			lean -= 0.02 * _spr + 0.05 * _ready_amt * _spr + 0.1 * _lunge_pose + 0.1 * _ready_amt * (1.0 - _spr)
 		elif _lunge_t > 0.0:
 			lean -= 0.22                               # thrown forward into the leap
-		lean -= (0.16 if is_runner else 0.24) * _cut_k()
+		lean -= (0.22 if is_runner else 0.24) * _cut_k()
 	if is_subop:
 		lean -= 0.3 * _thrust_k()                      # a SubOperative: in behind the bayonet
 		lean -= 0.18 * _spr + 0.42 * _so_crouch() / SUBOP_CROUCH   # ...low in his run, over his knees as he lands
@@ -4107,7 +4121,7 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 		var twist := 0.3 * _ready_amt
 		if is_runner:
 			# Forward is -Z. Negative yaw draws back the right shoulder.
-			twist = lerpf(-0.21 * _ready_amt, 0.38, _cut_k())
+			twist = lerpf(-0.3 * _ready_amt - 0.12 * _lunge_pose, 0.55, _cut_k())
 		elif _swing_t > 0.0:
 			var u := 1.0 - _swing_t / RUNNER_SWING_TIME
 			twist = lerpf(twist, -0.55, smoothstep(0.0, 0.38, u)) * (1.0 - smoothstep(0.5, 1.0, u)) + twist * smoothstep(0.5, 1.0, u)
@@ -4179,7 +4193,9 @@ func _pose(delta: float) -> void:
 	var want := Vector2(clampf(atan2(ll.y, maxf(Vector2(ll.x, ll.z).length(), 0.001)), -0.7, 0.6),
 		clampf(atan2(-ll.x, -ll.z), -1.1, 1.1))
 	var scan := Vector2(-0.06, sin(_breath_t * 0.5) * 0.35)
-	_look = _look.lerp(scan.lerp(want, _ready_amt), 1.0 - exp(-7.0 * delta))
+	# (a runner never takes his eyes off you once he has you, however far off)
+	var eyes := 1.0 if is_runner and _can_see and not ambient else _ready_amt
+	_look = _look.lerp(scan.lerp(want, eyes), 1.0 - exp(-7.0 * delta))
 	var weld := _ready_amt * (1.0 if _shouldered() and _reload_t < 0.0 else 0.0)   # cheek down on the stock
 	_neck_rot = Vector3(_look.x * 0.4 - 0.1 * weld, _look.y * 0.4, 0.0)
 	_head_rot = Vector3(_look.x * 0.6 - 0.12 * weld + _fh.x, _look.y * 0.6 + _fh.y, -0.22 * weld)
@@ -4258,9 +4274,11 @@ func _role_motion() -> void:
 		_head_rot.z += 0.095 * cos(t * 1.05)
 		_neck_rot.x -= 0.089 * free
 	elif is_runner:
-		_neck_rot.x += (0.27 * free + 0.08) * _spr
-		_head_rot.z -= 0.041 * turn
-		_head_rot.y += 0.115 * sin(t * 3.1) * free
+		# his head rides level over the sprint, his chin down
+		if not _can_see:
+			_neck_rot.x += 0.24 * _spr
+			_head_rot.x += 0.2 * _spr
+		_head_rot.z -= 0.02 * turn
 	elif is_signalman:
 		_head_rot.z -= 0.123 + 0.069 * sin(t * 1.87)
 		_neck_rot.x += 0.066 * sin(t * 2.98) - 0.11 * _lamp_glow
@@ -4437,14 +4455,8 @@ func _reload_hand(gg: Transform3D, gc: Transform3D, u: float) -> Transform3D:
 func _pump_hand(side: int, gc: Transform3D) -> Transform3D:
 	var s := 1.0 if side == 0 else -1.0
 	if is_runner:
-		# The empty hand follows an elbow swinging from the shoulder.
-		# Its return passes lower than its drive up towards the chin.
-		var phase := TAU * _gait - 0.22
-		var arm := 0.91 * cos(phase) - 0.085
-		var fore := arm + 1.58 + 0.18 * cos(phase + 0.78)
-		var wrist := Vector3(-0.235 + 0.056 * cos(phase), 0.15, 0.0)
-		wrist -= Vector3(0.0, cos(arm), sin(arm)) * 0.28 + Vector3(0.0, cos(fore), sin(fore)) * 0.245
-		return gc * Transform3D(Basis.from_euler(Vector3(fore, 0.0, 0.26)), wrist)
+		var arm := _runner_arm(side)
+		return gc * Transform3D(Basis.from_euler(Vector3(arm[1] + 0.3 * arm[2], 0.0, -0.22 * s)), arm[0])
 	var k := 0.5 - 0.5 * cos(TAU * fposmod(_gait + 0.5 * float(side), 1.0))
 	var back := Vector3(0.22 * s, -0.3, 0.18)
 	var front := Vector3(0.06 * s, 0.07, -0.32)
@@ -4473,38 +4485,56 @@ const RUNNER_OVERHEAD := [Vector3(0.12, 0.02, -0.42), Vector3(0.0, 0.1, -1.0), V
 const RUNNER_COCK := [Vector3(0.25, 0.14, 0.0), Vector3(-0.3, 0.45, -0.84), Vector3(0.9, 0.3, -0.1)]
 const RUNNER_CUT := [Vector3(-0.2, -0.3, -0.34), Vector3(-0.62, -0.62, -0.47), Vector3(0.25, 0.92, -0.2)]
 
-# Orient the knife from a stable grip, independently of the arm pump.
-# Blending a swinging fist with a backwards blade used to cross 180 degrees
-# twice a stride, reversing the shortest rotation and flipping the wrist.
+# A runner's arm at the sprint, swung from the shoulder and folded at the elbow
+# (2026-12-26, asked for: the last rework's read as goofy, his elbow out like a
+# wing, the knife pointed behind him, both hands held out before him like a tray
+# as he closed). Flat out both fists drive from the hip to the chin, close to his
+# ribs; closing in (`g`), the knife comes up before his right shoulder and the
+# empty hand goes out for you, and both still work with his stride. Worked in
+# angles, down his arm from hanging (0) forward, so nothing ever flips over.
+# Returns [the wrist, in his chest's space; the forearm's angle; g].
+const RUNNER_DRIVE := 0.95         # how far each arm swings either way, flat out
+func _runner_arm(side: int) -> Array:
+	var s := 1.0 if side == 0 else -1.0
+	var g := smoothstep(0.0, 1.0, _ready_amt)
+	var c := -s * cos(TAU * _gait - 0.22) * _gait_w * lerpf(0.35, 1.0, _spr)      # 1: the fist up before him
+	var arm := lerpf(0.1, 0.0, _spr) + RUNNER_DRIVE * c
+	var fore := arm + lerpf(1.1, 1.68, _spr) + 0.3 * c
+	arm = lerpf(arm, (0.0 + 0.3 * c) if side == 0 else (0.88 + 0.34 * c), g)
+	fore = lerpf(fore, (2.2 + 0.24 * c) if side == 0 else (2.4 + 0.24 * c), g)
+	if side == 1:
+		arm = lerpf(arm, 1.35, _lunge_pose)           # in the leap the empty hand is thrown out at you
+		fore = lerpf(fore, 2.1, _lunge_pose)
+	var out := lerpf(0.09, 0.19 if side == 0 else 0.1, g)       # the elbow off his ribs...
+	var over := lerpf(0.2, 0.0 if side == 0 else 0.12, g) + 0.14 * c * (1.0 - g)     # ...and the fist in across him as it comes up
+	var wrist: Vector3 = _off[Soldier.UARM_R if side == 0 else Soldier.UARM_L]
+	wrist += Vector3(out * s, -cos(arm), -sin(arm)).normalized() * _arm_len.x
+	wrist += Vector3(-over * s, -cos(fore), -sin(fore)).normalized() * _arm_len.y
+	return [wrist, fore, g]
+
+# The knife goes with his forearm: in the sprint it stands out of his fist, point
+# forward as the fist passes his hip and up as it comes by his chin; closing in
+# the point stands up before his shoulder, the flat of it turned to you (straight
+# at you it was a black dot). Then the leap, the fist cocked
+# high by his shoulder, and the cut, from there down across him to his left hip.
+const RUNNER_HIGH := [Vector3(0.31, 0.36, -0.06), Vector3(-0.42, 0.88, -0.24), Vector3(0.8, 0.3, 0.5)]
 func _knife_hand(gc: Transform3D) -> Transform3D:
-	var phase := TAU * _gait - 0.23
-	var swing := cos(phase) * _gait_w
-	var guard := smoothstep(0.0, 1.0, _ready_amt)
-	var hand := _grip_xf(Transform3D.IDENTITY, RUNNER_RAISED, 1.0)
-	hand.origin += Vector3(0.019 * sin(_breath_t * 2.3), 0.014 * sin(_breath_t * 4.6), 0.018 * cos(_breath_t * 2.3))
-	hand = hand.interpolate_with(_grip_xf(Transform3D.IDENTITY, RUNNER_OVERHEAD, 1.0), _lunge_pose)
-	# Turn the point outboard on the way up. The elbow clears his ribs
-	# and the wrist stays below the shoulder through the backswing.
-	var low := Vector3(0.29, -0.125 - 0.072 * swing, 0.192 * swing - 0.085)
-	hand.origin = low.lerp(hand.origin, guard)
-	hand.origin.x += 0.086 * sin(PI * guard)
-	var trail := 1.0 - guard
+	var arm := _runner_arm(0)
+	var g: float = arm[2]
+	var fore: float = arm[1]
+	var tip := fore + lerpf(0.95, 0.8, g)
+	var along := Vector3(0.0, -cos(fore), -sin(fore))
+	var hand := _grip_xf(Transform3D.IDENTITY, [(arm[0] as Vector3) + along * 0.088,
+		Vector3(-0.26 * g, -cos(tip), -sin(tip)), Vector3(1.0, 0.0, 0.9 * g)], 1.0)
+	var high := _grip_xf(Transform3D.IDENTITY, RUNNER_HIGH, 1.0)
+	hand = hand.interpolate_with(high, _lunge_pose)
 	if _swing_t > 0.0:
-		# Sweep around the shoulder, with a shorter path back inside. Passing
-		# through the shoulder used to make the elbow reverse mid-cut.
-		var wind := _grip_xf(Transform3D.IDENTITY, RUNNER_COCK, 1.0)
-		wind.origin = Vector3(0.38, 0.16, -0.21)
 		var end := _grip_xf(Transform3D.IDENTITY, RUNNER_CUT, 1.0)
-		end.origin = Vector3(-0.084, -0.12, -0.31)
-		var u := 1.0 - _swing_t / RUNNER_SWING_TIME
-		var through := smoothstep(0.24, 0.62, u)
-		var slash := wind.interpolate_with(end, through)
-		slash.origin.z -= 0.168 * sin(PI * through)
-		hand = hand.interpolate_with(slash, smoothstep(0.0, 0.24, u) * (1.0 - smoothstep(0.62, 1.0, u)))
-		# If he attacks straight out of a sprint, finish turning the knife
-		# as he brings it through, instead of snapping to the high guard.
-		trail *= 1.0 - smoothstep(0.0, 0.5, u) * (1.0 - smoothstep(0.62, 1.0, u))
-	hand.basis = Basis(Vector3.UP, -PI * trail) * hand.basis * Basis(Vector3.RIGHT, (0.14 * swing - 1.12) * trail)
+		var u := 1.0 - _swing_t / RUNNER_CUT_TIME
+		var through := smoothstep(0.1, 0.42, u)
+		var slash := high.interpolate_with(end, through)
+		slash.origin += Vector3(0.05, 0.02, -0.2) * sin(PI * through)      # round before him, not through his chest
+		hand = hand.interpolate_with(slash, smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.62, 1.0, u)))
 	return gc * hand
 
 # The Host's empty-handed rush.
@@ -4534,9 +4564,10 @@ func _runner_hand(gc: Transform3D) -> Transform3D:
 func _cut_k() -> float:
 	if _swing_t <= 0.0:
 		return 0.0
-	var u := 1.0 - _swing_t / RUNNER_SWING_TIME
 	if is_runner:
-		return smoothstep(0.12, 0.54, u) * (1.0 - smoothstep(0.60, 1.0, u))
+		var v := 1.0 - _swing_t / RUNNER_CUT_TIME
+		return smoothstep(0.08, 0.42, v) * (1.0 - smoothstep(0.62, 1.0, v))
+	var u := 1.0 - _swing_t / RUNNER_SWING_TIME
 	return smoothstep(0.1, 0.4, u) * (1.0 - smoothstep(0.48, 1.0, u))
 
 # A hand closed on a grip [bar, index side, palm side] in `frame`: where the
@@ -4584,7 +4615,9 @@ func _arm(side: int, gc: Transform3D) -> void:
 		hand = Transform3D(gc.basis * Basis(Vector3.RIGHT, sw * 0.6 + 0.15), sh + gc.basis * Vector3(0.05 * s, -0.5, -sw * 0.35 - 0.05))
 		if _spr > 0.01:
 			hand = hand.interpolate_with(_pump_hand(side, gc), _spr)
-		if _rush and side == 1 and _ready_amt > 0.01:
+		if is_runner:
+			hand = _pump_hand(side, gc)
+		elif _rush and side == 1 and _ready_amt > 0.01:
 			# closing in, the empty hand up in a fighter's guard out before his chest,
 			# bent at the elbow (straight out level it was a sleepwalker's arm)
 			var reach := Transform3D(gc.basis * Basis.from_euler(Vector3(1.15, 0.0, 0.45)), gc * Vector3(-0.19, 0.1, -0.34))
@@ -4597,7 +4630,9 @@ func _arm(side: int, gc: Transform3D) -> void:
 		hand = _hands[side]
 	var pole := Vector3(0.75 * s, -0.45, 0.5).lerp(Vector3(0.35 * s, -0.2, 1.0), _spr if (free or _rush) else 0.0)
 	if is_runner:
-		pole = Vector3(0.85, -0.52, 0.78) if side == 0 else Vector3(-0.36, -0.43, 0.95)
+		# elbows back and close in the drive, the knife's out as it is cocked and cut
+		var wide := maxf(_lunge_pose, _cut_k()) if side == 0 else 0.0
+		pole = Vector3(lerpf(0.22, 0.3, _ready_amt) * s, -0.35, 1.0).lerp(Vector3(0.9, -0.45, 0.6), wide)
 	if is_brute and not free and side == 0:
 		pole = Vector3(0.45, -0.4, 1.0)    # the gun elbow tucked back along his ribs
 	elif is_signalman and side == 0:
@@ -6174,7 +6209,7 @@ func _fight_host(delta: float) -> bool:
 			want = _foe_road(delta) * RUNNER_MOVE_SPEED * quick
 		elif _fire_t <= 0.0 and _stagger_t <= 0.0:
 			_fire_t = randf_range(0.7, 1.0)
-			_swing_t = RUNNER_SWING_TIME
+			_swing_t = RUNNER_CUT_TIME if is_runner else RUNNER_SWING_TIME
 			Sfx.play_3d(self, global_position + Vector3(0.0, 1.4 * _scale, 0.0), "swing", 0.0, randf_range(1.05, 1.2))
 			_foe_hit(_foe, INF_CUT if infested else FOE_KNIFE)
 	elif _maul:
@@ -6369,7 +6404,7 @@ func lie_dead() -> void:
 	_book_limp()
 
 func _runner_swing() -> void:
-	_swing_t = RUNNER_SWING_TIME
+	_swing_t = RUNNER_CUT_TIME if is_runner else RUNNER_SWING_TIME
 	Sfx.play_3d(self, global_position + Vector3(0.0, 1.4 * _scale, 0.0), "swing", 0.0, randf_range(1.05, 1.2))
 	if _player != null and _player.has_method("take_damage"):
 		_player.take_damage(RUNNER_MELEE_DAMAGE, _player.global_position, self)

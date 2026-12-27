@@ -11,6 +11,10 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
+		"HEADHUNTER (pistol): skulls now last until you reload, instead of being lost on any shot that isn't a headshot. +30% damage a skull (was 40%).",
+		"Runners sprint low and fast with the knife up, watch you the whole way in, and leap and slash harder. Their damage and speed are unchanged.",
+		"Footsteps from turning on the spot are much quieter.",
+		"Removed the Jubilee emblem from the inside of the pod's door.",
 		"Soldiers vary in height and build. Scuffs, tears and blast marks stay on their gear when they fall.",
 		"Daybreak's armor and the drop pod now carry the Jubilee emblem.",
 		"Redoubt troops now wear simpler insignia, with the wolf on riflemen’s vests and Warden shields.",

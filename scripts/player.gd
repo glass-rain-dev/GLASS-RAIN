@@ -2225,7 +2225,8 @@ func _surface() -> String:
 	return Surfaces.underfoot(self)
 
 var _last_step := -1
-func _footstep(hspeed: float) -> void:
+const SHUFFLE_DB := -10.0      # a boot moved only because you looked round (2026-12-26, asked for: they were as loud as a slow step)
+func _footstep(hspeed: float, shuffled := false) -> void:
 	if mute_steps:
 		return
 	var k := clampf((hspeed - 2.0) / (SPRINT_SPEED - 2.0), 0.0, 1.0)
@@ -2233,6 +2234,8 @@ func _footstep(hspeed: float) -> void:
 	var kind := _surface()
 	if kind == "water":
 		vol -= 1.0
+	if shuffled:
+		vol += SHUFFLE_DB
 	var v := randi() % 3
 	if v >= _last_step:
 		v += 1                                  # (skips the last one)
@@ -2246,7 +2249,7 @@ func _update_view_feel(delta: float, grounded: bool, moving := true) -> void:
 	var stepping := grounded and hspeed>0.6 and not _sliding
 	_bob_t = _body.advance(delta, self, grounded and not _sliding, moving, _crouch_t)
 	if _body.strike_speed>0.0:
-		_footstep(_body.strike_speed)
+		_footstep(_body.strike_speed, _body.shuffled)
 	# The foot takes weight just after contact. A brief dip and a longer
 	# rebound, with slight left/right variation. Leave pitch and yaw alone.
 	var pace := minf(hspeed/SPRINT_SPEED,1.0) if stepping else 0.0

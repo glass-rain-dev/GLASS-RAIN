@@ -121,14 +121,14 @@ static func _m(key: String) -> StandardMaterial3D:
 		_mats["strap"] = _flat(Color(0.32, 0.12, 0.08), 0.8)
 	return _mats[key]
 
-static func _stencil(parent: Node3D, at: Vector3, width: float, outside: bool) -> void:
+static func _stencil(parent: Node3D, at: Vector3, width: float) -> void:
 	var mark := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * width
 	quad.material = _m("stencil")
 	mark.mesh = quad
 	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mark.rotation.y = PI if outside else 0.0
+	mark.rotation.y = PI
 	mark.position = at
 	parent.add_child(mark)
 
@@ -283,9 +283,9 @@ func build() -> void:
 	dk.box(Vector3(DOOR_W - 0.3, 0.12, 0.04), Transform3D(Basis.IDENTITY, Vector3(0.0, DOOR_H - 0.25, T - 0.01)), _m("amber"), false, 0.0)
 	dk.commit(_door_body)
 	dk.body.queue_free()
-	# The cabin stencil goes down with the ramp. The outer one stays on the lintel.
-	_stencil(_door_body, Vector3(0, 1.93, T - 0.027), 0.43, false)
-	_stencil(self, Vector3(0, wall_h - 0.46, -A - T - 0.005), 0.53, true)
+	# Jubilee's stencil, outside only, on the lintel (none on the door's inside:
+	# taken off 2026-12-26, asked for)
+	_stencil(self, Vector3(0, wall_h - 0.46, -A - T - 0.005), 0.53)
 	# light: the cabin, the alarm, the beacon, the flood over the hatch
 	_lamp = OmniLight3D.new()
 	Build.props(_lamp, {
