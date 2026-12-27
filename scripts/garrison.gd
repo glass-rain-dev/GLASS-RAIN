@@ -64,10 +64,12 @@ static func _courier(b, C: Dictionary) -> void:
 	# The short tails fan over the back of the vest as he runs.
 	for s: float in [-1.0, 1.0]:
 		var end := Vector3(0.067 + s * 0.071, 1.06 + 0.06 * s, 0.212)
+		var tail: int = b.flex_start("sash")
 		b.tube("sash", [Vector3(0, 1.522, 0.075), Vector3(0.025 + s * 0.036, 1.422, 0.18),
 			Vector3(0.052 + s * 0.053, 1.25, 0.216), end, end + Vector3(0.03, -0.049, 0.013)],
 			[Vector2(0.036, 0.01), Vector2(0.033, 0.008), Vector2(0.026, 0.006), Vector2(0.025, 0.005), Vector2(0.003, 0.003)],
 			Vector3.BACK, [C, C, {b.CHEST: 0.75, b.SPINE: 0.25}, {b.SPINE: 1.0}, {b.SPINE: 0.45, b.PELVIS: 0.55}], 3.0, true, true, 6)
+		b.flex_end("sash", tail, 2, 1.44, end.y - 1.49)
 		var f: int = b.FARM_R if s > 0 else b.FARM_L
 		for i in 3:
 			b.band("sash" if i == 1 else "web", Vector3(s * 0.195, 1.021 + i * 0.031, 0.004),

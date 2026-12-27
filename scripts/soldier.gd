@@ -23,6 +23,7 @@ extends RefCounted
 
 const Garrison = preload("res://scripts/garrison.gd")
 const Line = preload("res://scripts/line_kit.gd")
+const FieldGear = preload("res://scripts/field_gear.gd")
 
 enum { PELVIS, SPINE, CHEST, NECK, HEAD, GUN, MAG, UARM_R, FARM_R, HAND_R, UARM_L, FARM_L, HAND_L,
 	THIGH_R, SHIN_R, FOOT_R, THIGH_L, SHIN_L, FOOT_L }
@@ -429,8 +430,45 @@ func band(slot: String, c: Vector3, axis: Vector3, r: Vector2, h: float, fwd: Ve
 
 # ------------------------------------------------------------- finishing ----
 
+# Describe flexible pieces by their range in a material batch. This keeps
+# the story rig, bullet hitboxes and ragdoll on their original skeleton.
+var _flex := {}
+func flex_start(slot: String) -> int:
+	return _arr(slot)["v"].size()
+
+func flex_end(slot: String, start: int, mode: int, top: float, span: float) -> void:
+	_flex.get_or_add(slot, []).append([start, flex_start(slot), mode, top, span])
+
+func _gear_uv(slot: String, a: Dictionary) -> PackedVector2Array:
+	var v: PackedVector3Array = a["v"]
+	var joints: PackedInt32Array = a["b"]
+	var uv := PackedVector2Array()
+	uv.resize(v.size())
+	for i in v.size():
+		var p := v[i]
+		var w := 0.0
+		# The back plate and harness stay attached to the chest, with more
+		# play towards the outer pockets. Include their buckles and tools.
+		if joints[i * 4] in [CHEST, SPINE] and p.z > 0.161:
+			w = smoothstep(0.161, 0.24, p.z)
+		# The gun, hands and moving sleeves shake most snow off. Encode
+		# that in the sign of the rest height so bending never slides it.
+		var joint := joints[i * 4]
+		var shed := joint in [GUN, MAG, HAND_L, HAND_R, FARM_L, FARM_R] or (joint in [UARM_L, UARM_R] and p.y < 1.42)
+		uv[i] = Vector2(-p.y if shed else p.y, w)
+	for band_data: Array in _flex.get(slot, []):
+		for i in range(band_data[0], band_data[1]):
+			var mode: int = band_data[2]
+			var t: float = ((v[i].z if mode == -1 else v[i].y) - band_data[3]) / band_data[4]
+			t = clampf(t, 0, 1)
+			# Negative for the sling, fixed at both swivels. Other pieces
+			# have just one anchor and bend more towards the loose end.
+			var weight := -sin(PI * t) if mode == -1 else mode + t * t
+			uv[i] = Vector2(uv[i].x, weight)
+	return uv
+
 # Every slot's finished arrays, with tangents for the normal maps: {slot: arrays}.
-func finish() -> Dictionary:
+func finish(field_kit := false) -> Dictionary:
 	var out := {}
 	for slot in _order:
 		var a: Dictionary = _acc[slot]
@@ -439,6 +477,8 @@ func finish() -> Dictionary:
 		arrays[Mesh.ARRAY_VERTEX] = a["v"]
 		arrays[Mesh.ARRAY_NORMAL] = a["n"]
 		arrays[Mesh.ARRAY_TEX_UV] = a["uv"]
+		if field_kit and FieldGear.wears(slot):
+			arrays[Mesh.ARRAY_TEX_UV2] = _gear_uv(slot, a)
 		arrays[Mesh.ARRAY_BONES] = a["b"]
 		arrays[Mesh.ARRAY_WEIGHTS] = a["w"]
 		arrays[Mesh.ARRAY_INDEX] = a["i"]
@@ -454,6 +494,8 @@ static func _join(a: Array, b: Array) -> Array:
 	out.resize(Mesh.ARRAY_MAX)
 	for k in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
 		out[k] = a[k] + b[k]
+	if a[Mesh.ARRAY_TEX_UV2] != null and b[Mesh.ARRAY_TEX_UV2] != null:
+		out[Mesh.ARRAY_TEX_UV2] = a[Mesh.ARRAY_TEX_UV2] + b[Mesh.ARRAY_TEX_UV2]
 	if a[Mesh.ARRAY_COLOR] != null and b[Mesh.ARRAY_COLOR] != null:
 		out[Mesh.ARRAY_COLOR] = a[Mesh.ARRAY_COLOR] + b[Mesh.ARRAY_COLOR]
 	var base := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
@@ -564,7 +606,7 @@ static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 		Garrison.dress(b, look)
 		if weapon.is_valid():
 			weapon.call(b)
-		_pieces[bkey] = b.finish()
+		_pieces[bkey] = b.finish(true)
 		if look.get("kind") in ["rifle", "runner"] and not look.get("elite", false):
 			Line.shade(_pieces[bkey])
 	if not _pieces.has(hkey):
@@ -572,7 +614,7 @@ static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 		h.res = RES
 		h._head(look)
 		Garrison.head(h, look.get("headgear", 0))
-		_pieces[hkey] = h.finish()
+		_pieces[hkey] = h.finish(true)
 		if look.get("headgear", 0) in [0, 1, 2, 10, 14, 15]:
 			Line.shade(_pieces[hkey])
 	var body: Dictionary = _pieces[bkey]
@@ -753,7 +795,12 @@ func _torso(look: Dictionary) -> void:
 	if not line:
 		rbox("web", Vector3(0.15, 0.075, 0.035), Vector3(0.0, 1.425, -0.155), Vector3(-4, 0, 0), 5.0, C)   # admin pouch
 	rbox("web", Vector3(0.06, 0.14, 0.075), Vector3(-0.218, 1.24, 0.02), Vector3(0, 0, 4), 5.0, C)     # radio
-	cyl("rubber", 0.006, 0.004, 0.36, Vector3(-0.2, 1.48, 0.06), Vector3(-8, 0, 6), C, 6)              # its antenna
+	var aerial := flex_start("rubber")
+	tube("rubber", [Vector3(-0.215, 1.293, 0.039), Vector3(-0.218, 1.401, 0.033),
+			Vector3(-0.225, 1.533, 0.024), Vector3(-0.236, 1.661, 0.01)],
+		[Vector2.ONE * 0.006, Vector2.ONE * 0.005, Vector2.ONE * 0.0045, Vector2.ONE * 0.004],
+		Vector3.FORWARD, [C, C, C, C], 2.0, false, true, 6, 2)
+	flex_end("rubber", aerial, 6, 1.305, 0.35)
 	rbox("web", Vector3(0.06, 0.12, 0.07), Vector3(0.218, 1.24, 0.02), Vector3(0, 0, -4), 5.0, C)       # dump pouch
 	# the cursed ember under the plate's top edge: what marks the garrison
 	ball("ember", 0.017, Vector3(0.0, 1.408 if line else 1.405, -0.184 if line else -0.172), C)
@@ -2144,8 +2191,10 @@ func build_rifle() -> void:
 	cyl("metal", 0.009, 0.009, 0.016, Vector3(0.0, 0.158, -0.38), Vector3.ZERO, G, 8)                     # turret
 	# charging handle, the sling hanging under it
 	rbox("metal", Vector3(0.04, 0.01, 0.02), Vector3(0.0, 0.09, -0.27), Vector3.ZERO, 6.0, G)
+	var sling := flex_start("strap")
 	strap("strap", [Vector3(0.024, 0.0, -0.06), Vector3(0.03, -0.1, -0.2), Vector3(0.032, -0.12, -0.38),
 			Vector3(0.03, -0.06, -0.58), Vector3(0.026, 0.032, -0.7)], 0.012, 0.0025, Vector3.RIGHT, G)
+	flex_end("strap", sling, -1, (rest[GUN] as Vector3).z - 0.06, -0.64)
 	# the magazine, on its own bone: two curved segments and a base plate
 	on(MAG)
 	var M := {MAG: 1.0}

@@ -25,6 +25,7 @@ const Shield = preload("res://scripts/shield.gd")
 const HandGrenade = preload("res://scripts/handgrenade.gd")
 const Tex = preload("res://scripts/tex.gd")
 const Soldier = preload("res://scripts/soldier.gd")   # the skinned body and its skeleton
+const FieldGear = preload("res://scripts/field_gear.gd")
 const Drone = preload("res://scripts/drone.gd")       # the hunter-killer drone's airframe
 const Erilim = preload("res://scripts/erilim.gd")     # THE ERILIM's airframe
 const Missile = preload("res://scripts/missile.gd")   # ...and its missiles
@@ -435,6 +436,7 @@ var _agent: NavigationAgent3D
 var _eyes: Marker3D
 var _muzzle: Marker3D
 var _body_mat: StandardMaterial3D
+var _kit_fx: FieldGear
 var _shape: CollisionShape3D
 var _hitbox: StaticBody3D             # a brute's: the whole of him, for the rounds (he walks on a smaller capsule)
 const HITBOX_LAYER := 1 << 9          # rays find it, nothing walks into it (as the Mangler's, the Bad Man's)
@@ -1008,6 +1010,7 @@ static func _rig_textures() -> Dictionary:
 		}
 		_blob_tex = Tex.blob()
 		_flash_tex = Tex.flash()
+		FieldGear.weather_tile()
 	return _rig_tex
 
 # The contact shadow: a soft dark disc under the boots. Enemies cast no real
@@ -1276,8 +1279,15 @@ func _build_visuals() -> void:
 	mi.mesh = built["mesh"]
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # see _build_blob
 	var slots: Array = built["slots"]
+	if not infested:
+		_kit_fx = FieldGear.new(mi, _jink_phase, drowned)
 	for i in slots.size():
-		mi.set_surface_override_material(i, mats.get(slots[i], dark))
+		var slot: String = slots[i]
+		var source: StandardMaterial3D = mats.get(slot, dark)
+		var material: Material = source
+		if _kit_fx != null:
+			material = _kit_fx.fit(slot, source, _body_mat, _plate_mat, infantry or is_runner)
+		mi.set_surface_override_material(i, material)
 	_sk.add_child(mi)
 	if is_sentry or drowned or infested:
 		var state := "infested" if infested else ("drowned" if drowned else "sentry")
@@ -1713,6 +1723,8 @@ func _build_weapon(b) -> void:
 # him would never show it.
 func _tint(c: Color) -> void:
 	_body_mat.albedo_color = c
+	if _kit_fx != null and _kit_fx.cloth != null:
+		_kit_fx.cloth.set_shader_parameter(&"dye", c)
 	if _plate_mat == null:
 		return
 	var b0 := maxf(_base_col.get_luminance(), 0.01)
@@ -1720,6 +1732,8 @@ func _tint(c: Color) -> void:
 	var p := _plate_col.lerp(c, clampf(d * 2.0, 0.0, 1.0)) if d >= 0.0 else _plate_col * (c.get_luminance() / b0)
 	p.a = 1.0
 	_plate_mat.albedo_color = p
+	if _kit_fx != null and _kit_fx.plate != null:
+		_kit_fx.plate.set_shader_parameter(&"dye", p)
 	if _plate_mat.emission_enabled:
 		_plate_mat.emission = p        # (the runner's tape: it burns and greys with the rest)
 
@@ -2530,6 +2544,8 @@ func cold_rounds() -> bool:
 
 func _die() -> void:
 	_dead = true
+	if _kit_fx != null:
+		_kit_fx.release()
 	if _shock_t > 0.0:
 		_shock_t = 0.0
 		_shock_fx(false)
@@ -2637,6 +2653,8 @@ func _physics_process(delta: float) -> void:
 	if _dead:
 		_death_step(delta)
 		return
+	if _kit_fx != null:
+		_kit_fx.weather(delta, self, _scale, Main._level, Main.water_height)
 	if rising > 0.0:
 		_rise(delta)
 		return
@@ -3711,6 +3729,12 @@ func _animate(delta: float) -> void:
 	_locomote(delta, lv, yawrate)
 	_carry(delta, lv, yawrate)
 	_pose(delta)
+	if _kit_fx != null:
+		# Beyond this the shift is subpixel, even on most packs.
+		if _player == null or global_position.distance_squared_to(_player.global_position) < 3600.0:
+			_kit_fx.move(delta, global_basis, lv, yawrate, _gunarm.transform, _gait, _gait_w)
+		elif _kit_fx.moving:
+			_kit_fx.release()
 
 # The reaction springs: torso and head knocked by hits, the knees buckling, the
 # weapon's kick. Stepped finely so a distant man animating every eighth frame

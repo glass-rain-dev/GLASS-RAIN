@@ -808,6 +808,16 @@ func _soft_tex() -> ImageTexture:
 	_soft = ImageTexture.create_from_image(img)
 	return _soft
 
+# Horizontal gust (fraction of a gale), rainfall and snowfall. Measure
+# the ambient storm here. Each soldier tests his own roof and windbreak.
+func field_conditions() -> Vector4:
+	if yard_indoor or _muted:
+		return Vector4.ZERO
+	var s: Dictionary = S[state]
+	var breeze := _wind_dir * ((float(s.wind) + _gust * float(s.gust)) / 39.0)
+	var fall: float = [0.0, 0.24, 0.53, 0.79, 1.0][state]
+	return Vector4(breeze.x, breeze.z, 0.0 if snow else fall, fall if snow else 0.0)
+
 # Where the rain comes from this moment: down at its fall, across at the wind.
 func _aim_drops(wind: float) -> void:
 	if _drops_pm == null:

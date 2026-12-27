@@ -222,6 +222,13 @@ static func pack(b, kit: int) -> void:
 		# Take each lid strap round the base of the bag. A cross strap
 		# draws the loose canvas in, below the outer pocket.
 		var x := s * 0.079
+		# The tails below the compression buckles hang clear of the bag.
+		var pin := Vector3(x, base + 0.038, back + 0.006)
+		var len := 0.132 + 0.014 * s
+		var tie: int = b.flex_start("strap")
+		b._binding("strap", [pin, pin + Vector3(0, -0.031, 0.009), pin + Vector3(s * 0.003, -0.077, 0.012),
+			pin + Vector3(s * 0.013, -len, 0.021)], 0.021, Vector3.BACK, C, 0.0025)
+		b.flex_end("strap", tie, 4, pin.y, -len)
 		b._binding("strap", [Vector3(x, base + 0.075, back), Vector3(x, base, back - 0.003),
 			Vector3(x, base - 0.029, back - 0.021), Vector3(x, base - 0.034, back - 0.061)], 0.026, Vector3.BACK, C)
 		b._binding("web", [Vector3(s * (width - 0.002), base + 0.019, z), Vector3(s * (width - 0.012), base + 0.019, back - 0.005),

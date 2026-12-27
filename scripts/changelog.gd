@@ -15,6 +15,7 @@ const NOTES := [
 		"Brutes no longer flash white when shot.",
 		"Runners and riflemen move more smoothly. Fixed the runner's knife flipping as he sprints and his arm snapping during a slash.",
 		"Updated soldier uniforms, Redoubt insignia and face gear. Exposed eyes no longer glow.",
+		"Rain, snow and mud build up on soldiers. Packs, slings and loose gear move with them and catch the wind.",
 		"The enemy count flashes once when 5 enemies are left (it blinked repeatedly before). It also flashes once at 50, 40, 30, 20 and 10.",
 	]],
 	["25 DEC 2026", "THE SLUMS, YOUR BODY, WEAPONS, FIRST LAUNCH", [
