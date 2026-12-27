@@ -434,6 +434,7 @@ var _hp_max := MAX_HP          # per-variant max (EXECUTIONER threshold)
 var _player: Node3D
 var _agent: NavigationAgent3D
 var _eyes: Marker3D
+var _iris: StandardMaterial3D  # unique to this soldier, only for exposed eyes
 var _muzzle: Marker3D
 var _body_mat: StandardMaterial3D
 var _kit_fx: FieldGear
@@ -1112,7 +1113,8 @@ func _build_visuals() -> void:
 		})
 	mats["ember"] = ember
 	if "eye" in built.slots:
-		mats["eye"] = Build.mat({albedo_texture = Soldier.Line.eyes(), roughness = 0.42})
+		_iris = Build.mat({albedo_texture = Soldier.Line.eyes(), roughness = 0.42, texture_repeat = false})
+		mats["eye"] = _iris
 	var lens := Build.mat({
 		# optic glass, goggles: faint tint, a hard sheen
 		albedo_color = Color(0.03, 0.05, 0.06), roughness = 0.08, metallic = 0.6,
@@ -4119,6 +4121,29 @@ func _carry(delta: float, lv: Vector3, yawrate: float) -> void:
 func _aim_body() -> Vector3:
 	return _rig.global_transform.affine_inverse() * _aim_pos
 
+# Look with the eyes ahead of the slower head turn. Aim and magazine are
+# already in rig space. Take out the head's tilt, including the cheek weld.
+func _gaze(delta: float, head: Transform3D, aim: Vector3, gun: Transform3D) -> void:
+	var local := head.affine_inverse()
+	var eye := Vector3(0, 0.103, -0.084)
+	var direction := Vector3.FORWARD
+	if _reload_t > RELOAD_TIME * 0.12 and _reload_t < RELOAD_TIME * 0.76:
+		direction = local * (gun * _mag_xf.origin) - eye
+	elif not routed and (_can_see or _amb_sight > 0.0):
+		direction = local * aim - eye
+	else:
+		var travel := global_basis.inverse() * velocity
+		travel.y = 0.0
+		if travel.length_squared() > 0.25:
+			travel = travel.normalized()
+			# Glance along a strafe without trying to look behind on a backstep.
+			direction = local.basis * Vector3(travel.x, -0.08, minf(-0.35, travel.z))
+	var d := direction.normalized()
+	# Line.eye maps a 30 by 15 mm patch with both axes reversed. Shift
+	# just the iris texture by at most 5.7 mm sideways and 1.8 mm up/down.
+	var offset := Vector3(clampf(d.x * 0.41, -0.19, 0.19), clampf(d.y * 0.79, -0.12, 0.12), 0)
+	_iris.uv1_offset = _iris.uv1_offset.lerp(offset, 1.0 - exp(-23.0 * delta))
+
 # Pose the skeleton: the chain from the pelvis up, the head onto the target, the
 # weapon, then the limbs solved to reach.
 func _pose(delta: float) -> void:
@@ -4159,6 +4184,8 @@ func _pose(delta: float) -> void:
 	_bone(Soldier.GUN, _gun_xf)
 	_bone(Soldier.MAG, _mag_xf)
 	_gunarm.transform = gg
+	if _iris != null and not _dead and not infested and (_player == null or global_position.distance_squared_to(_player.global_position) < 625.0):
+		_gaze(delta, gh, aim, gg)
 	_head.transform = gh
 	for side in 2:
 		_arm(side, gc)
