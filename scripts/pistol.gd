@@ -225,7 +225,7 @@ func _build_hands() -> void:
 		smcp.append(fj["knuckle"])
 		sk += smcp[smcp.size() - 1] / 4.0
 	_fore_ap = SUP_FORE.normalized()
-	var swrist := h.hand_body(sp, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), SUP_FORE, true)
+	var swrist := h.hand_body(sp, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), SUP_FORE, true, true)
 	_forearm = h.forearm
 	_wrist_ap = swrist
 	_ap0 = _grip_piv.transform                                  # (the support hand's frame: the grip's)

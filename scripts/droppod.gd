@@ -97,6 +97,12 @@ static func _m(key: String) -> StandardMaterial3D:
 	if _mats.is_empty():
 		var steel := Tex.gunmetal(305)
 		_mats["hull"] = _surface(steel, Color(0.52, 0.53, 0.53), 0.5, 0.9)
+		_mats["stencil"] = Build.mat({
+			albedo_texture = preload("res://scripts/jubilee.gd").stamp(),
+			albedo_color = Color(0.18, 0.19, 0.20, 0.72), roughness = 0.81,
+			transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+			texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
+		})
 		_mats["rack"] = _surface(steel, Color(0.28, 0.29, 0.30), 0.45, 1.2)
 		_mats["kit"] = _flat(Color(0.82, 0.83, 0.81), 0.68)
 		_mats["medkit"] = _flat(Color(0.86, 0.16, 0.12), 0.55, 0.0, 0.45)
@@ -114,6 +120,17 @@ static func _m(key: String) -> StandardMaterial3D:
 		_mats["screen"] = _flat(Color(0.05, 0.16, 0.22), 0.3, 0.0, 1.2)
 		_mats["strap"] = _flat(Color(0.32, 0.12, 0.08), 0.8)
 	return _mats[key]
+
+static func _stencil(parent: Node3D, at: Vector3, width: float, outside: bool) -> void:
+	var mark := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * width
+	quad.material = _m("stencil")
+	mark.mesh = quad
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mark.rotation.y = PI if outside else 0.0
+	mark.position = at
+	parent.add_child(mark)
 
 # A box in the pod's frame turned to face along `ang` (radians round from -Z),
 # at distance `r` out from the middle, `off` along the face, `y` up.
@@ -266,6 +283,9 @@ func build() -> void:
 	dk.box(Vector3(DOOR_W - 0.3, 0.12, 0.04), Transform3D(Basis.IDENTITY, Vector3(0.0, DOOR_H - 0.25, T - 0.01)), _m("amber"), false, 0.0)
 	dk.commit(_door_body)
 	dk.body.queue_free()
+	# The cabin stencil goes down with the ramp. The outer one stays on the lintel.
+	_stencil(_door_body, Vector3(0, 1.93, T - 0.027), 0.43, false)
+	_stencil(self, Vector3(0, wall_h - 0.46, -A - T - 0.005), 0.53, true)
 	# light: the cabin, the alarm, the beacon, the flood over the hatch
 	_lamp = OmniLight3D.new()
 	Build.props(_lamp, {

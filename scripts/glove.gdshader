@@ -5,6 +5,7 @@ render_mode specular_schlick_ggx, cull_disabled;
 // 0 cloth, 1 leather, 2 hard shell, 3 sleeve, 4 finger.
 uniform sampler2D grain : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D wear : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D stencil : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform sampler2D relief : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform vec4 dye : source_color;
 uniform float scale;
@@ -40,6 +41,11 @@ void fragment() {
 		light *= UV2.x * (0.72 + 0.30*rub.r + 0.29*rub.g);
 		gloss += 0.21 * (1.-UV2.x) + 0.23*(rub.r-0.5) - 0.19*rub.b;
 		col = mix(col,vec3(0.094,0.099,0.105),clamp(rim*(0.12+0.48*rub.r)+0.24*rub.b,0.,1.));
+		if (UV2.y < -0.5) {
+			float ink = texture(stencil, UV).a * (0.75 - 0.46 * rub.b);
+			col = mix(col, vec3(0.075,0.083,0.092), ink);
+			gloss += 0.13 * ink;
+		}
 	} else if (surface==3 || surface==4 || surface==1) {
 		// The length coordinate runs continuously over each sewn piece.
 		float a = UV.x * 6.2831853;

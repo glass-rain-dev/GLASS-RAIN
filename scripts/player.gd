@@ -784,7 +784,7 @@ func _c4_build_vm() -> void:
 		mcp.append(finger["knuckle"])
 		sk += mcp[mcp.size() - 1] / 4.0
 	var fore := gb.inverse() * Vector3(-0.55, -0.55, 0.62)
-	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore, true)
+	var wrist := h.hand_body(gf, mcp, Vector3.LEFT, Vector3.BACK, Vector3(0.06, 0.0, 0.0), fore, true, true)
 	_throw_arm = h.forearm
 	var tx := -hd.x - 0.013
 	h.thumb(gf, [sk.lerp(wrist, 0.5) + Vector3(-0.004, 0.03, 0.01), Vector3(tx, 0.065, 0.03),

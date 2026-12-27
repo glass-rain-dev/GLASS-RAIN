@@ -11,6 +11,8 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
+		"Soldiers vary in height and build. Scuffs, tears and blast marks stay on their gear when they fall.",
+		"Daybreak's armor and the drop pod now carry the Jubilee emblem.",
 		"Redoubt troops now wear simpler insignia, with the wolf on riflemen’s vests and Warden shields.",
 		"The Slums: the raised room in the middle of the map now stands on a scrap metal tower.",
 		"Brutes no longer flash white when shot.",

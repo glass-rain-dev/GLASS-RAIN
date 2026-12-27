@@ -32,8 +32,15 @@ func _ready() -> void:
 			texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
 		})
 	var plate: StandardMaterial3D = surf.call("plate", Color(0.1, 0.103, 0.11), 2.0, 0.55, 0.45, 0.3)
+	var cuirass := plate.duplicate() as StandardMaterial3D
+	cuirass.texture_repeat = false
+	cuirass.uv1_scale = Vector3.ONE * 0.86
+	cuirass.detail_enabled = true
+	cuirass.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	cuirass.detail_albedo = preload("res://scripts/jubilee.gd").stamp()
 	mats = {
 		"plate": plate,
+		"cuirass": cuirass,
 		"gear": plate,
 		"suit": surf.call("cloth", Color(0.05, 0.05, 0.056), 4.0, 0.92, 0.0, 0.8),
 		"boot": surf.call("leather", Color(0.07, 0.07, 0.076), 3.0, 0.62, 0.1, 0.8),

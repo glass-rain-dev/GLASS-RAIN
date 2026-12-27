@@ -49,6 +49,7 @@ static func _materials() -> Dictionary:
 			"armor": _tmat(Tex.gunmetal(305), "222322", 3.4, 0.56, 0.32, 2),
 			"seam": Build.mat({albedo_color = Color("101113"), roughness = 0.88}),
 		}
+		_mats.armor.set_shader_parameter("stencil", preload("res://scripts/jubilee.gd").stamp())
 	return _mats
 
 static func _tmat(t: Dictionary, tint: String, scale: float, rough: float, depth: float, kind := 0) -> ShaderMaterial:
@@ -66,14 +67,19 @@ static func _tmat(t: Dictionary, tint: String, scale: float, rough: float, depth
 
 # Each pad and its recessed border form a single surface. Batch all the
 # rigid panels on a given palm or sleeve in that joint's own coordinates.
-static func _quad(st: SurfaceTool, points: Array, outside: Vector3, shade: Vector2, smooth_normals := PackedVector3Array()) -> void:
+static func _quad(st: SurfaceTool, points: Array, outside: Vector3, shade: Vector2, smooth_normals := PackedVector3Array(), stamp = null) -> void:
 	var n: Vector3 = (points[1]-points[0]).cross(points[3]-points[0]).normalized()
 	var flip := n.dot(outside) > 0.0
 	st.set_normal(n if flip else -n)
 	for i in ([0,3,1,1,3,2] if flip else [0,1,3,1,2,3]):
 		if not smooth_normals.is_empty():
 			st.set_normal(smooth_normals[i])
-		st.set_uv2(Vector2(shade.x if i < 2 else shade.y, 0.0))
+		if stamp != null:
+			var p: Vector3 = stamp * points[i]
+			st.set_uv(Vector2(0.5, 0.5) + Vector2(p.x, p.y) / 0.034)
+		else:
+			st.set_uv(Vector2.ZERO)
+		st.set_uv2(Vector2(shade.x if i < 2 else shade.y, -1.0 if stamp != null else 0.0))
 		st.add_vertex(points[i])
 
 # A padded patch with clipped corners and a soft roll towards its centre.
@@ -123,8 +129,10 @@ static func _snap(st: SurfaceTool, p: Vector3, n: Vector3, fd: Vector3) -> void:
 
 # A curved piece of forearm armour. The short cuff section and the longer
 # guard ride over a woven undersleeve. Gaps at the sides expose the flex seam.
-static func _plate(st: SurfaceTool, wrist: Vector3, fd: Vector3, face: Vector3, start: float, end: float, arc: float, skew: float) -> void:
+static func _plate(st: SurfaceTool, wrist: Vector3, fd: Vector3, face: Vector3, start: float, end: float, arc: float, skew: float, marked := false) -> void:
 	var side := fd.cross(face)
+	# Map the stamp onto the curved cuff below the thumb, between the snaps.
+	var stamp = Transform3D(Basis(side, fd, face).rotated(fd, 0.49), wrist + fd * 0.08).inverse() if marked else null
 	var prev := PackedVector3Array()
 	var profile := [Vector3(0.,-0.004,0.25),Vector3(0.001,0.001,0.49),Vector3(0.003,0.004,1.53),
 		Vector3(0.006,0.005,1.04),Vector3(0.013,0.0055,1.0)]
@@ -158,16 +166,16 @@ static func _plate(st: SurfaceTool, wrist: Vector3, fd: Vector3, face: Vector3, 
 				var a := (i-9.5)*0.1*arc
 				var edge := 0.43 if i in [0,19] else (1.20 if i in [1,18] else 1.0)
 				var smooth_n := PackedVector3Array([normals[i],normals[i+1],normals[i+1],normals[i]])
-				_quad(st,[prev[i],prev[i+1],row[i+1],row[i]],side*sin(a)+face*cos(a),Vector2(last.z,shape.z)*edge,smooth_n)
+				_quad(st,[prev[i],prev[i+1],row[i+1],row[i]],side*sin(a)+face*cos(a),Vector2(last.z,shape.z)*edge,smooth_n,stamp)
 		prev = row
 
-func _plates(parent: Node3D, wrist: Vector3, fd: Vector3, up: Vector3) -> void:
+func _plates(parent: Node3D, wrist: Vector3, fd: Vector3, up: Vector3, stamp_side: float) -> void:
 	if _i >= _meshes.size():
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for signum: float in [-1.0,1.0]:
 			var face := up.rotated(fd,0.26)*signum
-			_plate(st,wrist,fd,face,0.056,0.103,1.43,0.003*signum)
+			_plate(st,wrist,fd,face,0.056,0.103,1.43,0.003*signum,signum == stamp_side)
 			for z in [0.078,0.135,0.224]:
 				var r := smoothstep(0.04,0.235,z)
 				for s in [-1,1]:
@@ -202,7 +210,7 @@ func _knuckles(parent: Node3D, mcp: Array, back: Vector3, dors: Vector3, wrist: 
 # `jointed`, the cuff and sleeve hang from a pivot at the wrist (left in
 # `forearm`), so the gun can swing the forearm about it: a hand that leaves
 # its grip to work (the LMG's, reloading) needs its arm to come from the elbow.
-func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Vector3, fore: Vector3, jointed := false) -> Vector3:
+func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Vector3, fore: Vector3, jointed := false, support := false) -> Vector3:
 	var top: Vector3 = mcp[0]
 	var bot: Vector3 = mcp[mcp.size() - 1]
 	var k := Vector3.ZERO
@@ -263,7 +271,8 @@ func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Ve
 		sp.append(wrist+fd*float(st[0])+ca*float(st[3]))
 		sr.append(Vector2(st[1],st[2]))
 	loft(parent,m["shell"],sp,sr,cu,false,true)
-	_plates(parent,wrist,fd,cu)
+	# The shotgun's fore-end pivot has its X axis reversed.
+	_plates(parent,wrist,fd,cu,signf(dors.x) if support else 0)
 	# A webbing keeper around the long plate, with the free end doubled back.
 	var band := wrist+fd*0.187
 	loft(parent,m["cuff"],[band-fd*0.013,band-fd*0.011,band-fd*0.009,band+fd*0.009,band+fd*0.011,band+fd*0.013],

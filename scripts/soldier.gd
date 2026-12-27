@@ -28,6 +28,9 @@ const FieldGear = preload("res://scripts/field_gear.gd")
 enum { PELVIS, SPINE, CHEST, NECK, HEAD, GUN, MAG, UARM_R, FARM_R, HAND_R, UARM_L, FARM_L, HAND_L,
 	THIGH_R, SHIN_R, FOOT_R, THIGH_L, SHIN_L, FOOT_L }
 const BONES := 19
+# Separate the torso, helmet, arms and legs in the damage mask. Weapons
+# move independently and never inherit a puncture through the uniform.
+const REGION := [1, 1, 1, 2, 2, 0, 0, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6]
 const NAMES := ["pelvis", "spine", "chest", "neck", "head", "gun", "mag", "uarm_r", "farm_r", "hand_r",
 	"uarm_l", "farm_l", "hand_l", "thigh_r", "shin_r", "foot_r", "thigh_l", "shin_l", "foot_l"]
 const PARENT := [-1, PELVIS, SPINE, CHEST, NECK, CHEST, GUN, CHEST, UARM_R, FARM_R, CHEST, UARM_L, FARM_L,
@@ -477,7 +480,13 @@ func finish(field_kit := false) -> Dictionary:
 		arrays[Mesh.ARRAY_VERTEX] = a["v"]
 		arrays[Mesh.ARRAY_NORMAL] = a["n"]
 		arrays[Mesh.ARRAY_TEX_UV] = a["uv"]
-		if field_kit and FieldGear.wears(slot):
+		if slot == "cuirass":
+			# Project in the rest pose, on the front alone, clear of the keel.
+			var stamp := PackedVector2Array()
+			for p: Vector3 in a["v"]:
+				stamp.append(Vector2(0.5, 0.5) + Vector2(p.x - 0.086, 1.378 - p.y) / 0.075 if p.z < 0.0 else Vector2.ZERO)
+			arrays[Mesh.ARRAY_TEX_UV2] = stamp
+		elif field_kit and FieldGear.wears(slot):
 			arrays[Mesh.ARRAY_TEX_UV2] = _gear_uv(slot, a)
 		arrays[Mesh.ARRAY_BONES] = a["b"]
 		arrays[Mesh.ARRAY_WEIGHTS] = a["w"]
@@ -486,6 +495,19 @@ func finish(field_kit := false) -> Dictionary:
 		st.create_from_arrays(arrays)
 		st.generate_tangents()
 		out[slot] = st.commit_to_arrays()
+		if field_kit and FieldGear.wears(slot):
+			# Height is already in UV2. Keep the other two coordinates
+			# through skinning, along with the part that owns this surface.
+			var verts: PackedVector3Array = out[slot][Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = out[slot][Mesh.ARRAY_BONES]
+			var anchors := PackedByteArray()
+			anchors.resize(verts.size() * 4)
+			for i in verts.size():
+				var p := verts[i]
+				anchors[i * 4] = clampi(roundi(p.x * 255.0) + 128, 0, 255)
+				anchors[i * 4 + 1] = clampi(roundi(p.z * 255.0) + 128, 0, 255)
+				anchors[i * 4 + 2] = REGION[bones[i * 4]]
+			out[slot][Mesh.ARRAY_CUSTOM0] = anchors
 	return out
 
 # Two pieces' arrays for one slot, end to end.
@@ -496,6 +518,7 @@ static func _join(a: Array, b: Array) -> Array:
 		out[k] = a[k] + b[k]
 	if a[Mesh.ARRAY_TEX_UV2] != null and b[Mesh.ARRAY_TEX_UV2] != null:
 		out[Mesh.ARRAY_TEX_UV2] = a[Mesh.ARRAY_TEX_UV2] + b[Mesh.ARRAY_TEX_UV2]
+		out[Mesh.ARRAY_CUSTOM0] = a[Mesh.ARRAY_CUSTOM0] + b[Mesh.ARRAY_CUSTOM0]
 	if a[Mesh.ARRAY_COLOR] != null and b[Mesh.ARRAY_COLOR] != null:
 		out[Mesh.ARRAY_COLOR] = a[Mesh.ARRAY_COLOR] + b[Mesh.ARRAY_COLOR]
 	var base := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
@@ -516,6 +539,93 @@ func skeleton() -> Skeleton3D:
 		sk.set_bone_rest(i, Transform3D(Basis.IDENTITY, off[i]))
 		sk.set_bone_pose_position(i, off[i])
 	return sk
+
+# Each soldier keeps the same mesh and LODs. Scale the bind transforms around
+# the joints so a broad chest doesn't also stretch his gun, head or fingers.
+# Fit the sockets in the pose and the IK solver, leaving bone lengths intact.
+func fit_uniform(sk: Skeleton3D, roll: int, variation: float) -> Skin:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = roll
+	var frame_width := rng.randf_range(-1.0, 1.0) * variation
+	var bulk := rng.randf_range(-1.0, 1.0) * variation
+	var shoulders := 1.0 + 0.115 * frame_width + 0.04 * bulk
+	var waist := 1.0 + 0.04 * frame_width + 0.115 * bulk
+	var hips := 1.0 + 0.042 * frame_width + 0.068 * bulk
+	var depth := 1.0 + 0.035 * frame_width + 0.10 * bulk
+	var arm := 1.0 + 0.07 * frame_width + 0.085 * bulk
+	var leg := 1.0 + 0.025 * frame_width + 0.09 * bulk
+	var skin := sk.create_skin_from_rest_transforms()
+	for i in BONES:
+		var size := Vector3.ONE
+		match i:
+			PELVIS: size = Vector3(hips, 1, depth)
+			SPINE: size = Vector3(waist, 1, depth)
+			CHEST: size = Vector3(shoulders, 1, lerpf(depth, shoulders, 0.36))
+			UARM_R, UARM_L: size = Vector3(arm, 1, arm)
+			FARM_R, FARM_L: size = Vector3(arm, 1, arm).lerp(Vector3.ONE, 0.38)
+			THIGH_R, THIGH_L: size = Vector3(leg, 1, leg)
+			SHIN_R, SHIN_L: size = Vector3(leg, 1, leg).lerp(Vector3.ONE, 0.46)
+			_: continue
+		skin.set_bind_pose(i, skin.get_bind_pose(i).scaled(size))
+	for i in [UARM_R, UARM_L, THIGH_R, THIGH_L]:
+		off[i].x *= shoulders if i in [UARM_R, UARM_L] else hips
+		sk.set_bone_pose_position(i, off[i])
+	return skin
+
+# A shot reports the outside of a single broad capsule. Follow the line
+# through the posed uniform, using one ellipsoid per section. For a grazing
+# hit outside the silhouette, use the nearest edge. Never change damage or IK.
+# [bone, centre relative to joint, half extents] in the original suit.
+const SECTIONS := [
+	[HEAD, Vector3(0, 0.119, -0.012), Vector3(0.119, 0.146, 0.14)],
+	[CHEST, Vector3(0, 0.024, -0.006), Vector3(0.203, 0.218, 0.19)],
+	[SPINE, Vector3(0, 0.018, 0), Vector3(0.181, 0.155, 0.158)],
+	[PELVIS, Vector3(0, -0.018, 0), Vector3(0.185, 0.127, 0.132)],
+	[UARM_R, Vector3(0, -0.119, 0), Vector3(0.081, 0.182, 0.086)],
+	[UARM_L, Vector3(0, -0.119, 0), Vector3(0.081, 0.182, 0.086)],
+	[FARM_R, Vector3(0, -0.142, 0), Vector3(0.057, 0.17, 0.058)],
+	[FARM_L, Vector3(0, -0.142, 0), Vector3(0.057, 0.17, 0.058)],
+	[THIGH_R, Vector3(0, -0.2, 0), Vector3(0.093, 0.252, 0.104)],
+	[THIGH_L, Vector3(0, -0.2, 0), Vector3(0.093, 0.252, 0.104)],
+	[SHIN_R, Vector3(0, -0.212, 0), Vector3(0.073, 0.258, 0.081)],
+	[SHIN_L, Vector3(0, -0.212, 0), Vector3(0.073, 0.258, 0.081)],
+	[FOOT_R, Vector3(0, -0.025, -0.048), Vector3(0.071, 0.069, 0.14)],
+	[FOOT_L, Vector3(0, -0.025, -0.048), Vector3(0.071, 0.069, 0.14)],
+]
+
+static func mark_hit(kit: FieldGear, sk: Skeleton3D, point: Vector3, dir: Vector3, head: bool, heavy: bool, amount: float, blast: bool) -> void:
+	var best := INF
+	var at := Vector3.ZERO
+	var axis := Vector3.ZERO
+	var region := 0
+	for section in SECTIONS:
+		var joint: int = section[0]
+		if head and joint != HEAD:
+			continue
+		var inv := (sk.get_bone_global_pose(joint) * kit.mesh.skin.get_bind_pose(joint)).affine_inverse()
+		var center: Vector3 = sk.get_bone_global_rest(joint).origin + section[1]
+		var size: Vector3 = section[2]
+		if heavy:
+			size *= Vector3(1.19, 1.04, 1.16)
+		var p := (inv * point - center) / size
+		var d := (inv.basis * dir) / size
+		var t := -p.dot(d) / d.length_squared()
+		var near := p + d * t
+		var disc := 1.0 - near.length_squared()
+		var score := t - sqrt(maxf(disc, 0.0) / d.length_squared())
+		var edge := p + d * score
+		if disc < 0.0:
+			score = 2.0 + ((near - near.normalized()) * size).length()
+			edge = near.normalized()
+		if score < best:
+			best = score
+			at = center + edge * size
+			# Follow the round through protruding kit. Only turn towards
+			# the surface normal for grazing shots and near misses.
+			var ray := -(inv.basis * dir).normalized()
+			axis = (edge / size).normalized().lerp(ray, smoothstep(-0.05, 0.24, disc)).normalized()
+			region = REGION[joint]
+	kit.strike(at, axis, region, amount, blast)
 
 # A look's mesh, from the cache or put together: `look` is the key and the kit
 # list, `weapon` adds the variant's own weapon (a Callable taking a builder).
@@ -635,7 +745,7 @@ static func _put_together(look: Dictionary, weapon: Callable) -> Dictionary:
 # Everything below the neck (the head is its own piece: see mesh_for).
 func build_body(look: Dictionary) -> void:
 	if look.get("kind", "") == "daybreak":
-		_daybreak_body()
+		_daybreak_body(look.get("subop", false))
 		return
 	if look.get("kind", "") == "brute":
 		_brute_legs()
@@ -1521,12 +1631,12 @@ func _brute_drum() -> void:
 # (slot "plate"): sabatons, greaves, knee cops, thigh plates, faulds and tassets
 # off the belt, three lames over the belly, a cuirass with a keel down its front,
 # a gorget, pauldrons with a lame each, rerebraces, elbow cops, vambraces,
-# gauntlets ("glove", their knuckle guards "gear"). Nothing on it is a colour,
-# a badge or a pouch. His head is _daybreak_head.
+# gauntlets ("glove", their knuckle guards "gear"). Only Daybreak's own
+# cuirass bears Jubilee's stamp. His head is _daybreak_head.
 
-func _daybreak_body() -> void:
+func _daybreak_body(subop: bool) -> void:
 	daybreak_legs()
-	_daybreak_torso()
+	_daybreak_torso(subop)
 
 # Shared with the first-person body. Stop at the hips so the camera
 # never sees the inside of a helmet, shoulders or a second set of arms.
@@ -1574,7 +1684,7 @@ func daybreak_legs() -> void:
 		rbox("plate", Vector3(0.104, 0.07, 0.09), Vector3(x, 0.05, -0.155), Vector3(-6, 0, 0), 2.6, F)    # the toe cap
 		rbox("rubber", Vector3(0.116, 0.03, 0.292), Vector3(x, 0.015, -0.055), Vector3.ZERO, 6.0, F)       # the sole
 
-func _daybreak_torso() -> void:
+func _daybreak_torso(subop: bool) -> void:
 	var P := {PELVIS: 1.0}
 	var SP := {SPINE: 1.0}
 	var C := {CHEST: 1.0}
@@ -1599,7 +1709,7 @@ func _daybreak_torso() -> void:
 	# the cuirass round the chest, smooth, a keel down its front (plates laid on it
 	# read as a face on his chest, or a pack on his back)
 	body(CHEST)
-	tube("plate", [Vector3(0.0, 1.16, -0.008), Vector3(0.0, 1.22, -0.012), Vector3(0.0, 1.32, -0.015), Vector3(0.0, 1.42, -0.008),
+	tube("plate" if subop else "cuirass", [Vector3(0.0, 1.16, -0.008), Vector3(0.0, 1.22, -0.012), Vector3(0.0, 1.32, -0.015), Vector3(0.0, 1.42, -0.008),
 			Vector3(0.0, 1.468, -0.004)],
 		[Vector2(0.19, 0.132), Vector2(0.2, 0.138), Vector2(0.213, 0.143), Vector2(0.211, 0.137), Vector2(0.193, 0.124)],
 		Vector3.FORWARD, [{SPINE: 0.5, CHEST: 0.5}, {SPINE: 0.3, CHEST: 0.7}, C, C, C], 3.4, false, false, 18)

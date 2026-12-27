@@ -366,7 +366,7 @@ func _build_hands() -> void:
 		smcp.append(finger["knuckle"])
 	_ap0 = fp.transform
 	_fore_ap = (_ap0.basis.inverse() * SUP_FORE).normalized()
-	_wrist_ap = h.hand_body(fp, smcp, Vector3(0.74, 0.0, -0.67), Vector3.BACK, Vector3(0.0, 0.5, 0.0), _fore_ap, true)
+	_wrist_ap = h.hand_body(fp, smcp, Vector3(0.74, 0.0, -0.67), Vector3.BACK, Vector3(0.0, 0.5, 0.0), _fore_ap, true, true)
 	_forearm = h.forearm
 	# Oppose the thumb at the index knuckle so it can reach over a shell
 	# without dragging the palm around to the other side of the hand.

@@ -572,7 +572,7 @@ func _afg_hand(h: Hands, parent: Node3D, lean := Vector3(0.12, 0.0, 0.0)) -> voi
 		smcp.append(finger["knuckle"])
 		sk += smcp[smcp.size() - 1] / 4.0
 	_fore_ap = (to_afg.basis * _sup_fore).normalized()
-	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, lean, _fore_ap, true)
+	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, lean, _fore_ap, true, true)
 	_forearm = h.forearm
 	_wrist_ap = swrist
 	_ap0 = ap.transform if parent == _gun else parent.transform * ap.transform

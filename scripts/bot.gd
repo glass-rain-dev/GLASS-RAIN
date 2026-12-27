@@ -878,7 +878,7 @@ func _ready() -> void:
 	_hp_max = _hp   # remembered for the EXECUTIONER threshold
 	# individuality: soldiers and runners vary slightly in height and colouring
 	if not (is_brute or is_gargoyle or is_warden or is_sniper or is_signalman or is_artillery or is_elite or is_subop):   # (the first rank stand all one height; the SubOperatives were made so)
-		_scale *= randf_range(0.96, 1.05)
+		_scale *= randf_range(0.93, 1.05)
 		var vshift := randf_range(-0.05, 0.06)
 		_base_col = _base_col.lightened(vshift) if vshift > 0.0 else _base_col.darkened(-vshift)
 	if not is_gargoyle:
@@ -1040,6 +1040,10 @@ func _build_visuals() -> void:
 		return
 	# ---- who this man is: his kit is rolled once, his body comes from the cache ----
 	var look := randi()
+	# Keep the first rank and the manufactured SubOperatives at regulation
+	# height. Leave room under lintels for the taller specialists.
+	if not (is_elite or is_subop) and (is_brute or is_warden or is_sniper or is_signalman or is_artillery):
+		_scale *= lerpf(0.966, 1.02, float(look >> 16) / 65535.0)
 	# his kit, of his type's three (_look_of): the runner's and brute's even, the
 	# rifleman's the line's half the time (force_kit: the probes')
 	var lk := _look_of({
@@ -1272,6 +1276,8 @@ func _build_visuals() -> void:
 	_off = sb.off
 	_arm_len = Vector2(-(_off[Soldier.FARM_R] as Vector3).y, -(_off[Soldier.HAND_R] as Vector3).y)
 	_sk = sb.skeleton()
+	var variation := 0.45 if is_elite or is_subop or is_brute else (0.72 if is_runner or is_warden else 1.0)
+	var fit := sb.fit_uniform(_sk, look, variation)
 	_rig.add_child(_sk)
 	if _rush and not is_runner:
 		# _bone only copies position and rotation. Keep the raised dead's
@@ -1279,6 +1285,7 @@ func _build_visuals() -> void:
 		_sk.set_bone_pose_scale(Soldier.GUN, Vector3.ONE * 0.001)
 	var mi := MeshInstance3D.new()
 	mi.mesh = built["mesh"]
+	mi.skin = fit
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # see _build_blob
 	var slots: Array = built["slots"]
 	if not infested:
@@ -1294,6 +1301,7 @@ func _build_visuals() -> void:
 	if is_sentry or drowned or infested:
 		var state := "infested" if infested else ("drowned" if drowned else "sentry")
 		var extra := MeshInstance3D.new()
+		extra.skin = fit
 		Build.props(extra, {mesh = Soldier.Garrison.layer(sb, state, is_brute),
 			material_override = mats["web" if infested else ("cover" if drowned else "tape")],
 			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
@@ -2497,6 +2505,17 @@ func take_damage(amount: float, point: Vector3) -> void:
 			Fx.blood(scene, point, on, big, [get_rid()], _splat_cd <= 0.0)
 			if _splat_cd <= 0.0:
 				_splat_cd = 0.2
+	if _kit_fx != null and point != Vector3.ZERO and amount > 0.0:
+		var blast := Main._blast_at.is_finite()
+		var local := _sk.to_local(point)
+		var cam := get_viewport().get_camera_3d()
+		var incoming := Vector3(0, 1.26, 0) - local
+		if blast:
+			incoming = local - _sk.to_local(Main._blast_at)
+		elif cam != null and Main._src not in ["garrison", "infected", "host", "storm"]:
+			incoming = local - _sk.to_local(cam.global_position)
+		if incoming != Vector3.ZERO:
+			Soldier.mark_hit(_kit_fx, _sk, local, incoming.normalized(), head, is_brute, raw, blast)
 	_react(amount, point)
 	_set_alerted()
 	if _hp <= 0.0:

@@ -1,8 +1,9 @@
 extends SceneTree
 # Run headless. Check the same uniform in open air, behind a wall, under
-# a roof, and in a flood, then exercise the three equipment springs.
+# a roof, and in a flood, then exercise the springs, tailoring and impacts.
 const Bot = preload("res://scripts/bot.gd")
 const Main = preload("res://scripts/main.gd")
+const Soldier = preload("res://scripts/soldier.gd")
 
 class Storm extends "res://scripts/weather.gd":
 	func _ready() -> void:
@@ -86,9 +87,12 @@ func run() -> void:
 	var masks := [0, 0, 0, 0]
 	var mesh: ArrayMesh = kit.mesh.mesh
 	for i in mesh.get_surface_count():
-		var uv2 = mesh.surface_get_arrays(i)[Mesh.ARRAY_TEX_UV2]
+		var arrays := mesh.surface_get_arrays(i)
+		var uv2 = arrays[Mesh.ARRAY_TEX_UV2]
 		if uv2 == null:
 			continue
+		var anchors = arrays[Mesh.ARRAY_CUSTOM0]
+		check(anchors != null and anchors.size() == 4 * uv2.size(), "Missing rest coordinates")
 		for p: Vector2 in uv2:
 			if p.y < -0.85: masks[0] += 1
 			if p.y > 0.8 and p.y <= 1.0: masks[1] += 1
@@ -130,5 +134,48 @@ func run() -> void:
 			if p.y > 2.8 and p.y < 3.1:
 				scarf = true
 	check(scarf, "Runner scarf ends have weights")
+	check_fit()
+	check_hits(b, runner)
 	print("GEAR CHECK errors ", errors, " weights ", masks, " peak travel (m) ", peak)
 	quit(1 if errors else 0)
+
+func check_fit() -> void:
+	var narrow := 1.0
+	var broad := 1.0
+	for i in 32:
+		var suit := Soldier.new(Soldier.RIFLE_REST, Soldier.RIFLE_MAG)
+		var sk := suit.skeleton()
+		var fit := suit.fit_uniform(sk, i, 1.0)
+		var width := fit.get_bind_pose(Soldier.CHEST).basis.x.length()
+		narrow = minf(width, narrow)
+		broad = maxf(width, broad)
+		for j in [Soldier.UARM_L, Soldier.UARM_R, Soldier.THIGH_L, Soldier.THIGH_R]:
+			check(sk.get_bone_pose_position(j) == suit.off[j], "Pose differs from IK socket")
+		for j in [Soldier.HEAD, Soldier.GUN, Soldier.MAG, Soldier.HAND_R, Soldier.HAND_L]:
+			check(fit.get_bind_pose(j).basis == Basis.IDENTITY, "Rigid gear stretched")
+		sk.free()
+	check(broad - narrow > 0.16, "Builds should visibly vary")
+
+func check_hits(b: Bot, other: Bot) -> void:
+	var kit := b._kit_fx
+	var skull := b._sk.get_bone_global_pose(Soldier.HEAD) * Vector3(0, 0.11, -0.4)
+	Soldier.mark_hit(kit, b._sk, skull, Vector3.BACK, true, false, 32, false)
+	check(kit._parts.size() == 1 and kit._parts[0] == Soldier.REGION[Soldier.HEAD], "Helmet hit")
+	var radius := kit._marks[0].w
+	Soldier.mark_hit(kit, b._sk, skull, Vector3.BACK, true, false, 32, false)
+	check(kit._marks.size() == 1 and kit._marks[0].w > radius, "Clustered rounds combine")
+	b._blood_cd = 1.0
+	b.take_damage(1.0, b._sk.to_global(Vector3(0, 1.28, -0.4)))
+	check(kit._marks.size() == 2, "A hit leaves a mark during the effects cooldown")
+	var before := kit._marks.duplicate()
+	b._animate(1.0 / 60.0)
+	kit.release()
+	check(kit._marks == before, "Animation and release preserve wear")
+	check(other._kit_fx._marks.is_empty(), "Marks stay on the wearer")
+	for i in 10:
+		kit.strike(Vector3(i * 0.04 - 0.18, 1.37, -0.16), Vector3.FORWARD, 1, 38.0, i == 9)
+	check(kit._marks.size() == kit.MAX_MARKS, "Bounded impact count")
+	var scorched := false
+	for mark in kit._marks:
+		scorched = scorched or mark.w < 0
+	check(scorched, "Blast leaves scorch marks")

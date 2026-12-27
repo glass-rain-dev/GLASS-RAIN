@@ -19,6 +19,38 @@ var _first := true
 var _drowned := false
 var _phase := 0.0
 
+# Six impressions per man fit in the remaining instance uniforms. Close
+# groups chew up the same spot. Keep the larger scars under sustained fire.
+var _marks := PackedVector4Array()
+var _parts := PackedInt32Array()
+const MAX_MARKS := 6
+
+func strike(at: Vector3, axis: Vector3, region: int, amount: float, blast: bool) -> void:
+	var radius := lerpf(0.029, 0.064, smoothstep(6.0, 90.0, amount))
+	if blast:
+		radius *= 2.0
+	var slot := _marks.size()
+	var smallest := 0
+	for i in _marks.size():
+		var m := _marks[i]
+		if absf(m.w) < absf(_marks[smallest].w):
+			smallest = i
+		if _parts[i] == region and (m.w < 0.0) == blast and at.distance_to(Vector3(m.x, m.y, m.z)) < 0.016:
+			slot = i
+			radius = maxf(radius, minf(absf(m.w) + 0.005, 0.14 if blast else 0.072))
+			break
+	if slot == MAX_MARKS:
+		slot = smallest
+	var mark := Vector4(at.x, at.y, at.z, -radius if blast else radius)
+	if slot == _marks.size():
+		_marks.append(mark)
+		_parts.append(region)
+	else:
+		_marks[slot] = mark
+		_parts[slot] = region
+	mesh.set_instance_shader_parameter("scar%d" % slot, mark)
+	mesh.set_instance_shader_parameter("plane%d" % slot, Vector4(axis.x, axis.y, axis.z, region))
+
 # RG contains the slope of the beads, B their footprint, A a separate
 # seamless fractal dirt mask. A local generator leaves the run seed alone.
 static func weather_tile() -> ImageTexture:
@@ -81,6 +113,7 @@ func fit(slot: String, source: StandardMaterial3D, body_mat: StandardMaterial3D,
 	m.set_shader_parameter("weather_map", weather_tile())
 	var soft := slot in FABRIC or (slot == "gear" and soft_pack)
 	m.set_shader_parameter("absorbency", 1.0 if soft else (0.55 if slot in LEATHER else 0.05))
+	m.set_shader_parameter("undersuit", slot in ["cloth", "suit", "glove", "bala"])
 	var shed := slot in ["gun", "metal", "rubber", "tape", "sash", "strap"]
 	m.set_shader_parameter("retention", 0.21 if shed else 1.0)
 	if source == body_mat:

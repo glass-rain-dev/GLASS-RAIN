@@ -416,7 +416,7 @@ func _build_hands() -> void:
 		smcp.append(fj["knuckle"])
 		sk += smcp[smcp.size() - 1] / 4.0
 	_fore_ap = (_afg.transform.basis.inverse() * _sup_fore).normalized()
-	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _fore_ap, true)
+	var swrist := h.hand_body(ap, smcp, Vector3.LEFT, Vector3.BACK, Vector3(0.12, 0.0, 0.0), _fore_ap, true, true)
 	_forearm = h.forearm
 	_wrist_ap = swrist
 	_ap0 = Transform3D(Basis.IDENTITY, FORE) * _afg.transform
