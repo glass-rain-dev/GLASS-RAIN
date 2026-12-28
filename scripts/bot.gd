@@ -810,7 +810,7 @@ func _ready() -> void:
 	if is_brute:
 		_hp = BRUTE_HP
 		_scale = BRUTE_SCALE
-		_base_col = Color(0.30, 0.10, 0.09)   # oxblood, showing only at his joints under the iron
+		_base_col = Color(0.255, 0.096, 0.079)   # oxblood, showing only at his joints under the iron
 		if is_elite:
 			_hp = EBRUTE_HP
 			_base_col = Color(0.085, 0.09, 0.1)   # (the first rank's black serge under the plate)
@@ -1136,25 +1136,26 @@ func _build_visuals() -> void:
 	var wood := Build.mat({albedo_color = Color(0.15, 0.09, 0.06), roughness = 0.9})
 	mats["wood"] = wood
 	if is_brute:
-		# iron over oxblood: blackened, oiled plate, a darker helm, brass at the edges
-		_plate_col = Color(0.13, 0.12, 0.115)
-		if is_elite:
-			# the elite brute: the first rank's plate (a shade off black, with a
-			# sheen), its helm blacker, steel for the brass, and the rank's
-			# marks in bone white (soldier.gd _brute_torso, _brute_arms, _brute_head)
-			_plate_col = Color(0.115, 0.12, 0.14)
+		# Phosphated steel over oxblood twill. The first rank wears blued
+		# plate, with pale enamel rank bars on the helmet and shoulders.
+		_plate_col = Color("3a424a") if is_elite else Color("52514b")
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.4)
 		if infested:
 			_plate_col = _plate_col.lerp(Color(0.2, 0.05, 0.05), 0.3)
-		_plate_mat = _rig_mat("plate", _plate_col, 1.6, 0.55, 0.5, 0.9) if not is_elite else _rig_mat("plate", _plate_col, 1.7, 0.34, 0.7, 0.8)
+		_plate_mat = _rig_mat("enamel", _plate_col, 2.65, 0.65 if is_elite else 0.76, 0.31, 0.55)
 		mats["gear"] = _plate_mat
-		mats["helm"] = _rig_mat("plate", Color(0.10, 0.095, 0.09), 1.8, 0.5, 0.55, 0.8)
-		mats["metal"] = _rig_mat("gunmetal", Color(0.44, 0.35, 0.22), 6.0, 0.35, 0.9, 0.4)
+		mats["helm"] = _rig_mat("plate", _plate_col.darkened(0.12), 2.3, 0.61 if is_elite else 0.7, 0.43, 0.44)
+		mats["metal"] = _rig_mat("gunmetal", Color("939ba0") if is_elite else Color("9d9077"), 5.2, 0.53, 0.68, 0.43)
+		mats["gun"] = _rig_mat("gunmetal", Color("343b40"), 3.75, 0.58, 0.55, 0.42)
+		mats["cover"] = _rig_mat("ripstop", Color("262a2e") if is_elite else Color("433d32"), 5.1, 0.93, 0.0, 0.74)
+		mats["web"].albedo_color = Color("34383a") if is_elite else Color("514938")
+		mats["tape"].albedo_color = Color("888a86") if is_elite else Color("958564")
 		if is_elite:
-			mats["helm"] = _rig_mat("plate", Color(0.085, 0.09, 0.1), 1.8, 0.32, 0.7, 0.8)
-			mats["metal"] = _rig_mat("gunmetal", Color(0.3, 0.31, 0.34), 6.0, 0.36, 0.85, 0.4)
-			mats["mark"] = Build.mat({albedo_color = Color(0.84, 0.82, 0.76), roughness = 0.6})
+			mats["mark"] = Build.mat({albedo_color = Color("ece9de"), roughness = 0.79})
+			mats["mark"].vertex_color_use_as_albedo = true
+		for slot in Soldier.Line.TINTED + ["gun", "metal"]:
+			mats[slot].vertex_color_use_as_albedo = true
 	if is_elite and not is_brute:
 		# black plate over black serge, the kit under it black too, and the first
 		# rank's mark in bone white: a double chevron on the breast, a stripe over
@@ -1227,7 +1228,7 @@ func _build_visuals() -> void:
 		mats["edge"] = Build.mat({albedo_color = Color(0.82, 0.84, 0.87), metallic = 0.5, roughness = 0.2})
 	if not infantry:
 		for k in ["armour", "helm", "gear"]:
-			if mats.has(k):
+			if not is_brute and mats.has(k):
 				_fabric(mats[k], "enamel", 1.45)
 		_fabric(mats["web"], "canvas", 2.45)
 		if is_sniper:
@@ -1414,7 +1415,7 @@ func _look_of(r: Dictionary) -> Dictionary:
 	# which of his type's kits he wears (2026-12-08, asked for: "some model variants for
 	# the base soldiers, runners, and brutes"): a plain rifleman's pack, an
 	# assaulter's kit or a porter's rucksack (soldier.gd _rifle_kit, _rifle_kit_b);
-	# a brute's shell case or a drum on his back (_brute_drum). A runner's is his head.
+	# a brute's shell case or a drum on his back (Heavy.carrier). A runner's is his head.
 	if _kind == "rifle" and not is_elite and not is_subop:
 		lk["kit"] = kit4
 	if is_brute and not is_elite and kit3 == 2:
@@ -1571,13 +1572,9 @@ func _build_weapon(b) -> void:
 			b.on(Soldier.MAG)
 			b.rbox("gun", Vector3(0.036, 0.1, 0.07), Vector3(0.0, -0.05, 0.0), Vector3.ZERO, 6.0, {Soldier.MAG: 1.0})
 		"brute":
-			# THE MAUL: a drum-fed 40 mm hip cannon, built round its bore (origin at
-			# the back of the receiver, muzzle down -Z), long and lean rather than a
-			# box: a rubber butt pad and buffer he braces on his hip, the receiver
-			# with its feed cover, charging knob and port, a raked pistol grip and
-			# trigger for his right fist, the drum under it with the hot slot that
-			# shows the shells, a carry handle for his left hand, and forward of the
-			# trunnion a slotted jacket, the bare barrel and a ported brake
+			# The Maul is built along -Z from the rear of the receiver.
+			# Grip and lifting handle match the two targets in _brute_hold.
+			# Heavy.maul supplies the feed drums, barrel jacket and brakes.
 			b.on(Soldier.GUN)
 			var G := {Soldier.GUN: 1.0}
 			b.rbox("rubber", Vector3(0.11, 0.15, 0.035), Vector3(0.0, -0.02, 0.095), Vector3.ZERO, 5.0, G)
@@ -1591,34 +1588,10 @@ func _build_weapon(b) -> void:
 			b.rbox("gun", Vector3(0.014, 0.014, 0.08), Vector3(0.0, -0.165, -0.135), Vector3.ZERO, 6.0, G)
 			b.rbox("gun", Vector3(0.014, 0.06, 0.014), Vector3(0.0, -0.135, -0.175), Vector3.ZERO, 6.0, G)
 			b.rbox("metal", Vector3(0.01, 0.04, 0.012), Vector3(0.0, -0.13, -0.125), Vector3(-15, 0, 0), 6.0, G)
-			b.cyl("gear", 0.12, 0.12, 0.12, Vector3(0.0, -0.2, -0.33), Vector3(0, 0, 90), G, 16)
-			b.cyl("metal", 0.045, 0.045, 0.13, Vector3(0.0, -0.2, -0.33), Vector3(0, 0, 90), G, 10)
-			b.rbox("ember", Vector3(0.125, 0.022, 0.09), Vector3(0.0, -0.28, -0.33), Vector3.ZERO, 6.0, G)
 			for z in [-0.13, -0.41]:
 				b.rbox("gun", Vector3(0.03, 0.1, 0.035), Vector3(0.0, 0.135, z), Vector3.ZERO, 6.0, G)
 			b.cyl("strap", 0.021, 0.021, 0.31, Vector3(0.0, 0.2, -0.27), Vector3(90, 0, 0), G, 10)
-			b.cyl("metal", 0.088, 0.088, 0.04, Vector3(0.0, 0.0, -0.475), Vector3(90, 0, 0), G, 14)
-			b.cyl("gun", 0.07, 0.07, 0.46, Vector3(0.0, 0.0, -0.72), Vector3(90, 0, 0), G, 14)
-			for z in [-0.62, -0.74, -0.86]:
-				for sx in [1.0, -1.0]:
-					b.rbox("dark", Vector3(0.012, 0.03, 0.07), Vector3(sx * 0.066, 0.0, z), Vector3.ZERO, 6.0, G)
-			b.cyl("metal", 0.042, 0.042, 0.1, Vector3(0.0, 0.0, -0.99), Vector3(90, 0, 0), G, 12)
-			b.cyl("gun", 0.085, 0.09, 0.16, Vector3(0.0, 0.0, -1.115), Vector3(90, 0, 0), G, 14)
-			for z in [-1.08, -1.14]:
-				b.rbox("dark", Vector3(0.19, 0.035, 0.035), Vector3(0.0, 0.0, z), Vector3.ZERO, 6.0, G)
-			b.cyl("dark", 0.05, 0.05, 0.012, Vector3(0.0, 0.0, -1.19), Vector3(90, 0, 0), G, 12)
-			if is_elite:
-				# the elite brute's (EBRUTE_*): two more barrels clamped either side
-				# of the first, each with its own brake, and a second drum: three
-				# shells to a volley, and it reads as one across a street
-				for sx in [1.0, -1.0]:
-					b.cyl("gun", 0.05, 0.05, 0.6, Vector3(sx * 0.13, 0.0, -0.78), Vector3(90, 0, 0), G, 12)
-					b.cyl("gun", 0.058, 0.062, 0.12, Vector3(sx * 0.13, 0.0, -1.13), Vector3(90, 0, 0), G, 12)
-					b.cyl("dark", 0.034, 0.034, 0.012, Vector3(sx * 0.13, 0.0, -1.19), Vector3(90, 0, 0), G, 10)
-				for z in [-0.58, -0.98]:
-					b.rbox("metal", Vector3(0.4, 0.05, 0.05), Vector3(0.0, 0.0, z), Vector3.ZERO, 6.0, G)
-				b.cyl("gear", 0.12, 0.12, 0.1, Vector3(0.0, -0.2, -0.46), Vector3(0, 0, 90), G, 16)
-			# (his armour - pauldrons, cuirass, collar - is his body's: soldier.gd _brute_*)
+			Soldier.Heavy.maul(b, G, is_elite)
 		"runner":
 			b.on(Soldier.GUN)
 			var G := {Soldier.GUN: 1.0}
@@ -4379,7 +4352,14 @@ func _load_shift() -> void:
 		_spine_rot.x -= 0.066 + 0.016 * plant
 		_chest_rot.z += (0.049 if is_signalman else 0.031) * swing
 		_chest_rot.y += 0.023 * breath * free
-	elif is_brute or is_warden:
+	elif is_brute:
+		# The shoulder on the handle sinks into each plant. Settle both
+		# shoulders as the gun comes up and the brace takes his weight.
+		var loose := 1.0 - _brace
+		_spine_rot.x -= (0.028 * plant + 0.012 * breath) * loose
+		_chest_rot.z += (0.047 * swing - 0.027 * free) * loose
+		_chest_rot.y -= 0.031 * swing * free
+	elif is_warden:
 		_chest_rot.z += 0.038 * swing
 		_spine_rot.x -= (0.024 * plant + 0.015 * breath) * (1.0 - _brace)
 	elif is_sniper or is_sentry:
@@ -4531,8 +4511,12 @@ func _brute_hold(gc: Transform3D, aim: Vector3, grips: Array) -> void:
 		var mk := _maul_k()
 		aimed = aimed * Transform3D(Basis.from_euler(Vector3(0.75 * maxf(mk, 0.0) + 0.5 * minf(mk, 0.0), 0.0, 0.0)),
 			Vector3(0.0, 0.06 * maxf(mk, 0.0), 0.18 * maxf(mk, 0.0) + 0.4 * minf(mk, 0.0)))
-	var bob := Vector3(sin(_gait * TAU * 2.0) * 0.025, sin(_gait * TAU) * 0.04, 0.0) * _gait_w
-	var low := gc * Transform3D(Basis.from_euler(BRUTE_CARRY_ROT + bob), BRUTE_CARRY_AT)
+	var step := TAU * _gait
+	var load := cos(2.0 * step - 1.14) * _gait_w
+	var drift := sin(step - 0.78) * _gait_w
+	var bob := Vector3(-0.029 * load, 0.034 * drift, -0.032 * drift)
+	var carry := BRUTE_CARRY_AT + Vector3(0.013 * drift, -0.014 * load, 0.008 * load)
+	var low := gc * Transform3D(Basis.from_euler(BRUTE_CARRY_ROT + bob), carry)
 	var hold := low.interpolate_with(aimed, _ready_amt)
 	_gun_xf = gc.affine_inverse() * hold
 	var gl: Array = (grips[1] as Array).duplicate()

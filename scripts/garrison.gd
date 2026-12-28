@@ -13,8 +13,10 @@ static func dress(b, look: Dictionary) -> void:
 		if look.get("subop", false):
 			_envoy(b)
 		return
-	if kind == "brute" or elite:
-		_iron(b, kind == "brute", elite, look.get("kit", 0) == 2)
+	if kind == "brute":
+		return # Brute kit has its own fitted plates and hardware.
+	if elite:
+		_iron(b)
 		return
 	var C := {b.CHEST: 1.0}
 	for s: float in [-1.0, 1.0]:
@@ -147,12 +149,12 @@ static func _scrim(b, w: Dictionary, hood: bool) -> void:
 		b.tube(["cover", "ghillie", "cloth", "web"][rng.randi_range(0, 3)], [root, root + lean * 0.77 + drop * 0.15, root + lean + drop * 0.64, root + lean * 1.12 + drop],
 			[Vector2(width * 0.5, 0.004), Vector2(width, 0.005), Vector2(width * 0.69, 0.003), Vector2(0.001, 0.001)], d, [w, w, w, w], 2.3, true, true, 5, 1)
 
-static func _iron(b, brute: bool, elite: bool, drum: bool) -> void:
+static func _iron(b) -> void:
 	var C := {b.CHEST: 1.0}
-	var shell := "gear" if brute else "armour"
-	var edge := "metal" if elite else "tape"
-	var z := -0.215 if brute else -0.198
-	var x := 0.161 if brute else 0.134
+	var shell := "armour"
+	var edge := "metal"
+	var z := -0.198
+	var x := 0.134
 	b.body(b.CHEST)
 	for s: float in [-1.0, 1.0]:
 		# Rolled edges, inset fasteners and a separate overlapping skirt.
@@ -163,39 +165,31 @@ static func _iron(b, brute: bool, elite: bool, drum: bool) -> void:
 		for i in 3:
 			var low := {b.SPINE: 1.0} if i < 2 else {b.SPINE: 0.6, b.CHEST: 0.4}
 			b.rbox(shell, Vector3(x + 0.013, 0.057, 0.043), Vector3(s * x * 0.5, 1.043 + i * 0.06, z + 0.052 - i * 0.013), Vector3(-13, -9 * s, 6 * s), 3.3, low)
-		if not drum:
-			var back := 0.324 if brute else 0.263
-			b._binding("web", [Vector3(s * x, 1.475, 0.131), Vector3(s * (x - 0.033), 1.411, back),
-				Vector3(s * (x - 0.033), 1.147, back - 0.008), Vector3(s * 0.093, 1.077, 0.132)], 0.034, Vector3.BACK, C, 0.01)
-			b.rbox(edge, Vector3(0.046, 0.032, 0.019), Vector3(s * (x - 0.033), 1.35, back + 0.009), Vector3.ZERO, 4.0, C)
+		var back := 0.263
+		b._binding("web", [Vector3(s * x, 1.475, 0.131), Vector3(s * (x - 0.033), 1.411, back),
+			Vector3(s * (x - 0.033), 1.147, back - 0.008), Vector3(s * 0.093, 1.077, 0.132)], 0.034, Vector3.BACK, C, 0.01)
+		b.rbox(edge, Vector3(0.046, 0.032, 0.019), Vector3(s * (x - 0.033), 1.35, back + 0.009), Vector3.ZERO, 4.0, C)
 		var a: int = b.UARM_R if s > 0 else b.UARM_L
-		var U := {a: 0.85, b.CHEST: 0.15} if brute else {a: 1.0}
-		var ax := s * (0.263 if brute else 0.226)
-		b.rbox(shell, Vector3(0.188, 0.178, 0.247) if brute else Vector3(0.15, 0.118, 0.2),
+		var U := {a: 1.0}
+		var ax := s * 0.226
+		b.rbox(shell, Vector3(0.15, 0.118, 0.2),
 			Vector3(ax + s * 0.019, 1.392, 0), Vector3(0, 0, -s * 17), 3.1, U, false, 12, 6)
 		for i in 2:
-			b.rbox(edge, Vector3(0.161 if brute else 0.149, 0.012, 0.016),
-				Vector3(ax, 1.436 + i * 0.037, -0.129 if brute else -0.112), Vector3(0, 0, -s * 15), 5.0, U)
+			b.rbox(edge, Vector3(0.149, 0.012, 0.016),
+				Vector3(ax, 1.436 + i * 0.037, -0.112), Vector3(0, 0, -s * 15), 5.0, U)
 		var shin: int = b.SHIN_R if s > 0 else b.SHIN_L
 		var S := {shin: 1.0}
-		var lx := s * (0.12 if brute else 0.095)
+		var lx := s * 0.095
 		for i in 3:
-			b.rbox(shell, Vector3(0.124 if brute else 0.101, 0.07, 0.022),
-				Vector3(lx, 0.29 + 0.061 * i, (-0.11 if brute else -0.085) - i * 0.004), Vector3(-13, 0, 0), 3.0, S)
-		b.rbox(edge, Vector3(0.015, 0.191, 0.013), Vector3(lx, 0.354, -0.126 if brute else -0.101), Vector3(-4, 0, 0), 3.0, S)
+			b.rbox(shell, Vector3(0.101, 0.07, 0.022),
+				Vector3(lx, 0.29 + 0.061 * i, -0.085 - i * 0.004), Vector3(-13, 0, 0), 3.0, S)
+		b.rbox(edge, Vector3(0.015, 0.191, 0.013), Vector3(lx, 0.354, -0.101), Vector3(-4, 0, 0), 3.0, S)
 		var th := {shin - 1: 1.0}
 		for i in 2:
 			b.band("strap", Vector3(lx, 0.652 + i * 0.146, 0), Vector3(s * 0.08, 1, 0),
-				Vector2(0.12, 0.128) if brute else Vector2(0.092, 0.098), 0.027, Vector3.FORWARD, th)
-			b.rbox(edge, Vector3(0.062, 0.012, 0.013), Vector3(lx + s * 0.016, 0.713 + i * 0.034, -0.148 if brute else -0.107), Vector3(0, -s * 12, s * 17), 4.0, th)
-		if brute:
-			b.band("web", Vector3(lx, 0.172, 0.006), Vector3.UP, Vector2(0.091, 0.098), 0.06, Vector3.FORWARD, {shin: 0.46, shin + 1: 0.54})
-			b.rbox("metal", Vector3(0.132, 0.021, 0.021), Vector3(lx, 0.072, -0.24), Vector3.ZERO, 4.0, {shin + 1: 1.0})
-			for i in 3:
-				b.rbox("strap", Vector3(0.113, 0.026, 0.02), Vector3(lx, 0.125 + i * 0.032, -0.101 + i * 0.005), Vector3(8, 0, s * 9), 4.0, {shin: 0.4, shin + 1: 0.6})
-	if brute and not elite:
-		for i in 4:
-			b.rbox("rubber", Vector3(0.123, 0.014, 0.018), Vector3(0, 1.286 + i * 0.03, -0.214), Vector3(-13, 0, 0), 4.0, C)
+				Vector2(0.092, 0.098), 0.027, Vector3.FORWARD, th)
+			b.rbox(edge, Vector3(0.062, 0.012, 0.013), Vector3(lx + s * 0.016, 0.713 + i * 0.034, -0.107), Vector3(0, -s * 12, s * 17), 4.0, th)
+
 
 # SubOperatives keep the unbroken white/blue visor. The articulated gorget,
 # harness and spine only belong to their body key, never to the player's.
@@ -233,20 +227,19 @@ static func head(b, hg: int) -> void:
 	if hg == 9:
 		_scrim(b, H, true)
 		return
-	if hg in [3, 4, 7, 12, 13]:
-		var brute := hg in [4, 12, 13]
-		var x := 0.135 if brute else 0.131
+	if hg in [3, 7]:
+		var x := 0.131
 		for s: float in [-1.0, 1.0]:
 			for j in 2:
 				var radius := 0.053 if j == 0 else 0.031
 				b.cyl("rubber" if j == 0 else "metal", radius, radius * 0.92, 0.018, Vector3(s * (x + j * 0.014), 1.668, 0.005), Vector3(0, 0, 90), H)
 			b._binding("metal", [Vector3(s * x, 1.665, 0.019), Vector3(s * 0.102, 1.638, 0.096),
-				Vector3(0, 1.625, 0.137 if not brute else 0.127)], 0.012, Vector3.BACK, H, 0.005)
-		if hg in [4, 12, 7]:
-			var zy := -0.201 if brute else -0.174
+				Vector3(0, 1.625, 0.137)], 0.012, Vector3.BACK, H, 0.005)
+		if hg == 7:
+			var zy := -0.174
 			for i in 5:
 				b.rbox("rubber", Vector3(0.009, 0.051 - absf(i - 2) * 0.008, 0.018),
-					Vector3((i - 2) * 0.022, 1.584 if brute else 1.612, zy), Vector3(-5, 0, (2 - i) * 6), 3.0, H)
+					Vector3((i - 2) * 0.022, 1.612, zy), Vector3(-5, 0, (2 - i) * 6), 3.0, H)
 	elif hg == 8:
 		b.band("mark", Vector3(0, 1.768, 0), Vector3(0, 1, 0.06), Vector2(0.118, 0.131), 0.012, Vector3.FORWARD, H, 2.3)
 
