@@ -1118,7 +1118,7 @@ func _build_visuals() -> void:
 			emission = INFESTED_EYE, emission_energy_multiplier = INFESTED_EYE_GLOW,
 		})
 	mats["ember"] = ember
-	if "eye" in built.slots:
+	if "eye" in built.slots and not infested:
 		_iris = Build.mat({albedo_texture = Soldier.Line.eyes(), roughness = 0.42, texture_repeat = false})
 		mats["eye"] = _iris
 	var lens := Build.mat({
@@ -1160,15 +1160,15 @@ func _build_visuals() -> void:
 		# black plate over black serge, the kit under it black too, and the first
 		# rank's mark in bone white: a double chevron on the breast, a stripe over
 		# the crown. The plate burns and greys with him (_tint).
-		_plate_col = Color(0.115, 0.12, 0.14)       # (a shade off black, with a sheen: dead black and he was a hole in the picture)
-		_plate_mat = _rig_mat("plate", _plate_col, 1.7, 0.34, 0.7, 0.8)
+		_plate_col = Color("393f46")
+		_plate_mat = _rig_mat("plate", _plate_col, 2.4, 0.63, 0.4, 0.54)
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.45)   # (THE RAIN's: the plate blue-black with the wet)
 			_plate_mat.albedo_color = _plate_col
 		mats["armour"] = _plate_mat
-		mats["mark"] = Build.mat({albedo_color = Color(0.84, 0.82, 0.76), roughness = 0.6})
-		mats["gear"] = _rig_mat("plate", Color(0.1, 0.105, 0.11), 2.4, 0.8, 0.1, 0.6)
-		mats["web"] = _rig_mat("cloth", Color(0.07, 0.072, 0.075), 5.0, 0.98, 0.0, 0.7)
+		mats["mark"] = Build.mat({albedo_color = Color("eeeade"), roughness = 0.78})
+		mats["gear"] = _rig_mat("enamel", Color("2c3034"), 2.7, 0.75, 0.22, 0.6)
+		mats["web"] = _rig_mat("canvas", Color("27282a"), 4.5, 0.97, 0.0, 0.65)
 	if is_artillery:
 		# the gunner's leather apron, scorched tan (the one warm thing on him, what
 		# you pick him out of a line by), and the ochre bands on his bombs
@@ -1209,7 +1209,7 @@ func _build_visuals() -> void:
 		# helmet lit dimmer than his, white (a drowned one's THE RAIN's cold blue).
 		# The plate is most of what you see of him, so it burns and greys
 		# with him (_tint).
-		_plate_col = Color(0.135, 0.137, 0.145)
+		_plate_col = Color("393a3d")
 		var rough := 0.66
 		if drowned:
 			_plate_col = _plate_col.lerp(Color(0.1, 0.15, 0.2), 0.5)
@@ -1228,8 +1228,8 @@ func _build_visuals() -> void:
 		mats["edge"] = Build.mat({albedo_color = Color(0.82, 0.84, 0.87), metallic = 0.5, roughness = 0.2})
 	if not infantry:
 		for k in ["armour", "helm", "gear"]:
-			if not is_brute and mats.has(k):
-				_fabric(mats[k], "enamel", 1.45)
+			if not (is_brute or is_elite or is_subop) and mats.has(k):
+				_fabric(mats[k], "enamel", 2.15 if not is_runner else 1.45)
 		_fabric(mats["web"], "canvas", 2.45)
 		if is_sniper:
 			_fabric(mats["ghillie"], "camo", 1.27)
@@ -1239,8 +1239,24 @@ func _build_visuals() -> void:
 		if is_elite or is_artillery:
 			_fabric(mats["mark"], "enamel", 1.7)
 	if is_sentry:
-		mats["tape"].albedo_color = Color("947140")
-		mats["web"].albedo_color = Color("52505a")
+		mats["tape"].albedo_color = Color("a88750")
+		mats["web"].albedo_color = Color("505051")
+		mats["cover"] = _rig_mat("canvas", Color("565340") if not is_elite else Color("414349"), 4.8, 0.95, 0.0, 0.73)
+	if not (infantry or is_runner or is_brute):
+		if is_warden:
+			mats["gear"].albedo_color = Color("374047")
+			mats["helm"].albedo_color = Color("353b42")
+			lens.albedo_color = Color("414b54")
+			lens.roughness = 0.27
+			lens.metallic = 0.34
+		elif is_signalman or is_artillery:
+			mats["web"].albedo_color = Color("484437")
+			mats["helm"].albedo_color = Color("383a32")
+		mats["gun"] = _rig_mat("gunmetal", Color("34383b"), 3.5, 0.58, 0.52, 0.45)
+		mats["metal"] = _rig_mat("gunmetal", Color("737679"), 5.2, 0.49, 0.63, 0.48)
+		for slot in Soldier.Line.TINTED + ["armour", "plate", "gun", "metal", "mark"]:
+			if mats.has(slot):
+				mats[slot].vertex_color_use_as_albedo = true
 	if drowned:
 		for k in ["gear", "web", "strap", "tape", "helm", "cover", "glove", "mark", "skin"]:
 			if mats.has(k) and mats[k] != _plate_mat:
@@ -1257,6 +1273,9 @@ func _build_visuals() -> void:
 		for k in mats:
 			if k != "ember" and mats[k] is StandardMaterial3D:
 				_pitch(mats[k])
+		# Exposed eyes and sealed optics carry the same green on the raised.
+		if "eye" in built.slots:
+			mats["eye"] = ember
 		_pitch(_body_mat)
 		if _plate_mat != null:
 			_plate_col = Color(0.0, 0.0, 0.0)   # (_tint works from here)
@@ -1307,8 +1326,10 @@ func _build_visuals() -> void:
 		var extra := MeshInstance3D.new()
 		extra.skin = fit
 		Build.props(extra, {mesh = Soldier.Garrison.layer(sb, state, is_brute),
-			material_override = mats["web" if infested else ("cover" if drowned else "tape")],
 			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+		extra.set_surface_override_material(0, mats["web" if infested else "cover"])
+		if not infested:
+			extra.set_surface_override_material(1, mats["strap" if drowned else "tape"])
 		_sk.add_child(extra)
 	if drowned and Main.act_two():
 		_film = Drowned.film()       # (ACT II's: the water still running down him, lit along its edge)
@@ -1528,8 +1549,7 @@ func _build_weapon(b) -> void:
 	match _kind:
 		"rifle":
 			b.build_rifle()
-			if not is_elite and not is_subop:
-				Soldier.Line.carbine(b)
+			Soldier.Line.carbine(b)
 			if is_elite:
 				b.elite_rifle()       # (two magazines clamped together, the white band)
 			if is_subop:
@@ -1549,13 +1569,12 @@ func _build_weapon(b) -> void:
 			b.cyl("gun", 0.02, 0.02, 0.09, Vector3(0.0, 0.058, -1.3), Vector3(90, 0, 0), G, 10)
 			for sx in [1.0, -1.0]:
 				b.rbox("dark", Vector3(0.006, 0.02, 0.016), Vector3(sx * 0.018, 0.058, -1.29), Vector3.ZERO, 6.0, G)
-				b.rbox("gun", Vector3(0.012, 0.016, 0.2), Vector3(sx * 0.02, -0.02, -0.78), Vector3(8, 0, 0), 6.0, G)   # folded bipod
 			for zr in [-0.3, -0.48]:
 				b.rbox("gun", Vector3(0.03, 0.05, 0.03), Vector3(0.0, 0.085, zr), Vector3.ZERO, 6.0, G)
 			b.cyl("gun", 0.022, 0.022, 0.3, Vector3(0.0, 0.122, -0.39), Vector3(90, 0, 0), G, 14)
 			b.cyl("gun", 0.034, 0.026, 0.07, Vector3(0.0, 0.122, -0.57), Vector3(90, 0, 0), G, 14)
 			b.cyl("gun", 0.026, 0.03, 0.05, Vector3(0.0, 0.122, -0.21), Vector3(90, 0, 0), G, 14)
-			b.cyl("ember", 0.028, 0.028, 0.006, Vector3(0.0, 0.122, -0.606), Vector3(90, 0, 0), G, 14)   # the lens glint
+			Soldier.Garrison.precision_rifle(b, G)
 			b.cyl("metal", 0.011, 0.011, 0.03, Vector3(0.0, 0.155, -0.39), Vector3.ZERO, G, 8)
 			# wrapped in burlap like the man (2026-11-17): bands of it round the
 			# stock, the fore-end and the barrel, and rags hanging off it
@@ -1565,7 +1584,7 @@ func _build_weapon(b) -> void:
 				b.band("cover" if zb != -1.0 else "ghillie", Vector3(0.0, 0.058, zb), Vector3(0, 0, 1), Vector2(0.021, 0.021), 0.035, Vector3.UP, G)
 			for rag: Array in [[-0.76, 0.012, 0.11], [-0.9, -0.01, 0.08], [-1.02, 0.008, 0.1], [-0.14, -0.006, 0.09]]:
 				var z: float = rag[0]
-				var y0 := 0.0 if z < -0.5 else -0.06
+				var y0 := 0.054 if z < -0.8 else (0.006 if z < -0.5 else -0.052)
 				b.tube("ghillie" if z != -0.9 else "cover", [Vector3(0.0, y0, z), Vector3(float(rag[1]) * 0.5, y0 - float(rag[2]) * 0.5, z + 0.012),
 						Vector3(float(rag[1]), y0 - float(rag[2]), z + 0.02)],
 					[Vector2(0.017, 0.004), Vector2(0.015, 0.004), Vector2(0.011, 0.003)], Vector3.RIGHT, [G, G, G], 4.0, false, false, 6, 2)
@@ -1620,21 +1639,8 @@ func _build_weapon(b) -> void:
 			b.rbox("edge", Vector3(0.0092, 0.008, 0.172), Vector3(0.22, edge + 0.004, -0.369), Vector3.ZERO, 6.0, G)   # the ground edge
 			b.rbox("edge", Vector3(0.0092, 0.008, 0.054), Vector3(0.22, (edge + spine - 0.004) * 0.5 + 0.003, -0.478), Vector3(38, 0, 0), 6.0, G)   # ...and the tanto's
 		"warden":
-			# no gun: riot armour over his kit (forearm and shin guards, broad
-			# shoulder caps, a gorget), and a bandolier of grenades across his chest
-			for s in [1.0, -1.0]:
-				var ua: int = Soldier.UARM_R if s > 0.0 else Soldier.UARM_L
-				var fa: int = Soldier.FARM_R if s > 0.0 else Soldier.FARM_L
-				var sh: int = Soldier.SHIN_R if s > 0.0 else Soldier.SHIN_L
-				b.body(ua)
-				b.rbox("gear", Vector3(0.17, 0.11, 0.18), Vector3(s * 0.21, 1.475, 0.0), Vector3(0, 0, -s * 20), 2.4, {ua: 1.0}, true)
-				b.rbox("strap", Vector3(0.15, 0.018, 0.16), Vector3(s * 0.207, 1.46, 0.0), Vector3(0, 0, -s * 20), 6.0, {ua: 1.0})
-				b.body(fa)
-				b.rbox("gear", Vector3(0.07, 0.19, 0.075), Vector3(s * 0.2, 1.06, -0.03), Vector3(0, 0, -s * 3), 3.0, {fa: 1.0})
-				b.band("strap", Vector3(s * 0.195, 1.0, 0.0), Vector3.UP, Vector2(0.055, 0.052), 0.016, Vector3.FORWARD, {fa: 1.0})
-				b.body(sh)
-				b.rbox("gear", Vector3(0.105, 0.27, 0.05), Vector3(s * 0.095, 0.33, -0.072), Vector3(-4, 0, 0), 3.0, {sh: 1.0})
-				b.band("strap", Vector3(s * 0.095, 0.27, 0.0), Vector3.UP, Vector2(0.066, 0.071), 0.016, Vector3.FORWARD, {sh: 1.0})
+			# The riot suit is fitted in Garrison._watch. The grenade sling
+			# remains with the thrower's weapon setup.
 			b.body(Soldier.CHEST)
 			var C := {Soldier.CHEST: 1.0}
 			b.band("gear", Vector3(0.0, 1.5, 0.0), Vector3.UP, Vector2(0.095, 0.09), 0.055, Vector3.FORWARD, {Soldier.CHEST: 0.7, Soldier.NECK: 0.3}, 3.0)
@@ -1648,13 +1654,8 @@ func _build_weapon(b) -> void:
 			# silhouette reads "indirect fire" at a glance
 			b.on(Soldier.GUN)
 			var G := {Soldier.GUN: 1.0}
-			b.cyl("gun", 0.105, 0.105, 0.6, Vector3(0.16, 0.1, -0.4), Vector3(-50, 0, 0), G, 14)
-			b.cyl("gear", 0.13, 0.13, 0.1, Vector3(0.16, 0.32, -0.62), Vector3(-50, 0, 0), G, 14)
-			b.cyl("dark", 0.075, 0.075, 0.03, Vector3(0.16, 0.365, -0.66), Vector3(-50, 0, 0), G, 12)
-			b.cyl("ember", 0.06, 0.06, 0.02, Vector3(0.16, 0.355, -0.65), Vector3(-50, 0, 0), G, 12)
+			Soldier.Garrison.mortar(b, G)
 			b.rbox("gun", Vector3(0.28, 0.06, 0.26), Vector3(0.16, -0.18, -0.14), Vector3.ZERO, 6.0, G)
-			for lx in [0.04, 0.28]:
-				b.cyl("gear", 0.022, 0.022, 0.36, Vector3(lx, -0.04, -0.3), Vector3(26, 0, 0), G, 8)
 			b.cyl("metal", 0.016, 0.016, 0.16, Vector3(0.2, -0.13, -0.17), Vector3(90, 0, 0), G, 8)   # baseplate handle
 			b.cyl("strap", 0.02, 0.02, 0.12, Vector3(0.05, 0.08, -0.39), Vector3(-50, 0, 0), G, 8)     # tube grip
 			# (the bombs on his back are his body's: soldier.gd _gunner_kit)
@@ -1683,8 +1684,15 @@ func _build_weapon(b) -> void:
 			var mount := Vector3(-0.12, 1.545, 0.36)
 			b.cyl("rubber", 0.02, 0.014, 0.09, mount, Vector3(10, 0, 8), C, 10)                                       # the antenna's base
 			var up := Basis.from_euler(Vector3(10, 0, 8) * (PI / 180.0)).y
-			b.cyl("gun", 0.0065, 0.0035, 1.1, mount + up * 0.6, Vector3(10, 0, 8), C, 6)                               # the whip
-			b.cyl("metal", 0.009, 0.009, 0.03, mount + up * 0.45, Vector3(10, 0, 8), C, 6)                             # a ferrule
+			# The warning lamp must stay seated on the tip. Keep the mast
+			# rigid and model the sprung base and whip ferrules.
+			for i in 5:
+				b.cyl("metal", 0.016, 0.016, 0.006, mount + up * (0.017 + 0.011 * i), Vector3(10, 0, 8), C, 10)
+			b.cyl("metal", 0.009, 0.009, 0.03, mount + up * 0.45, Vector3(10, 0, 8), C, 8)
+			b.tube("gun", [mount + up * 0.04, mount + up * 0.43, mount + up * 0.87, mount + up * 1.15],
+				[Vector2.ONE * 0.007, Vector2.ONE * 0.0058, Vector2.ONE * 0.0045, Vector2.ONE * 0.0038],
+				Vector3.RIGHT, [C, C, C, C], 2.0, false, true, 8, 2)
+			b.cyl("gun", 0.013, 0.021, 0.04, mount + up * 1.129, Vector3(10, 0, 8), C, 12)
 			b.ball("lamp", 0.02, mount + up * 1.15, C)                                                                 # the lamp at its tip
 			# the handset at his ear (his head's, so it follows his look) and its
 			# cord, over his right shoulder to the set
@@ -2002,8 +2010,8 @@ func shield_down() -> void:
 # muzzle as the barrels spin up before a volley.
 func _build_gargoyle() -> void:
 	var tex := _rig_textures()
-	_body_mat = _drone_mat(tex["enamel"], _base_col, 1.7, 0.72, 0.36)
-	var dark := _drone_mat(tex["gunmetal"], Color(0.2, 0.2, 0.21), 3.2, 0.42, 0.75)
+	_body_mat = _drone_mat(tex["enamel"], _base_col, 2.2, 0.88, 0.24)
+	var dark := _drone_mat(tex["gunmetal"], Color(0.2, 0.2, 0.21), 3.2, 0.69, 0.63)
 	var black := _drone_mat(tex["gunmetal"], Color(0.055, 0.055, 0.06), 3.2, 0.6, 0.4)
 	var hazard := _drone_mat(tex["plate"], Color(0.5, 0.38, 0.12), 3.5, 0.78, 0.1)   # gone dull under the grime
 	var glass := Build.mat({albedo_color = Color(0.02, 0.02, 0.025), roughness = 0.06, metallic = 0.3})
@@ -2101,7 +2109,7 @@ func _build_gargoyle() -> void:
 	for s in ["drone_shot", "drone_lock", "drone_hit", "drone_fail", "drone_crash", "er_launch", "er_missile", "er_pop", "er_lock"]:
 		Sfx._stream(s)                  # synthesized now, not mid-fight
 	if is_minelayer:
-		_minelayer_kit(body, dark, hazard)
+		_gunarm.visible = false  # the carrier's magazine is baked into its hull
 	_g_phase = randf() * TAU
 	if drowned:
 		_drowned_frame(disc)
@@ -4348,10 +4356,14 @@ func _load_shift() -> void:
 		_spine_rot.x -= 0.033 * _gait_w + 0.018 * plant
 		_chest_rot.y += 0.048 * swing
 		_chest_rot.z += 0.033 * swing
-	elif is_signalman or is_artillery:
-		_spine_rot.x -= 0.066 + 0.016 * plant
-		_chest_rot.z += (0.049 if is_signalman else 0.031) * swing
-		_chest_rot.y += 0.023 * breath * free
+	elif is_signalman:
+		_spine_rot.x -= 0.054 + 0.017 * plant
+		_chest_rot.z += 0.04 * swing - 0.032 * _lamp_glow
+		_chest_rot.y += 0.023 * breath * free + 0.043 * _lamp_glow
+	elif is_artillery:
+		_spine_rot.x -= 0.075 + 0.022 * plant
+		_chest_rot.z += 0.031 * swing - 0.019 * free
+		_chest_rot.y -= 0.024 * swing * free
 	elif is_brute:
 		# The shoulder on the handle sinks into each plant. Settle both
 		# shoulders as the gun comes up and the brace takes his weight.
@@ -4360,13 +4372,19 @@ func _load_shift() -> void:
 		_chest_rot.z += (0.047 * swing - 0.027 * free) * loose
 		_chest_rot.y -= 0.031 * swing * free
 	elif is_warden:
-		_chest_rot.z += 0.038 * swing
-		_spine_rot.x -= (0.024 * plant + 0.015 * breath) * (1.0 - _brace)
+		_chest_rot.z += 0.032 * swing
+		_spine_rot.x -= 0.029 * plant + 0.012 * breath
+		_chest_rot.y -= 0.018 * swing * free
 	elif is_sniper or is_sentry:
-		_spine_rot.x -= 0.052 * free
+		_spine_rot.x -= 0.058 * free + 0.021 * _ready_amt
 		_chest_rot.y += free * 0.054 * sin(_breath_t * 1.24 - 0.7)
+		_chest_rot.z += 0.016 * swing * free
+	elif is_elite or is_subop:
+		_chest_rot.y += (0.068 if is_subop else 0.032) * swing * free
+		_spine_rot.z -= 0.029 * swing * free
+		_spine_rot.x -= 0.019 * plant * free
 	else:
-		_chest_rot.y += (0.068 if is_subop else 0.035) * swing * free
+		_chest_rot.y += 0.035 * swing * free
 		_spine_rot.z -= 0.032 * swing * free
 
 # Follow-through on the existing gait. Avoid moving the body root, foot
@@ -6926,35 +6944,6 @@ func _garg_apply() -> void:
 	for i in _gn_legs.size():
 		(_gn_legs[i] as Node3D).rotation = Vector3(lerpf(0.15, -1.25, tuck) + 0.3 * _g_cast + 0.04 * sin(_breath_t * 2.0 + float(i)), 0.0, 0.0)
 	_gn_tail.rotation = Vector3(0.0, -b.z * 0.25 + 0.04 * sin(_breath_t * 1.7), 0.0)
-
-# THE MINELAYER's look: the hunter's airframe with its gun taken off, and
-# under its belly between the talons a rack of three mines in a dark frame
-# (mine.gd's drum, olive, banded in hazard paint).
-func _minelayer_kit(body: Node3D, dark: Material, band: Material) -> void:
-	_gunarm.visible = false
-	var olive := _drone_mat(_rig_textures()["plate"], Color(0.2, 0.22, 0.16), 2.6, 0.62, 0.35)
-	var rack := Node3D.new()
-	rack.position = Vector3(0.0, -0.13, 0.06)
-	body.add_child(rack)
-	var frame := MeshInstance3D.new()
-	var fm := BoxMesh.new()
-	Build.props(fm, {size = Vector3(0.36, 0.035, 0.36), material = dark})
-	frame.mesh = fm
-	rack.add_child(frame)
-	for i in 3:
-		var y := -0.045 - 0.055 * float(i)
-		for part: Array in [[0.15, 0.04, olive], [0.155, 0.012, band]]:
-			var mi := MeshInstance3D.new()
-			var cm := CylinderMesh.new()
-			Build.props(cm, {top_radius = part[0], bottom_radius = part[0] * 0.94, height = part[1], radial_segments = 16, rings = 1, material = part[2]})
-			Build.props(mi, {mesh = cm, position = Vector3(0.0, y, 0.0), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-			rack.add_child(mi)
-	for sx in [-1.0, 1.0]:
-		var rail := MeshInstance3D.new()
-		var rm := BoxMesh.new()
-		Build.props(rm, {size = Vector3(0.025, 0.19, 0.025), material = dark})
-		Build.props(rail, {mesh = rm, position = Vector3(sx * 0.17, -0.1, 0.0)})
-		rack.add_child(rail)
 
 # THE MINELAYER at work (from _fly_engage, after it has steered): picks a place,
 # goes, lets a mine go over it, waits, again. Never more than Main.MINE_CAP

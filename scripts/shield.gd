@@ -50,7 +50,7 @@ func setup(sc: float, shield_hp: float, warden: Node, glow: Color) -> void:
 	_face = Build.mat({albedo_color = Color(0.2, 0.215, 0.24), roughness = 0.5, metallic = 0.45})
 	var paint := Build.mat({
 		# the painted band across the face
-		albedo_color = Color("cc5929"), roughness = 0.75,
+		albedo_color = Color("ad512e"), roughness = 0.75,
 	})
 	var rim := Build.mat({
 		# the rubber edge, the handle, the straps
@@ -131,6 +131,20 @@ static func _emboss() -> void:
 	for t: SurfaceTool in [rim, orange, steel]:
 		t.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for s: float in [-1.0, 1.0]:
+		# Flanged vertical hinge under each swept return. Reuse the collision
+		# angle so the rails stay flush when the shield is raised or dropped.
+		var hinge := Transform3D(Basis(Vector3.UP, -s * WING_SWEEP), Vector3(s * WIDTH * 0.5, 0, 0))
+		for j in 3:
+			var y := 0.496 * (j - 1)
+			FortKit._chamfer(rim, Vector3(0.053, 0.195, 0.008), 0.005, hinge.translated_local(Vector3(s * 0.076, y, -0.026)))
+			for k: float in [-1, 1]:
+				var xf := hinge.translated_local(Vector3(s * 0.076, y + k * 0.158, -0.035))
+				FortKit._chamfer(steel, Vector3(0.043, 0.012, 0.006), 0.004, xf)
+			FortKit._frustum(steel, 0.022, 0.022, 0.21, 14, Transform3D(Basis.IDENTITY, Vector3(s * 0.296, y, -0.028)), true, true)
+		_strip(rim, Vector3(s * 0.191, 0.138, -0.026), Vector3(0.027, 0.493, 0.015))
+		_strip(steel, Vector3(s * 0.189, 0.366, -0.035), Vector3(0.022, 0.091, 0.012))
+		_strip(rim, Vector3(s * 0.141, 0.406, -0.026), Vector3(0.136, 0.022, 0.016), s * 0.51)
+		_strip(rim, Vector3(s * 0.14, -0.146, -0.026), Vector3(0.135, 0.024, 0.018), -s * 0.67)
 		_strip(rim, Vector3(s * 0.276, 0, -0.029), Vector3(0.043, 1.451, 0.023))
 		_strip(steel, Vector3(s * 0.237, -0.015, -0.027), Vector3(0.012, 1.346, 0.014))
 		_strip(rim, Vector3(s * 0.17, 0.552, -0.043), Vector3(0.042, 0.168, 0.042))
@@ -145,7 +159,7 @@ static func _emboss() -> void:
 		for j: float in [-1.0, 1.0]:
 			_strip(steel, Vector3(s * 0.226, j * 0.679, -0.045), Vector3(0.157, 0.04, 0.026), s * j * 0.559)
 	_strip(steel, Vector3(0, 0.616, -0.038), Vector3(0.36, 0.024, 0.032))
-	var mark := Line.stamp_geometry(Vector3(0, 0.008, -THICK * 0.5 - 0.002), Vector3.FORWARD, 0.25)
+	var mark := Line.stamp_geometry(Vector3(0, 0.008, -THICK * 0.5 - 0.002), Vector3.FORWARD, 0.185)
 	for i in mark.indices:
 		orange.set_normal(Vector3.FORWARD)
 		orange.add_vertex(mark.vertices[i])

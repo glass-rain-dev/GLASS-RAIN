@@ -10,7 +10,8 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["27 DEC 2026", "BRUTES AND THE TITLE SCREEN", [
+	["27 DEC 2026", "ENEMY MODELS AND THE TITLE SCREEN", [
+		"Elite riflemen, sentries, Wardens, snipers, artillerymen, signalmen, SubOperatives, drones and Manglers have more detailed models and equipment.",
 		"Brutes and elite brutes have new armour, helmets and Mauls. Their hands now wrap around the grips and the gun shifts with their stride.",
 		"Title screen: the runner behind Wynard leans on the wall with his arms folded and his knife sheathed, and now and then draws it.",
 		"Runners standing still let their arms hang.",

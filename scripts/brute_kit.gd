@@ -12,7 +12,7 @@ const SIDE := Vector3(0, 0, 90)
 # finish stays fixed as the shoulders, knees and weapon move.
 static func shade(piece: Dictionary) -> void:
 	Line.shade(piece)
-	for slot in ["helm", "gear", "gun", "metal", "mark"]:
+	for slot in ["helm", "gear", "gun", "metal", "mark", "armour", "plate"]:
 		if not piece.has(slot):
 			continue
 		var surface: Array = piece[slot]

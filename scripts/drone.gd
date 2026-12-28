@@ -4,7 +4,7 @@ extends RefCounted
 # flies with: scuffed olive armour plate over a gunmetal frame, hazard paint
 # worn off the duct lips, cable runs, vents.
 #
-# A raptor's build. A faceted armoured hull; at its nose a sensor head on a
+# A raptor's build. A formed armoured hull carries a sensor head on a
 # gimbal (one big lens with a red iris, two small ones under it) that turns to
 # follow you like a bird's; slung under the head a short rotary gun that turns
 # with it; four ducted fans on swept arms, the front pair long like wings and
@@ -110,6 +110,8 @@ static func _meshes(carrier: bool) -> Dictionary:
 		st[p] = t
 	_build_hull(st)
 	_fairing(st, carrier)
+	if carrier:
+		_magazine(st)
 	_build_head(st)
 	_build_gun(st)
 	_build_duct(st)
@@ -155,6 +157,25 @@ static func _fairing(st: Dictionary, carrier: bool) -> void:
 		_box(rail, Vector3(0.102, 0.021, 0.023), Transform3D(Basis(Vector3.RIGHT, 0.32),
 			Vector3(0, 0.174, 0.026 + i * 0.038)), 0.004)
 
+# The carrier's three drums and their release cage share the airframe batches.
+static func _magazine(st: Dictionary) -> void:
+	var f: SurfaceTool = st["frame"]
+	var c := Vector3(0, -0.13, 0.06)
+	_box(f, Vector3(0.376, 0.045, 0.346), Transform3D(Basis.IDENTITY, c), 0.019)
+	for i in 3:
+		var at := c + Vector3.DOWN * (0.045 + i * 0.055)
+		_cyl(f, 0.143, 0.15, 0.045, Transform3D(Basis.IDENTITY, at), 32)
+		_cyl(st["paint"], 0.151, 0.151, 0.008, Transform3D(Basis.IDENTITY, at), 32)
+		_cyl(st["vents"], 0.129, 0.14, 0.014, Transform3D(Basis.IDENTITY, at + Vector3.DOWN * 0.024), 28)
+	for i in 4:
+		var rot := Basis(Vector3.UP, PI * 0.25 + i * PI * 0.5)
+		var mount := c + rot.z * 0.163
+		_box(f, Vector3(0.032, 0.194, 0.028), Transform3D(rot, mount + Vector3.DOWN * 0.086))
+		_box(st["vents"], Vector3(0.048, 0.045, 0.058), Transform3D(rot, mount + Vector3.DOWN * 0.168))
+		_box(st["hull"], Vector3(0.04, 0.064, 0.038), Transform3D(rot, mount + Vector3.DOWN * 0.029))
+		_cyl(f, 0.013, 0.013, 0.012, Transform3D(rot * Basis(Vector3.RIGHT, PI * 0.5), mount + rot.z * 0.029 + Vector3.DOWN * 0.168), 8)
+	_cyl(f, 0.055, 0.073, 0.017, Transform3D(Basis.IDENTITY, c + Vector3.DOWN * 0.191), 20)
+
 static func _box(t: SurfaceTool, size: Vector3, xf: Transform3D, bevel := 0.008) -> void:
 	FortKit._chamfer(t, size * 0.5, bevel, xf)
 
@@ -167,47 +188,44 @@ static func _strut(t: SurfaceTool, a: Vector3, b: Vector3, w: float, h: float, b
 	var up := Vector3.UP if absf(d.normalized().y) < 0.95 else Vector3.RIGHT
 	_box(t, Vector3(w, h, d.length()), Transform3D(Basis.looking_at(d, up), (a + b) * 0.5), bevel)
 
-# A cylinder along +Z (rather than +Y), centred at `at`.
+# A cylinder along -Z, centred at `at`.
 static func _zcyl(t: SurfaceTool, r0: float, r1: float, h: float, at: Vector3, seg := 12) -> void:
 	_cyl(t, r0, r1, h, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), at), seg)
 
-# A loft of angular sections, each [z, half width, half height, centre's y]:
-# an octagon with its corners cut, every face flat, so the armour catches the
-# light in planes; both ends capped. (The Erilim's fuselage is one too: erilim.gd.)
+# Formed sheet skins. Cross sections [z, half width, half height, centre y]
+# progress from nose to tail. Derive normals from both neighbouring sections.
 static func loft(t: SurfaceTool, secs: Array) -> void:
-	var rings: Array = []
+	const STEPS := 32
+	var rings: Array[PackedVector3Array] = []
+	var normals: Array[PackedVector3Array] = []
 	for s: Array in secs:
-		var hw: float = s[1]
-		var hh: float = s[2]
-		var y: float = s[3]
-		var z: float = s[0]
-		rings.append([Vector3(hw, y + hh * 0.35, z), Vector3(hw * 0.58, y + hh, z), Vector3(-hw * 0.58, y + hh, z),
-			Vector3(-hw, y + hh * 0.35, z), Vector3(-hw, y - hh * 0.45, z), Vector3(-hw * 0.52, y - hh, z),
-			Vector3(hw * 0.52, y - hh, z), Vector3(hw, y - hh * 0.45, z)])
-	for i in rings.size() - 1:
-		var r0: Array = rings[i]
-		var r1: Array = rings[i + 1]
-		var c := Vector3(0.0, float(secs[i][3]), float(secs[i][0]))
-		for j in 8:
-			var a0: Vector3 = r0[j]
-			var b0: Vector3 = r0[(j + 1) % 8]
-			var a1: Vector3 = r1[j]
-			var b1: Vector3 = r1[(j + 1) % 8]
-			var out := ((a0 + b0 + a1 + b1) * 0.25 - c)
-			out.z = 0.0
-			var n := (b0 - a0).cross(a1 - a0).normalized()
-			if n.dot(out) < 0.0:
-				n = -n
-			FortKit._tri(t, a0, b0, b1, n, n, n, n)
-			FortKit._tri(t, a0, b1, a1, n, n, n, n)
-	for e in [[0, Vector3.FORWARD], [rings.size() - 1, Vector3.BACK]]:
-		var r: Array = rings[e[0]]
-		var n: Vector3 = e[1]
-		var c := Vector3.ZERO
-		for p: Vector3 in r:
-			c += p / 8.0
-		for j in 8:
-			FortKit._tri(t, c, r[j], r[(j + 1) % 8], n, n, n, n)
+		var ring := PackedVector3Array()
+		for j in STEPS:
+			var a := TAU * j / STEPS
+			var u := signf(cos(a)) * pow(absf(cos(a)), 0.62)
+			var v := signf(sin(a)) * pow(absf(sin(a)), 0.62)
+			ring.append(Vector3(s[1] * u, s[3] + s[2] * v, s[0]))
+		rings.append(ring)
+	for i in rings.size():
+		var ns := PackedVector3Array()
+		var r := rings[i]
+		for j in STEPS:
+			var side := r[(j + 1) % STEPS] - r[j - 1]
+			var along := rings[mini(i + 1, rings.size() - 1)][j] - rings[maxi(i - 1, 0)][j]
+			ns.append(side.cross(along).normalized())
+		normals.append(ns)
+		if i == 0 or i == rings.size() - 1:
+			var n := Vector3.FORWARD if i == 0 else Vector3.BACK
+			var c := Vector3(0, secs[i][3], secs[i][0])
+			for j in STEPS:
+				FortKit._tri(t, c, r[j - 1], r[j], n, n, n, n)
+		if i == 0:
+			continue
+		var prev := rings[i - 1]
+		var pn := normals[i - 1]
+		for j in STEPS:
+			FortKit._tri(t, prev[j - 1], prev[j], r[j], pn[j - 1], pn[j], ns[j], ns[j])
+			FortKit._tri(t, prev[j - 1], r[j], r[j - 1], pn[j - 1], ns[j], ns[j - 1], ns[j])
 
 # The hull: a loft (above), and armour laid over it.
 static func _build_hull(st: Dictionary) -> void:
@@ -231,6 +249,13 @@ static func _build_hull(st: Dictionary) -> void:
 		_strut(f, a, b_in, 0.065, 0.045, 0.01)
 		_strut(f, a + Vector3(0.0, 0.032, 0.0), b_in + Vector3(0.0, 0.028, 0.0), 0.018, 0.016, 0.004)
 		_box(f, Vector3(0.085, 0.07, 0.085), Transform3D(Basis.looking_at(b - a, Vector3.UP), a), 0.012)
+		# Forked root, lower brace and a removable coupling at the duct.
+		var lug := a + Vector3(0, -0.075, signf(a.z) * 0.065)
+		_strut(t, lug, b_in, 0.041, 0.032)
+		_strut(f, a, lug, 0.036, 0.035)
+		_box(t, Vector3(0.093, 0.071, 0.092), Transform3D(Basis.looking_at(b - a, Vector3.UP), b_in), 0.014)
+		_cyl(f, 0.016, 0.014, 0.012, Transform3D(Basis.IDENTITY, b_in + Vector3.UP * 0.038), 8)
+		_strut(f, Vector3(a.x, -0.088, a.z * 0.7), Vector3(a.x * 0.65, -0.14, a.z * 0.7), 0.032, 0.025)
 	# vents: intakes on the flanks, louvres on the back
 	var v: SurfaceTool = st["vents"]
 	for sx: float in [1.0, -1.0]:
@@ -246,7 +271,20 @@ static func _build_hull(st: Dictionary) -> void:
 
 # The head: an armoured sensor housing, a visor brow over the big lens, the
 # two small lenses under it, an antenna stub.
+# Elevation bearings and the knurled retaining ring on the moving sensor.
+static func camera_mount(st: Dictionary, eye: Vector3, radius: float, width: float) -> void:
+	var fr: SurfaceTool = st["head_frame"]
+	for side: float in [-1.0, 1.0]:
+		var rot := Basis(Vector3.FORWARD, side * PI * 0.5)
+		var at := Vector3(side * width, 0, eye.z * 0.4)
+		_cyl(fr, radius * 0.8, radius * 0.72, radius * 0.42, Transform3D(rot, at), 24)
+		_cyl(st["head"], radius * 0.53, radius * 0.42, radius * 0.1, Transform3D(rot, at + rot.y * radius * 0.23), 16)
+	for i in 12:
+		var rot := Basis(Vector3.BACK, TAU * i / 12)
+		_box(fr, Vector3(0.22, 0.14, 0.31) * radius, Transform3D(rot, eye + (rot.y + Vector3.BACK * 0.1) * radius), radius * 0.04)
+
 static func _build_head(st: Dictionary) -> void:
+	camera_mount(st, EYE_AT, 0.066, 0.101)
 	var h: SurfaceTool = st["head"]
 	_box(h, Vector3(0.17, 0.12, 0.17), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, -0.06)), 0.022)
 	_box(h, Vector3(0.19, 0.03, 0.12), Transform3D(Basis(Vector3.RIGHT, -0.25), Vector3(0.0, 0.07, -0.1)), 0.01)
@@ -254,10 +292,10 @@ static func _build_head(st: Dictionary) -> void:
 		_box(h, Vector3(0.025, 0.1, 0.12), Transform3D(Basis(Vector3.UP, sx * 0.18), Vector3(sx * 0.092, -0.005, -0.09)), 0.006)
 	var fr: SurfaceTool = st["head_frame"]
 	_box(fr, Vector3(0.11, 0.05, 0.09), Transform3D(Basis.IDENTITY, Vector3(0.0, -0.01, 0.04)), 0.01)   # the gimbal yoke
-	_zcyl(fr, 0.066, 0.066, 0.025, EYE_AT + Vector3(0.0, 0.0, 0.025), 16)       # the lens bezel
+	_zcyl(fr, 0.064, 0.067, 0.042, EYE_AT + Vector3(0.0, 0.0, 0.022), 32)       # the lens bezel
 	_cyl(fr, 0.004, 0.002, 0.15, Transform3D(Basis(Vector3.RIGHT, 0.5), Vector3(0.05, 0.12, -0.02)), 5)
 	var l: SurfaceTool = st["lens"]
-	_zcyl(l, 0.054, 0.054, 0.02, EYE_AT + Vector3(0.0, 0.0, 0.003), 16)
+	_zcyl(l, 0.054, 0.054, 0.02, EYE_AT + Vector3(0.0, 0.0, 0.003), 32)
 	for sx: float in [1.0, -1.0]:
 		_zcyl(l, 0.018, 0.018, 0.02, Vector3(sx * 0.048, -0.04, -0.158), 10)
 	var ir: SurfaceTool = st["iris"]
@@ -274,31 +312,54 @@ static func _build_gun(st: Dictionary) -> void:
 	var b: SurfaceTool = st["barrels"]
 	for k in 3:
 		var a := TAU * float(k) / 3.0
-		_zcyl(b, 0.011, 0.011, 0.3, Vector3(cos(a) * 0.021, sin(a) * 0.021, -0.15), 8)
-	_zcyl(b, 0.033, 0.033, 0.02, Vector3(0.0, 0.0, -0.06), 12)
-	_zcyl(b, 0.03, 0.03, 0.018, Vector3(0.0, 0.0, -0.27), 12)
+		var axis := Vector3(cos(a), sin(a), 0) * 0.021
+		_zcyl(b, 0.011, 0.011, 0.33, axis + Vector3.FORWARD * 0.165)
+		_zcyl(b, 0.014, 0.014, 0.034, axis + Vector3.FORWARD * 0.307)
+	for z: float in [-0.06, -0.15, -0.274]:
+		_zcyl(b, 0.035, 0.034, 0.017, Vector3(0, 0, z), 18)
+	_zcyl(g, 0.05, 0.047, 0.03, Vector3(0, 0, -0.066), 20)
 
 # A fan: the duct (a lathed ring, its lip flared), the motor hub on two stators,
 # four blades on their own pivot, and the disc they blur into.
 static func _build_duct(st: Dictionary) -> void:
 	var d: SurfaceTool = st["duct"]
-	var prof := [Vector2(0.2, -0.045), Vector2(0.235, -0.04), Vector2(0.245, 0.02), Vector2(0.232, 0.05), Vector2(0.2, 0.045)]
-	_lathe(d, prof, 28)
-	_cyl(d, 0.042, 0.036, 0.075, Transform3D(Basis.IDENTITY, Vector3(0.0, -0.01, 0.0)), 12)
-	for k in 2:
-		var a := PI * 0.5 * float(k)
-		_box(d, Vector3(0.4, 0.012, 0.02), Transform3D(Basis(Vector3.UP, a), Vector3(0.0, -0.03, 0.0)), 0.003)
-	_lathe(st["duct_paint"], [Vector2(0.2455, 0.008), Vector2(0.2455, 0.02)], 28)
+	var prof := [Vector2(0.2, -0.045), Vector2(0.229, -0.044), Vector2(0.241, -0.032),
+		Vector2(0.245, 0.022), Vector2(0.236, 0.043), Vector2(0.217, 0.052),
+		Vector2(0.206, 0.049), Vector2(0.198, 0.032), Vector2(0.2, -0.045)]
+	_lathe(d, prof, 40)
+	_cyl(d, 0.042, 0.036, 0.075, Transform3D(Basis.IDENTITY, Vector3(0, -0.01, 0)), 24)
+	_cyl(d, 0.022, 0.042, 0.019, Transform3D(Basis.IDENTITY, Vector3(0, -0.056, 0)), 20)
+	for k in 4:
+		var rot := Basis(Vector3.UP, PI * 0.5 * k)
+		_strut(d, rot * Vector3(0.024, -0.037, 0.02), rot * Vector3(0.2, -0.032, -0.038), 0.017, 0.012, 0.003)
+	_lathe(st["duct_paint"], [Vector2(0.2455, 0.008), Vector2(0.2455, 0.02)], 40)
 	for i in 8:
 		var turn := Basis(Vector3.UP, i * PI * 0.25)
 		_box(d, Vector3(0.039, 0.088, 0.035), Transform3D(turn, turn.z * 0.233), 0.006)
 		_box(st["duct_paint"], Vector3(0.044, 0.012, 0.044), Transform3D(turn, turn.z * 0.219 + Vector3.UP * 0.05), 0.003)
 	var bl: SurfaceTool = st["blades"]
-	for k in 4:
-		var a := TAU * float(k) / 4.0
-		_box(bl, Vector3(0.165, 0.006, 0.045), Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, 0.28), Vector3(cos(a), 0.0, -sin(a)) * 0.105), 0.002)
-	_cyl(bl, 0.03, 0.022, 0.02, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.01, 0.0)), 10)
-	_cyl(st["disc"], 0.198, 0.198, 0.002, Transform3D.IDENTITY, 24)
+	_fan(bl, 4, 0.03, 0.194, 0.048)
+	_cyl(bl, 0.037, 0.022, 0.023, Transform3D(Basis.IDENTITY, Vector3(0, 0.02, 0)), 20)
+	_cyl(st["disc"], 0.198, 0.198, 0.002, Transform3D.IDENTITY, 36)
+
+# Swept blades with a steep root pitch that flattens towards the tip.
+static func _fan(t: SurfaceTool, count: int, hub: float, tip: float, chord: float) -> void:
+	for i in count:
+		var rot := Basis(Vector3.UP, TAU * i / count)
+		var left := Vector3.ZERO
+		var right := Vector3.ZERO
+		for j in 7:
+			var u := j / 6.0
+			var ctr := rot * Vector3(lerpf(hub * 0.83, tip, u), 0, chord * 0.55 * u * u)
+			var pitch := lerpf(0.68, 0.18, u)
+			var half := rot * Vector3(0, sin(pitch), cos(pitch)) * chord * (0.31 + 0.21 * sin(PI * u))
+			if j > 0:
+				var n := (right - left).cross(ctr - left).normalized()
+				for normal: Vector3 in [n, -n]:
+					FortKit._tri(t, left, right, ctr + half, normal, normal, normal, normal)
+					FortKit._tri(t, left, ctr + half, ctr - half, normal, normal, normal, normal)
+			left = ctr - half
+			right = ctr + half
 
 # A surface of revolution about Y from a profile of (radius, height) points,
 # both faces drawn (a duct is seen from inside and out). Smooth round the turn
