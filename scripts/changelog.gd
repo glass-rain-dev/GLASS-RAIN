@@ -10,7 +10,12 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["28 DEC 2026", "STRONGHOLD FIXES", [
+	["28 DEC 2026", "RUNNERS, YOUR SHADOW, FALLING BODIES", [
+		"The Bad Man takes 25% more damage while stunned (x1.63, was x1.3).",
+		"Runners no longer weave all the way in. They run at you, some straight and some swinging wide, and dodge when you aim at them or hit them. How readily varies from one to the next.",
+		"Daybreak casts a full shadow.",
+		"Bodies no longer hang in the air after going off an edge, most often seen on the Causeway.",
+		"Bodies no longer jump or sink into the ground as they come to rest.",
 		"The Stronghold, typhoon: soldiers no longer get stuck at the rubble of the breached wall. It is a smooth slope from either yard now, and its sides are too steep to climb.",
 		"The Stronghold: moved the cover by the outer yard's west stair, where soldiers could get stuck in the gap.",
 	]],

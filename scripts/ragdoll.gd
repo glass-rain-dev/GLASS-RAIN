@@ -19,6 +19,7 @@ const LAYER := 1 << 14            # nothing looks for it; it collides with the w
 const MAX_TIME := 4.0             # frozen by then however he lies, if he lies on something (_lying)
 const MAX_AIR := 15.0             # ...and by then even with nothing under him (off the map)
 const STILL := 0.4                # this long barely moving and he is frozen
+const HUNG_MOST := 3             # hanging by a limb, let go this many times before he is left as he is
 const MAX_SLIDE := 4.0            # m/s across the ground, at most
 const MAX_SPIN := 12.0            # rad/s, at most
 const THROW_T := 0.45             # this long after the blow it may move faster than MAX_SLIDE: the blow throwing him
@@ -45,6 +46,7 @@ var _sk: Skeleton3D
 var _scale := 1.0
 var _bodies: Array[RigidBody3D] = []
 var _joints: Array[Joint3D] = []
+var _lay: Array[Transform3D] = []   # where the pieces were last, in the world
 var _t := 0.0
 var _still_t := 0.0
 var _fall_v := 0.0               # the pelvis's last downward speed, for the thud
@@ -52,6 +54,9 @@ var frozen := false
 var landed := false              # set once, the moment he hits the ground hard enough to thud
 var _pelvis_at := Vector3.ZERO    # where the pelvis lay when he froze
 var _start_at := Vector3.ZERO     # where the pelvis was as he died
+var _hung := 0                    # how many times he has been shaken loose of something he hung from by a limb
+var _swing_t := 0.0               # how long he has been neither falling nor known to lie on anything
+var _loose_y := INF               # ...his arms and legs going through everything until he is a body's length under this
 var _skate_t := 0.0               # how long he has slid along the ground since landing
 var _throw := 0.0                 # how hard the blow was (m/s)
 var _chest := Transform3D.IDENTITY   # the chest's rig-space transform last step (for a step with no pieces left)
@@ -229,7 +234,9 @@ func step(delta: float) -> Transform3D:
 		if rb.angular_velocity.length() > MAX_SPIN:
 			rb.angular_velocity = rb.angular_velocity.normalized() * MAX_SPIN
 	var b: Array[Transform3D] = []
+	_lay.clear()
 	for rb in _bodies:
+		_lay.append(rb.global_transform)
 		b.append(_to_rig(m_inv, rb.global_transform))
 	_apply(b)
 	# landing: the pelvis's fall stopped short
@@ -253,7 +260,17 @@ func step(delta: float) -> Transform3D:
 	# (more, thrown hard) sideways without falling off anything has gone far enough: either way, it
 	# lies where it is
 	var pv := _bodies[0].linear_velocity
-	_skate_t = _skate_t + delta if landed and Vector2(pv.x, pv.z).length() > 1.0 else 0.0
+	if landed and pv.y < -2.5 and not _lying():
+		# off the edge of what he landed on, and falling again (2026-12-28: men who
+		# slid off the Causeway's deck still counted as skating along it, and half a
+		# second later hung there in the air): a thrown body once more
+		_airborne()
+	if _loose_y < INF and _bodies[0].global_position.y < _loose_y - 1.4 * _scale:
+		_loose_y = INF
+		for i in range(3, _bodies.size()):
+			_bodies[i].collision_mask = 1
+	var skating := landed and Vector2(pv.x, pv.z).length() > 1.0 and _lying()
+	_skate_t = _skate_t + delta if skating else 0.0
 	var off := _bodies[0].global_position - _start_at
 	var strayed := Vector2(off.x, off.z).length() > maxf(3.0, _throw * 0.8) and off.y > -1.0
 	_pelvis_at = _bodies[0].global_position
@@ -261,11 +278,36 @@ func step(delta: float) -> Transform3D:
 	# never frozen in the air (asked for 2026-12-09: a body a blast threw more than
 	# 3 m counted as strayed while still flying, and froze where it was): the time
 	# limit and the stray only while something is under him; still, he is
-	# lying on something whatever it is
-	var lie := (_t > MAX_TIME or (strayed and landed)) and _lying()
-	if (_t > 0.6 and _still_t > STILL) or _skate_t > 0.5 or _t > MAX_AIR or lie:
+	# lying on something whatever it is. (Nor on his way down past it: only once
+	# his fall is over)
+	var lie := (_t > MAX_TIME or (strayed and landed)) and pv.y > -1.0 and _lying()
+	var still := _t > 0.6 and _still_t > STILL
+	# (or swings there, never still at all: neither falling nor lying)
+	_swing_t = _swing_t + delta if absf(pv.y) < 1.0 and _t > 0.6 else 0.0
+	if (still or _swing_t > 1.0) and _hung < HUNG_MOST and not _lying():
+		# he hangs by a foot or a hand that has gone through the edge of something
+		# (a deck is a sheet: 2026-12-28, men hung by the heel off the Causeway):
+		# it lets go of him
+		still = false
+		_still_t = 0.0
+		_swing_t = 0.0
+		_hung += 1
+		_loose_y = _bodies[0].global_position.y
+		_airborne()
+		for i in range(3, _bodies.size()):
+			_bodies[i].collision_mask = 0
+		for rb in _bodies:
+			rb.sleeping = false
+	if still or _skate_t > 0.5 or _t > MAX_AIR or lie:
 		_freeze()
 	return b[1]
+
+# Falling (again): nothing drags on him till he next comes down.
+func _airborne() -> void:
+	landed = false
+	for rb in _bodies:
+		rb.linear_damp = 0.15
+		rb.angular_damp = 3.0
 
 # Something solid close under his pelvis or his chest.
 func _lying() -> bool:
@@ -319,18 +361,19 @@ func _bone(i: int, t: Transform3D) -> void:
 func pelvis_world() -> Vector3:
 	return _pelvis_at if frozen or not intact() else _bodies[0].global_position
 
-# The pose again from where the pieces lie, after bot.gd has moved the corpse's
-# origin (the frame they are freed in: they are still there till its end).
+# The pose again from where the pieces lay, after bot.gd has moved the corpse's
+# origin. (Never read off the pieces themselves: they hang under him and are
+# moved with him, and until 2026-12-28 every corpse that had been thrown jumped
+# as far again as it froze, or, having fallen, went as far under the ground.)
 func reapply() -> void:
-	if not intact():
-		_bodies.clear()
+	_bodies.clear()          # (freed with this frame)
+	if _lay.is_empty():
 		return
 	var m_inv := _rig_xf().affine_inverse()
 	var b: Array[Transform3D] = []
-	for rb in _bodies:
-		b.append(_to_rig(m_inv, rb.global_transform))
+	for w in _lay:
+		b.append(_to_rig(m_inv, w))
 	_apply(b)
-	_bodies.clear()          # (freed with this frame: nothing reads them after)
 
 func _freeze() -> void:
 	if frozen:

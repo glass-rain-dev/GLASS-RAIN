@@ -1568,7 +1568,7 @@ func _die() -> void:
 	if _dying:
 		return
 	_dying = true
-	_body.visible = false
+	_body.away()
 	_hp = 0.0
 	Sfx.play_2d(self, "gore", 3.0, randf_range(0.95, 1.05))
 	# your gun and ammo vanish
@@ -2275,10 +2275,11 @@ func _update_view_feel(delta: float, grounded: bool, moving := true) -> void:
 	_cam.position.x = bob_x + randf_range(-_shake, _shake)
 	_cam.position.y = eye_y + bob_y + dip - _hit_kick - _step_smooth + randf_range(-_shake, _shake)
 	_cam.rotation.z = _rc_roll + puppet_roll + roll
-	if not _dying and not Main._noclip and _cam.current and _cam.rotation.x < -0.08 and (_cam.cull_mask & VIEW_LAYER) != 0:
-		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding, _step_smooth)
+	if not _dying and not Main._noclip and _cam.current:
+		_body.pose(delta, self, grounded, dip, _bob_t, _crouch_t, _sliding, _step_smooth,
+			_cam.rotation.x < -0.08 and (_cam.cull_mask & VIEW_LAYER) != 0)
 	else:
-		_body.visible = false
+		_body.away()
 
 # ---- the ending (ending.gd, 2026-11-17) and the void after it ----
 # Daybreak walked by the game, not by you: whatever you press only brings up,
@@ -2392,7 +2393,7 @@ func _held_clear() -> void:
 		# Looking down, the knees can come closer than the muzzle, especially
 		# in a crouch, and looking straight down so does his belly. Keep the
 		# same projected size and true muzzle position.
-		if _body.visible:
+		if _body.seen:
 			var room := lerpf(lerpf(0.65, 0.36, smoothstep(0.95, 1.3, -_cam.rotation.x)), 0.21, _crouch_t)
 			var down := smoothstep(0.25,0.83,-_cam.rotation.x)
 			k = minf(k,lerpf(1.0,room/reach,down))

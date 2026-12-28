@@ -71,7 +71,7 @@ const GRIN := [
 ]
 const GRIN_CHARGE := 1.0       # a charge wears the whole grin
 const STUN_TIME := 3.0         # a swat stuns him this long...
-const STUN_MULT := 1.3         # ...and every round into him meanwhile does this much more
+const STUN_MULT := 1.625       # ...and every round into him meanwhile does this much more (1.3 until 2026-12-28, asked for: a quarter more)
 const SWAT_MULT := 3.0         # ...the swat itself, when it connects, this much
 # The second phase (2026-11-17, asked for): at PHASE2_AT of his health he stops
 # dead for PHASE2_PAUSE while his grin turns over into a frown, then comes for you

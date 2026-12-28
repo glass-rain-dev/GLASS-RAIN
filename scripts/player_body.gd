@@ -30,7 +30,15 @@ const BRAKE := 19.0         # (player.gd GROUND_ACCEL: how quickly he stops)
 const LEG := Soldier.THIGH + Soldier.SHIN - 0.002
 
 static var _mesh: ArrayMesh
+static var _dark_legs: ArrayMesh          # his shadow: the legs, on the same bones...
+static var _dark_top: ArrayMesh           # ...and all of him over the belt (_cast)
 var _sk: Skeleton3D
+var _own: MeshInstance3D                  # what of him you see, looking down
+var _top: Skeleton3D
+var _pool: MeshInstance3D                 # the soft dark under him, as every soldier has
+var _pool_mat: StandardMaterial3D
+var seen := false                         # is he looking down far enough to see himself?
+var _posed := false
 var _shadows: Array[MeshInstance3D] = []
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -105,6 +113,8 @@ func build(player: CharacterBody3D, layer: int) -> void:
 	body.layers = layer
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_sk.add_child(body)
+	_own = body
+	_shadow_body(layer)
 	_ray.collision_mask = 1
 	_ray.exclude = [player.get_rid()] as Array[RID]
 	# A soft contact under each sole. Only on a surface the boot can reach.
@@ -117,6 +127,16 @@ func build(player: CharacterBody3D, layer: int) -> void:
 	shade.albedo_texture = Bot._blob_tex
 	shade.albedo_color = Color(0,0,0,0.72)
 	patch.material = shade
+	_pool = MeshInstance3D.new()
+	var wide := QuadMesh.new()
+	wide.size = Vector2(1.3, 1.3)
+	wide.orientation = PlaneMesh.FACE_Y
+	_pool_mat = shade.duplicate() as StandardMaterial3D
+	wide.material = _pool_mat
+	_pool.mesh = wide
+	_pool.layers = layer
+	_pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_pool)
 	for i in 2:
 		var shadow := MeshInstance3D.new()
 		shadow.mesh = patch
@@ -124,6 +144,41 @@ func build(player: CharacterBody3D, layer: int) -> void:
 		shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_shadows.append(shadow)
 		add_child(shadow)
+
+# The shadow he throws (2026-12-28, asked for: until then only what he held threw
+# one, a gun going along by itself). It is never seen but as a shadow: his whole
+# body, helmet and all, but for the forearms, which are the ones on the gun. The
+# trunk you see looking down leans back out of your way, so it can't be that; the
+# one that throws the shadow stands as he would, over the gun, his eyes at yours.
+# On what you hold's layer, so his own flashlight, at his eye, takes none of it.
+func _shadow_body(layer: int) -> void:
+	if _dark_legs == null:
+		var legs := Soldier.new()
+		legs.daybreak_legs()
+		_dark_legs = _one(legs.finish())
+		var top := Soldier.new()
+		top._daybreak_torso(false)
+		top._daybreak_head()
+		_dark_top = _one(top.finish())
+	_top = Soldier.new().skeleton()
+	add_child(_top)
+	for k in 2:
+		var dark := MeshInstance3D.new()
+		dark.mesh = [_dark_legs, _dark_top][k]
+		dark.layers = layer
+		dark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		dark.extra_cull_margin = 1.0
+		(_sk if k == 0 else _top).add_child(dark)
+
+# Every surface of it in one: a shadow has only the one stuff.
+static func _one(surfaces: Dictionary) -> ArrayMesh:
+	var all: Array = []
+	for slot in surfaces:
+		all = surfaces[slot] if all.is_empty() else Soldier._join(all, surfaces[slot])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, all)
+	mesh.surface_set_material(0, StandardMaterial3D.new())
+	return mesh
 
 func _material(tx: Dictionary, tint: String, scale_uv: float, rough: float, metal: float) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
@@ -408,12 +463,22 @@ func _astray(stop: Vector3, crouch: float) -> int:
 			which = i
 	return which
 
-# Only when he is looking down far enough to see any of it. `rise`: how much of
+# Not to be seen, nor any shadow of him.
+func away() -> void:
+	visible = false
+	seen = false
+	_posed = false
+
+# Every tick, for his shadow; `look`: he is looking down far enough to see any of
+# himself. `rise`: how much of
 # a stair the camera has still to climb (player.gd _step_smooth), and his hips.
 func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
-		bob: float, crouch: float, sliding: bool, rise: float) -> void:
-	var fresh := not visible
+		bob: float, crouch: float, sliding: bool, rise: float, look: bool) -> void:
+	var fresh := not _posed
+	_posed = true
 	visible = true
+	seen = look
+	_own.visible = look
 	var soft := 1.0 if fresh else 1.0 - exp(-17.0 * delta)
 	if grounded and not sliding:
 		_lead = 1.0 if fmod(bob, TAU) > PI else -1.0
@@ -458,7 +523,7 @@ func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
 		ankle[i] = foot + Vector3.UP * under + ground.y * Soldier.ANKLE
 		boot[i] = ground * Basis(Vector3.RIGHT, tip)
 		var shadow := _shadows[i]
-		shadow.visible = contact and lift < 0.3
+		shadow.visible = look and contact and lift < 0.3
 		if shadow.visible:
 			shadow.transform = Transform3D(ground, Vector3(foot.x, under, foot.z) + ground * Vector3(0.0, 0.012, -0.045))
 			shadow.transparency = smoothstep(0.0, 0.21, lift)
@@ -501,6 +566,70 @@ func pose(delta: float, player: CharacterBody3D, grounded: bool, dip: float,
 		_sk.set_bone_pose_rotation(th, (belt.inverse() * thigh).get_rotation_quaternion())
 		_sk.set_bone_pose_rotation(th + 1, (thigh.inverse() * shin).get_rotation_quaternion())
 		_sk.set_bone_pose_rotation(th + 2, (shin.inverse() * boot[i]).get_rotation_quaternion())
+	_cast(player, hips, belt, turn)
+	_pool_under(player, hips, grounded)
+
+# The upper half of what throws his shadow: up from his hips to a head whose eyes
+# are yours, the trunk between them as long as it has to be, and each arm from its
+# shoulder to the elbow of the sleeve that is on the gun.
+func _cast(player: CharacterBody3D, hips: Vector3, belt: Basis, turn: float) -> void:
+	var cam: Camera3D = player._cam
+	var head := Transform3D(Basis(Vector3.RIGHT, clampf(cam.rotation.x * 0.75, -0.9, 0.9)), cam.position)
+	head.origin += head.basis * Vector3(0.0, -0.105, 0.115)
+	var neck := head.origin + Vector3(0.0, -0.085, 0.03).rotated(Vector3.RIGHT, cam.rotation.x * 0.4)
+	var up := neck - hips
+	var tall := up.length()
+	var lie := Basis(Quaternion(Vector3.UP, up / tall)) * Basis(Vector3.UP, turn * 0.15)
+	var chest := Transform3D(lie, hips + up * 0.63)
+	var at := {
+		Soldier.PELVIS: Transform3D(belt, hips),
+		Soldier.SPINE: Transform3D(lie, hips + up * 0.22),
+		Soldier.CHEST: chest,
+		Soldier.NECK: Transform3D(lie.slerp(head.basis, 0.5), neck),
+		Soldier.HEAD: head,
+	}
+	var gun = player._weapons[player._weapon_idx] if player._weapon_idx < player._weapons.size() else null
+	var held: bool = is_instance_valid(gun) and gun.visible
+	for i in 2:
+		var ua := Soldier.UARM_R if i == 0 else Soldier.UARM_L
+		var root: Vector3 = chest * (Soldier.OFFSET[ua] as Vector3)
+		var sleeve: Node3D = (gun._main_arm if i == 0 else gun._forearm) if held else null
+		if sleeve != null and sleeve.has_meta("way"):
+			var elbow := to_local(player.held_out(sleeve.global_transform * (sleeve.get_meta("way") as Vector3 * 0.34)))
+			var way := elbow - root
+			var far := maxf(way.length(), 0.05)
+			var arm := Basis(Quaternion(Vector3.DOWN, way / far))
+			at[ua] = Transform3D(arm * Basis.from_scale(Vector3(1.0, far / Soldier.UPPER, 1.0)), root)
+			at[ua + 1] = Transform3D(arm * Basis.from_scale(Vector3.ONE * 0.01), elbow)
+		else:
+			# nothing in that hand: it hangs, a little bent
+			var hang := Basis(Vector3.RIGHT, 0.12)
+			at[ua] = Transform3D(hang, root)
+			at[ua + 1] = Transform3D(hang * Basis(Vector3.RIGHT, 0.3), root - hang.y * Soldier.UPPER)
+	for b: int in at:
+		var over: int = Soldier.PARENT[b]
+		var t: Transform3D = at[b] if over < 0 else (at[over] as Transform3D).affine_inverse() * (at[b] as Transform3D)
+		_top.set_bone_pose(b, t)
+
+# The soft dark on the floor under him, going as he leaves it.
+func _pool_under(player: CharacterBody3D, hips: Vector3, grounded: bool) -> void:
+	var at := Vector3(0.0, 0.0, hips.z * 0.6)
+	var up := (_up[0] + _up[1]).normalized()
+	var k := 1.0
+	if grounded:
+		at.y = (_floor[0] + _floor[1]) * 0.5 - player.global_position.y
+	else:
+		_ray.from = to_global(at + Vector3.UP * 0.4)
+		_ray.to = to_global(at + Vector3.DOWN * 3.0)
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		k = 0.0
+		if not hit.is_empty() and hit.normal.y > 0.65:
+			at.y = to_local(hit.position).y
+			up = (global_basis.inverse() * hit.normal).normalized()
+			k = 1.0 - smoothstep(0.2, 2.6, -at.y)
+	_pool.visible = k > 0.01
+	_pool_mat.albedo_color.a = 0.5 * k
+	_pool.transform = Transform3D(Basis(Quaternion(Vector3.UP, up)), at + up * 0.035)
 
 # The floor under a boot, kept in the world so a stair climbed doesn't take it
 # along: what it stands on if it is down, eased to as it goes over it if it isn't.

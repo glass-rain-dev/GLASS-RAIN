@@ -739,7 +739,11 @@ var _squeeze: Array = []         # the comrades he is squeezing past, each with 
 var _boxed_t := 0.0              # how long he has had nowhere to jockey (_combat_jockey); under 0, on his road instead
 var _unjam_f := 0                # the physics frame he last walked his road
 var _juke_to := 0.0
-var _juke_t := 0.0
+var _juke_t := 0.0               # ...what is left of the cut he is making, or the straight before he may make another
+var _juke_n := 0                 # ...and the cuts he has still to make in this one dodge
+var _nerve := 0.5                # how readily he dodges: 0 comes straight down your sights, 1 never sits in them
+var _line := 0.0                 # the way round he is taking to you, off the straight road (+ his left)
+var _line_t := 0.0
 var _lunge_t := 0.0              # runner: mid-leap
 var _crowd := false              # he steers round the men about him (CROWD_MAPS)
 var _want_v := Vector3.ZERO      # ...the way he means to walk, as his thinking last left it
@@ -896,6 +900,7 @@ func _ready() -> void:
 	_repath_t = randf() * REPATH_TIME   # ...and the path queries, which all landed on one frame
 	_anim_phase = randi()   # stagger the animation LOD so a distant crowd never updates in lockstep
 	_jink_phase = randf() * TAU
+	_nerve = randf()
 	_strafe_dir = 1.0 if randf() < 0.5 else -1.0
 	_strafe_t = randf_range(0.8, 2.2)
 	_build_visuals()
@@ -5260,20 +5265,7 @@ func _engage(delta: float) -> void:
 			if dir.length() > 0.1 and not stranded:
 				dir = dir.normalized()
 				if _rush:
-					# a runner cuts left and right in sharp zig-zags at range, hard to
-					# track down a sight, and straightens into a committed charge for the
-					# last few metres
-					_juke_t -= delta
-					if _juke_t <= 0.0:
-						_juke_t = randf_range(0.4, 0.85)
-						_juke_to = (-signf(_juke_to) if absf(_juke_to) > 0.01 else (1.0 if randf() < 0.5 else -1.0)) * randf_range(0.5, 0.85)
-					var commit := clampf((dist - 7.0) / 5.0, 0.0, 1.0) if _can_see else 0.3
-					_juke = lerpf(_juke, _juke_to * commit, 1.0 - exp(-10.0 * delta))
-					var cut := (dir + Vector3(-dir.z, 0.0, dir.x) * _juke).normalized()
-					if absf(_juke) > 0.15 and not _ground_ahead(cut):
-						_juke_to = -_juke_to * 0.5      # never cut off a ledge
-						cut = dir
-					dir = cut
+					dir = _runner_line(dir, dist, delta)
 				elif not is_brute and not is_warden:
 					# gentle drift off the straight line — a long, lazy curve rather than
 					# a snake (brutes and wardens stay implacably straight: their menace)
@@ -6142,6 +6134,62 @@ func _thrust_k() -> float:
 	if u < 0.37:
 		return lerpf(-0.25, 1.0, smoothstep(0.25, 0.37, u))
 	return 1.0 - smoothstep(0.55, 1.0, u)
+
+# A runner's way to you (2026-12-28, asked for: until then every one of them wove
+# left and right the whole way in, seen or not, all to one rhythm). He runs at
+# you. What turns him off it is what is happening: far out in the open he may
+# take a way round, and think again now and then; and if your sights come onto
+# him, or you have just hit him, he throws himself out of them, a hard cut or
+# two of no set length, then runs again. Some do it at once, some hardly at all
+# (_nerve). For the last few metres he only comes.
+const RUNNER_COMMIT := 7.0       # m: nearer than this there is no more dodging (2 m either way, by his nerve)
+func _runner_line(dir: Vector3, dist: float, delta: float) -> Vector3:
+	var left := Vector3(dir.z, 0.0, -dir.x)
+	_juke_t -= delta
+	_line_t -= delta
+	var near := RUNNER_COMMIT + lerpf(-2.0, 2.0, _nerve)
+	if not _can_see or dist < near:
+		_juke_n = 0
+		_juke_to = 0.0
+	elif _juke_t <= 0.0:
+		if _juke_n > 0:
+			# into the cut, or straight on into the next one
+			_juke_n -= 1
+			var way := -signf(_juke_to) if absf(_juke_to) > 0.01 and randf() < 0.75 else _dodge_side(left)
+			_juke_to = way * randf_range(0.45, 1.15)
+			_juke_t = randf_range(0.18, 0.5)
+		elif _juke_to != 0.0:
+			# out of it, and on for a while
+			_juke_to = 0.0
+			_juke_t = lerpf(2.4, 0.6, _nerve) * randf_range(0.5, 1.6)
+		elif Time.get_ticks_msec() - _hit_ms < 300 or (_aimed_at() and randf() < delta * lerpf(0.5, 5.0, _nerve)):
+			_juke_n = 2 if randf() < _nerve * 0.5 else 1
+			_juke_t = 0.0
+	if _line_t <= 0.0:
+		_line_t = randf_range(1.6, 5.0)
+		_line = 0.0 if randf() < 0.45 else randf_range(-0.6, 0.6)
+	var round_you := _line * clampf((dist - 10.0) / 12.0, 0.0, 1.0) if _can_see and _juke_to == 0.0 else 0.0
+	var want := _juke_to + round_you
+	_juke = lerpf(_juke, want, 1.0 - exp(-(13.0 if _juke_to != 0.0 else 4.0) * delta))
+	if absf(_juke) < 0.04:
+		return dir
+	var cut := (dir + left * _juke).normalized()
+	if absf(_juke) > 0.15 and not _ground_ahead(cut):
+		_juke_to = -_juke_to * 0.5      # never off a ledge
+		_line = 0.0
+		return dir
+	return cut
+
+# Which way gets him out from under your sights soonest: the side of them he is
+# already on, but for one time in four.
+func _dodge_side(left: Vector3) -> float:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or randf() < 0.25:
+		return 1.0 if randf() < 0.5 else -1.0
+	var to := global_position - cam.global_position
+	var ray := -cam.global_transform.basis.z
+	var off := to - ray * to.dot(ray)
+	return 1.0 if off.dot(left) >= 0.0 else -1.0
 
 # Are your sights on him? (Within SUBOP_AIMED of looking straight at him, or
 # anywhere over him up close.)

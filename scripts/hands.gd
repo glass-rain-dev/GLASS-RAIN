@@ -239,6 +239,7 @@ func hand_body(parent: Node3D, mcp: Array, dors: Vector3, aft: Vector3, lean: Ve
 	if jointed:
 		forearm = Node3D.new()
 		forearm.position = wrist
+		forearm.set_meta("way", fd)         # (which way it runs: player_body.gd hangs your shadow's arm on its elbow)
 		parent.add_child(forearm)
 		parent = forearm                    # the cuff, its strap and the sleeve are built round the pivot
 		wrist = Vector3.ZERO
