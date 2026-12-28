@@ -10,6 +10,10 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["28 DEC 2026", "STRONGHOLD FIXES", [
+		"The Stronghold, typhoon: soldiers no longer get stuck at the rubble of the breached wall. It is a smooth slope from either yard now, and its sides are too steep to climb.",
+		"The Stronghold: moved the cover by the outer yard's west stair, where soldiers could get stuck in the gap.",
+	]],
 	["27 DEC 2026", "THE CAUSEWAY, ENEMY MODELS, TITLE SCREEN", [
 		"The Causeway: detail pass. The highway, its wrecks and signs, the trees, reeds, water, mountains and sky are all redrawn. The layout is the same.",
 		"The Causeway: the road and the marsh now run on past both ends into mist, with concrete barriers across the road where you have to stop.",

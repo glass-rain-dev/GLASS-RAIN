@@ -2682,8 +2682,8 @@ func _fort_container(xf: Transform3D, len: float, mat: Material, swing: float) -
 # come down west of its archway (FT_BREACH: main's holes cut every wall box out
 # of the gap above a stepped broken top, `_fort_breach_open`, and FortKit's clip
 # leaves the dressing out of it), its rubble heaped either side into a way over
-# from the outer bailey into the inner ward (`_fort_breach_heap`: terraces of no
-# more than 0.4 m, unseen, under the tumbled stone); the dry ditch has filled
+# from the outer bailey into the inner ward (`_fort_breach_heap`: a crest and a
+# slope either side of it, unseen, under the tumbled stone); the dry ditch has filled
 # (FT_DITCH_Y, `_fort_ditch_water`) and water stands in every hollow of the
 # field (FT_POND_Y); water pours off the walls, the yards are awash, the camp is
 # blown flat (`_fort_camp`), a share of the wood is down in patches across the
@@ -2788,21 +2788,25 @@ func _stronghold_typhoon() -> void:
 	twig.size = Vector3(2.2, 0.09, 0.09)
 	_ty_drift(twig, Color(0.1, 0.085, 0.07), twigs)
 
-# The breach's rubble: walked on as terraces (unseen, nested, every riser 0.4 m
-# and every tread 1.1), a crest over the wall's stump and a slope down either
-# side, seen as lumps of rock along each slope and the wall's own stones, its
-# merlons, a length of its cordon and its parapet tumbled over them.
+# The breach's rubble: walked on as one solid (unseen), a crest over the wall's
+# stump and a slope of 20 degrees down into either yard, its flanks steeper than
+# anyone walks (47), so all of them come over it by the slopes; seen as lumps of
+# rock along each slope and the wall's own stones, its merlons, a length of its
+# cordon and its parapet tumbled over them. (It was nested terraces until
+# 2026-12-28. Down its flanks their treads were 0.4 m: the navmesh took them for a
+# way up, no man could stand on one, and those sent that way walked against the
+# lowest for half a minute. And its floor, run on level from the flank out over
+# the yard, hung a metre and more over the men beside it.)
 func _fort_breach_heap(rng: RandomNumberGenerator) -> void:
 	var cx := FT_BREACH_X
 	var zc := 68.5                                   # the crest's middle: the wall (66.5 to 69.5) and a metre past it each side
-	_fk.collide_box(Vector3(4.6, FT_CREST, 6.0), Transform3D(Basis.IDENTITY, Vector3(cx, FT_CREST * 0.5, zc)))
-	var hs := [2.2, 1.8, 1.4, 1.0, 0.6, 0.25]
-	for k in hs.size():
-		var h: float = hs[k]
-		var hw := 2.3 + 0.4 * float(k + 1)
-		for side: float in [-1.0, 1.0]:
-			var edge := zc + side * (3.0 + 1.1 * float(k + 1))
-			_fk.collide_box(Vector3(hw * 2.0, h, absf(edge - zc)), Transform3D(Basis.IDENTITY, Vector3(cx, h * 0.5, (zc + edge) * 0.5)))
+	var corners := PackedVector3Array()
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			corners.append(Vector3(sx * 2.3, FT_CREST, sz * 3.0))
+			corners.append(Vector3(sx * 4.7, 0.0, sz * 10.2))      # (where heap_y, below, comes down to the yard)
+			corners.append(Vector3(sx * 4.7, -0.3, sz * 10.2))
+	_fk.collide_hull(corners, Transform3D(Basis.IDENTITY, Vector3(cx, 0.0, zc)))
 	var rock: Array = FortKit.rock(817, Vector3.ONE).surface_get_arrays(0)
 	var heap_y := func(z: float) -> float: return FT_CREST * clampf(1.0 - (absf(z - zc) - 3.0) / 7.2, 0.0, 1.0)
 	# one broad mound a side under it all and one over the stump, then lumps of
@@ -3540,8 +3544,11 @@ func _fort_arena() -> void:
 		_brazier(Vector3(p.x, 0.0, p.y), 1.15)
 	# cover cadence — sandbag nests + a chest-high broken wall + a crate each.
 	# Spots keep >3.2 m from every bot spawn (nest pieces reach ~2.75 m from
-	# centre) and stay clear of the keep stairs + middle-wall talus apron.
-	for c in [Vector3(-24, 0, 84), Vector3(36, 0, 86), Vector3(-42, 0, 84), Vector3(54, 0, 76),
+	# centre) and stay clear of the keep stairs + middle-wall talus apron, and of
+	# the wall stairs' feet: at (-42, 84) one turn in twenty (they are turned anew
+	# each time) left a gap there that the navmesh took for a way through and only
+	# a thin man could pass, and the rest walked at it for good (2026-12-28).
+	for c in [Vector3(-24, 0, 84), Vector3(36, 0, 86), Vector3(-36, 0, 84), Vector3(54, 0, 76),
 			Vector3(-14, 0, 81), Vector3(16, 0, 81.5), Vector3(-38, 0, 58), Vector3(40, 0, 56),
 			Vector3(-22, 0, 46), Vector3(24, 0, 44)]:
 		_fort_cover(c, randf_range(0.0, 90.0))

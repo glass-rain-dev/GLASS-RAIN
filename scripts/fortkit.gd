@@ -64,6 +64,17 @@ func collide_cyl(r: float, h: float, xf: Transform3D, surface := "") -> void:
 	cs.transform = xf
 	body.add_child(cs)
 
+# Unseen, of any shape whose sides nowhere go in: its corners.
+func collide_hull(corners: PackedVector3Array, xf := Transform3D.IDENTITY, surface := "") -> CollisionShape3D:
+	var cs := CollisionShape3D.new()
+	Surfaces.tag(cs, surface)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = corners
+	cs.shape = hull
+	cs.transform = frame * xf
+	body.add_child(cs)
+	return cs
+
 # A block, its edges chamfered by `bevel` (-1: a share of its thinnest side).
 func box(size: Vector3, xf: Transform3D, mat: Material, collide := true, bevel := -1.0, shadow := true) -> void:
 	xf = frame * xf
