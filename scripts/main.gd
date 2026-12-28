@@ -9,7 +9,7 @@ const Tex = preload("res://scripts/tex.gd")
 const FortKit = preload("res://scripts/fortkit.gd")   # the fortress's merged, chamfered stone and its scenery
 const Fx = preload("res://scripts/fx.gd")             # blasts, blood, impacts
 const Settings = preload("res://scripts/settings.gd")   # the player's settings (sound on or off, the frame cap, the graphics)
-const MireKit = preload("res://scripts/mirekit.gd")     # the swamp's trees, water, mist and sky
+const MireKit = preload("res://scripts/mirekit.gd")     # dead and drowned trees
 const Hud = preload("res://scripts/hud.gd")             # the HUD's type, colour and pieces
 const ShoreKit = preload("res://scripts/shorekit.gd")   # the shoreline's sculpted ground, sea, rock, palms and wreck
 const DropPod = preload("res://scripts/droppod.gd")      # the shop: a steel room fired down from orbit
@@ -16041,6 +16041,8 @@ func _process(delta: float) -> void:
 		_office_clock_tick()
 	if _level == 12:
 		_br_tick(delta)
+	elif _level == 10:
+		_cw_tick(delta)
 	if _level == 13:
 		_city_tick(delta)
 	if _level == LEVEL_PLANT:
@@ -19455,7 +19457,7 @@ func _cath_at(spots: Array) -> Array:
 # The marsh is a centreline (MIRE_PATH, walked a metre at a time: mire_path)
 # and a width either side of it (mire_half); everything is placed by `s`, the
 # metres along it from the south end, and `across`, how far to its side (+ to
-# the right going north). The highway runs `cw_off(s)` to the side of it, CW_W
+# the left going north). The highway runs `cw_off(s)` to the side of it, CW_W
 # either side of its own middle (cw_pt), its deck's top `cw_deck(s)` (CW_RUNS:
 # the spans still standing and how high, straight between their rows).
 const MIRE_WATER := 0.45
@@ -19516,12 +19518,13 @@ static func mire_yaw(s: float) -> float:
 	var t := mire_dir(s)
 	return atan2(t.x, t.y)
 
-# The point `across` metres to the way's side at `s`, at height `y`.
+# The point `across` metres to the way's side at `s`, at height `y` (past
+# either end, straight on: the highway runs on there into the mist).
 static func mire_pt(s: float, across := 0.0, y := 0.0) -> Vector3:
 	var p := mire_path()
 	var i := clampi(int(s), 0, p.size() - 2)
-	var c := p[i].lerp(p[i + 1], clampf(s - float(i), 0.0, 1.0))
 	var t := mire_dir(s)
+	var c := p[i].lerp(p[i + 1], clampf(s - float(i), 0.0, 1.0)) + t * (s - clampf(s, 0.0, float(p.size() - 1)))
 	var q := c + Vector2(t.y, -t.x) * across
 	return Vector3(q.x, y, q.y)
 
@@ -19546,29 +19549,24 @@ static func mire_near(p: Vector3) -> Vector3:
 	var off := q - pts[best]
 	return Vector3(float(best), off.dot(Vector2(t.y, -t.x)), sqrt(bd))
 
-var _mire_keep: Array = []        # [frame, local centre, half x, half z] of every piece of timber and stone (kept clear of trees and reeds)
-
-# Lay the next piece at `s`/`across`, turned `turn` from the way: sets the
-# kit's frame and gives back the local centre to build round (`key` moves it
-# so each piece's own seeded jitter differs).
-func _mire_put(s: float, across: float, turn := 0.0, key := 0, y := 0.0) -> Vector3:
-	var k := Vector3(float(key) * 40.0, 0.0, 0.0)
-	_fk.frame = Transform3D(Basis(Vector3.UP, mire_yaw(s) + turn), mire_pt(s, across, y)) * Transform3D(Basis.IDENTITY, -k)
-	return k
-
-# Mark the ground round the piece just put down (half extents in its frame).
-func _mire_keep_here(c: Vector3, hx: float, hz: float) -> void:
-	_mire_keep.append([_fk.frame, c, hx, hz])
-
-
-const MireArt = preload("res://scripts/mire_art.gd")
-var _mire_art: MireArt
-var _mm := {}                   # the marsh's materials
+# ---- BUILT AND LIT ----
+# What it is made of is drawn elsewhere: the highway and everything on it in
+# causeway_art.gd (the wrecks in causeway_cars.gd), the marsh and the mountains
+# in marsh_art.gd, both out of causeway_kit.gd's faces and marsh_kit.gd's
+# textures, trees and reeds. Everything there asks the statics here where it
+# goes. Here are its light, its air, and what moves.
+const CausewayKit = preload("res://scripts/causeway_kit.gd")
+const CausewayArt = preload("res://scripts/causeway_art.gd")
+const CausewayCars = preload("res://scripts/causeway_cars.gd")
+const MarshKit = preload("res://scripts/marsh_kit.gd")
+const MarshArt = preload("res://scripts/marsh_art.gd")
+var _cw_steel: ShaderMaterial             # the wrecks' steel and lamps
+var _cw_blinks: Array = []                # [a hazard lamp's light, which of the two cars it is on, how bright]
+var _cw_t := 0.0
 
 func _build_mire_level() -> void:
 	_setup_input()
 	_build_materials()
-	_mire_materials()
 	_mire_env()
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
@@ -19576,24 +19574,37 @@ func _build_mire_level() -> void:
 		lo = lo.min(p)
 		hi = hi.max(p)
 	_new_navregion(AABB(Vector3(lo.x - 36.0, -3.0, lo.y - 36.0), Vector3(hi.x - lo.x + 72.0, 30.0, hi.y - lo.y + 72.0)))   # (the marsh, its banks and the deck over it)
-	_mire_keep.clear()
-	_mire_trunks.clear()
-	for site: Array in POD_SITES[10]:                # (the pods' ground in the marsh kept clear)
-		_mire_keep.append([Transform3D(Basis.IDENTITY, site[0]), Vector3.ZERO, 6.0, 6.0])
 	_fk = FortKit.new(_navregion)
-	_mire_art = MireArt.new(_fk, 97813)
-	_mire_art.waterline = MIRE_TY_WATER if _typhoon else MIRE_WATER
-	_mire_terrain()
-	_cw_highway()
-	_mire_structures()
-	_mire_trees()
+	var kit := CausewayKit.new()
+	var marsh := MarshArt.new()
+	Build.props(marsh, {game = self, fk = _fk, k = kit, water_y = MIRE_TY_WATER if _typhoon else MIRE_WATER, mats = _mire_materials(kit)})
+	for site: Array in POD_SITES[10]:                # (the pods' ground in the marsh kept clear)
+		marsh.keep.append([Transform3D(Basis.IDENTITY, site[0]), Vector3.ZERO, 6.0, 6.0])
+	var road := CausewayArt.new()
+	Build.props(road, {fk = _fk, k = kit, cars = CausewayCars.new(kit), keep = marsh.keep, posts = marsh.posts, blocks = marsh.blocks,
+		busy = [[POD_ARRIVE[10][0], 8.0], [cw_pt(CW_TRUCK), 10.0], [cw_pt(CW_GANTRY_DOWN, -1.0), 7.0]]})
+	for site: Array in POD_SITES[10]:
+		road.busy.append([site[0], 8.0])
+	marsh.bed()
+	road.highway(_navregion)
+	marsh.islands()
+	marsh.logs()
+	marsh.trees()
+	marsh.growth()
+	marsh.bracken()
+	marsh.woods()
+	marsh.mountains()
+	marsh.ground()
+	marsh.water()
 	_fk.commit(self)
-	_mire_art = null
 	_fk = null
-	_mire_mountains()
-	_mire_vegetation()
-	_mire_life()
+	kit.commit(self)
+	for e: Array in road.fires:
+		_cw_fire(e[0], e[1], e[2])
+	_cw_lamps(road.lamps)
+	_mire_life(marsh.trunks)
 	if _typhoon:
+		_flood_y = MIRE_TY_WATER                     # (wading in it wets your steps)
 		_mire_typhoon()
 	_bake_nav()
 	var d0 := cw_dir(14.0)
@@ -19607,96 +19618,84 @@ func _build_mire_level() -> void:
 	add_child(amb)
 	amb.play()
 
-func _mire_materials() -> void:
-	var wy := MIRE_TY_WATER if _typhoon else MIRE_WATER
-	var mud := _tex_surf(Tex.mud(701), 0.22, 0.0, 0.9)
-	mud.albedo_color = Color(0.7, 0.79, 0.9)                 # (blue-grey silt)
-	var bark := _tex_surf(Tex.bark(714, Color(0.16, 0.17, 0.19), 7), 1.1)
-	var moss := StandardMaterial3D.new()
-	Build.props(moss, {
-		albedo_texture = Tex.moss_strands(708), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR,
-		alpha_scissor_threshold = 0.3, roughness = 1.0,
-		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, backlight_enabled = true,
-		backlight = Color(0.14, 0.18, 0.22), albedo_color = Color(0.7, 0.78, 0.86),
-	})
-	var leaf := StandardMaterial3D.new()
-	Build.props(leaf, {
-		albedo_texture = Tex.foliage(713), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR,
-		alpha_scissor_threshold = 0.4, roughness = 0.9, albedo_color = Color(0.5, 0.62, 0.7),
-		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, backlight_enabled = true,
-		backlight = Color(0.08, 0.13, 0.16),
-	})
-	var reed := StandardMaterial3D.new()
-	Build.props(reed, {
-		albedo_texture = Tex.blades(710, Color(0.19, 0.24, 0.23), Color(0.44, 0.48, 0.47)),
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, alpha_scissor_threshold = 0.45,
-		roughness = 0.95, vertex_color_use_as_albedo = true,
-	})
-	_mm = {"mud": mud, "bark": bark, "moss": moss, "leaf": leaf, "reed": reed,
-		"cattail": _surf(Color(0.15, 0.12, 0.1), 0.9, 0.0, 0.5)}
-	# the highway's concrete and its road (causeway.gdshader)
-	var sh: Shader = load("res://scripts/causeway.gdshader")
-	_cw_conc = ShaderMaterial.new()
-	_cw_road = ShaderMaterial.new()
-	for k in 2:
-		var mat: ShaderMaterial = _cw_conc if k == 0 else _cw_road
-		mat.shader = sh
-		mat.set_shader_parameter("grain", Tex.masonry_grain())
-		mat.set_shader_parameter("kind", k)
-		mat.set_shader_parameter("waterline", wy)
-		mat.set_shader_parameter("rain", 1.0 if _typhoon else 0.35)
-	# the wrecks: paint, steel and rubber, as the Stronghold's leftovers have them (_fort_car)
-	_fm = {
-		"rust": _tex_surf(Tex.rusted(316, Color(0.24, 0.23, 0.21), 0.85), 0.7, 0.4, 1.0),
-		"galv": _tex_surf(Tex.rusted(319, Color(0.46, 0.47, 0.45), 0.1), 0.6, 0.55, 0.8),
-		"car_a": _tex_surf(Tex.rusted(320, Color(0.25, 0.34, 0.29), 0.3), 0.45, 0.35, 1.0),
-		"car_b": _tex_surf(Tex.rusted(321, Color(0.32, 0.31, 0.28), 0.4), 0.45, 0.35, 1.0),
-		"car_c": _tex_surf(Tex.rusted(323, Color(0.15, 0.2, 0.3), 0.25), 0.45, 0.35, 1.0),
-		"car_d": _tex_surf(Tex.rusted(324, Color(0.17, 0.19, 0.22), 0.45), 0.45, 0.35, 1.0),
-		"cab": _tex_surf(Tex.rusted(325, Color(0.4, 0.11, 0.08), 0.55), 0.5, 0.35, 1.0),
-		"box": _tex_surf(Tex.ribbed(326, Color(0.5, 0.52, 0.52), 22, Color(0.36, 0.2, 0.1), 0.45), 0.55, 0.4, 1.0),
-		"sign": _tex_surf(Tex.rusted(327, Color(0.06, 0.19, 0.16), 0.2), 0.6, 0.3, 1.0),
-		"rubber": _surf(Color(0.045, 0.045, 0.045), 0.88, 0.0, 1.0),
-		"dark": _surf(Color(0.07, 0.07, 0.08), 0.55, 0.6, 1.0),
-	}
+# How wet it is and how hard it blows there, by the storm's state.
+const CW_RAIN := [0.04, 0.3, 0.6, 0.85, 1.0]
+const CW_WIND := [0.1, 0.17, 0.3, 0.55, 0.95]
 
-# The air: a blue dusk under a low overcast, the last of the light cold and
-# level, mist lying on the water under the deck, and walls of it where the
+# The kit's materials set, and the marsh's own given back.
+func _mire_materials(kit: CausewayKit) -> Dictionary:
+	var st := clampi(storm_state(10), 0, 4)
+	var gale := _gale_dir()
+	var share := {"grain": Tex.masonry_grain(), "relief": MarshKit.relief(), "waterline": MIRE_TY_WATER if _typhoon else MIRE_WATER,
+		"rain": CW_RAIN[st], "wind": Vector4(gale.x, gale.z, CW_WIND[st], 0.0)}
+	var made := {}
+	for e: Array in [["conc", "causeway_concrete", "stone"], ["road", "causeway_road", "stone"], ["steel", "causeway_steel", "steel"],
+			["earth", "causeway_earth", "mud"], ["slope", "marsh_slope", "earth"], ["bark", "marsh_bark", "wood"], ["leaf", "marsh_leaf", ""],
+			["reed", "marsh_reed", ""], ["water", "marsh_water", ""]]:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://scripts/%s.gdshader" % e[1])
+		for key: String in share:
+			m.set_shader_parameter(key, share[key])
+		if e[2] != "":
+			Surfaces.tag(m, e[2])
+		made[e[0]] = m
+	(made["leaf"] as ShaderMaterial).set_shader_parameter("sheet", MarshKit.leaf_sheet())
+	(made["water"] as ShaderMaterial).set_shader_parameter("ripple", MarshKit.ripple())
+	(made["water"] as ShaderMaterial).set_shader_parameter("gale", 1.0 if _typhoon else 0.0)
+	_cw_steel = made["steel"]
+	kit.mats = {CausewayKit.CONC: made["conc"], CausewayKit.ROAD: made["road"], CausewayKit.STEEL: made["steel"],
+		CausewayKit.EARTH: made["earth"], CausewayKit.BARK: made["bark"], CausewayKit.SLOPE: made["slope"]}
+	return made
+
+# The air: a blue dusk under a low lid of cloud, the sun gone down behind the
+# mountains up the road and the last of its light coming level and cold down the
+# marsh at you, so the water has it and everything standing in it is dark
+# against it; mist lying on the water under the deck, and walls of it where the
 # marsh runs on between the mountains. The weather takes its light down from
 # these.
 func _mire_env() -> void:
 	var sun := DirectionalLight3D.new()
 	Build.props(sun, {
-		rotation = Vector3(deg_to_rad(-17.0), deg_to_rad(236.0), 0.0), light_color = Color(0.64, 0.72, 0.92),
-		light_energy = 0.75, shadow_enabled = true, directional_shadow_max_distance = 140.0, light_angular_distance = 3.0,
-		light_volumetric_fog_energy = 1.4,
+		rotation = Vector3(deg_to_rad(-13.0), deg_to_rad(332.0), 0.0), light_color = Color(0.77, 0.86, 1.0),
+		light_energy = 1.7, shadow_enabled = true, directional_shadow_max_distance = 120.0, shadow_blur = 0.6, shadow_normal_bias = 4.0, shadow_bias = 0.12,
+		light_volumetric_fog_energy = 1.5,
 	})
+	sun.set_meta("dappled", true)                  # (it comes through leaves: the weather leaves its edge alone)
 	add_child(sun)
 	var sky := Sky.new()
-	sky.sky_material = MireKit.sky_material()
+	var look := ShaderMaterial.new()
+	look.shader = load("res://scripts/marsh_sky.gdshader")
+	look.set_shader_parameter("gale", 1.0 if _typhoon else 0.0)
+	sky.sky_material = look
 	var env := Environment.new()
 	Build.props(env, {
 		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_COLOR,
-		ambient_light_color = Color(0.36, 0.44, 0.58), ambient_light_energy = 1.35, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
-		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.3, ssao_enabled = true,
-		ssao_radius = 1.4, ssao_intensity = 1.5, ssr_enabled = true, ssr_max_steps = 40, ssr_fade_in = 0.1,
-		ssr_fade_out = 2.0, glow_enabled = true, glow_intensity = 0.7, glow_bloom = 0.08,
-		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.33, 0.42, 0.55),
-		fog_density = 0.0095, fog_sky_affect = 0.75, fog_height = 2.5, fog_height_density = 0.04,
-		volumetric_fog_enabled = true, volumetric_fog_density = 0.015,
-		volumetric_fog_albedo = Color(0.55, 0.65, 0.8), volumetric_fog_length = 80.0,
-		volumetric_fog_detail_spread = 1.6, volumetric_fog_anisotropy = 0.4,
-		volumetric_fog_ambient_inject = 0.7, volumetric_fog_sky_affect = 0.6, adjustment_enabled = true,
-		adjustment_saturation = 0.92, adjustment_contrast = 1.06,
+		ambient_light_color = Color(0.325, 0.455, 0.62), ambient_light_energy = 1.45, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
+		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.6, ssao_enabled = true,
+		ssao_radius = 1.4, ssao_intensity = 1.5, ssr_enabled = true, ssr_max_steps = 160, ssr_fade_in = 0.0,
+		ssr_fade_out = 0.5, glow_enabled = true, glow_intensity = 0.7, glow_bloom = 0.08,
+		glow_hdr_threshold = 1.1, fog_enabled = true, fog_light_color = Color(0.31, 0.435, 0.6),
+		fog_density = 0.0075, fog_sky_affect = 0.35, fog_height = 2.5, fog_height_density = 0.03, fog_aerial_perspective = 0.4,
+		volumetric_fog_enabled = true, volumetric_fog_density = 0.0045,
+		volumetric_fog_albedo = Color(0.5, 0.645, 0.85), volumetric_fog_length = 80.0,
+		volumetric_fog_detail_spread = 1.6, volumetric_fog_anisotropy = 0.55,
+		volumetric_fog_ambient_inject = 0.6, volumetric_fog_sky_affect = 0.4, adjustment_enabled = true,
+		adjustment_saturation = 0.95, adjustment_contrast = 1.05,
 	})
+	if _typhoon:                                 # (the storm takes most of the light away: more of it to take from)
+		sun.light_energy = 2.3
+		Build.props(env, {ambient_light_energy = 2.2, background_energy_multiplier = 1.7, tonemap_exposure = 1.75, fog_density = 0.0048})
 	_add_env(env)
 	# the bank of mist lying on the water, drifting, in lengths turned to follow
 	# the marsh (thick on the water, thinning to nothing under the deck)
+	var gale := _gale_dir()
+	var mm := ShaderMaterial.new()
+	mm.shader = load("res://scripts/marsh_mist.gdshader")
+	mm.set_shader_parameter("density", 0.03 if _typhoon else 0.085)   # (the typhoon's gale tears the bank to rags)
+	mm.set_shader_parameter("drift", Vector2(gale.x, gale.z) * (3.5 if _typhoon else 0.3))
 	var L := mire_len()
-	var ms := 0.0
-	while ms < L:
-		var mm := MireKit.mist_material(0.035 if _typhoon else 0.1, 4.2)   # (the typhoon's gale tears the bank to rags)
-		mm.set_shader_parameter("albedo", Color(0.52, 0.6, 0.72))
+	var ms := -30.0
+	while ms < L + 30.0:
 		var mist := FogVolume.new()
 		Build.props(mist, {
 			size = Vector3(2.0 * mire_half(ms + 15.0) + 14.0, 7.0, 34.0),
@@ -19705,89 +19704,162 @@ func _mire_env() -> void:
 		})
 		add_child(mist)
 		ms += 30.0
-	# and walls of it across both ends, where the marsh and the road run on
-	for e in [[-6.0, 0.0], [L + 6.0, L]]:
-		var sc: float = e[1]
-		var t := mire_dir(sc)
-		var wall := FogVolume.new()
-		Build.props(wall, {
-			size = Vector3(2.0 * mire_half(sc) + 30.0, 26.0, 14.0),
-			transform = Transform3D(Basis(Vector3.UP, mire_yaw(sc)), mire_pt(sc, 0.0, 11.0) + Vector3(t.x, 0.0, t.y) * (float(e[0]) - sc)),
-			shape = RenderingServer.FOG_VOLUME_SHAPE_BOX,
-		})
-		var fm := FogMaterial.new()
-		Build.props(fm, {density = 0.12, albedo = Color(0.42, 0.5, 0.62), edge_fade = 0.6})
-		wall.material = fm
-		add_child(wall)
+	# and it closes in over both ends, where the marsh and the road run on: thin
+	# at first, then nothing to be seen through it
+	var pale := Color(0.19, 0.17, 0.07) * (0.35 if _typhoon else 1.0)      # (of its own: looking away from the sun it was a flat dark blue)
+	for e: Array in [[27.0, 50.0, 0.016], [74.0, 60.0, 0.05]]:
+		for end: float in [-1.0, 1.0]:
+			var sc := 0.0 if end < 0.0 else L
+			var bank := FogVolume.new()
+			var fm := FogMaterial.new()
+			Build.props(fm, {density = e[2], albedo = Color(0.5, 0.56, 0.64), emission = pale, edge_fade = 0.35})
+			Build.props(bank, {
+				size = Vector3(2.0 * mire_half(sc) + 60.0, 44.0, e[1]), material = fm,
+				transform = Transform3D(Basis(Vector3.UP, mire_yaw(sc)), mire_pt(sc + end * float(e[0]), 0.0, 14.0)),
+				shape = RenderingServer.FOG_VOLUME_SHAPE_BOX,
+			})
+			add_child(bank)
 
-# The ground, the water, the bounds.
-func _mire_terrain() -> void:
-	var m: Dictionary = _mm
-	var L := mire_len()
-	# the mud bed (walkable, under the water), laid along the marsh in slabs that
-	# overlap (a hair apart in height, so their tops never fight) and run on
-	# past both ends under the mountains' feet
-	var s := -16.0
-	var k := 0
-	while s <= L + 16.0:
-		var sc := clampf(s, 0.0, L)
-		var t := mire_dir(sc)
-		var at := mire_pt(sc) + Vector3(t.x, 0.0, t.y) * (s - sc)
-		_fk.box(Vector3(2.0 * (mire_half(sc) + 7.0), 1.0, 6.5), Transform3D(Basis(Vector3.UP, mire_yaw(sc)),
-			at + Vector3(0.0, -0.5 - 0.004 * float(k % 2), 0.0)), m["mud"], true, 0.0, false)
-		s += 4.0
-		k += 1
-	# the water over it, all the way to the mountains: cold, near black in its
-	# depths, a pale film drifting on it
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for p in mire_path():
-		lo = lo.min(p)
-		hi = hi.max(p)
-	var wm := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = hi - lo + Vector2(90.0, 90.0)
-	var water := MireKit.water_material()
-	water.set_shader_parameter("deep", Color(0.008, 0.017, 0.03))
-	water.set_shader_parameter("murk", Color(0.03, 0.05, 0.075))
-	water.set_shader_parameter("scum", Color(0.15, 0.18, 0.21))
-	water.set_shader_parameter("weed", Color(0.05, 0.1, 0.11))
-	plane.material = water
-	var wy := MIRE_WATER
+# A wreck burning: sheets of flame, its light flickering on the deck, smoke
+# going up (out in the typhoon).
+func _cw_fire(at: Vector3, size: float, sd: float) -> void:
 	if _typhoon:
-		# (the typhoon: the marsh risen and driven before the gale, MIRE_TY_WATER;
-		# wading in it wets your steps)
-		plane.material = _ty_water(Color(0.17, 0.21, 0.27), 1.3, Color(0.02, 0.034, 0.05), Color(0.06, 0.075, 0.09), 0.08)
-		wy = MIRE_TY_WATER
-		_flood_y = MIRE_TY_WATER
-	Build.props(wm, {
-		mesh = plane, position = Vector3((lo.x + hi.x) * 0.5, wy, (lo.y + hi.y) * 0.5),
+		return
+	for k in 3:
+		_flame_sheet(at + Vector3(0.25 * float(k - 1), 0.0, 0.18 * float((k * 7) % 3 - 1)) * size, 1.3 * size, 1.7 * size, sd + float(k) * 1.7)
+	var l := _omni(at + Vector3(0.0, 1.0, 0.0), Color(1.0, 0.5, 0.2), 16.0 * size, 2.8 * size)
+	_fires.append([l, l.light_energy, sd])
+	var smat := StandardMaterial3D.new()
+	Build.props(smat, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true, albedo_texture = Tex.billow(92),
+		vertex_color_use_as_albedo = true,
+	})
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	q.material = smat
+	var smoke := CPUParticles3D.new()
+	var gale := _gale_dir()
+	Build.props(smoke, {
+		mesh = q, amount = 40, lifetime = 11.0, preprocess = 11.0, local_coords = false, position = at + Vector3(0.0, 1.5 * size, 0.0),
+		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.3 * size,
+		direction = Vector3(gale.x * 0.2, 1.0, gale.z * 0.2), spread = 9.0, gravity = Vector3(gale.x, 0.12, gale.z) * 0.24,
+		initial_velocity_min = 1.5 * size, initial_velocity_max = 2.3 * size, angle_min = -180.0, angle_max = 180.0,
+		angular_velocity_min = -9.0, angular_velocity_max = 9.0, scale_amount_min = 2.6 * size, scale_amount_max = 4.4 * size,
+		scale_amount_curve = Fx._curve([Vector2(0.0, 0.3), Vector2(0.2, 1.0), Vector2(1.0, 3.4)]),
+		color_ramp = Fx._ramp([[0.0, Color(0.1, 0.075, 0.06, 0.0)], [0.05, Color(0.05, 0.047, 0.047, 0.5)], [0.4, Color(0.095, 0.1, 0.112, 0.3)], [1.0, Color(0.2, 0.225, 0.26, 0.0)]]),
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 	})
-	add_child(wm)
-	# the bounds: unseen walls along both edges and across both ends (the
-	# mountains' feet, the trees and the mist close it off; the ends stand over
-	# the deck), with low mud banks heaped along them
-	s = 0.0
-	while s <= L:
-		for side: float in [1.0, -1.0]:
-			Surfaces.hide(_fk.collide_box(Vector3(2.0, 20.0, 6.5), Transform3D(Basis(Vector3.UP, mire_yaw(s)), mire_pt(s, side * (mire_half(s) + 1.5), 9.0))))
-		s += 4.0
-	for e in [[-1.5, 0.0], [L + 1.5, L]]:
-		var sc: float = e[1]
-		var t := mire_dir(sc)
-		Surfaces.hide(_fk.collide_box(Vector3(2.0 * mire_half(sc) + 10.0, 30.0, 2.0), Transform3D(Basis(Vector3.UP, mire_yaw(sc)),
-			mire_pt(sc, 0.0, 14.0) + Vector3(t.x, 0.0, t.y) * (float(e[0]) - sc))))
+	add_child(smoke)
+
+# The lamps still lit on the wrecks, their batteries going: two sets of hazard
+# lights blinking, one car's headlamps on, out over the broken span.
+func _cw_lamps(list: Array) -> void:
+	_cw_blinks.clear()
+	for e: Array in list:
+		var xf: Transform3D = e[1]
+		if e[0] == "head":
+			var beam := SpotLight3D.new()
+			Build.props(beam, {light_color = Color(1.0, 0.9, 0.72), light_energy = 5.0, spot_range = 46.0, spot_angle = 24.0,
+				spot_angle_attenuation = 0.7, spot_attenuation = 0.8, light_volumetric_fog_energy = 2.6,
+				transform = xf * Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, -0.05), Vector3(0.0, 0.62, 2.32))})
+			add_child(beam)
+			continue
+		for z: float in [2.45, -2.45]:
+			var l := _omni(xf * Vector3(0.0, 0.62, z), Color(1.0, 0.5, 0.1), 6.5, 0.0)
+			l.light_volumetric_fog_energy = 2.0
+			_cw_blinks.append([l, int(e[2]), 1.5])
+
+# The hazard lamps, on and off, no two cars in step (from _process).
+func _cw_tick(delta: float) -> void:
+	if _cw_steel == null:
+		return
+	_cw_t += delta
+	var on := Vector2.ZERO
+	for i in 2:
+		var u := fposmod(_cw_t / [0.78, 0.86][i] + 0.37 * float(i), 1.0)
+		on[i] = smoothstep(0.0, 0.07, u) * (1.0 - smoothstep(0.46, 0.6, u))
+	_cw_steel.set_shader_parameter("blink", on)
+	for e: Array in _cw_blinks:
+		(e[0] as OmniLight3D).light_energy = float(e[2]) * on[int(e[1])]
+
+# What moves in the air: motes hanging and drifting on the light, needles
+# coming down, midges in clouds over the reeds.
+func _mire_life(trunks: Array) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 1010
-	var bank_arr := FortKit.rock(1011, Vector3.ONE).surface_get_arrays(0)
-	s = 0.0
-	while s <= L:
-		for side: float in [1.0, -1.0]:
-			var p := mire_pt(s + rng.randf_range(-1.5, 1.5), side * (mire_half(s) + rng.randf_range(2.5, 4.5)), -0.4)
-			_fk.arrays(bank_arr, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(4.0, 7.0), rng.randf_range(1.4, 2.4), rng.randf_range(3.0, 5.5))), p), m["mud"], false)
-		s += 5.0
-	_fk.frame = Transform3D.IDENTITY
+	rng.seed = 9090
+	var mote := StandardMaterial3D.new()
+	Build.props(mote, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
+		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
+		billboard_keep_scale = true, albedo_texture = Fx._glow_tex(), vertex_color_use_as_albedo = true,
+	})
+	var mq := QuadMesh.new()
+	mq.size = Vector2(1.0, 1.0)
+	mq.material = mote
+	var mc := Color(0.72, 0.8, 0.9)
+	for s: float in [60.0, 180.0, 300.0]:
+		var motes := CPUParticles3D.new()
+		Build.props(motes, {
+			mesh = mq, amount = 320, lifetime = 16.0, preprocess = 16.0,
+			emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(40.0, 5.0, 60.0),
+			position = mire_pt(s, 0.0, 5.0), direction = Vector3(1.0, 0.1, 0.4), spread = 180.0,
+			gravity = Vector3(0.0, -0.01, 0.0), initial_velocity_min = 0.04, initial_velocity_max = 0.22,
+			scale_amount_min = 0.02, scale_amount_max = 0.045,
+			color_ramp = Fx._ramp([[0.0, Color(mc, 0.0)], [0.15, Color(mc, 0.3)], [0.85, Color(mc, 0.3)], [1.0, Color(mc, 0.0)]]),
+			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+		add_child(motes)
+	if _typhoon:
+		return
+	# needles coming down off the cypress, turning as they fall
+	var leaf := StandardMaterial3D.new()
+	Build.props(leaf, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX, disable_receive_shadows = true, cull_mode = BaseMaterial3D.CULL_DISABLED,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true, albedo_color = Color(0.36, 0.24, 0.15),
+	})
+	var lq := QuadMesh.new()
+	lq.size = Vector2(0.075, 0.017)
+	lq.material = leaf
+	var gale := _gale_dir()
+	for s: float in [50.0, 140.0, 230.0, 320.0]:
+		var fall := CPUParticles3D.new()
+		Build.props(fall, {
+			mesh = lq, amount = 90, lifetime = 18.0, preprocess = 18.0,
+			emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(30.0, 2.0, 46.0),
+			position = mire_pt(s, 0.0, 17.0), direction = Vector3(gale.x * 0.35, -1.0, gale.z * 0.35), spread = 14.0,
+			gravity = Vector3.ZERO, initial_velocity_min = 0.7, initial_velocity_max = 1.15, angle_min = -180.0, angle_max = 180.0,
+			angular_velocity_min = -160.0, angular_velocity_max = 160.0, scale_amount_min = 0.6, scale_amount_max = 1.25,
+			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+		add_child(fall)
+	# midges, a buzzing cloud over a few of the reed beds
+	var midge := StandardMaterial3D.new()
+	Build.props(midge, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
+		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
+		albedo_color = Color(0.04, 0.045, 0.05),
+	})
+	var dq := QuadMesh.new()
+	dq.size = Vector2(0.018, 0.018)
+	dq.material = midge
+	var reach := mire_len()
+	var here := trunks.filter(func(t: Array) -> bool:           # (not the ones on past the ends)
+		var s := mire_near(t[0]).x
+		return s > 3.0 and s < reach - 3.0)
+	for k in 9:
+		var t: Array = here[rng.randi() % here.size()]
+		var sw := CPUParticles3D.new()
+		Build.props(sw, {
+			mesh = dq, amount = 45, lifetime = 1.4, preprocess = 2.0,
+			emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.7,
+			direction = Vector3.UP, spread = 180.0, gravity = Vector3.ZERO, initial_velocity_min = 0.4,
+			initial_velocity_max = 1.2, damping_min = 1.5, damping_max = 3.0,
+			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		})
+		var a := rng.randf() * TAU
+		sw.position = (t[0] as Vector3) + Vector3(cos(a), 0.0, sin(a)) * (float(t[1]) + 1.5) + Vector3(0.0, 1.5, 0.0)
+		add_child(sw)
 
 # ---- THE HIGHWAY ----
 # Two carriageways on one slab over two box girders, its barriers either side,
@@ -19802,16 +19874,16 @@ func _mire_terrain() -> void:
 const CW_W := 7.0                 # the deck's half width, from one barrier's outer face to the other's
 const CW_TOP := 8.0               # its top where it still stands as it was built
 const CW_RUNS := [
-	[[-30.0, 8.0], [42.0, 8.0], [48.0, 7.6], [63.0, 0.35], [75.0, 0.3], [90.0, 7.6], [96.0, 8.0], [122.0, 8.0], [126.0, 7.6], [148.0, 0.25]],
+	[[-84.0, 8.0], [42.0, 8.0], [48.0, 7.6], [63.0, 0.35], [75.0, 0.3], [90.0, 7.6], [96.0, 8.0], [122.0, 8.0], [126.0, 7.6], [148.0, 0.25]],
 	[[155.0, 0.25], [177.0, 7.6], [181.0, 8.0], [198.0, 8.0], [202.0, 7.6], [216.0, 0.35], [226.0, 0.3], [240.0, 7.6], [244.0, 8.0], [266.0, 8.0]],
-	[[296.0, 0.25], [318.0, 7.6], [322.0, 8.0], [400.0, 8.0]],
+	[[296.0, 0.25], [318.0, 7.6], [322.0, 8.0], [448.0, 8.0]],
 ]
 const CW_TY_RUNS := [
-	[[-30.0, 8.0], [42.0, 8.0], [48.0, 7.6], [63.0, 0.35]],
+	[[-84.0, 8.0], [42.0, 8.0], [48.0, 7.6], [63.0, 0.35]],
 	[[71.0, 0.3], [90.0, 7.6], [96.0, 8.0], [122.0, 8.0], [126.0, 7.6], [148.0, 0.25]],
 	[[155.0, 0.25], [177.0, 7.6], [181.0, 8.0], [198.0, 8.0], [202.0, 7.6], [216.0, 0.35]],
 	[[225.0, 0.3], [240.0, 7.6], [244.0, 8.0], [266.0, 8.0]],
-	[[296.0, 0.25], [318.0, 7.6], [322.0, 8.0], [400.0, 8.0]],
+	[[296.0, 0.25], [318.0, 7.6], [322.0, 8.0], [448.0, 8.0]],
 ]
 const CW_PIERS := 24.0            # a bent every 24 m (at 6, 30, 54, ...)
 const CW_PIER_AT := 4.2           # each bent's two columns, either side of the middle
@@ -19871,886 +19943,16 @@ static func cw_lay(s: float, a: float, turn := 0.0) -> Transform3D:
 	var pitch := 0.0 if top < 0.0 else atan2(cw_deck(s + 1.0) - cw_deck(s - 1.0), 2.0)
 	return Transform3D(Basis(Vector3.UP, cw_yaw(s)) * Basis(Vector3.RIGHT, -pitch) * Basis(Vector3.UP, turn), cw_pt(s, a))
 
-# The marsh's right at `s` (the deck's section is laid square to the marsh).
+# The way `across` runs at `s` (the deck's section is laid square to the marsh).
 static func _cw_right(s: float) -> Vector3:
 	var t := mire_dir(s)
 	return Vector3(t.y, 0.0, -t.x)
-
-var _cw_conc: ShaderMaterial              # the highway's concrete
-var _cw_road: ShaderMaterial              # its road
-var _cw_faces := PackedVector3Array()     # all of it that is solid, one shape
-var _cw_cap := PackedInt32Array()         # the section's end, in triangles
-var _cw_busy: Array = []                  # [where, how far round]: kept clear of the deck's furniture
-
-func _cw_highway() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 5150
-	_cw_faces = PackedVector3Array()
-	_cw_cap = Geometry2D.triangulate_polygon(PackedVector2Array(CW_SECTION))
-	_cw_busy = [[POD_ARRIVE[10][0], 8.0], [cw_pt(CW_TRUCK), 10.0], [cw_pt(CW_GANTRY_DOWN, -1.0), 7.0]]
-	for site: Array in POD_SITES[10]:
-		_cw_busy.append([site[0], 8.0])
-	for run: Array in cw_runs():
-		_cw_run(run, rng)
-	_cw_piers(rng)
-	_cw_fill(rng)
-	_cw_furniture(rng)
-	_cw_wrecks(rng)
-	_cw_fallen(rng)
-	var shape := ConcavePolygonShape3D.new()
-	shape.backface_collision = true
-	shape.set_faces(_cw_faces)
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	var body := StaticBody3D.new()
-	body.add_child(cs)
-	_navregion.add_child(body)
-
-# One triangle of the highway facing `out`, wound as Godot's front faces are
-# (clockwise seen from outside), drawn in `st` and, if `solid`, made solid.
-func _cw_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out: Vector3, ua := Vector2.ZERO, ub := Vector2.ZERO, uc := Vector2.ZERO, solid := true) -> void:
-	var n := (b - a).cross(c - a)
-	if n.length_squared() < 1e-10:
-		return
-	if n.dot(out) > 0.0:
-		var t := b
-		b = c
-		c = t
-		var tu := ub
-		ub = uc
-		uc = tu
-		n = -n
-	n = -n.normalized()
-	st.set_normal(n)
-	st.set_uv(ua)
-	st.add_vertex(a)
-	st.set_normal(n)
-	st.set_uv(ub)
-	st.add_vertex(b)
-	st.set_normal(n)
-	st.set_uv(uc)
-	st.add_vertex(c)
-	if solid:
-		_cw_faces.append_array([a, b, c])
-
-func _cw_quad(st: SurfaceTool, q: Array, out: Vector3, uv: Array, solid: bool) -> void:
-	var u: Array = uv if not uv.is_empty() else [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
-	_cw_tri(st, q[0], q[1], q[2], out, u[0], u[1], u[2], solid)
-	_cw_tri(st, q[0], q[2], q[3], out, u[0], u[2], u[3], solid)
-
-# One run of deck: ring after ring of its section a metre apart (and at each
-# of its rows, where the slab bent), its ends torn ragged where it broke off
-# (each point of the last ring set back a different way), and capped.
-func _cw_run(run: Array, rng: RandomNumberGenerator) -> void:
-	var L := mire_len()
-	var s0 := float(run[0][0])
-	var s1 := float(run[run.size() - 1][0])
-	var at: Array = []
-	for r: Array in run:
-		at.append(float(r[0]))
-	for k in range(int(ceilf(s0 + 1.0)), int(floorf(s1 - 1.0)) + 1):
-		if not at.has(float(k)):
-			at.append(float(k))
-	at.sort()
-	var broke0 := s0 > -1.0               # (inside the map its ends broke off; past it, it runs on into the mist)
-	var broke1 := s1 < L + 1.0
-	var n := at.size()
-	var npt := CW_SECTION.size()
-	var rings: Array = []
-	for i in n:
-		var s: float = at[i]
-		var ring := PackedVector3Array()
-		var torn := (i == 0 and broke0) or (i == n - 1 and broke1)
-		var into := 1.0 if i == 0 else -1.0
-		for j in npt:
-			var p: Vector2 = CW_SECTION[j]
-			var sj := s
-			if torn:
-				sj = clampf(s + into * rng.randf_range(-0.1, 0.85) * (1.0 if p.y > -0.05 else 0.7), s0 - 0.2, s1 + 0.2)
-			ring.append(mire_pt(sj, cw_off(sj) + p.x, cw_deck(clampf(sj, s0, s1)) + p.y))
-		rings.append(ring)
-	var conc := SurfaceTool.new()
-	conc.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var road := SurfaceTool.new()
-	road.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in n - 1:
-		var sa: float = at[i]
-		var sb: float = at[i + 1]
-		var solid := sb > -2.5 and sa < L + 2.5
-		var r0: PackedVector3Array = rings[i]
-		var r1: PackedVector3Array = rings[i + 1]
-		var right := _cw_right((sa + sb) * 0.5)
-		for j in npt:
-			var k := (j + 1) % npt
-			var pa: Vector2 = CW_SECTION[j]
-			var pb: Vector2 = CW_SECTION[k]
-			var d := pb - pa
-			var out := right * d.y - Vector3.UP * d.x     # (counter-clockwise: its outside is to the right of each edge)
-			var q := [r0[j], r0[k], r1[k], r1[j]]
-			if pa.y == 0.0 and pb.y == 0.0:
-				_cw_quad(road, q, out, [Vector2(pa.x, sa), Vector2(pb.x, sa), Vector2(pb.x, sb), Vector2(pa.x, sb)], solid)
-			else:
-				_cw_quad(conc, q, out, [], solid)
-	for e in [[0, -1.0], [n - 1, 1.0]]:
-		var ring: PackedVector3Array = rings[e[0]]
-		var s: float = at[e[0]]
-		var out := cw_dir(s) * float(e[1])
-		var solid := s > -2.5 and s < L + 2.5
-		for t in range(0, _cw_cap.size(), 3):
-			_cw_tri(conc, ring[_cw_cap[t]], ring[_cw_cap[t + 1]], ring[_cw_cap[t + 2]], out, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, solid)
-		if (e[0] == 0 and broke0) or (e[0] == n - 1 and broke1):
-			_cw_torn(s, -float(e[1]), rng)
-	# where the slab bent: a crack across the road, rubble along it, the steel through it
-	for r: Array in run.slice(1, run.size() - 1):
-		_cw_crack(float(r[0]), rng)
-	_cw_barriers(conc, run, broke0, broke1, rng)
-	var mesh := ArrayMesh.new()
-	conc.commit(mesh)
-	mesh.surface_set_material(0, _cw_conc)
-	road.commit(mesh)
-	mesh.surface_set_material(1, _cw_road)
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	add_child(mi)
-
-# The barriers down a run's two edges: wherever the deck stands up off the
-# marsh (under 0.9 m they are torn away, so you wade up onto it there), broken
-# where something went through them, and short of a broken end.
-func _cw_barriers(st: SurfaceTool, run: Array, broke0: bool, broke1: bool, rng: RandomNumberGenerator) -> void:
-	var s0 := float(run[0][0]) + (1.3 if broke0 else 0.0)
-	var s1 := float(run[run.size() - 1][0]) - (1.3 if broke1 else 0.0)
-	for side: float in [1.0, -1.0]:
-		var hits: Array = []
-		var hs := s0 + rng.randf_range(12.0, 40.0)
-		while hs < s1:
-			hits.append([hs, hs + rng.randf_range(2.5, 6.0)])
-			hs += rng.randf_range(30.0, 70.0)
-		var on: Array = []
-		var from := -INF
-		var s := s0
-		while s <= s1 + 0.001:
-			var up := cw_deck(s) >= 0.9
-			for h: Array in hits:
-				if s >= float(h[0]) and s <= float(h[1]):
-					up = false
-			if up and from == -INF:
-				from = s
-			elif not up and from != -INF:
-				if s - 0.5 - from > 1.5:
-					on.append([from, s - 0.5])
-				from = -INF
-			s += 0.5
-		if from != -INF and s1 - from > 1.5:
-			on.append([from, s1])
-		for iv: Array in on:
-			_cw_barrier(st, float(iv[0]), float(iv[1]), side, rng)
-
-func _cw_barrier(st: SurfaceTool, sa: float, sb: float, side: float, rng: RandomNumberGenerator) -> void:
-	var at: Array = [sa]
-	for k in range(int(ceilf(sa + 0.3)), int(floorf(sb - 0.3)) + 1):
-		at.append(float(k))
-	at.append(sb)
-	var rings: Array = []
-	for s: float in at:
-		var ring := PackedVector3Array()
-		for p: Vector2 in CW_BARRIER:
-			ring.append(mire_pt(s, cw_off(s) + side * p.x, cw_deck(s) + p.y))
-		rings.append(ring)
-	for i in at.size() - 1:
-		var right := _cw_right((float(at[i]) + float(at[i + 1])) * 0.5)
-		for j in CW_BARRIER.size() - 1:
-			var d: Vector2 = CW_BARRIER[j + 1] - CW_BARRIER[j]
-			var out := (right * d.y - Vector3.UP * d.x * side) * side
-			var r0: PackedVector3Array = rings[i]
-			var r1: PackedVector3Array = rings[i + 1]
-			_cw_quad(st, [r0[j], r0[j + 1], r1[j + 1], r1[j]], out, [], true)
-	for e in [[0, -1.0], [at.size() - 1, 1.0]]:
-		var ring: PackedVector3Array = rings[e[0]]
-		var s: float = at[e[0]]
-		var out := cw_dir(s) * float(e[1])
-		for j in range(1, CW_BARRIER.size() - 1):
-			_cw_tri(st, ring[0], ring[j], ring[j + 1], out)
-		# its broken end: chunks of it down beside it, its steel bent out
-		for k in 2:
-			var c := mire_pt(s + float(e[1]) * rng.randf_range(0.4, 1.6), cw_off(s) + side * rng.randf_range(5.6, 6.6), cw_deck(s) + 0.12)
-			_fk.box(Vector3(rng.randf_range(0.3, 0.6), rng.randf_range(0.2, 0.4), rng.randf_range(0.35, 0.7)), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.4, 0.4), rng.randf() * TAU, rng.randf_range(-0.4, 0.4))), c), _cw_conc, false, 0.04)
-		for k in 3:
-			var b := mire_pt(s, cw_off(s) + side * rng.randf_range(6.4, 6.9), cw_deck(s) + rng.randf_range(0.15, 0.75))
-			_fort_rod(b, b + cw_dir(s) * float(e[1]) * rng.randf_range(0.2, 0.55) + Vector3(0.0, rng.randf_range(-0.2, 0.1), 0.0), 0.024, _fm["rust"])
-
-# A broken end at `s` (`back` the way into the deck): the steel out of it,
-# bent down, and where it broke off high, slabs of it hanging on its steel.
-func _cw_torn(s: float, back: float, rng: RandomNumberGenerator) -> void:
-	var top := cw_deck(s)
-	var fwd := cw_dir(s) * -back
-	var rust: Material = _fm["rust"]
-	for k in 16:
-		var a := rng.randf_range(-6.8, 6.8)
-		var b := mire_pt(s, cw_off(s) + a, top - rng.randf_range(0.04, 0.26)) - fwd * rng.randf_range(0.1, 0.5)
-		var mid := b + fwd * rng.randf_range(0.3, 1.1) + Vector3(0.0, rng.randf_range(-0.15, 0.1), 0.0)
-		_fort_rod(b, mid, 0.026, rust)
-		_fort_rod(mid, mid + fwd * rng.randf_range(0.1, 0.5) + Vector3(rng.randf_range(-0.15, 0.15), -rng.randf_range(0.2, 0.9), 0.0), 0.026, rust)
-	for g: float in [-3.5, 3.5]:
-		for k in 3:
-			var b := mire_pt(s, cw_off(s) + g + rng.randf_range(-1.4, 1.4), top - rng.randf_range(1.2, 1.5)) - fwd * 0.3
-			_fort_rod(b, b + fwd * rng.randf_range(0.4, 1.3) + Vector3(0.0, -rng.randf_range(0.1, 0.6), 0.0), 0.03, rust)
-	if top > 5.0:
-		for k in 3:
-			var a := rng.randf_range(-5.5, 5.5)
-			var hang := rng.randf_range(0.8, 2.2)
-			var root := mire_pt(s, cw_off(s) + a, top - 0.2) + fwd * 0.2
-			var c := root + fwd * 0.25 + Vector3(0.0, -hang, 0.0)
-			_fk.box(Vector3(rng.randf_range(0.9, 1.6), rng.randf_range(0.9, 1.4), 0.28), Transform3D(Basis(Vector3.UP, cw_yaw(s)) * Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), 0.0, rng.randf_range(-0.4, 0.4))), c), _cw_conc, false, 0.05)
-			_fort_rod(root, c + Vector3(-0.3, 0.4, 0.0), 0.03, rust)
-			_fort_rod(root + Vector3(0.4, 0.0, 0.0), c + Vector3(0.3, 0.45, 0.0), 0.03, rust)
-
-# Where the slab bent at `s`: rubble strewn across the road and the steel
-# standing up out of the crack.
-func _cw_crack(s: float, rng: RandomNumberGenerator) -> void:
-	if cw_deck(s) < 0.0:
-		return
-	for k in 7:
-		var c := cw_pt(s + rng.randf_range(-0.5, 0.5), rng.randf_range(-5.8, 5.8), 0.08)
-		_fk.box(Vector3(rng.randf_range(0.2, 0.55), rng.randf_range(0.1, 0.25), rng.randf_range(0.2, 0.5)), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))), c), _cw_conc, false, 0.03)
-	for k in 4:
-		var b := cw_pt(s, rng.randf_range(-5.5, 5.5), -0.05)
-		_fort_rod(b, b + Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(0.25, 0.6), rng.randf_range(-0.2, 0.2)), 0.024, _fm["rust"])
-
-# The bents: two columns on pile caps and a crosshead under the girders where
-# the deck still stands on them; where it sagged or fell, the columns snapped
-# off, their steel out of the break. Each is cover in the marsh.
-func _cw_piers(rng: RandomNumberGenerator) -> void:
-	var L := mire_len()
-	var foot := -0.6
-	var s := 6.0
-	while s < L:
-		var top := cw_deck(s)
-		var basis := Basis(Vector3.UP, cw_yaw(s))
-		var full := top >= 7.0
-		for side: float in [1.0, -1.0]:
-			var c := mire_pt(s, cw_off(s) + side * CW_PIER_AT, 0.0)
-			_fk.box(Vector3(2.6, 0.95, 2.6), Transform3D(basis, c + Vector3(0.0, foot + 0.475, 0.0)), _cw_conc, true, 0.08)
-			_mire_keep.append([Transform3D(basis, c), Vector3.ZERO, 1.5, 1.5])
-			var h: float
-			if full:
-				h = top - 2.7 - foot
-			elif top >= 0.0:
-				h = minf(rng.randf_range(1.4, 4.2), top - 1.75 - foot)    # (snapped under the sagging deck)
-			else:
-				h = rng.randf_range(1.6, 5.5)
-			if h < 0.9:
-				continue
-			_fk.cyl(0.8, 0.8, h, Transform3D(basis, c + Vector3(0.0, foot + h * 0.5, 0.0)), _cw_conc, true, 18)
-			if not full:
-				_cw_snapped(c + Vector3(0.0, foot + h, 0.0), rng)
-		if full:
-			_fk.box(Vector3(11.0, 1.1, 1.9), Transform3D(basis, mire_pt(s, cw_off(s), top - 2.15)), _cw_conc, true, 0.06)
-		s += CW_PIERS
-
-# A column's broken top: chunks of it round the break, the steel bent out.
-func _cw_snapped(at: Vector3, rng: RandomNumberGenerator) -> void:
-	for k in 4:
-		var a := rng.randf() * TAU
-		_fk.box(Vector3(0.7, rng.randf_range(0.2, 0.55), 0.55), Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.3, 0.3), a, rng.randf_range(-0.3, 0.3))), at + Vector3(cos(a), 0.0, sin(a)) * 0.36), _cw_conc, false, 0.04)
-	for k in 6:
-		var a := rng.randf() * TAU
-		var b := at + Vector3(cos(a), 0.0, sin(a)) * 0.64
-		var mid := b + Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(0.3, 0.9), rng.randf_range(-0.2, 0.2))
-		_fort_rod(b - Vector3(0.0, 0.2, 0.0), mid, 0.03, _fm["rust"])
-		_fort_rod(mid, mid + Vector3(rng.randf_range(-0.4, 0.4), rng.randf_range(-0.1, 0.4), rng.randf_range(-0.4, 0.4)), 0.03, _fm["rust"])
-
-# What came down with the low spans, packed under them: solid from the mud to
-# the slab's underside, edge to edge, wherever the deck is lower than 4.6 m
-# (lower, a man would walk in under it and wedge, standing taller than the gap;
-# where it is only knee high over the mud, his feet went in under its edge), seen
-# as rubble heaped along its edges where it stands high enough to show it.
-func _cw_fill(rng: RandomNumberGenerator) -> void:
-	var rock := FortKit.rock(5152, Vector3.ONE).surface_get_arrays(0)
-	for run: Array in cw_runs():
-		var s := float(run[0][0])
-		var s1 := float(run[run.size() - 1][0])
-		var heap := 0.0
-		while s < s1 - 0.01:
-			var e := minf(s + 0.5, s1)
-			var lo := minf(cw_deck(s), cw_deck(e))
-			if lo > 0.4 and lo < 4.6:
-				var h := lo - 0.3 + 0.6
-				var m := (s + e) * 0.5
-				_fk.collide_box(Vector3(13.98, h, e - s + 0.06), Transform3D(Basis(Vector3.UP, mire_yaw(m)), mire_pt(m, cw_off(m), -0.6 + h * 0.5)))
-				heap -= 0.5
-				if heap <= 0.0 and lo > 1.62:
-					heap = rng.randf_range(1.4, 2.4)
-					for side: float in [1.0, -1.0]:
-						var rh := h * rng.randf_range(0.8, 1.1)
-						_fk.arrays(rock, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(2.0, 3.0), rh * 1.3, rng.randf_range(2.0, 3.0))),
-							mire_pt(m, cw_off(m) + side * rng.randf_range(6.6, 7.2), -0.6 + rh * 0.45)), _cw_conc, true)
-			s = e
-
-func _cw_clear(p: Vector3, r: float) -> bool:
-	for e: Array in _cw_busy:
-		if p.distance_to(e[0]) < float(e[1]) + r:
-			return false
-	return true
-
-# What stands on the deck: the median's barriers in lengths (some knocked
-# askew, gaps between), the lamp standards dead on it (some bent over, some
-# snapped), the sign gantries.
-func _cw_furniture(rng: RandomNumberGenerator) -> void:
-	var L := mire_len()
-	for run: Array in cw_runs():
-		var s := maxf(float(run[0][0]), -3.0) + 2.0
-		var s1 := minf(float(run[run.size() - 1][0]), L + 3.0) - 2.0
-		while s < s1:
-			for g in rng.randi_range(2, 4):
-				var m := s + 1.95
-				if m + 1.95 > s1:
-					break
-				if cw_deck(s) >= 7.5 and cw_deck(s + 3.9) >= 7.5 and _cw_clear(cw_pt(m), 2.0) and rng.randf() > 0.12:
-					var knock := rng.randf() < 0.22
-					_fk.box(Vector3(0.6, 0.85, 3.9), cw_lay(m, rng.randf_range(-0.7, 0.7) if knock else 0.0, rng.randf_range(-0.45, 0.45) if knock else 0.0).translated_local(Vector3(0.0, 0.425, 0.0)), _cw_conc, true, 0.06)
-				s += 3.95
-			s += rng.randf_range(2.6, 4.5)
-	var ls := 14.0
-	while ls < L:
-		if cw_deck(ls) >= 7.5 and _cw_clear(cw_pt(ls), 2.0):
-			_cw_lamp(ls, rng)
-		ls += rng.randf_range(30.0, 38.0)
-	if cw_deck(CW_GANTRY) >= 7.5:
-		_cw_gantry(CW_GANTRY)
-	if cw_deck(CW_GANTRY_DOWN) >= 7.5:
-		_cw_gantry_down(CW_GANTRY_DOWN, rng)
-
-# A lamp standard on its plinth on the median, its two arms out over the road.
-func _cw_lamp(s: float, rng: RandomNumberGenerator) -> void:
-	var steel: Material = _fm["galv"]
-	var lay := cw_lay(s, 0.0)
-	_fk.box(Vector3(0.75, 0.5, 0.75), lay.translated_local(Vector3(0.0, 0.25, 0.0)), _cw_conc, true, 0.05)
-	var h := 10.0
-	var lean := Basis.IDENTITY
-	var fate := rng.randf()
-	if fate < 0.18:
-		h = rng.randf_range(1.5, 3.2)            # (snapped: the rest of it down on the road)
-		var rest := 10.0 - h
-		var yaw := rng.randf_range(0.5, 2.6) * (1.0 if rng.randf() < 0.5 else -1.0)
-		_fk.cyl(0.1, 0.075, rest, lay * Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5), Basis(Vector3.UP, yaw) * Vector3(0.0, 0.12, rest * 0.5 + 0.4)), steel, false, 10)
-	elif fate < 0.45:
-		lean = Basis(Vector3.BACK, rng.randf_range(0.25, 0.6) * (1.0 if rng.randf() < 0.5 else -1.0))
-	var pole := lay * Transform3D(lean, Vector3(0.0, 0.5, 0.0))
-	_fk.cyl(0.12, 0.08, h, pole.translated_local(Vector3(0.0, h * 0.5, 0.0)), steel, true, 10)
-	if h > 5.0:
-		for side: float in [1.0, -1.0]:
-			_fort_rod(pole * Vector3(0.0, h - 0.3, 0.0), pole * Vector3(side * 1.9, h + 0.15, 0.0), 0.08, steel)
-			_fk.box(Vector3(0.7, 0.16, 0.34), pole.translated_local(Vector3(side * 2.15, h + 0.1, 0.0)), _fm["dark"], false, 0.03)
-
-# A sign gantry standing over the road: its legs on plinths at the edges, a
-# box truss across, two blank signs hung from it.
-func _cw_gantry(s: float) -> void:
-	var steel: Material = _fm["galv"]
-	var lay := cw_lay(s, 0.0)
-	for side: float in [1.0, -1.0]:
-		_fk.box(Vector3(0.9, 0.6, 0.9), lay.translated_local(Vector3(side * 5.9, 0.3, 0.0)), _cw_conc, true, 0.05)
-		_fk.cyl(0.2, 0.17, 7.4, lay.translated_local(Vector3(side * 5.9, 4.3, 0.0)), steel, true, 12)
-	for y: float in [6.75, 7.65]:
-		for z: float in [-0.4, 0.4]:
-			_fk.box(Vector3(12.4, 0.16, 0.16), lay.translated_local(Vector3(0.0, y, z)), steel, false, 0.0)
-	for k in 8:
-		var x := -5.6 + 1.6 * float(k)
-		for z: float in [-0.4, 0.4]:
-			_fort_rod(lay * Vector3(x, 6.75, z), lay * Vector3(x, 7.65, z), 0.08, steel)
-			_fort_rod(lay * Vector3(x, 6.75, z), lay * Vector3(x + 1.6, 7.65, z), 0.06, steel)
-	for e in [[3.1, 0.0], [-3.1, PI]]:
-		var sign := lay * Transform3D(Basis(Vector3.UP, float(e[1])), Vector3(float(e[0]), 5.85, -0.55 if float(e[1]) == 0.0 else 0.55))
-		_fk.box(Vector3(4.4, 2.3, 0.1), sign, _fm["sign"], false, 0.02)
-		_fk.box(Vector3(4.2, 2.1, 0.02), sign.translated_local(Vector3(0.0, 0.0, -0.06)), _fm["rust"], false, 0.0)
-
-# The other gantry, down across the road: its truss lying broken nearly
-# across it, one leg still standing and bent, a sign face down beside it.
-func _cw_gantry_down(s: float, rng: RandomNumberGenerator) -> void:
-	var steel: Material = _fm["galv"]
-	var lay := cw_lay(s, -2.0, 0.4)
-	_fk.collide_box(Vector3(9.0, 0.95, 1.0), lay.translated_local(Vector3(0.0, 0.47, 0.0)), "steel")
-	var t := lay * Transform3D(Basis(Vector3.RIGHT, 0.12), Vector3(0.0, 0.5, 0.0))
-	for y: float in [-0.42, 0.42]:
-		for z: float in [-0.4, 0.4]:
-			_fk.box(Vector3(9.0, 0.16, 0.16), t.translated_local(Vector3(0.0, y, z)), steel, false, 0.0)
-	for k in 6:
-		var x := -4.2 + 1.6 * float(k)
-		for z: float in [-0.4, 0.4]:
-			_fort_rod(t * Vector3(x, -0.42, z), t * Vector3(x, 0.42, z), 0.08, steel)
-			_fort_rod(t * Vector3(x, -0.42, z), t * Vector3(x + 1.6, 0.42, z), 0.06, steel)
-	for k in 4:                                   # (its torn end, the chords bent)
-		_fort_rod(t * Vector3(4.5, -0.42 + 0.28 * float(k), 0.4), t * Vector3(5.3, -0.6 + 0.2 * float(k), rng.randf_range(-0.6, 0.8)), 0.12, steel)
-	_fk.box(Vector3(4.4, 0.1, 2.3), cw_lay(s + 3.4, -3.6, 0.25).translated_local(Vector3(0.0, 0.08, 0.0)), _fm["sign"], false, 0.02)
-	var leg := cw_lay(s, 5.9)
-	_fk.box(Vector3(0.9, 0.6, 0.9), leg.translated_local(Vector3(0.0, 0.3, 0.0)), _cw_conc, true, 0.05)
-	var bent := leg * Transform3D(Basis(Vector3.BACK, 0.5), Vector3(0.0, 0.6, 0.0))
-	_fk.cyl(0.2, 0.17, 5.2, bent.translated_local(Vector3(0.0, 2.6, 0.0)), steel, true, 12)
-
-# The wrecks: the cars left on the deck, one slid down a sag, the rig across
-# the second span, three gone over the side into the marsh; two burning.
-func _cw_wrecks(rng: RandomNumberGenerator) -> void:
-	var paints := ["car_a", "car_b", "car_c", "car_d"]
-	for i in CW_CARS.size():
-		var e: Array = CW_CARS[i]
-		if cw_deck(float(e[0])) < 0.0:
-			continue
-		var lay := cw_lay(float(e[0]), float(e[1]), float(e[2]))
-		_fort_car(lay, paints[i % 4], bool(e[3]))
-		if float(e[0]) == 104.0:
-			_cw_fire(lay * Vector3(0.0, 0.9, -0.2), 0.7, 3.1)
-	_cw_truck(CW_TRUCK, rng)
-	# over the side: on its roof below the first span's fall, on its side under
-	# the second, nose down in the gap where the third came down
-	var sunk := [
-		[132.0, 10.5, Basis(Vector3.BACK, PI), 1.42, 0.4],
-		[205.0, -11.5, Basis(Vector3.BACK, PI * 0.5), 0.88, 1.2],
-		[285.0, -5.0, Basis(Vector3.RIGHT, 0.45), -0.3, 2.6],
-	]
-	for i in sunk.size():
-		var e: Array = sunk[i]
-		var s: float = e[0]
-		var c := mire_pt(s, cw_off(s) + float(e[1]), float(e[3]))
-		var b := Basis(Vector3.UP, cw_yaw(s) + float(e[4])) * (e[2] as Basis)
-		_fort_car(Transform3D(b, c), paints[(i + 1) % 4], false)
-		_fk.collide_box(Vector3(1.8, 1.0, 4.2), Transform3D(Basis(Vector3.UP, cw_yaw(s) + float(e[4])), Vector3(c.x, 0.4, c.z)))   # (nothing under it to wedge in)
-		_mire_keep.append([Transform3D(Basis(Vector3.UP, cw_yaw(s) + float(e[4])), Vector3(c.x, 0.0, c.z)), Vector3.ZERO, 1.8, 3.0])
-
-# The rig: a box trailer slewed across the road, the tractor folded back
-# against its nose, burnt out and still burning.
-func _cw_truck(s: float, rng: RandomNumberGenerator) -> void:
-	var paint: Material = _fm["box"]
-	var rust: Material = _fm["rust"]
-	var rub: Material = _fm["rubber"]
-	var dark: Material = _fm["dark"]
-	var trailer := cw_lay(s, 1.0, 0.42)
-	_fk.collide_box(Vector3(2.5, 3.7, 11.0), trailer.translated_local(Vector3(0.0, 2.05, 0.0)), "steel")
-	_fk.box(Vector3(2.5, 2.75, 11.0), trailer.translated_local(Vector3(0.0, 2.6, 0.0)), paint, false, 0.04)
-	_fk.box(Vector3(2.3, 0.2, 10.8), trailer.translated_local(Vector3(0.0, 1.13, 0.0)), dark, false, 0.02)
-	for x: float in [-0.55, 0.55]:
-		_fk.box(Vector3(0.18, 0.3, 10.6), trailer.translated_local(Vector3(x, 0.88, 0.0)), dark, false, 0.02)
-	for z: float in [-4.4, -3.1]:
-		for x: float in [-1.0, 1.0]:
-			_fk.cyl(0.52, 0.52, 0.34, trailer * Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(x, 0.52, z)), rub, false, 14)
-	for x: float in [-0.9, 0.9]:                  # (its landing legs, down)
-		_fk.box(Vector3(0.14, 0.95, 0.14), trailer.translated_local(Vector3(x, 0.5, 2.6)), dark, false, 0.0)
-	_fk.box(Vector3(1.2, 2.55, 0.05), trailer * Transform3D(Basis(Vector3.UP, -1.75), Vector3(1.85, 2.55, -5.9)), paint, false, 0.01)   # (a rear door swung open)
-	_fk.box(Vector3(2.5, 0.12, 0.12), trailer.translated_local(Vector3(0.0, 0.62, -5.4)), rust, false, 0.0)
-	var tractor := trailer * Transform3D(Basis(Vector3.UP, -1.2), Vector3(0.0, 0.0, 4.3)) * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 1.6))
-	_fk.collide_box(Vector3(2.5, 3.1, 2.3), tractor.translated_local(Vector3(0.0, 2.1, 1.9)), "steel")
-	_fk.collide_box(Vector3(2.4, 1.0, 5.4), tractor.translated_local(Vector3(0.0, 0.8, -0.6)), "steel")
-	for x: float in [-0.5, 0.5]:
-		_fk.box(Vector3(0.2, 0.3, 6.0), tractor.translated_local(Vector3(x, 0.85, 0.0)), dark, false, 0.02)
-	for z: float in [2.0, -1.2, -2.4]:
-		for x: float in [-1.05, 1.05]:
-			_fk.cyl(0.55, 0.55, 0.36, tractor * Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(x, 0.55, z)), rub, false, 14)
-	# the cab, burnt: its paint gone to rust, its glass gone (dark), a bumper
-	_fk.box(Vector3(2.45, 2.6, 2.2), tractor.translated_local(Vector3(0.0, 2.35, 1.9)), rust, false, 0.08)
-	_fk.box(Vector3(2.3, 0.9, 0.05), tractor.translated_local(Vector3(0.0, 2.95, 3.01)), dark, false, 0.0)
-	for x: float in [-1.235, 1.235]:
-		_fk.box(Vector3(0.05, 0.8, 1.2), tractor.translated_local(Vector3(x, 2.95, 2.2)), dark, false, 0.0)
-	_fk.box(Vector3(2.5, 0.35, 0.25), tractor.translated_local(Vector3(0.0, 0.95, 3.1)), _fm["galv"], false, 0.03)
-	_fk.box(Vector3(2.2, 0.5, 0.12), tractor.translated_local(Vector3(0.0, 3.4, 0.75)), _fm["cab"], false, 0.03)
-	_fk.cyl(0.32, 0.32, 1.2, tractor * Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(-1.25, 1.0, 0.0)), _fm["galv"], false, 12)   # (its tank)
-	for x: float in [-0.9, 0.9]:
-		_fk.cyl(0.09, 0.09, 2.6, tractor.translated_local(Vector3(x, 3.2, 0.62)), rust, false, 8)   # (its stacks)
-	_cw_fire(tractor * Vector3(0.0, 3.0, 1.7), 1.0, 7.3)
-	_fire_smoke(tractor * Vector3(0.0, 4.0, 1.7), 1.0)
-	_mire_keep.append([trailer, Vector3.ZERO, 2.0, 6.0])
-
-# A wreck burning: sheets of flame, its light flickering on the deck, smoke
-# going up (out in the typhoon).
-func _cw_fire(at: Vector3, size: float, sd: float) -> void:
-	if _typhoon:
-		return
-	for k in 3:
-		_flame_sheet(at + Vector3(0.25 * float(k - 1), 0.0, 0.18 * float((k * 7) % 3 - 1)) * size, 1.3 * size, 1.7 * size, sd + float(k) * 1.7)
-	var l := _omni(at + Vector3(0.0, 1.0, 0.0), Color(1.0, 0.5, 0.2), 16.0 * size, 2.8 * size)
-	_fires.append([l, l.light_energy, sd])
-	_fire_smoke(at + Vector3(0.0, 1.4 * size, 0.0), size)
-
-func _fire_smoke(at: Vector3, size: float) -> void:
-	if _typhoon:
-		return
-	var smoke := CPUParticles3D.new()
-	Build.props(smoke, {
-		mesh = _puff(Color(0.1, 0.11, 0.13, 0.5), Vector2(2.2, 2.2) * size), amount = 36, lifetime = 8.0, preprocess = 8.0,
-		position = at, direction = Vector3(0.15, 1.0, 0.05), spread = 12.0, gravity = Vector3(0.25, 0.35, 0.1),
-		initial_velocity_min = 1.2, initial_velocity_max = 2.2, scale_amount_min = 0.8, scale_amount_max = 1.6,
-		scale_amount_curve = Fx._curve([Vector2(0.0, 0.4), Vector2(1.0, 3.2)]),
-		color_ramp = Fx._ramp([[0.0, Color(1, 1, 1, 0.0)], [0.12, Color(1, 1, 1, 0.85)], [1.0, Color(1, 1, 1, 0.0)]]),
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-	})
-	add_child(smoke)
-
-# What lies in the marsh where the deck is gone: rubble and lengths of its
-# barrier in every gap, and in the wide one past the second span's broken end
-# the span that stood there, in pieces: a length of slab tilted in the water,
-# a girder on its side.
-func _cw_fallen(rng: RandomNumberGenerator) -> void:
-	var L := mire_len()
-	var runs := cw_runs()
-	var rock := FortKit.rock(5160, Vector3.ONE).surface_get_arrays(0)
-	for i in runs.size() - 1:
-		var g0 := float(runs[i][runs[i].size() - 1][0])
-		var g1 := float(runs[i + 1][0][0])
-		if g1 < 0.0 or g0 > L:
-			continue
-		for k in int((g1 - g0) * 0.9) + 3:
-			var s := rng.randf_range(g0 - 2.0, g1 + 2.0)
-			var p := mire_pt(s, cw_off(s) + rng.randf_range(-7.5, 7.5), 0.0)
-			if cw_deck(s) >= 0.0 and absf(mire_near(p).y - cw_off(s)) < CW_W + 0.5:
-				continue
-			var sz := Vector3(rng.randf_range(0.9, 2.2), rng.randf_range(0.5, 1.1), rng.randf_range(0.8, 1.8))
-			var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU), p + Vector3(0.0, sz.y * 0.25 - 0.1, 0.0))
-			_fk.arrays(rock, xf.scaled_local(sz * 1.2), _cw_conc, true)
-			_fk.collide_box(sz * Vector3(0.7, 0.5, 0.7), xf)
-		for k in 3:
-			var s := rng.randf_range(g0, g1)
-			var lay := Transform3D(Basis(Vector3.UP, cw_yaw(s) + rng.randf_range(-1.2, 1.2)) * Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5)), mire_pt(s, cw_off(s) + rng.randf_range(-5.0, 5.0), 0.25))
-			_fk.box(Vector3(0.6, 0.85, rng.randf_range(1.4, 3.2)), lay, _cw_conc, true, 0.05)
-		if g1 - g0 > 20.0:
-			# the span that fell: a length of slab in the water, its south end up
-			# on the rubble (a hand's breadth under 1.3 m, so no one walks in under it)
-			var sm := g0 + 11.0
-			var slab := Transform3D(Basis(Vector3.UP, cw_yaw(sm)) * Basis(Vector3.RIGHT, 0.14) * Basis(Vector3.BACK, 0.04), mire_pt(sm, cw_off(sm) - 1.5, 0.5))
-			_fk.box(Vector3(10.5, 0.4, 8.0), slab, _cw_conc, true, 0.06)
-			_fk.collide_box(Vector3(10.5, 0.8, 4.2), slab.translated_local(Vector3(0.0, -0.6, -1.9)))   # (shut under its raised end)
-			_fk.box(Vector3(9.8, 0.02, 7.4), slab.translated_local(Vector3(0.0, 0.205, 0.0)), _cw_road, false, 0.0)
-			for k in 10:
-				var b := slab * Vector3(rng.randf_range(-5.0, 5.0), 0.0, 4.0)
-				_fort_rod(b, b + slab.basis * Vector3(rng.randf_range(-0.2, 0.2), rng.randf_range(-0.3, 0.1), rng.randf_range(0.3, 1.1)), 0.026, _fm["rust"])
-			_mire_keep.append([slab, Vector3.ZERO, 5.6, 4.4])
-			var gm := g0 + 21.0
-			var girder := Transform3D(Basis(Vector3.UP, cw_yaw(gm) + 0.35) * Basis(Vector3.BACK, 0.05), mire_pt(gm, cw_off(gm) + 3.0, 0.32))
-			_fk.box(Vector3(3.6, 1.25, 9.0), girder, _cw_conc, true, 0.06)
-			_mire_keep.append([girder, Vector3.ZERO, 2.2, 5.0])
-
-var _mire_nz: FastNoiseLite
-func _mire_mount_h(d: float, x: float, z: float) -> float:
-	if d < -1.5:
-		return -2.0
-	if _mire_nz == null:
-		_mire_nz = FastNoiseLite.new()
-		Build.props(_mire_nz, {
-			seed = 1061, frequency = 0.012, fractal_type = FastNoiseLite.FRACTAL_RIDGED, fractal_octaves = 4,
-		})
-	var r := 0.5 + 0.5 * _mire_nz.get_noise_2d(x, z)
-	var foot := smoothstep(-1.5, 12.0, d) * (9.0 + 4.0 * r)     # the wooded feet, coming steep out of the water
-	var flank := smoothstep(6.0, 70.0, d) * (30.0 + 26.0 * r)   # and the mountain behind, ridged
-	return -1.0 + foot + flank
-
-# The two mountains: one sheet over the whole map, each point raised by how far
-# it lies past the way's edge (so it closes round both ends too) - dark wood at
-# their feet, mossy rock up the flanks and wherever it is steep, paler stone up
-# where the mist takes it.
-func _mire_mountains() -> void:
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
-	for p in mire_path():
-		lo = lo.min(p)
-		hi = hi.max(p)
-	lo -= Vector2(110.0, 80.0)
-	hi += Vector2(110.0, 80.0)
-	const STEP := 4.0
-	var nx := int((hi.x - lo.x) / STEP) + 1
-	var nz := int((hi.y - lo.y) / STEP) + 1
-	var L := mire_len()
-	var v := PackedVector3Array()
-	v.resize(nx * nz)
-	for j in nz:
-		for i in nx:
-			var x := lo.x + float(i) * STEP
-			var z := lo.y + float(j) * STEP
-			var n := mire_near(Vector3(x, 0.0, z))
-			v[j * nx + i] = Vector3(x, _mire_mount_h(n.z - mire_half(clampf(n.x, 0.0, L)), x, z), z)
-	var nm := PackedVector3Array()
-	var col := PackedColorArray()
-	nm.resize(v.size())
-	col.resize(v.size())
-	for j in nz:
-		for i in nx:
-			var hl := v[j * nx + maxi(i - 1, 0)].y
-			var hr := v[j * nx + mini(i + 1, nx - 1)].y
-			var hd := v[maxi(j - 1, 0) * nx + i].y
-			var hu := v[mini(j + 1, nz - 1) * nx + i].y
-			var n := Vector3(hl - hr, 2.0 * STEP, hd - hu).normalized()
-			var h := v[j * nx + i].y
-			var c := Color(0.06, 0.075, 0.1)
-			c = c.lerp(Color(0.17, 0.19, 0.23), clampf((h - 14.0) / 22.0 + (1.0 - n.y) * 1.4, 0.0, 1.0))
-			c = c.lerp(Color(0.4, 0.43, 0.48), clampf((h - 46.0) / 24.0, 0.0, 1.0))
-			nm[j * nx + i] = n
-			col[j * nx + i] = c
-	var idx := PackedInt32Array()
-	for j in nz - 1:
-		for i in nx - 1:
-			var a := j * nx + i
-			var b := a + 1
-			var c := a + nx
-			var d := c + 1
-			if v[a].y < -1.5 and v[b].y < -1.5 and v[c].y < -1.5 and v[d].y < -1.5:
-				continue                      # (under the way: nothing to draw)
-			idx.append_array([a, b, c, b, d, c])
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = v
-	arrays[Mesh.ARRAY_NORMAL] = nm
-	arrays[Mesh.ARRAY_COLOR] = col
-	arrays[Mesh.ARRAY_INDEX] = idx
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := Build.mat({
-		vertex_color_use_as_albedo = true, roughness = 1.0, cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	am.surface_set_material(0, mat)
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
 
 # A basis whose Y runs along `d` (for posts, ropes and limbs).
 static func _basis_along(d: Vector3) -> Basis:
 	var y := d.normalized()
 	var x := (Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).cross(y).normalized()
 	return Basis(x, y, x.cross(y).normalized())
-
-
-func _mire_structures() -> void:
-	var m: Dictionary = _mm
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4243
-	# ---- the mud mounds: low islands of rooty mud, cover from the water (a
-	# block, not steps: walkable, their navmesh floated a metre over the mud round
-	# them and a man stood under it for good) ----
-	var mound := FortKit.rock(4250, Vector3.ONE).surface_get_arrays(0)
-	for e in MIRE_MOUNDS:
-		var mp := mire_pt(float(e[0]), float(e[1]))
-		var b := Basis(Vector3.UP, float(e[2]))
-		_fk.collide_box(Vector3(5.0, 1.0, 5.0), Transform3D(b, mp + Vector3(0.0, 0.4, 0.0)))
-		_fk.arrays(mound, Transform3D(b.scaled(Vector3(7.4, 1.35, 7.4)), mp + Vector3(0.0, 0.08, 0.0)), m["mud"])
-	# ---- logs lying in the water ----
-	for e0 in MIRE_LOGS:
-		var e := [mire_pt(float(e0[0]), float(e0[1]), 0.31), mire_yaw(float(e0[0])) + float(e0[2])]
-		var lp: Vector3 = e[0]
-		var lb := Basis(Vector3.UP, float(e[1])) * Basis(Vector3.BACK, PI * 0.5 + rng.randf_range(-0.1, 0.1))
-		var ll := rng.randf_range(4.0, 7.0)
-		_fk.cyl(0.32, 0.24, ll, Transform3D(lb, lp), m["bark"], false, 10)
-		_fk.cyl(0.07, 0.03, 1.4, Transform3D(Basis(Vector3.UP, float(e[1])) * Basis(Vector3.RIGHT, 0.9), lp + Basis(Vector3.UP, float(e[1])) * Vector3(0.0, 0.5, ll * 0.2)), m["bark"], false, 6)
-
-# Is this spot clear of the highway and what it dropped, the mounds and the
-# pods' ground, and in the marsh (or up its banks, `bank` metres past its
-# edge)? `reach` is how high the thing put there stands: under the deck only
-# what keeps clear of its girders goes, and nothing tall goes in its line
-# where it has fallen either.
-func _mire_clear(p: Vector3, margin: float, bank := 0.0, reach := 2.0) -> bool:
-	for e in _mire_keep:
-		var l: Vector3 = (e[0] as Transform3D).affine_inverse() * p - (e[1] as Vector3)
-		if absf(l.x) < float(e[2]) + margin and absf(l.z) < float(e[3]) + margin:
-			return false
-	for e in MIRE_MOUNDS:
-		var c := mire_pt(float(e[0]), float(e[1]))
-		if Vector2(p.x - c.x, p.z - c.z).length() < 3.8 + margin:
-			return false
-	var n := mire_near(p)
-	var L := mire_len()
-	var sc := clampf(n.x, 0.0, L)
-	if absf(n.y - cw_off(sc)) < CW_W + margin:
-		var top := cw_deck(sc)
-		if top < 0.0:
-			if reach > 6.0:
-				return false
-		elif top < 4.8 or reach >= top - 1.7:
-			return false
-	if n.x <= 1.0 or n.x >= L - 1.0:
-		return bank > 0.0 and n.z < mire_half(sc) + bank
-	return absf(n.y) < mire_half(n.x) - 0.5 - margin + bank
-
-# A spot somewhere on the way (the caller checks it is clear).
-func _mire_rand(rng: RandomNumberGenerator) -> Vector3:
-	var s := rng.randf_range(3.0, mire_len() - 3.0)
-	var w := mire_half(s) - 1.0
-	return mire_pt(s, rng.randf_range(-w, w))
-
-# A spot along the way's edges - from just inside it to `out` metres up its
-# banks, round its ends too - set on the ground there.
-func _mire_edge_rand(rng: RandomNumberGenerator, out := 6.0) -> Vector3:
-	var L := mire_len()
-	var s := rng.randf_range(-8.0, L + 8.0)
-	var sc := clampf(s, 0.0, L)
-	var side := 1.0 if rng.randf() < 0.5 else -1.0
-	var w := mire_half(sc)
-	var a := side * (w + rng.randf_range(-2.5, out))
-	if s != sc:
-		a *= rng.randf()                      # (the ends: anywhere across them)
-	var t := mire_dir(sc)
-	var p := mire_pt(sc, a) + Vector3(t.x, 0.0, t.y) * (s - sc)
-	var n := mire_near(p)
-	p.y = maxf(0.0, _mire_mount_h(n.z - mire_half(clampf(n.x, 0.0, L)), p.x, p.z) - 0.6)
-	return p
-
-
-# The trees: dead cypress standing in the marsh, clear of the highway, and a
-# crowd of living ones round its edge where the mist takes them, snags among
-# them, knees standing out of the water round every big trunk. Six cypress
-# with their crowns, three bare and three snag shapes, instanced.
-var _mire_trunks: Array = []      # [position, radius] of every trunk (for the reeds)
-const MIRE_TREE_H := [17.0, 20.0, 23.0, 15.0, 25.0, 19.0, 16.0, 21.0, 18.0]
-func _mire_trees() -> void:
-	var m: Dictionary = _mm
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7070
-	var cyps: Array = []
-	for k in 9:
-		cyps.append(MireKit.cypress(900 + k, MIRE_TREE_H[k], m["bark"], m["moss"], m["leaf"], k < 6 and k != 3))
-	var snags: Array = []
-	for k in 3:
-		snags.append(MireKit.snag(950 + k, [6.0, 8.5, 11.0][k], m["bark"]))
-	var spots: Array = []
-	# dead trunks standing in the marsh, well apart and off the highway...
-	var tries := 0
-	while spots.size() < 22 and tries < 3000:
-		tries += 1
-		var p := _mire_rand(rng)
-		if not _mire_clear(p, 3.5, 0.0, 30.0):
-			continue
-		var near := false
-		for s in spots:
-			if ((s[0] as Vector3) - p).length() < 9.0:
-				near = true
-				break
-		if not near:
-			spots.append([p, true])
-	# ...and a crowd of living ones along both edges and up the mountains' feet
-	tries = 0
-	while spots.size() < 150 and tries < 6000:
-		tries += 1
-		var p := _mire_edge_rand(rng)
-		if not _mire_clear(p, 3.0, 7.0, 30.0):
-			continue
-		var crowd := false
-		for s in spots:
-			if ((s[0] as Vector3) - p).length() < 5.5:
-				crowd = true
-				break
-		if not crowd:
-			spots.append([p, false])
-	var per_tree: Array = []
-	var fallen: Array = []
-	for k in 9:
-		per_tree.append([])
-		fallen.append([])
-	var felled: Array = []            # (the typhoon: trunks in the marsh the gale has down, laid once every one is placed)
-	for s in spots:
-		var p: Vector3 = s[0]
-		var k := (6 + rng.randi() % 3) if bool(s[1]) else rng.randi() % 6
-		var sc := rng.randf_range(0.85, 1.15)
-		var yaw := rng.randf() * TAU
-		var h: float = MIRE_TREE_H[k] * sc
-		var r := h * 0.028 * 1.35
-		if _typhoon and bool(s[1]) and _ty_hash(p) < MIRE_TY_FELL:
-			felled.append([p, k, sc, yaw, h, r])
-		else:
-			(per_tree[k] as Array).append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), p))
-			_fk.collide_cyl(r, 6.0, Transform3D(Basis.IDENTITY, p + Vector3(0.0, 3.0, 0.0)))
-			_mire_trunks.append([p, r * 2.2])
-		for j in rng.randi_range(4, 8):                                    # its knees
-			var a := rng.randf() * TAU
-			var kd := rng.randf_range(r * 2.4, r * 2.4 + 2.5)
-			var kp := p + Vector3(cos(a) * kd, 0.0, sin(a) * kd)
-			if not _mire_clear(kp, 0.3):
-				continue
-			var kh := rng.randf_range(0.5, 1.0)
-			_fk.cyl(rng.randf_range(0.1, 0.17), 0.025, kh, Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.15, 0.15), 0.0, rng.randf_range(-0.15, 0.15))), kp + Vector3(0.0, 0.1 + kh * 0.5, 0.0)), m["bark"], false, 7)
-	for f: Array in felled:
-		if not _mire_fell(f, fallen):
-			# (nowhere it could lie: it stands)
-			var p: Vector3 = f[0]
-			(per_tree[int(f[1])] as Array).append(Transform3D(Basis(Vector3.UP, float(f[3])).scaled(Vector3.ONE * float(f[2])), p))
-			_fk.collide_cyl(float(f[5]), 6.0, Transform3D(Basis.IDENTITY, p + Vector3(0.0, 3.0, 0.0)))
-			_mire_trunks.append([p, float(f[5]) * 2.2])
-	for k in 9:
-		_mire_instances(cyps[k], per_tree[k], true)
-		# The storm strips the crown. Rotating the hanging moss with the
-		# trunk used to put horizontal sheets of foliage at wading height.
-		if not fallen[k].is_empty():
-			var bare := ArrayMesh.new()
-			bare.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cyps[k].surface_get_arrays(0))
-			bare.surface_set_material(0, m["bark"])
-			_mire_instances(bare, fallen[k], true)
-	var snag_at: Array = [[], [], []]
-	var snag_spots: Array = []
-	for e in MIRE_MOUNDS.slice(1, 3):
-		snag_spots.append(mire_pt(float(e[0]), float(e[1]) + 1.2, 0.8))     # (one up on a mound)
-	var st := 0
-	while snag_spots.size() < 18 and st < 1200:
-		st += 1
-		var sp := _mire_rand(rng)
-		if _mire_clear(sp, 1.2, 0.0, 12.0):
-			snag_spots.append(sp)
-	for p: Vector3 in snag_spots:
-		(snag_at[snag_at.size() - 1 if p.y > 0.0 else rng.randi() % 3] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(p.x, p.y, p.z)))
-		_fk.collide_cyl(0.32, 4.0, Transform3D(Basis.IDENTITY, Vector3(p.x, p.y + 2.0, p.z)))
-		_mire_trunks.append([Vector3(p.x, 0.0, p.z), 0.8])
-	for k in 3:
-		_mire_instances(snags[k], snag_at[k], true)
-
-# A big cypress down (`f`: [where it stood, its shape, scale, turn, height,
-# its standing collision's radius]): laid along the way, the end of it nearest
-# down the wind first, a little either side, wherever the whole tree lies clear
-# in the water (off the timber, the stones, the edge and every trunk standing);
-# its root plate torn up on edge at its foot. False if nowhere would do.
-func _mire_fell(f: Array, per_tree: Array) -> bool:
-	var p: Vector3 = f[0]
-	var h: float = f[4]
-	var rv := h * 0.028                          # (the trunk as drawn: its standing collision was 1.35 times that)
-	var t := mire_dir(clampf(mire_near(p).x, 0.0, mire_len()))
-	var wind := Vector2(_gale_dir().x, _gale_dir().z)
-	var tries: Array = []
-	for base: Vector2 in [t, -t]:
-		for off: float in [0.0, 0.3, -0.3, 0.55, -0.55]:
-			tries.append(base.rotated(off))
-	tries.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.dot(wind) > b.dot(wind))
-	for d: Vector2 in tries:
-		if not _mire_lies_clear(p, d, h):
-			continue
-		var d3 := Vector3(d.x, 0.0, d.y)
-		var lift := rv * 0.75                    # (sunk a little in the mud)
-		var fall := Basis(Vector3.UP.cross(d3).normalized(), PI * 0.5 + 0.03)
-		(per_tree[int(f[1])] as Array).append(Transform3D(fall * Basis(Vector3.UP, float(f[3])).scaled(Vector3.ONE * float(f[2])), p + Vector3(0.0, lift, 0.0)))
-		var turn := Basis(Vector3.UP, atan2(d.x, d.y))
-		# the trunk's collision: a metre high at least (lower, the navmesh would
-		# step men onto it and they would stand against it), narrow enough on
-		# top that the navmesh lays nothing up there
-		var bl := h * 0.55
-		var bh := maxf(lift + rv, 1.0)
-		_fk.collide_box(Vector3(minf(1.5 * rv, 1.1), bh, bl), Transform3D(turn, p + d3 * bl * 0.5 + Vector3(0.0, bh * 0.5, 0.0)))
-		# the root plate, torn up on edge, mud and roots
-		var pr := rv * 3.4
-		var plate := Transform3D(turn * Basis(Vector3.RIGHT, PI * 0.5), p - d3 * 0.35 + Vector3(0.0, pr * 0.55, 0.0))
-		_fk.cyl(pr, pr * 0.85, 0.55, plate, _mm["mud"], false, 12)
-		_mire_art.roots(plate, pr, _mm["bark"])
-		_fk.collide_box(Vector3(pr * 1.6, pr * 1.55, 0.5), Transform3D(turn, p - d3 * 0.35 + Vector3(0.0, pr * 0.78, 0.0)))
-		for q in range(0, int(h * 0.9), 2):
-			_mire_trunks.append([p + d3 * float(q), rv * 2.6])   # (the reeds keep off it)
-		_mire_keep.append([Transform3D(turn, p), Vector3(0.0, 0.0, h * 0.5), 2.6, h * 0.5 + 0.6])   # (the snags, the growth and the next one down keep off it)
-		return true
-	return false
-
-# Whether a tree `h` tall standing at `p` could lie along `d` clear of
-# everything: the bare trunk by 0.6 m, the crown by 0.9.
-func _mire_lies_clear(p: Vector3, d: Vector2, h: float) -> bool:
-	var d3 := Vector3(d.x, 0.0, d.y)
-	var q := 1.2
-	while q < h * 0.95:
-		var at := p + d3 * q
-		var pad := 0.9 if q > h * 0.45 else 0.6
-		if not _mire_clear(at, pad):
-			return false
-		for e: Array in _mire_trunks:
-			if (e[0] as Vector3).distance_to(at) < float(e[1]) * 0.5 + pad:
-				return false
-		q += 1.0
-	return true
 
 
 func _mire_instances(mesh: Mesh, xfs: Array, shadow: bool) -> void:
@@ -20766,150 +19968,22 @@ func _mire_instances(mesh: Mesh, xfs: Array, shadow: bool) -> void:
 	add_child(mmi)
 
 
-# The growing things: reeds and cattails in clumps round the trunks, the
-# piers and the mounds and thick along the edge (under the deck too, where it
-# stands high); grass on the mounds.
-func _mire_vegetation() -> void:
-	var m: Dictionary = _mm
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 8080
-	var wy := MIRE_TY_WATER if _typhoon else MIRE_WATER
-	var centres: Array = []
-	for t in _mire_trunks:
-		for k in 2:
-			var a := rng.randf() * TAU
-			centres.append((t[0] as Vector3) + Vector3(cos(a), 0.0, sin(a)) * (float(t[1]) + rng.randf_range(0.5, 2.0)))
-	for e in MIRE_MOUNDS:
-		for k in 3:
-			centres.append(mire_pt(float(e[0]), float(e[1])) + Vector3(rng.randf_range(-4.5, 4.5), 0.0, rng.randf_range(-4.5, 4.5)))
-	var ps := 6.0
-	while ps < mire_len():
-		for side: float in [1.0, -1.0]:
-			centres.append(mire_pt(ps + rng.randf_range(-3.0, 3.0), cw_off(ps) + side * CW_PIER_AT + rng.randf_range(-2.5, 2.5)))
-		ps += CW_PIERS
-	for k in 110:
-		centres.append(_mire_rand(rng))
-	var tufts: Array = []
-	var heads: Array = []
-	for c in centres:
-		for k in rng.randi_range(6, 13):
-			var p := (c as Vector3) + Vector3(rng.randf_range(-1.4, 1.4), 0.0, rng.randf_range(-1.4, 1.4))
-			if not _mire_clear(p, 0.4):
-				continue
-			var s := rng.randf_range(0.75, 1.25)
-			tufts.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.85, 1.25), s)), Vector3(p.x, wy - 0.25, p.z)),
-				Color(rng.randf_range(0.8, 1.05), rng.randf_range(0.88, 1.05), rng.randf_range(0.9, 1.1))])
-			if rng.randf() < 0.3:
-				heads.append(Transform3D(Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), 0.0, rng.randf_range(-0.1, 0.1))), Vector3(p.x, wy + rng.randf_range(1.0, 1.6), p.z)))
-	tufts = tufts.filter(func(t: Array) -> bool: return not _near_pod(t[0].origin, POD_GRASS_CLEARANCE))
-	heads = heads.filter(func(xf: Transform3D) -> bool: return not _near_pod(xf.origin, POD_GRASS_CLEARANCE))
-	var reed_mesh := FortKit.tuft_mesh(0.75, 1.7, m["reed"])
-	var mm := MultiMesh.new()
-	Build.props(mm, {
-		transform_format = MultiMesh.TRANSFORM_3D, use_colors = true, mesh = reed_mesh,
-		instance_count = tufts.size(),
-	})
-	for i in tufts.size():
-		mm.set_instance_transform(i, tufts[i][0])
-		mm.set_instance_color(i, tufts[i][1])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
-	_mire_instances(MireKit.cattail_mesh(m["cattail"]), heads, false)
-	# grass on the mounds
-	var grass: Array = []
-	for e in MIRE_MOUNDS:
-		var mp := mire_pt(float(e[0]), float(e[1]))
-		for k in 46:
-			var a := rng.randf() * TAU
-			var r := sqrt(rng.randf()) * 3.0
-			var y := 0.15 + 0.8 * (1.0 - r * r / 9.0)
-			grass.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.5, 0.9)), mp + Vector3(cos(a) * r, y, sin(a) * r)), Color(0.86, 0.92, 0.95)])
-	grass = grass.filter(func(t: Array) -> bool: return not _near_pod(t[0].origin, POD_GRASS_CLEARANCE))
-	var gmesh := FortKit.tuft_mesh(0.8, 0.7, m["reed"])
-	var gm := MultiMesh.new()
-	Build.props(gm, {
-		transform_format = MultiMesh.TRANSFORM_3D, use_colors = true, mesh = gmesh,
-		instance_count = grass.size(),
-	})
-	for i in grass.size():
-		gm.set_instance_transform(i, grass[i][0])
-		gm.set_instance_color(i, grass[i][1])
-	var gmi := MultiMeshInstance3D.new()
-	gmi.multimesh = gm
-	gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(gmi)
-
-# What moves in the air: motes hanging and drifting everywhere, midges in
-# clouds over the reeds.
-func _mire_life() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9090
-	var mote := StandardMaterial3D.new()
-	Build.props(mote, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		blend_mode = BaseMaterial3D.BLEND_MODE_ADD, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES,
-		billboard_keep_scale = true, albedo_texture = Fx._glow_tex(), vertex_color_use_as_albedo = true,
-	})
-	var mq := QuadMesh.new()
-	mq.size = Vector2(1.0, 1.0)
-	mq.material = mote
-	var mc := Color(0.75, 0.84, 0.95)
-	for s: float in [60.0, 180.0, 300.0]:
-		var motes := CPUParticles3D.new()
-		Build.props(motes, {
-			mesh = mq, amount = 500, lifetime = 16.0, preprocess = 16.0,
-			emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = Vector3(40.0, 5.0, 60.0),
-			position = mire_pt(s, 0.0, 5.0), direction = Vector3(1.0, 0.1, 0.4), spread = 180.0,
-			gravity = Vector3(0.0, -0.01, 0.0), initial_velocity_min = 0.04, initial_velocity_max = 0.22,
-			scale_amount_min = 0.03, scale_amount_max = 0.07,
-			color_ramp = Fx._ramp([[0.0, Color(mc, 0.0)], [0.15, Color(mc, 0.4)], [0.85, Color(mc, 0.4)], [1.0, Color(mc, 0.0)]]),
-			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		})
-		add_child(motes)
-	if _typhoon:
-		return
-	# midges, a buzzing cloud over a few of the reed beds
-	var midge := StandardMaterial3D.new()
-	Build.props(midge, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
-		billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES, billboard_keep_scale = true,
-		albedo_color = Color(0.04, 0.045, 0.05),
-	})
-	var dq := QuadMesh.new()
-	dq.size = Vector2(0.025, 0.025)
-	dq.material = midge
-	for k in 9:
-		var t: Array = _mire_trunks[rng.randi() % _mire_trunks.size()]
-		var sw := CPUParticles3D.new()
-		Build.props(sw, {
-			mesh = dq, amount = 45, lifetime = 1.4, preprocess = 2.0,
-			emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.7,
-			direction = Vector3.UP, spread = 180.0, gravity = Vector3.ZERO, initial_velocity_min = 0.4,
-			initial_velocity_max = 1.2, damping_min = 1.5, damping_max = 3.0,
-			cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		})
-		var a := rng.randf() * TAU
-		sw.position = (t[0] as Vector3) + Vector3(cos(a), 0.0, sin(a)) * (float(t[1]) + 1.5) + Vector3(0.0, 1.5, 0.0)
-		add_child(sw)
-
 # ---- THE CAUSEWAY'S TYPHOON (2026-12-06 as the Mire's; remade with the map
-# 2026-12-17). Level 10 with `_typhoon` set: the same marsh and highway, built
-# by their own builders, which ask `_typhoon` where the gale has been at them.
-# The water is up (MIRE_TY_WATER, from MIRE_WATER) and driven before the wind
-# (the flood's water, _ty_water, in the marsh's colours; `_flood_y` wets your
-# steps in it); the mist on it torn thin (_mire_env); both sags torn through at
-# their bottoms (CW_TY_RUNS: four spans and the last, each walked off into the
-# water and back up); a share of the dead cypress down (MIRE_TY_FELL,
-# _mire_fell: laid along the marsh, down the wind as near as it lets, only
-# where the whole tree lies clear in the water; a trunk's collision a metre
-# high at least, so the navmesh goes round it, never over); no fires; and what
-# it tore loose afloat, water pouring off the deck's broken ends
-# (_mire_typhoon). The storm is the run's at its worst (storm_state 4).
+# 2026-12-18, and again with its detail pass). Level 10 with `_typhoon` set:
+# the same marsh and highway, built by their own builders, which ask `_typhoon`
+# where the gale has been at them. The water is up (MIRE_TY_WATER, from
+# MIRE_WATER) and driven before the wind, foam drawn out down it (marsh_water's
+# `gale`; `_flood_y` wets your steps in it); the mist on it torn thin and the
+# light taken up to stand the storm's dark (_mire_env); both sags torn through
+# at their bottoms (CW_TY_RUNS: four spans and the last, each walked off into
+# the water and back up); a share of the dead cypress down (marsh_art.gd FELL,
+# _fell: laid along the marsh, down the wind as near as it lets, only where the
+# whole tree lies clear in the water; a trunk's collision a metre high at
+# least, so the navmesh goes round it, never over); the fires out, the hazard
+# lamps still going; and what it tore loose afloat, water pouring off the
+# deck's broken ends (_mire_typhoon). The storm is the run's at its worst
+# (storm_state 4).
 const MIRE_TY_WATER := 0.75                # the marsh risen (MIRE_WATER 0.45): a crouched eye (player.gd CROUCH_EYE 0.95) still clears it
-const MIRE_TY_FELL := 0.32                 # the share of the dead trunks in the marsh that are down
-
 # Whether a spot is in the air over where the highway was or sags (the
 # garrison is set down nowhere there: `_pool`).
 func _mire_gap_at(p: Vector3) -> bool:
@@ -20931,8 +20005,6 @@ func _mire_typhoon() -> void:
 	var L := mire_len()
 	var tyre := TorusMesh.new()
 	Build.props(tyre, {inner_radius = 0.2, outer_radius = 0.36, rings = 12, ring_segments = 8})
-	var branch := CylinderMesh.new()
-	Build.props(branch, {top_radius = 0.05, bottom_radius = 0.09, height = 1.0, radial_segments = 6})
 	var tyres: Array = []
 	for i in 34:
 		var s := rng.randf_range(6.0, L - 6.0)
@@ -20944,7 +20016,8 @@ func _mire_typhoon() -> void:
 		var at := mire_pt(s, rng.randf_range(-1.0, 1.0) * (mire_half(s) - 1.5))
 		limbs.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, PI * 0.5).scaled(Vector3(1.0, rng.randf_range(1.2, 3.4), 1.0)), Vector3(at.x, MIRE_TY_WATER + 0.03, at.z)))
 	_ty_drift(tyre, Color(0.05, 0.05, 0.055), tyres)
-	_ty_drift(branch, Color(0.17, 0.17, 0.18), limbs)
+	for i in 3:
+		_ty_drift(MarshKit.branch(60 + i), Color(0.11, 0.1, 0.095), limbs.slice(i * 30, i * 30 + 30))
 	# the rain on the deck running off its high broken ends and down its drains
 	for run: Array in cw_runs():
 		for e in [[0, -1.0], [run.size() - 1, 1.0]]:

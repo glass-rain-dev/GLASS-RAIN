@@ -8,6 +8,12 @@ extends SceneTree
 # STORM=n builds the map in that state of the storm; TEAR=s calls the storm up a
 # state (main storm_up_live: on the Rooftops, the block torn) and waits s seconds
 # before the pictures.
+# CW=1 (the Causeway, LVL=10) reads every point as s,a,y: metres along the marsh
+# from its south end, metres across the highway's middle, height (d1.7: that far
+# over the deck there).
+# FOV (default 75; the game's own is 64), WAIT ms before the first (default 3000),
+# FRAMES each view is held (default 8; 24 lets the volumetric fog settle), CLEAN=1
+# without the HUD and what you hold.
 const OUT := "res://tools/probes/out/"
 var _t0 := 0
 var _phase := 0
@@ -18,12 +24,16 @@ var _f := 0
 var _torn := false
 func _v3(s: String) -> Vector3:
 	var p := s.split(",")
+	if OS.get_environment("CW") == "1":
+		var m: Script = load("res://scripts/main.gd")
+		var y := float(p[2]) if not p[2].begins_with("d") else float(m.call("cw_deck", float(p[0]))) + float(p[2].substr(1))
+		return m.call("mire_pt", float(p[0]), float(m.call("cw_off", float(p[0]))) + float(p[1]), y)
 	return Vector3(float(p[0]), float(p[1]), float(p[2]))
 func _init() -> void:
+	var ms: Script = load("res://scripts/main.gd")
 	for v in OS.get_environment("VIEWS").split(";"):
 		var p := v.split(":")
 		_views.append([p[0], _v3(p[1]), _v3(p[2])])
-	var ms: Script = load("res://scripts/main.gd")
 	ms.set("_level", int(OS.get_environment("LVL")))
 	ms.set("_stage", 0)
 	if OS.get_environment("STORM") != "":
@@ -33,7 +43,7 @@ func _init() -> void:
 	_t0 = Time.get_ticks_msec()
 func _process(_d: float) -> bool:
 	if _phase == 0:
-		if Time.get_ticks_msec() - _t0 < 3000:
+		if Time.get_ticks_msec() - _t0 < (int(OS.get_environment("WAIT")) if OS.get_environment("WAIT") != "" else 3000):
 			return false
 		for b in get_root().get_tree().get_nodes_in_group("bots"): b.queue_free()
 		for n in current_scene.find_children("*", "CharacterBody3D", true, false):
@@ -93,8 +103,12 @@ func _process(_d: float) -> bool:
 			for b in get_nodes_in_group("bots"):
 				if not b.is_queued_for_deletion():
 					create_timer(0.35).timeout.connect(b.set_physics_process.bind(false))
+		if OS.get_environment("CLEAN") == "1":
+			for n in get_root().find_children("*", "CanvasLayer", true, false):
+				if (n as CanvasLayer).layer > 0: n.visible = false
+			for n in get_nodes_in_group("player"): n.visible = false
 		_cam = Camera3D.new()
-		_cam.fov = 75.0
+		_cam.fov = float(OS.get_environment("FOV")) if OS.get_environment("FOV") != "" else 75.0
 		current_scene.add_child(_cam)
 		_phase = 1
 		return false
@@ -113,7 +127,7 @@ func _process(_d: float) -> bool:
 		_f = 0                 # (till they have posed)
 	if _f == 6 and OS.get_environment("FLASH") == "1":
 		current_scene.call("_lightning")
-	if _f < 8:
+	if _f < (int(OS.get_environment("FRAMES")) if OS.get_environment("FRAMES") != "" else 8):
 		return false
 	get_root().get_texture().get_image().save_png(OUT + "v_%s.png" % v[0])
 	_i += 1

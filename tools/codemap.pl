@@ -11,6 +11,7 @@ for my $f (@files) {
   my @c;
   for my $l (@L) {
     next if $l =~ /^(extends|class_name|\@tool)/ && !@c;
+    next if $l =~ /^#\s*-+\s*$/;                 # (a rule drawn round it is not what it says)
     if ($l =~ /^#\s?(.*)$/) { push @c, $1; } elsif (@c) { last; } elsif ($l =~ /\S/ && $l !~ /^(extends|class_name)/) { last; }
   }
   my $sum = join(" ", @c); $sum =~ s/\s+/ /g; $sum = substr($sum, 0, 420); $sum =~ s/\s+\S*$/ .../ if length($sum) == 420;

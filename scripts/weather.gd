@@ -312,7 +312,8 @@ func _apply_sky() -> void:
 	if _sun != null:
 		_sun.light_energy *= light
 		_sun.light_color = _sun.light_color.lerp(Color(0.8, 0.83, 0.88), ov * 0.7)
-		_sun.shadow_blur = maxf(_sun.shadow_blur, 1.0 + 3.0 * ov)
+		if not _sun.has_meta("dappled"):       # (through leaves, blurred wide, every patch of light came out in dots)
+			_sun.shadow_blur = maxf(_sun.shadow_blur, 1.0 + 3.0 * ov)
 	for f in _fills:
 		(f[0] as DirectionalLight3D).light_energy = float(f[1]) * lerpf(1.0, light, 0.6)
 		f[1] = (f[0] as DirectionalLight3D).light_energy

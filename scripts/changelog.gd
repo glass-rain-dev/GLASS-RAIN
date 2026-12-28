@@ -10,7 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["27 DEC 2026", "ENEMY MODELS AND THE TITLE SCREEN", [
+	["27 DEC 2026", "THE CAUSEWAY, ENEMY MODELS, TITLE SCREEN", [
+		"The Causeway: detail pass. The highway, its wrecks and signs, the trees, reeds, water, mountains and sky are all redrawn. The layout is the same.",
+		"The Causeway: the road and the marsh now run on past both ends into mist, with concrete barriers across the road where you have to stop.",
+		"The Causeway, typhoon: brighter, so soldiers down in the marsh can be made out.",
+		"The Causeway: about 30% less work for the graphics card on STANDARD and 40% less on HIGH.",
 		"Elite riflemen, sentries, Wardens, snipers, artillerymen, signalmen, SubOperatives, drones and Manglers have more detailed models and equipment.",
 		"Brutes and elite brutes have new armour, helmets and Mauls. Their hands now wrap around the grips and the gun shifts with their stride.",
 		"Title screen: the runner behind Wynard leans on the wall with his arms folded and his knife sheathed, and now and then draws it.",
