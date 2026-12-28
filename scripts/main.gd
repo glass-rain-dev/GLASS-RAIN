@@ -6011,6 +6011,8 @@ func _menu_watch(men: Array, watch := Vector3.INF) -> void:
 				bot.set("is_elite", true)
 			6:
 				bot.set("is_runner", true)
+				if g.size() > 3:
+					bot.set("amb_wall", g[3])      # (a wall he leans on, waiting)
 		bot.position = g[0]
 		bot.rotation.y = float(g[1])
 		add_child(bot)
@@ -6133,7 +6135,7 @@ func _menu_auditorium() -> void:
 	_menu_watch([[Vector3(-3.4, 2.4, -17.0), 0.0, 4], [Vector3(3.3, 2.4, -19.6), 0.0, 0],
 			[Vector3(-1.6, 2.4, -22.0), 0.0, 1], [Vector3(-3.0, 2.4, -14.5), 0.0, 5],
 			[Vector3(-4.6, 2.4, -20.6), 0.0, 0], [Vector3(-4.0, 2.4, -23.0), 0.0, 3],
-			[Vector3(1.6, 2.4, -22.8), 0.0, 6]], eyes)
+			[Vector3(1.6, 2.4, AUD_N + 0.6), PI, 6, Vector3(1.6, AUD_STAGE, AUD_N)]], eyes)
 
 # Magdelaine's office at night (2026-12-10, asked for: "waiting in her office
 # to hear the next update from daybreak, landline next to her, papers on her

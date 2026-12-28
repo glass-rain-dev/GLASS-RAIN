@@ -10,6 +10,10 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["27 DEC 2026", "THE RUNNER ON THE TITLE", [
+		"Title screen: the runner behind Wynard leans on the wall with his arms folded and his knife sheathed, and now and then draws it.",
+		"Runners standing still let their arms hang.",
+	]],
 	["26 DEC 2026", "SLUMS TOWER, BRUTES, ENEMY COUNT", [
 		"HEADHUNTER (pistol): skulls now last until you reload, instead of being lost on any shot that isn't a headshot. +30% damage a skull (was 40%).",
 		"Runners sprint low and fast with the knife up, watch you the whole way in, and leap and slash harder. Their damage and speed are unchanged.",

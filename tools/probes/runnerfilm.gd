@@ -5,7 +5,8 @@ extends SceneTree
 # eye is what you see of him from where you stand, at the game's field of view),
 # out/rf_<TAG>_<do>.png. run: flat out and far from you; charge: flat out within
 # reach of you, on guard; close: the last 13 m of it into the cut; leap: thrown
-# from 5 m; cut: stood before you. His own _animate is stepped at 60 a second and
+# from 5 m; cut: stood before you; stand: stood with nothing in sight; lean:
+# against a wall with his knife put away, as on the title (_film_lean). His own _animate is stepped at 60 a second and
 # he is moved by hand. Prints how far his knife's point, his fists and his head
 # travel a tick at most (a pop shows as a jump), and KIND=rifle films a rifleman.
 const Bot = preload("res://scripts/bot.gd")
@@ -76,7 +77,10 @@ func _run() -> void:
 	_cam.make_current()
 	await process_frame
 	for what in _env("DO", "run,charge,close,leap,cut").split(","):
-		await _film(what)
+		if what == "lean":
+			await _film_lean(world)
+		else:
+			await _film(what)
 	quit()
 
 # One tick of him: `v` m/s toward you (-Z), `up` his height's speed.
@@ -115,7 +119,7 @@ func _film(what: String) -> void:
 	# up to speed first
 	for k in 150:
 		_p.global_position = _b.global_position + Vector3(0.0, 0.0, -(ahead if what != "charge" else 7.0) - pace / 60.0)
-		_tick(0.0 if what == "cut" else pace, 0.0, what in ["charge", "cut", "leap"])
+		_tick(0.0 if what in ["cut", "stand"] else pace, 0.0, what in ["charge", "cut", "leap"])
 	_b.global_position = Vector3.ZERO
 	_p.global_position = Vector3(0.0, 0.0, -ahead)
 	var up := 0.0
@@ -140,7 +144,7 @@ func _film(what: String) -> void:
 			var v := pace
 			if what == "charge":
 				_p.global_position = _b.global_position + Vector3(0.0, 0.0, -7.0)
-			elif what == "cut" or (what == "close" and dist < 2.6):
+			elif what in ["cut", "stand"] or (what == "close" and dist < 2.6):
 				v = 0.0
 				if what == "close" and float(_b.get("_swing_t")) <= 0.0 and not last.has("struck"):
 					last["struck"] = true
@@ -153,7 +157,7 @@ func _film(what: String) -> void:
 					if not last.has("struck"):
 						last["struck"] = true
 						_b.set("_swing_t", float(_b.get("RUNNER_CUT_TIME")))
-			_tick(v, up, what != "run")
+			_tick(v, up, not what in ["run", "stand"])
 			_measure(last, most)
 	var path := "res://tools/probes/out/rf_%s_%s.png" % [_env("TAG", "now"), what]
 	sheet.save_png(path)
@@ -161,6 +165,63 @@ func _film(what: String) -> void:
 	for n in most:
 		line += "  %s %.3f" % [n, most[n]]
 	print("RF %-7s most in a tick (m, his own space):%s" % [what, line])
+
+# Leaning on a wall, as on the title (bot.gd _lean): AT the seconds into his
+# drawing the knife that are filmed (-1: his arms folded), then all of it
+# stepped through for the most anything moves in a tick.
+func _film_lean(world: Node3D) -> void:
+	var wall := MeshInstance3D.new()
+	wall.mesh = BoxMesh.new()
+	(wall.mesh as BoxMesh).size = Vector3(5.0, 4.0, 0.3)
+	var wm := StandardMaterial3D.new()
+	wm.albedo_color = Color(0.42, 0.3, 0.26)
+	wall.material_override = wm
+	world.add_child(wall)
+	_b.global_position = Vector3.ZERO
+	_b.velocity = Vector3.ZERO
+	_p.global_position = Vector3(0.0, 0.0, -9.0)
+	_b.set("ambient", true)
+	_b.set("amb_watch", Vector3(2.0, 1.6, -5.0))
+	_b.set("amb_wall", Vector3(0.0, 0.0, 0.43 * float(_b.get("_scale"))))
+	wall.position = Vector3(0.0, 2.0, 0.43 * float(_b.get("_scale")) + 0.15)
+	var ats := _env("AT", "-1,0.6,1.0,1.4,2.1,3.2,6.1,7.4,8.4").split(",")
+	var views := _env("VIEWS", "side,three,front,lside").split(",")
+	var sheet := Image.create(W * ats.size(), H * views.size(), false, Image.FORMAT_RGB8)
+	for f in ats.size():
+		_b.set("_lean_u", float(ats[f]))
+		for k in 60:
+			_lean_tick(0.0)
+		for vi in views.size():
+			_look(views[vi])
+			_cam.fov = 23.0
+			if views[vi] == "chest":
+				_cam.fov = 6.5
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var img := root.get_texture().get_image()
+			img.convert(Image.FORMAT_RGB8)
+			sheet.blit_rect(img, Rect2i((img.get_width() - W) / 2, (img.get_height() - H) / 2, W, H), Vector2i(f * W, vi * H))
+	sheet.save_png("res://tools/probes/out/rf_%s_lean.png" % _env("TAG", "now"))
+	var last := {}
+	var most := {}
+	_b.set("_lean_u", 0.0)
+	for k in 60:
+		_lean_tick(0.0)
+	for k in int(float(_b.get("LEAN_PLAY")) * 60.0):
+		_lean_tick(1.0 / 60.0)
+		_measure(last, most)
+	var line := ""
+	for n in most:
+		line += "  %s %.3f" % [n, most[n]]
+	print("RF lean    most in a tick (m, his own space):%s" % line)
+
+func _lean_tick(dt: float) -> void:
+	_b.set("_lean_u", float(_b.get("_lean_u")) + dt)
+	var at: Vector3 = _b.get("amb_watch")
+	at = at.lerp((_b.get("_gunarm") as Node3D).global_transform * Vector3(0.22, -0.13, -0.36), float(_b.call("_lean_eyes")))
+	_b.set("_aim_pos", (_b.get("_aim_pos") as Vector3).lerp(at, 0.08))
+	_b.set("_aim_init", true)
+	_b.call("_animate", 1.0 / 60.0)
 
 func _measure(last: Dictionary, most: Dictionary) -> void:
 	var sk: Skeleton3D = _b.get("_sk")
@@ -178,6 +239,9 @@ func _look(view: String) -> void:
 		"lside": _cam.global_position = c + Vector3(-11.5, 0.2, 0)
 		"three": _cam.global_position = c + Vector3(6.5, 0.6, -9.5)
 		"front": _cam.global_position = c + Vector3(0.0, 0.3, -11.5)
+		"chest":                               # (his chest from close to)
+			c.y += 0.3
+			_cam.global_position = c + Vector3(-1.0, 0.9, -11.5)
 		"back": _cam.global_position = c + Vector3(3.0, 0.8, 11.0)
 		"eye":
 			_cam.fov = Player.FOV

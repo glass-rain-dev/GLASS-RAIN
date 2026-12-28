@@ -509,6 +509,7 @@ var _so_rush_t := 0.0              # ...at his place: a burst across your line's
 var _so_plant_t := 0.0             # ...or how long more he stays planted
 var ambient := false              # set before add_child: the title screen's garrison, at ease (no player; never fights)
 var amb_watch := Vector3.INF      # set before add_child, with ambient: a point he stands looking at (the title's Wynard), never walking off
+var amb_wall := Vector3.INF       # set before add_child, with ambient, on a runner facing away from it: the foot of a wall he leans on (_lean)
 var _film: ShaderMaterial = null   # ACT II: the water on a drowned one (drowned.gd); a drone's is its own, and its edge warns of what its dead lamps would have
 var drowned := false              # set before add_child: one of THE RAIN's, up out of a puddle (tougher, quicker to fire, cold-eyed)
 var infested := false             # set before add_child: raised by THE HOST out of a corpse (tougher, faster, no flinch; its corpse its second form can raise again)
@@ -1287,6 +1288,7 @@ func _build_visuals() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = built["mesh"]
 	mi.skin = fit
+	_vest_fit = fit.get_bind_pose(Soldier.CHEST).basis.get_scale()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # see _build_blob
 	var slots: Array = built["slots"]
 	if not infested:
@@ -2820,6 +2822,9 @@ const AMB_ROAM := 3.5
 const AMB_WALK := 1.3
 
 func _ambient(delta: float) -> void:
+	if _leans():
+		_lean(delta)
+		return
 	if _amb_home == Vector3.ZERO:
 		_amb_home = global_position
 		_amb_face = rotation.y
@@ -2877,6 +2882,130 @@ func _ambient(delta: float) -> void:
 	_aim_init = true
 	move_and_slide()
 	_animate_lod(delta)      # the held garrison on the same distance / view LOD as a fighting one
+
+# A runner waiting (2026-12-27, asked for of the one behind Wynard on the title:
+# "alter this to give a more plausibly human pose? maybe the knife is sheathed,
+# and hes leaning against the wall, occasionally taking it out"; until then he
+# stood there as he runs, his arms bent before him). With `amb_wall` set, the
+# foot of a wall at his back, he leans on it: his shoulders to it and his hips
+# off it, one boot flat on it behind him, his arms folded, the knife in the
+# sheath on his chest; he watches `amb_watch`, now and then looking at something
+# else. Every LEAN_GAP seconds he draws the knife, turns it over in the light,
+# looks up over it, and puts it back. All of it in his own chest's space, but the
+# feet; the wall is LEAN_OUT behind his origin, in his own scale.
+const LEAN_OUT := 0.43
+const LEAN_GAP := Vector2(10.0, 22.0)
+const LEAN_PLAY := 9.4
+const LEAN_LOOK := [Vector3(0.05, -0.02, -0.34), Vector3(-0.42, 0.88, -0.2), Vector3(0.95, 0.3, 0.1)]     # the knife held up before him
+const LEAN_HELD := [Vector3(0.1, -0.17, -0.3), Vector3(-0.62, 0.5, -0.6), Vector3(0.75, 0.6, 0.0)]        # ...and let down while he looks over it
+var _lean_t := 8.0                # until he next draws it
+var _lean_u := -1.0               # seconds into that (-1: his arms folded)
+var _lean_glance := 5.0
+var _vest_fit := Vector3.ONE      # how his build has stretched his vest, and the sheath on it (soldier.gd fit_uniform)
+var _lean_off := Vector3.ZERO     # what he is looking at instead, from amb_watch
+
+func _leans() -> bool:
+	return is_runner and amb_wall != Vector3.INF
+
+func _lean(delta: float) -> void:
+	if _amb_home == Vector3.ZERO:
+		_amb_home = global_position
+		var out := -global_transform.basis.z * LEAN_OUT * _scale
+		global_position = Vector3(amb_wall.x + out.x, global_position.y, amb_wall.z + out.z)
+		_lean_t = randf_range(6.0, 11.0)
+	velocity = Vector3(0.0, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, 0.0)
+	move_and_slide()
+	if _lean_u >= 0.0:
+		_lean_u += delta
+		if _lean_u >= LEAN_PLAY:
+			_lean_u = -1.0
+			_lean_t = randf_range(LEAN_GAP.x, LEAN_GAP.y)
+	else:
+		_lean_t -= delta
+		if _lean_t <= 0.0:
+			_lean_u = 0.0
+	_lean_glance -= delta
+	if _lean_glance <= 0.0:
+		var away := _lean_off == Vector3.ZERO
+		_lean_off = Vector3(randf_range(-3.5, 3.5), randf_range(-1.6, 0.2), randf_range(0.0, 2.0)) if away else Vector3.ZERO
+		_lean_glance = randf_range(1.6, 3.4) if away else randf_range(5.0, 11.0)
+	var ahead := global_position - global_transform.basis.z * 6.0 + Vector3(0.0, 1.5 * _scale, 0.0)
+	var at := (amb_watch if amb_watch != Vector3.INF else ahead) + _lean_off
+	at = at.lerp(_gunarm.global_transform * Vector3(0.22, -0.13, -0.36), _lean_eyes())
+	_aim_pos = _aim_pos.lerp(at, 1.0 - exp(-5.0 * delta)) if _aim_init else at
+	_aim_init = true
+	_animate_lod(delta)
+
+# From a to b seconds into it, and back by d: 0, 1, 0.
+func _lean_k(a: float, b: float, c: float, d: float) -> float:
+	return smoothstep(a, b, _lean_u) * (1.0 - smoothstep(c, d, _lean_u))
+
+# How far his eyes are on the knife: while he turns it over, and a glance down as
+# it goes home.
+func _lean_eyes() -> float:
+	return maxf(_lean_k(1.3, 2.0, 5.2, 5.7), 0.7 * _lean_k(6.7, 7.1, 7.7, 8.1))
+
+# His body against the wall, over what the stride and the lean of a man on his
+# feet have made of it.
+func _lean_body() -> void:
+	var breath := sin(_breath_t * 1.6)
+	var shift := sin(_breath_t * 0.31)
+	_pel = Vector3(0.012 + 0.008 * shift, 0.882, 0.15 + 0.2 * (1.0 - _vest_fit.z))
+	_pel_rot = Vector3(0.2, 0.05, 0.03 + 0.012 * shift)
+	_spine_rot = Vector3(0.1 + _fl.x * 0.4, -0.02, -0.02)
+	_chest_rot = Vector3(-0.1 + breath * 0.012 + _fl.x * 0.6, -0.02, -0.02 - 0.008 * shift)
+	_feet[0] = Vector3(0.12, Soldier.ANKLE, -0.1)
+	_toe[0] = 0.0
+	_feet[1] = Vector3(-0.11, 0.42, LEAN_OUT - Soldier.ANKLE - 0.01)
+	_toe[1] = -1.42
+
+# A hand at `wrist`, its fingers along `along` and its thumb toward `thumb`.
+static func _lean_fist(wrist: Vector3, along: Vector3, thumb: Vector3) -> Transform3D:
+	var y := -along.normalized()
+	var z := -(thumb - y * thumb.dot(y)).normalized()
+	return Transform3D(Basis(y.cross(z), y, z), wrist)
+
+# The knife (its bone, in his chest's space) as its sheath holds it, the blade up
+# in it and the grip hanging under (soldier.gd _runner_kit); `drawn` metres down
+# out of it.
+func _lean_sheath(drawn: float) -> Transform3D:
+	var s := Basis.from_euler(Vector3(deg_to_rad(-2.0), 0.0, deg_to_rad(-14.0)))
+	var mouth := (Vector3(-0.075, 0.01, -0.176) - s.y * 0.123) * _vest_fit - s.y * drawn - s.z * 0.35 * drawn
+	var b := Basis(-s.z, s.x, -s.y)
+	return Transform3D(b, mouth - b * Vector3(0.22, -0.129, -0.282))
+
+func _lean_hands(gc: Transform3D) -> void:
+	var grip := _grip_xf(Transform3D.IDENTITY, _grips()[0], 1.0)     # his hand on the knife, in the knife's space
+	var home := _lean_sheath(0.0)
+	var folded := _lean_fist(Vector3(-0.03, -0.175, -0.232), Vector3(-1.0, 0.12, 0.12), Vector3(0.1, 1.0, -0.1))
+	var knife := home
+	var hand := folded
+	if _lean_u >= 0.0:
+		var u := _lean_u
+		var out := _lean_sheath(0.12)        # (as far down as he can reach; the point clears it as he swings it up)
+		var look := _grip_xf(Transform3D.IDENTITY, LEAN_LOOK, 1.0) * grip.affine_inverse()
+		var held := _grip_xf(Transform3D.IDENTITY, LEAN_HELD, 1.0) * grip.affine_inverse()
+		# turned over about its own length, one side to the light and then the other
+		var roll := 1.15 * _lean_k(2.3, 3.0, 3.5, 4.3) - 0.45 * _lean_k(3.6, 4.3, 4.8, 5.4)
+		var about := Vector3(0.22, -0.13, 0.0)
+		look = look * Transform3D(Basis.IDENTITY, about) * Transform3D(Basis(Vector3.BACK, roll), Vector3.ZERO) * Transform3D(Basis.IDENTITY, -about)
+		knife = home.interpolate_with(out, _lean_k(1.05, 1.4, 7.4, 7.9))
+		var up := _lean_k(1.3, 2.1, 6.6, 7.45)
+		knife = knife.interpolate_with(look, up)
+		knife.origin.z -= 0.07 * sin(PI * up)            # (out before the vest, not up through it)
+		knife = knife.interpolate_with(held, _lean_k(5.1, 5.8, 6.5, 7.2))
+		var on := _lean_k(0.25, 0.9, 8.0, 8.7)
+		hand = folded.interpolate_with(knife * grip, on)
+		hand.origin += Vector3(0.0, -0.02, -0.06) * sin(PI * on)
+	_gun_xf = knife
+	_hands[0] = gc * hand
+	# the left arm folded over it, and out of its way first: the thumb in his belt
+	var over := _lean_fist(Vector3(0.045, -0.115, -0.3), Vector3(1.0, 0.16, 0.42), Vector3(-0.1, 1.0, 0.0))
+	var belt := _lean_fist(Vector3(-0.2, -0.27, -0.13), Vector3(0.35, -0.75, -0.3), Vector3(0.7, 0.3, 0.3))
+	var low := _lean_k(0.0, 0.8, 8.3, 9.3) if _lean_u >= 0.0 else 0.0
+	var left := over.interpolate_with(belt, low)
+	left.origin += Vector3(-0.05, 0.0, -0.05) * sin(PI * low)
+	_hands[1] = gc * left
 
 # Sliding a body along the ground is the costliest thing a bot does each frame
 # (on sculpted ground most of all, where the foot rests on several triangles at
@@ -3750,6 +3879,8 @@ func _animate(delta: float) -> void:
 	_springs(delta)
 	_locomote(delta, lv, yawrate)
 	_carry(delta, lv, yawrate)
+	if _leans():
+		_lean_body()
 	_pose(delta)
 	if _kit_fx != null:
 		# Beyond this the shift is subpixel, even on most packs.
@@ -4162,7 +4293,7 @@ func _gaze(delta: float, head: Transform3D, aim: Vector3, gun: Transform3D) -> v
 	var direction := Vector3.FORWARD
 	if _reload_t > RELOAD_TIME * 0.12 and _reload_t < RELOAD_TIME * 0.76:
 		direction = local * (gun * _mag_xf.origin) - eye
-	elif not routed and (_can_see or _amb_sight > 0.0):
+	elif not routed and (_can_see or _amb_sight > 0.0 or _leans()):
 		direction = local * aim - eye
 	else:
 		var travel := global_basis.inverse() * velocity
@@ -4194,7 +4325,7 @@ func _pose(delta: float) -> void:
 		clampf(atan2(-ll.x, -ll.z), -1.1, 1.1))
 	var scan := Vector2(-0.06, sin(_breath_t * 0.5) * 0.35)
 	# (a runner never takes his eyes off you once he has you, however far off)
-	var eyes := 1.0 if is_runner and _can_see and not ambient else _ready_amt
+	var eyes := 1.0 if (is_runner and _can_see and not ambient) or _leans() else _ready_amt
 	_look = _look.lerp(scan.lerp(want, eyes), 1.0 - exp(-7.0 * delta))
 	var weld := _ready_amt * (1.0 if _shouldered() and _reload_t < 0.0 else 0.0)   # cheek down on the stock
 	_neck_rot = Vector3(_look.x * 0.4 - 0.1 * weld, _look.y * 0.4, 0.0)
@@ -4311,6 +4442,9 @@ func _weapon_pose(gc: Transform3D, aim: Vector3) -> void:
 		_hands[1] = null
 		return
 	if not _shouldered():
+		if _leans():
+			_lean_hands(gc)
+			return
 		if is_runner:
 			# the knife goes where his fist goes: pumping, on guard, slashing
 			var hand := _knife_hand(gc)
@@ -4499,7 +4633,7 @@ func _runner_arm(side: int) -> Array:
 	var g := smoothstep(0.0, 1.0, _ready_amt)
 	var c := -s * cos(TAU * _gait - 0.22) * _gait_w * lerpf(0.35, 1.0, _spr)      # 1: the fist up before him
 	var arm := lerpf(0.1, 0.0, _spr) + RUNNER_DRIVE * c
-	var fore := arm + lerpf(1.1, 1.68, _spr) + 0.3 * c
+	var fore := arm + lerpf(lerpf(0.45, 1.1, _gait_w), 1.68, _spr) + 0.3 * c      # (stood still, his arms hang)
 	arm = lerpf(arm, (0.0 + 0.3 * c) if side == 0 else (0.88 + 0.34 * c), g)
 	fore = lerpf(fore, (2.2 + 0.24 * c) if side == 0 else (2.4 + 0.24 * c), g)
 	if side == 1:
@@ -4633,6 +4767,8 @@ func _arm(side: int, gc: Transform3D) -> void:
 		# elbows back and close in the drive, the knife's out as it is cocked and cut
 		var wide := maxf(_lunge_pose, _cut_k()) if side == 0 else 0.0
 		pole = Vector3(lerpf(0.22, 0.3, _ready_amt) * s, -0.35, 1.0).lerp(Vector3(0.9, -0.45, 0.6), wide)
+		if _leans():
+			pole = Vector3(0.75 * s, -0.6, 0.12)    # (folded, or at the knife: his elbows down and out)
 	if is_brute and not free and side == 0:
 		pole = Vector3(0.45, -0.4, 1.0)    # the gun elbow tucked back along his ribs
 	elif is_signalman and side == 0:
