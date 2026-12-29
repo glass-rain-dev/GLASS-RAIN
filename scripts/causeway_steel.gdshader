@@ -9,7 +9,7 @@ shader_type spatial;
 uniform vec2 blink = vec2(0.0);     // the hazard lamps (main.gd _cw_tick)
 varying vec3 world;
 varying vec3 way;
-varying vec2 own;
+varying flat vec2 own;
 varying vec3 paint;
 
 void vertex() {

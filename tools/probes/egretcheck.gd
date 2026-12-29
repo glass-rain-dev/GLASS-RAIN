@@ -9,7 +9,7 @@ extends SceneTree
 # armed, the HUD) and the wave ended (cleared, the card, the storm's count).
 # SHOTS=state@s,... (windowed, --audio-driver Dummy) photographs the scene s
 # into that state, to out/egret_<state>_<s>.png. On the Rooftops it waits
-# for the block's tearing (main _roof_tear) to finish and prints it.
+# for the block's tearing (roof_storm.gd) to finish and prints it.
 var _t0 := 0
 var _hit := false
 var _d: Node = null
@@ -145,14 +145,15 @@ func _process(_dt: float) -> bool:
 			print("EGRET t %.1f: handed back | puppet %s, unarmed %s, hud %s, held %s | cleared %s, defeat pending %s, storm count %d, storm %s, boss alive %s" % [t,
 				str(p.get("puppet")), str(p.get("unarmed")), str(hud.visible) if hud != null else "-", str(ms.call("enemies_held")),
 				str(current_scene.get("_cleared")), str(current_scene.get("_defeat_pending")), int(ms.get("_storm")), _storm(), str(current_scene.get("_boss_alive"))])
-		var torn: bool = current_scene.get("_torn") == true
-		if torn and current_scene.get("_tear_done") != true and t < _done_t + 40.0:
+		var storm: Node = current_scene.get("_roof_storm")          # (roof_storm.gd, the Rooftops' only)
+		var torn: bool = storm != null and storm.get("on") == true
+		if torn and storm.get("over") != true and t < _done_t + 40.0:
 			return false
 		if t > _done_t + 3.0:
 			if torn:
 				var fr: Array = load("res://scripts/main.gd").get("_flood_rects")
-				print("EGRET t %.1f: the Rooftops torn in %.1f s | bits left %d, flooded roofs %d, signs %d, bridges %d" % [t, float(current_scene.get("_tear_t")),
-					(current_scene.get("_tear_bits") as Array).size(), fr.size(), (current_scene.get("_rt_signs") as Array).size(), (current_scene.get("_rt_bridges") as Array).size()])
+				print("EGRET t %.1f: the Rooftops torn in %.1f s | bits left %d, flooded roofs %d, signs %d, bridges %d" % [t, float(storm.get("t")),
+					(storm.get("bits") as Array).size(), fr.size(), (storm.get("art").get("boards").get("signs") as Array).size(), (storm.get("art").get("bridges") as Array).size()])
 			var lbl := ""
 			for n in current_scene.find_children("*", "Label", true, false):
 				if (n as Label).is_visible_in_tree() and (n as Label).text.contains("PACIFIED"):

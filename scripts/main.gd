@@ -197,7 +197,7 @@ static var POD_SITES := {     # (static, not const: the slums' typhoon has groun
 	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
 	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(20.0, 0.49, -6.0), false], [Vector3(-22.0, 13.32, 62.0), false]],
 	10: [[Vector3(-6.38, 8.0, 156.49), false], [Vector3(-27.68, 0.35, 155.19), false], [Vector3(-20.07, 0.35, 171.1), false]],   # (on the last span's deck, s 350, and in the marsh beside it, s 340 and 357, on its wide side)
-	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false]],
+	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false], [Vector3(74.0, 13.5, 22.0), false]],   # (the last the round tower's landing pad)
 	6: [[Vector3(-14.5, 0.0, 14.2), true], [Vector3(36.0, 0.0, 18.5), true]],   # the lounge and the media room, in through the roof
 	9: [[Vector3(0.0, 0.0, 7.8), true], [Vector3(34.45, 0.0, 7.8), true], [Vector3(-34.45, 0.0, 7.8), true]],     # the crossing and the transepts, in through the vault
 	5: [[Vector3(0.0, 0.0, 6.0), false], [Vector3(0.0, 1.4, -19.0), false]],   # down through the bombs' holes: into the house, onto the stage
@@ -774,10 +774,6 @@ var _mat_snow: StandardMaterial3D
 # time and now and then two of them overlapped closely enough that Recast
 # refused to merge the navmesh, which is a bug you cannot reproduce on demand.
 var _rng := RandomNumberGenerator.new()
-# Set only by _roof_materials(); _building() lays a gravel deck over each roof
-# while it is non-null. _build_materials() clears it so no other map inherits it.
-var _roof_deck: StandardMaterial3D
-var _roof_trim := {}             # the Rooftops' detail materials (_roof_materials): dark metal, lit glass, lamp
 var _cm_stone: ShaderMaterial        # catacomb: dressed ashlar
 var _cm_brick: ShaderMaterial        # catacomb: old brick / mortar
 var _cm_floor: ShaderMaterial        # catacomb: worn flagstone
@@ -1438,34 +1434,6 @@ func _fire_tick(delta: float) -> void:
 			var t := _fire_t + float(e[2])
 			l.light_energy = float(e[1]) * (0.84 + 0.09 * sin(t * 8.3) + 0.05 * sin(t * 19.1 + 1.3) + 0.03 * sin(t * 31.0))
 
-# A flat emissive neon panel with a matching glow light — rooftop signage.
-func _neon_sign(pos: Vector3, size: Vector3, col: Color, rot_y := 0.0) -> void:
-	_roof_art.lightbox(pos, size)
-	var dark := _typhoon and _level == 2 and _ty_hash(pos) < RT_DARK   # (the Rooftops' typhoon: the power gone)
-	var mat := StandardMaterial3D.new()
-	Build.props(mat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
-		emission_energy_multiplier = 2.6, albedo_color = col,
-	})
-	if dark:
-		Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false, albedo_color = col.darkened(0.75)})
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	bm.material = mat
-	m.mesh = bm
-	m.position = pos
-	m.rotation.y = rot_y
-	add_child(m)
-	var lamp: OmniLight3D = null
-	if not dark:
-		lamp = _omni(pos + Vector3(sin(rot_y) * 1.5, 0.0, cos(rot_y) * 1.5), col, 11.0, 1.7)
-	if _rt_live:
-		# (on a building's face: out is away from the block's middle, across its thin side)
-		var out := Vector3(signf(pos.x), 0.0, 0.0) if size.x < size.z else Vector3(0.0, 0.0, signf(pos.z))
-		_rt_signs.append({"mat": mat, "light": lamp, "pos": pos, "out": out, "col": col, "board": false,
-			"dark": _ty_hash(pos) < RT_DARK, "swing": false})
-
 # =============================== SHARED BUILD KIT ===============================
 # What every map's builder uses: input (_setup_input), the material set
 # (_build_materials, _tex_surf, _surf), the lit outdoor environment
@@ -1489,7 +1457,7 @@ const GRADE := {
 	# level: [the shadows' tint, the highlights' tint, contrast, saturation, and an exposure where AgX loses a bright map]
 	0: [Color(0.96, 0.99, 1.04), Color(1.03, 1.0, 0.96), 1.06, 1.0],     # the Stronghold: overcast stone
 	1: [Color(0.95, 1.0, 1.05), Color(1.04, 1.0, 0.94), 1.08, 1.0],      # the Catacombs: torchlight on cold stone
-	2: [Color(0.96, 0.98, 1.06), Color(1.0, 1.0, 1.0), 1.05, 1.0],       # the Rooftops: the city's night
+	2: [Color(0.96, 0.98, 1.06), Color(1.05, 0.985, 0.995), 1.05, 1.0],   # the Rooftops: an hour before sunrise, rose in the light
 	3: [Color(0.98, 1.0, 1.03), Color(1.0, 1.0, 1.0), 1.04, 1.0],        # the shop
 	4: [Color(0.95, 0.99, 1.06), Color(1.02, 1.0, 0.97), 1.04, 0.98],    # the Homestead: blue snow, the burnt house
 	5: [Color(0.95, 0.98, 1.06), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Auditorium: moon and fires
@@ -1655,7 +1623,6 @@ func _build_materials() -> void:
 	Surfaces.tag(_mat_sand, "sand")
 	Surfaces.tag(_mat_dirt, "earth")
 	Surfaces.tag(_mat_snow, "snow")
-	_roof_deck = null
 
 # Same triplanar setup as _surf(), but driven by a baked texture trio instead of
 # one flat colour. `uv` is tiles per world metre, so 0.30 repeats every 3.3 m.
@@ -1683,29 +1650,6 @@ func _macro(m: StandardMaterial3D) -> void:
 		detail_albedo = Tex.macro(), uv2_triplanar = true, uv2_world_triplanar = true,
 		uv2_scale = Vector3.ONE / MACRO_TILE,
 	})
-
-# The rooftops run their own material set. Everything up here is a big flat
-# slab seen from a couple of metres away, which is the worst case for the shared
-# flat-colour surfaces, so brick, concrete, coping, sheet metal and the roof
-# deck all get baked textures instead. _build_materials() re-runs at the start
-# of every level build, so clobbering the shared handles here is local to this
-# map. Returns the brick material, which the caller passes around by hand.
-func _roof_materials() -> StandardMaterial3D:
-	_mat_keep = _tex_surf(Tex.panels(17, Color(0.36, 0.35, 0.39), 6, 5, 0.60), 0.145, 0.02, 0.95)
-	_mat_stone = _tex_surf(Tex.blocks(88, Color(0.52, 0.50, 0.45), Color(0.34, 0.33, 0.31),
-		3, 2, 0.10, 0.11, 0.30, 0.0), 0.55)
-	_mat_metal = _tex_surf(Tex.ribbed(63, Color(0.30, 0.29, 0.27), 9, Color(0.38, 0.19, 0.09)), 0.62, 0.62, 1.0)
-	_mat_wood = _tex_surf(Tex.blocks(120, Color(0.42, 0.29, 0.18), Color(0.16, 0.12, 0.09),
-		5, 1, 0.18, 0.06, 0.28, 0.0), 0.42)
-	Surfaces.tag(_mat_wood, "wood")
-	_roof_deck = _tex_surf(Tex.gravel(9, Color(0.22, 0.22, 0.24), Color(0.50, 0.47, 0.44), 5), 0.40, 0.0, 1.1)
-	_roof_trim = {
-		"dark": _surf(Color(0.07, 0.07, 0.08), 0.55, 0.6, 1.0),
-		"glass": Build.mat({albedo_color = Color(0.03, 0.045, 0.06), metallic = 0.2, roughness = 0.12,
-			emission_enabled = true, emission = Color(0.55, 0.66, 0.8), emission_energy_multiplier = 0.12}),
-		"lamp": Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(1.0, 0.8, 0.5)}),
-	}
-	return _tex_surf(Tex.blocks(41, Color(0.42, 0.27, 0.22), Color(0.33, 0.31, 0.29), 14, 7), 0.30)
 
 func _surf(col: Color, rough: float, metallic: float, uv: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -4563,11 +4507,13 @@ func egret_done() -> void:
 # count (_storm) goes up as ever when the boss is down (on_boss_killed), so the
 # next map has it too.
 func storm_up_live() -> void:
+	var was := storm_state(_level)
 	for w in get_tree().get_nodes_in_group("storm"):
 		if is_instance_valid(w) and int(w.get("state")) < 4:
-			w.call("step_up", int(w.get("state")) + 1)
-	if _level == 2 and not _typhoon:
-		_roof_tear()      # (the Rooftops takes the storm's first blows there and then)
+			was = int(w.get("state"))
+			w.call("step_up", was + 1)
+	if _roof_storm != null and not _typhoon:
+		_roof_storm.begin(was, was + 1)      # (the Rooftops takes the storm's first blows there and then)
 
 # THE HOST took one of the garrison alive (host.gd _raise; asked for
 # 2026-11-29): he goes, and where he stood stands its own, what he was. One
@@ -5863,6 +5809,8 @@ func _exit_tree() -> void:
 		if is_instance_valid(man):
 			man.free()
 	_warm_men.clear()
+	if _roof_art != null:
+		_roof_art.let_go()               # (it and what it made hold one another)
 
 func _warm_on() -> bool:
 	return not _warmed_up and OS.get_environment("WARM") != "0"
@@ -7388,445 +7336,54 @@ func _mark_taken(ped: Dictionary) -> void:
 	_update_run_labels()
 
 # ============================ LEVEL 2: THE ROOFTOPS ============================
-# A predawn city block: seven flat-roofed towers in three height tiers, joined
-# by plank bridges and scaffold stairs. Cores are solid; parapets, furniture and
-# A distant skyline rings the playfield.
-const RooftopArt = preload("res://scripts/rooftop_art.gd")
-var _roof_art: RooftopArt
+# Thirteen roofs an hour before sunrise, from 11 to 18 m, over streets nobody is
+# left in: eleven square to one another, a flatiron driven in between them and a
+# round tower out to the east (2026-12-28, asked for with a detail pass of the
+# whole block: "add a building or two to make it a bit less square"). Plank
+# bridges and ramps join them; what misses a jump is caught and set down where it
+# came in. What stands where is roof_art.gd's, and what each thing is made of the
+# scripts' it makes; what the storm does to it all is roof_storm.gd's.
+const RoofArt = preload("res://scripts/roof_art.gd")
+const RoofStorm = preload("res://scripts/roof_storm.gd")
+var _roof_art: RoofArt
+var _roof_storm: RoofStorm
 
 func _build_roof_level() -> void:
-	_rt_live = not _typhoon       # (what Rain's lightning will break is built as its own pieces: _roof_tear)
 	_setup_input()
 	_build_materials()
-	_build_environment(false)   # no street: below the roofline is void
-	# Night city: push the bloom past the shared default. This map is lit almost
-	# entirely by neon, billboards and window light, and on the softlight blend
-	# every one of those sits there as a flat rectangle instead of spilling into
-	# the air around it.
-	for n in find_children("*", "WorldEnvironment", false, false):
-		var e: Environment = n.environment
-		e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-		e.glow_intensity = 0.55
-		e.glow_bloom = 0.10
-		e.glow_hdr_threshold = 1.05
-	var brick := _roof_materials()
-	# the abyss: a distant near-black floor for depth, plus a catch volume that
-	# hauls a fallen player back to the spawn roof at half HP (and deletes bots)
-	var abyss := MeshInstance3D.new()
-	var am := BoxMesh.new()
-	am.size = Vector3(700.0, 1.0, 700.0)
-	var amat := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.012, 0.014, 0.022),
-	})
-	am.material = amat
-	abyss.mesh = am
-	abyss.position.y = -50.0
-	add_child(abyss)
+	_new_navregion(AABB(Vector3(-165.0, -5.0, -165.0), Vector3(330.0, 64.0, 330.0)))
+	_fk = FortKit.new(_navregion)
+	_roof_art = RoofArt.new(self, _navregion, _fk, _typhoon)
+	_add_env(_roof_art.air())
+	# there is no street to stand on: a deep catch volume under the roofs hauls
+	# you back to where you came in, and takes whoever else falls
 	var void_area := Area3D.new()
 	var vcs := CollisionShape3D.new()
 	var vbs := BoxShape3D.new()
-	vbs.size = Vector3(640.0, 70.0, 640.0)   # deep catch volume: nothing slips past
+	vbs.size = Vector3(640.0, 70.0, 640.0)
 	vcs.shape = vbs
 	void_area.position.y = -41.0
 	void_area.add_child(vcs)
 	void_area.body_entered.connect(_on_void_entered)
 	add_child(void_area)
-	# every block of the roofs is merged by material into a few meshes, its
-	# edges chamfered (2026-11-17: they were all separate boxes, square-edged)
-	_fk = FortKit.new(_navregion)
-	_roof_art = RooftopArt.new(_fk, 7231)
-	var finishes := _roof_art.finishes(_roof_deck, brick, _typhoon)
-	# towers: (cx, cz, w, d, h) — tiers 14 / 18 / 11
-	_building(-45.0, -45.0, 30.0, 30.0, 14.0, brick)     # A
-	_building(0.0, -45.0, 26.0, 26.0, 14.0, brick)       # B
-	_building(45.0, -45.0, 24.0, 24.0, 14.0, brick)      # C
-	_building(-45.0, 10.0, 28.0, 28.0, 18.0, brick)      # D
-	_building(10.0, 5.0, 30.0, 30.0, 14.0, brick, false) # E base (guard rails below instead)
-	_building(10.0, 13.0, 22.0, 8.0, 18.0, brick, false) # E upper cabin, shrunk: real walkways all round
-	_building(45.0, 45.0, 24.0, 24.0, 11.0, brick)       # F
-	_building(-30.0, 52.0, 26.0, 26.0, 11.0, brick)      # G
-	_building(5.0, 48.0, 20.0, 20.0, 11.0, brick)        # H
-	# E base guard rails: 1.1 m walls on the roof rim (gaps only at the two stair
-	# and bridge mouths at x 8.5..11.5) so the central walkways stop being ledges
-	_add_box(Vector3(13.5, 1.1, 0.3), Vector3(1.75, 14.55, 19.85), brick)    # N rail, west of gap
-	_add_box(Vector3(13.5, 1.1, 0.3), Vector3(18.25, 14.55, 19.85), brick)   # N rail, east of gap
-	_add_box(Vector3(13.5, 1.1, 0.3), Vector3(1.75, 14.55, -9.85), brick)    # S rail, west of gap
-	_add_box(Vector3(13.5, 1.1, 0.3), Vector3(18.25, 14.55, -9.85), brick)   # S rail, east of gap
-	_add_box(Vector3(0.3, 1.1, 13.5), Vector3(24.85, 14.55, -3.25), brick)    # E rail, south of the ramp to I
-	_add_box(Vector3(0.3, 1.1, 13.5), Vector3(24.85, 14.55, 13.25), brick)    # E rail, north of it
-	_add_box(Vector3(0.3, 1.1, 30.0), Vector3(-4.85, 14.55, 5.0), brick)     # W rail
-	# plank bridges within each tier
-	# (the typhoon: A-B, B-C, D-E upper and G-H washed out, the rest each a rail torn: _rt_washed)
-	_roof_bridge(Vector3(-21.5, 14.0, -45.0), 19.0, true, "washed")   # A-B
-	_roof_bridge(Vector3(23.0, 14.0, -45.0), 22.0, true, "washed")    # B-C
-	_roof_bridge(Vector3(-15.0, 18.0, 14.0), 32.0, true, "washed")    # D-E upper (lands on the cabin roof)
-	_roof_bridge(Vector3(10.0, 14.0, -21.0), 24.0, false, "torn")     # B-E base
-	_roof_bridge(Vector3(-11.0, 11.0, 50.0), 14.0, true, "washed")    # G-H
-	_roof_bridge(Vector3(24.0, 11.0, 48.0), 20.0, true, "torn")       # H-F
-	# F's west edge either side of the bridge's mouth: rails, as K's (2026-11-17)
-	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 44.6), brick)
-	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(33.15, 11.55, 51.4), brick)
-	# ...and H's west edge either side of the G-H bridge's (2026-12-01: with H's
-	# hut moved off its landing the garrison crosses there, and a man crowding
-	# the mouth went off the edge beside it)
-	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 46.6), brick)
-	_add_box(Vector3(0.3, 1.1, 4.0), Vector3(-4.85, 11.55, 53.4), brick)
-	_roof_bridge(Vector3(10.0, 11.0, 32.5), 13.0, false, "torn")      # H -> E approach
-	# scaffold stairs linking the tiers (short blocks, nav-climbable)
-	_roof_steps(Vector3(10.0, 14.0, 1.8), 1.0, 9, 18.0)     # E base 14 -> E upper 18
-	_roof_steps(Vector3(10.0, 11.0, 25.5), -1.0, 7, 14.0)   # H approach 11 -> E base 14
-	# three more blocks, filling the gaps, each joined on by plank ramps so the
-	# tiers flow into each other instead of only meeting at bridges:
-	# I (east, 16): from E base, up from C, down onto F
-	_building(47.0, 0.0, 22.0, 24.0, 16.0, brick)        # I
-	_roof_ramp(Vector3(24.6, 14.0, 5.0), Vector3(36.4, 16.0, 5.0))      # E base -> I
-	_roof_ramp(Vector3(54.0, 14.0, -33.4), Vector3(54.0, 16.0, -11.6))  # C -> I (clear of C's billboard)
-	_roof_ramp(Vector3(42.0, 16.0, 11.6), Vector3(42.0, 11.0, 33.4))    # I -> F, down
-	# J (west, 16): a stair of roofs from A up to D
-	_building(-45.0, -17.0, 20.0, 12.0, 16.0, brick)     # J
-	_roof_ramp(Vector3(-45.0, 14.0, -30.4), Vector3(-45.0, 16.0, -22.6))   # A -> J
-	_roof_ramp(Vector3(-49.0, 16.0, -11.4), Vector3(-49.0, 18.0, -3.6))    # J -> D
-	# K (by the spawn, 12.5): off G, across to H, and a long climb up to D
-	_building(-17.0, 30.0, 12.0, 10.0, 12.5, brick)      # K
-	_roof_ramp(Vector3(-20.0, 11.0, 39.4), Vector3(-20.0, 12.5, 34.6))    # G -> K
-	_roof_ramp(Vector3(-11.4, 12.5, 32.0), Vector3(-4.6, 11.0, 40.5))     # K -> H
-	_roof_ramp(Vector3(-22.6, 12.5, 27.0), Vector3(-31.4, 18.0, 20.0))    # K -> D
-	# K's north edge either side of the ramp down to G: a rail, as E's (2026-11-17:
-	# men crowding the ramp's head were pushed off the roof beside it, into the gap)
-	_add_box(Vector3(1.6, 1.1, 0.3), Vector3(-22.2, 13.05, 34.85), brick)
-	_add_box(Vector3(7.6, 1.1, 0.3), Vector3(-14.8, 13.05, 34.85), brick)
-	# ...round its north-west corner, and on D's east edge either side of the ramp's head
-	_add_box(Vector3(0.3, 1.1, 5.0), Vector3(-22.85, 13.05, 32.2), brick)
-	_add_box(Vector3(0.3, 1.1, 2.6), Vector3(-31.15, 18.55, 16.4), brick)
-	_add_box(Vector3(0.3, 1.1, 2.6), Vector3(-31.15, 18.55, 23.4), brick)
-	# (G's spawn shelter, a three-walled stair-house you started in, is gone:
-	# 2026-12-07, asked for, "an artifact from an older build")
-	_roof_arena(brick)
+	_roof_art.block(not _typhoon)            # (on the plain block what Rain's lightning will break is built as pieces of its own)
+	flights.append_array(_roof_art.stuff.flights)
+	_roof_storm = RoofStorm.new(self, _roof_art)
+	add_child(_roof_storm)
 	if _typhoon:
-		_rooftops_typhoon(brick)
-	_roof_art.skyline()
-	_fk.commit(self, finishes)
-	_roof_art.kit = null
+		_roof_storm.whole()
+	_roof_art.rained(storm_state(2))
+	_roof_art.done()
 	_fk = null
-	_rt_live = false
 	_bake_nav()
-	_spawn_player(Vector3(-30.0, 12.4, 57.5), 0.0)   # on G, facing into the map
+	_spawn_player(Vector3(-30.0, 12.4, 57.5), 0.0)   # on the tenement (G), facing into the map
 	_spawn_roof_bots()
 	_build_hud()
 	_start_music()
 
-# Arena dressing for the rooftops: water towers, huts, billboards, antennas and
-# neon give each roof cover + a landmark.
-func _roof_arena(brick: StandardMaterial3D) -> void:
-	# iconic water towers (hard cover + skyline landmarks)
-	# (on legs tall enough for a signalman to walk under: on 2.4 m legs the men
-	# the navmesh sent under them stood wedged, 2026-11-14)
-	_water_tower(Vector3(48.0, 14.0, -50.0), 3.0, 3.2)
-	_water_tower(Vector3(-48.0, 18.0, 4.0), 3.0, 3.0)
-	if _typhoon:
-		_rt_fallen_tower(Vector3(48.0, 11.0, 50.0))   # (the typhoon: blown down)
-	elif _rt_live:
-		var keep = _rt_open()
-		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
-		_rt_tower = _rt_close(keep, Vector3(46.7, 11.0, 50.0))   # (turned about its west legs' feet: the way it goes over)
-	else:
-		_water_tower(Vector3(48.0, 11.0, 50.0), 3.0, 2.8)
-	# rooftop huts (CQC cover with a doorway)
-	_rooftop_hut(Vector3(-50.0, 14.0, -50.0), 5.5, 5.5, 3.0, brick)
-	# (H's stands 3.6 m in from the roof's west edge: at x -2 its west wall was
-	# against the edge, the G-H bridge ran into it, and the navmesh never joined
-	# the bridge to H, 2026-12-01)
-	_rooftop_hut(Vector3(1.5, 11.0, 52.0), 5.5, 5.0, 3.0, brick)
-	_rooftop_hut(Vector3(3.0, 14.0, -39.0), 5.0, 4.5, 3.0, brick)
-	# billboards facing inward — light, cover and navigation landmarks
-	_billboard(Vector3(45.0, 14.0, -33.4), 11.0, 5.0, 0.0, Color(1.0, 0.28, 0.5))
-	# (D's along its south edge, facing the spawn: turned to face east it ran out
-	# over the edge, half of it and a post on nothing, 2026-12-18)
-	_billboard(Vector3(-43.5, 18.0, 23.4), 9.0, 4.5, 0.0, Color(0.3, 0.7, 1.0))
-	_billboard(Vector3(5.0, 11.0, 40.0), 8.0, 4.0, 0.0, Color(0.5, 1.0, 0.4), "torn")   # (the typhoon: torn off its posts)
-	# antenna masts with red aircraft-warning lights on the tall roofs
-	_antenna(Vector3(-42.0, 18.0, 16.0), 8.0)
-	_antenna(Vector3(16.0, 18.0, 14.0), 7.0)
-	_antenna(Vector3(50.0, 14.0, -42.0), 6.5)
-	# neon signage on the building faces
-	_neon_sign(Vector3(0.0, 8.0, -58.4), Vector3(12.0, 2.4, 0.3), Color(1.0, 0.4, 0.2))
-	_neon_sign(Vector3(-58.4, 9.0, -45.0), Vector3(0.3, 2.4, 11.0), Color(0.3, 0.95, 0.75))
-	_neon_sign(Vector3(58.4, 7.0, 45.0), Vector3(0.3, 2.4, 10.0), Color(0.95, 0.35, 0.95))
-	_neon_sign(Vector3(20.0, 6.5, 58.4), Vector3(10.0, 2.2, 0.3), Color(0.4, 0.6, 1.0))
-	# extra vent-block cover for cadence
-	for cl in [Vector3(-40, 14, -52), Vector3(8, 14, 2), Vector3(-40, 19, 2), Vector3(52, 11, 42), Vector3(-24, 12, 56)]:
-		_roof_unit(Vector3(1.6, 1.1, 1.6), cl)
-	_water_tower(Vector3(53.0, 16.0, 6.0), 3.0, 3.0)                    # I's landmark
-	# the new blocks: cover on their roofs, and signs on their faces so each
-	# reads from across the gaps
-	_roof_unit(Vector3(1.8, 1.1, 1.8), Vector3(-13.5, 13.05, 33.0))                   # K: a vent block to duck behind
-	for cl in [Vector3(41.0, 16.55, -6.0), Vector3(52.0, 16.55, -9.0), Vector3(-52.0, 16.55, -14.0), Vector3(-38.0, 16.55, -20.0)]:
-		_roof_unit(Vector3(1.6, 1.1, 1.6), cl)                                          # I and J: vent blocks
-	_billboard(Vector3(51.5, 16.0, 11.5), 8.0, 4.0, PI, Color(1.0, 0.7, 0.2))          # I, facing F across the gap (clear of the ramp down)
-	_neon_sign(Vector3(58.4, 10.0, 0.0), Vector3(0.3, 2.4, 12.0), Color(0.2, 1.0, 0.6))
-	_neon_sign(Vector3(-45.0, 12.0, -23.4), Vector3(10.0, 2.0, 0.3), Color(1.0, 0.3, 0.3))
-	_neon_sign(Vector3(-17.0, 8.0, 35.4), Vector3(7.0, 1.8, 0.3), Color(0.95, 0.85, 0.3))
-	_roof_shelters()
-
-# Cover from the drones (2026-11-14). Out on the open roofs they had you from
-# every side with nothing over you, so each roof now has somewhere to get
-# under: a carport of solar panels on four posts, or a plant room's tin
-# awning with the unit under it a chest-high wall at your back. On E the
-# upper cabin throws a tin awning out over its east and north walkways. Each
-# stands well clear of the pod's landing sites, the bridges and the ramp
-# heads. The posts are on the navmesh (the garrison walks round them); the
-# roofs are not (no island of it up there), and the drones read them as
-# ceilings, so a drone over one has to come round and down to find you.
-const ROOF_SHELTERS := [
-	# centre on the roof, width, depth, yaw, kind (0 solar, 1 plant)
-	[Vector3(-40.0, 14.0, -38.0), 7.5, 5.5, 0.0, 0],         # A
-	[Vector3(-6.0, 14.0, -50.0), 7.0, 5.0, 0.0, 1],          # B
-	[Vector3(40.0, 14.0, -39.0), 6.5, 5.0, PI * 0.5, 0],     # C
-	[Vector3(-54.0, 18.0, 19.0), 6.5, 5.0, 0.0, 1],          # D
-	[Vector3(46.0, 16.0, -4.0), 7.0, 5.0, 0.0, 0],           # I
-	[Vector3(52.0, 11.0, 38.0), 6.5, 5.0, PI, 1],            # F
-	[Vector3(9.0, 11.0, 54.0), 6.0, 4.5, 0.0, 0],            # H (a metre east, out of the way of H's hut)
-	[Vector3(-38.0, 11.0, 60.0), 6.5, 5.0, PI, 1],           # G, by the spawn
-]
-
-func _roof_shelters() -> void:
-	var solar := _tex_surf(Tex.panels(77, Color(0.07, 0.10, 0.19), 6, 10, 0.15), 0.42, 0.45, 0.5)
-	var frame := _surf(Color(0.62, 0.64, 0.66), 0.35, 0.8, 1.0)
-	for s: Array in ROOF_SHELTERS:
-		_roof_shelter(s[0], s[1], s[2], s[3], s[4], solar if int(s[4]) == 0 else _mat_metal, frame)
-	# E's upper cabin (x -1..21, z 9..17, its roof at 18): tin awnings on brackets
-	# out over the east walkway and the north one
-	# (high enough for a signalman to walk under, as the shelters are)
-	for a in [[Vector3(22.75, 17.15, 13.0), Vector3(3.4, 0.07, 7.6), Vector3(0.0, 0.0, -5.0)],
-			[Vector3(10.0, 17.15, 18.35), Vector3(20.0, 0.07, 2.7), Vector3(5.0, 0.0, 0.0)]]:
-		_box_node(a[1], _euler_xf(a[2], a[0]), _mat_metal, true, self)
-		var along_z: bool = a[1].z > a[1].x
-		var reach: float = a[1].x if along_z else a[1].z
-		var span: float = a[1].z if along_z else a[1].x
-		for k in 4:
-			var t := (float(k) / 3.0 - 0.5) * (span - 1.0)
-			var root := Vector3(21.0, 16.3, 13.0 + t) if along_z else Vector3(10.0 + t, 16.3, 17.0)
-			var out := Vector3(1.0, 0.0, 0.0) if along_z else Vector3(0.0, 0.0, 1.0)
-			# a strut from low on the wall up to the awning's edge
-			var tip := root + out * (reach - 0.3) + Vector3(0.0, 0.62, 0.0)
-			var mid := (root + tip) * 0.5
-			var d := tip - root
-			var rot := Vector3(0.0, 0.0, rad_to_deg(atan2(d.y, d.x))) if along_z else Vector3(-rad_to_deg(atan2(d.y, d.z)), 0.0, 0.0)
-			_deco(Vector3(d.length(), 0.08, 0.08) if along_z else Vector3(0.08, 0.08, d.length()), mid, frame, rot)
-
-# One shelter: kind 0 a carport of solar panels (a dark glass deck in a bright
-# frame, tilted to the sky, a cabinet at its back for low cover); kind 1 a
-# plant room's awning of corrugated tin over the unit (louvred, chest high).
-func _roof_shelter(at: Vector3, w: float, d: float, yaw: float, kind: int, roof: StandardMaterial3D, frame: StandardMaterial3D) -> void:
-	var tilt := 5.0 if kind == 0 else 3.0          # (+z end down: _euler_xf)
-	var high := 3.2                                  # the deck's middle over the roof: its low edge clears
-													 # the tallest of the garrison (a signalman, 2.76 m)
-	var yb := Basis(Vector3.UP, yaw)
-	var deck_xf := _euler_xf(Vector3(tilt, rad_to_deg(yaw), 0.0), at + Vector3(0.0, high, 0.0))
-	_box_node(Vector3(w, 0.08 if kind == 0 else 0.06, d), deck_xf, roof, true, self)
-	var lean := tan(deg_to_rad(tilt))
-	# the posts: square steel, each up to the underside of the deck over it
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var lz: float = sz * (d * 0.5 - 0.35)
-			var ph := high - lz * lean - 0.05
-			var p := at + yb * Vector3(sx * (w * 0.5 - 0.35), ph * 0.5, lz)
-			_box_at(Vector3(0.14, ph, 0.14), Transform3D(yb, p), frame, true, true)
-	if kind == 0:
-		# the panels' frame: an edge strip all round and the joins between panels
-		for lz in [-d * 0.5, d * 0.5]:
-			_box_at(Vector3(w + 0.06, 0.06, 0.07), Transform3D(deck_xf.basis, deck_xf * Vector3(0.0, 0.05, lz)), frame, false, false)
-		var n := maxi(2, int(w / 1.7))
-		for i in n + 1:
-			var lx := -w * 0.5 + w * float(i) / float(n)
-			_box_at(Vector3(0.05, 0.05, d), Transform3D(deck_xf.basis, deck_xf * Vector3(lx, 0.05, 0.0)), frame, false, false)
-		# the inverter cabinet at its back: something to crouch behind
-		_add_box(Vector3(2.2, 1.1, 0.6), at + yb * Vector3(0.0, 0.55, -d * 0.5 + 0.7), _mat_metal, yaw)
-	else:
-		# the plant: a louvred unit across the back half, a duct off it up through the tin
-		var unit := Vector3(w * 0.55, 1.45, 1.3)
-		var uc := at + yb * Vector3(-w * 0.18, unit.y * 0.5, -d * 0.5 + 0.85)
-		_add_box(unit, uc, _mat_keep, yaw)
-		for i in 5:
-			_box_at(Vector3(unit.x * 0.8, 0.05, 0.04), Transform3D(yb, uc + yb * Vector3(0.0, -0.45 + 0.2 * float(i), unit.z * 0.5 + 0.02)), frame, false, false)
-		var hd := high + 0.5 - unit.y
-		_box_at(Vector3(0.5, hd, 0.5), Transform3D(yb, uc + yb * Vector3(unit.x * 0.32, 0.0, 0.0) + Vector3(0.0, unit.y * 0.5 + hd * 0.5, 0.0)), _mat_metal, true, true)
-
-# Rooftop water tower: a cylindrical tank on four legs with a conical cap.
-func _water_tower(pos: Vector3, legh: float, tankh: float) -> void:
-	for c in [Vector2(1, 1), Vector2(1, -1), Vector2(-1, 1), Vector2(-1, -1)]:
-		_add_box(Vector3(0.3, legh, 0.3), pos + Vector3(c.x * 1.3, legh * 0.5, c.y * 1.3), _mat_metal, 0.0)
-	_static_cyl(1.9, tankh, pos + Vector3(0.0, legh + tankh * 0.5, 0.0), _mat_metal)
-	_add_cone(1.95, 0.1, 1.4, pos + Vector3(0.0, legh + tankh + 0.6, 0.0), _mat_metal)
-	# its hoops, the deck it stands on, the bracing between its legs, a ladder up
-	# its side, a finial
-	var dark: StandardMaterial3D = _roof_trim["dark"]
-	for f in [0.12, 0.45, 0.8]:
-		_deco_cyl(1.95, 0.08, pos + Vector3(0.0, legh + tankh * f, 0.0), dark)
-	_deco_cyl(1.98, 0.14, pos + Vector3(0.0, legh + 0.07, 0.0), _mat_metal)
-	var span := Vector2(2.6, legh - 0.2).length()
-	var lean := rad_to_deg(atan2(legh - 0.2, 2.6))
-	for face in 4:
-		var yaw := float(face) * 90.0
-		var out := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0.0, 0.0, 1.3)
-		for sgn in [1.0, -1.0]:
-			_deco(Vector3(span, 0.07, 0.07), pos + out + Vector3(0.0, legh * 0.5, 0.0), dark, Vector3(0.0, yaw, sgn * lean))
-	var top := legh + tankh + 0.15
-	for sx in [-0.22, 0.22]:
-		_deco(Vector3(0.05, top, 0.05), pos + Vector3(sx, top * 0.5, 2.02), dark)
-	for k in int(top / 0.32):
-		_deco(Vector3(0.44, 0.035, 0.035), pos + Vector3(0.0, 0.25 + float(k) * 0.32, 2.02), dark)
-	_deco_cyl(0.05, 0.5, pos + Vector3(0.0, legh + tankh + 1.45, 0.0), dark)
-
-# A small rooftop hut/stairwell — four walls (doorway on +z) and a roof, CQC cover.
-func _rooftop_hut(pos: Vector3, w: float, d: float, h: float, mat: StandardMaterial3D) -> void:
-	_add_box(Vector3(w, h, 0.3), pos + Vector3(0.0, h * 0.5, -d * 0.5), mat)
-	_add_box(Vector3(0.3, h, d), pos + Vector3(-w * 0.5, h * 0.5, 0.0), mat)
-	_add_box(Vector3(0.3, h, d), pos + Vector3(w * 0.5, h * 0.5, 0.0), mat)
-	_add_box(Vector3(w * 0.33, h, 0.3), pos + Vector3(-w * 0.335, h * 0.5, d * 0.5), mat)
-	_add_box(Vector3(w * 0.33, h, 0.3), pos + Vector3(w * 0.335, h * 0.5, d * 0.5), mat)
-	_add_box(Vector3(w + 0.4, 0.3, d + 0.4), pos + Vector3(0.0, h + 0.15, 0.0), _mat_wood)
-	# its door frame, a caged lamp over the door with its light, a gutter, a vent
-	# stack, and a dish on its flank
-	var dark: StandardMaterial3D = _roof_trim["dark"]
-	var door := pos + Vector3(0.0, 0.0, d * 0.5 + 0.02)
-	for sx in [-1.0, 1.0]:
-		_deco(Vector3(0.12, h - 0.4, 0.36), door + Vector3(sx * (w * 0.17 + 0.06), (h - 0.4) * 0.5, 0.0), _mat_keep)
-	_deco(Vector3(w * 0.34 + 0.24, 0.16, 0.36), door + Vector3(0.0, h - 0.48, 0.0), _mat_keep)
-	_deco(Vector3(0.26, 0.2, 0.22), door + Vector3(0.0, h - 0.18, 0.2), dark)
-	_deco(Vector3(0.18, 0.12, 0.04), door + Vector3(0.0, h - 0.22, 0.32), _roof_trim["lamp"])
-	_omni(door + Vector3(0.0, h - 0.3, 0.8), Color(1.0, 0.72, 0.42), 7.0, 1.3)
-	_deco(Vector3(w + 0.5, 0.1, 0.14), pos + Vector3(0.0, h + 0.05, d * 0.5 + 0.27), dark)
-	_deco_cyl(0.13, 0.9, pos + Vector3(w * 0.3, h + 0.75, -d * 0.25), _mat_metal)
-	_deco_cyl(0.18, 0.08, pos + Vector3(w * 0.3, h + 1.22, -d * 0.25), dark)
-	var dish := pos + Vector3(-w * 0.5 - 0.35, h * 0.72, -d * 0.15)
-	_deco(Vector3(0.5, 0.06, 0.06), dish + Vector3(0.25, 0.0, 0.0), dark)
-	_deco_cyl(0.45, 0.07, dish + Vector3(-0.02, 0.1, 0.0), _mat_metal, Vector3(0.0, 0.0, 55.0))
-	_deco(Vector3(0.04, 0.04, 0.4), dish + Vector3(-0.2, 0.35, 0.0), dark, Vector3(0.0, 0.0, 55.0))
-
-# A lit billboard standing on a roof: two legs + a glowing panel.
-# `fate` "torn": the Rooftops' typhoon has torn the hoarding half off its posts,
-# and it hangs forward off them, dark; half the rest are dark too (the power
-# gone). On the plain block the torn one's hoarding and face are built on a
-# hinge at the posts' tops, for Rain's lightning to tip it then (_roof_tear).
-func _billboard(base: Vector3, w: float, h: float, rot_y: float, col: Color, fate := "") -> void:
-	var torn := _typhoon and fate == "torn"
-	var dark := torn or (_typhoon and _level == 2 and _ty_hash(base) < RT_DARK)
-	var wa := Vector3(cos(rot_y), 0.0, -sin(rot_y))   # panel width axis
-	_add_box(Vector3(0.35, 3.0, 0.35), base + wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
-	_add_box(Vector3(0.35, 3.0, 0.35), base - wa * (w * 0.4) + Vector3(0.0, 1.5, 0.0), _mat_metal, rot_y)
-	var face := RooftopArt.poster(col)
-	var mat := StandardMaterial3D.new()
-	Build.props(mat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_texture = face, emission_enabled = true,
-		emission = Color.WHITE, emission_texture = face, emission_energy_multiplier = 1.05,
-	})
-	if dark:
-		Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false})
-	# torn: tipped forward off its posts about its foot
-	var hinge := base + Vector3(0.0, 3.0, 0.0)
-	var tip := Basis(Vector3(cos(rot_y), 0.0, -sin(rot_y)), deg_to_rad(38.0)) if torn else Basis.IDENTITY
-	var swing := _rt_live and fate == "torn"
-	var pivot: Node3D = null
-	if swing:
-		pivot = Node3D.new()
-		pivot.position = hinge
-		add_child(pivot)
-		var hm := BoxMesh.new()
-		Build.props(hm, {size = Vector3(w + 0.3, h + 0.3, 0.22), material = _mat_metal})
-		var hb := MeshInstance3D.new()
-		Build.props(hb, {mesh = hm, transform = Transform3D(Basis(Vector3.UP, rot_y), Vector3(0.0, h * 0.5, 0.0))})
-		pivot.add_child(hb)
-	else:
-		# A quad, for the same reason the cathedral glass is: a BoxMesh face only
-		# gets a sixth of the UV square, so the sign would show one corner of itself.
-		_box_at(Vector3(w + 0.3, h + 0.3, 0.22), Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(0.0, h * 0.5, 0.0)),
-			_mat_metal, false, false)   # hoarding behind the face
-	var m := MeshInstance3D.new()
-	var qm := QuadMesh.new()
-	qm.size = Vector2(w, h)
-	qm.material = mat
-	m.mesh = qm
-	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if swing:
-		m.transform = Transform3D(Basis(Vector3.UP, rot_y), Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
-		pivot.add_child(m)
-	else:
-		m.transform = Transform3D(tip * Basis(Vector3.UP, rot_y), hinge + tip * Vector3(sin(rot_y) * 0.16, h * 0.5, cos(rot_y) * 0.16))
-		add_child(m)
-	var lamp: OmniLight3D = null
-	if not dark:
-		lamp = _omni(base + Vector3(sin(rot_y) * 1.5, 3.0 + h * 0.5, cos(rot_y) * 1.5), col, 14.0, 1.6)
-	if _rt_live:
-		var sg := {"mat": mat, "light": lamp, "pos": hinge + Vector3(0.0, h * 0.5, 0.0), "out": Vector3(sin(rot_y), 0.0, cos(rot_y)),
-			"col": col, "board": true, "dark": swing or _ty_hash(base) < RT_DARK, "swing": swing}
-		_rt_signs.append(sg)
-		if swing:
-			_rt_board = {"pivot": pivot, "axis": Vector3(cos(rot_y), 0.0, -sin(rot_y)), "sign": sg}
-
-# A slim antenna mast topped by a blinking-red aircraft-warning light.
-func _antenna(base: Vector3, h: float) -> void:
-	_add_box(Vector3(0.18, h, 0.18), base + Vector3(0.0, h * 0.5, 0.0), _mat_metal, 0.0)
-	for yy in [0.35, 0.65]:
-		_add_box(Vector3(0.9, 0.06, 0.06), base + Vector3(0.0, h * yy, 0.0), _mat_metal, 0.0)
-	var red := StandardMaterial3D.new()
-	Build.props(red, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true,
-		emission = Color(1.0, 0.12, 0.1), emission_energy_multiplier = 3.0,
-		albedo_color = Color(1.0, 0.2, 0.15),
-	})
-	var bulb := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	Build.props(sm, {radius = 0.22, height = 0.44, material = red})
-	bulb.mesh = sm
-	bulb.position = base + Vector3(0.0, h + 0.1, 0.0)
-	add_child(bulb)
-	# three guy wires down to the roof
-	for k in 3:
-		var a := TAU * float(k) / 3.0 + 0.4
-		var hi := base + Vector3(0.0, h * 0.82, 0.0)
-		var lo := base + Vector3(cos(a) * h * 0.42, 0.05, sin(a) * h * 0.42)
-		_box_at(Vector3(0.025, 0.025, hi.distance_to(lo)), Transform3D(Basis.looking_at(hi - lo, Vector3.UP), (hi + lo) * 0.5), _roof_trim["dark"], false, false)
-		_deco(Vector3(0.2, 0.1, 0.2), lo, _roof_trim["dark"])
-	_omni(base + Vector3(0.0, h + 0.1, 0.0), Color(1.0, 0.2, 0.15), 6.0, 1.4)
-
-# A rooftop plant unit (2026-11-17: they were bare boxes): the solid casing on a
-# plinth, louvres down two faces, a fan's grille on top, a conduit into the roof.
-func _roof_unit(size: Vector3, pos: Vector3) -> void:
-	_roof_art.plant(pos, size)
-	var dark: StandardMaterial3D = _roof_trim["dark"]
-	_add_box(size, pos, _mat_metal)
-	var top := pos.y + size.y * 0.5
-	var foot := pos.y - size.y * 0.5
-	_deco(Vector3(size.x + 0.14, 0.12, size.z + 0.14), Vector3(pos.x, foot + 0.06, pos.z), _mat_keep)
-	for i in 4:
-		var y := foot + size.y * (0.3 + 0.14 * float(i))
-		for sz in [-1.0, 1.0]:
-			_deco(Vector3(size.x * 0.76, 0.04, 0.06), Vector3(pos.x, y, pos.z + sz * (size.z * 0.5 + 0.02)), dark, Vector3(sz * 35.0, 0.0, 0.0))
-	var r := minf(size.x, size.z) * 0.36
-	_deco_cyl(r, 0.04, Vector3(pos.x, top + 0.02, pos.z), dark)
-	for k in 3:
-		_deco(Vector3(r * 2.0, 0.03, 0.05), Vector3(pos.x, top + 0.055, pos.z), _mat_metal, Vector3(0.0, 60.0 * float(k) + 15.0, 0.0))
-	_deco_cyl(r * 0.25, 0.08, Vector3(pos.x, top + 0.06, pos.z), _mat_metal)
-	_deco(Vector3(0.08, size.y * 0.7, 0.08), Vector3(pos.x + size.x * 0.5 + 0.06, foot + size.y * 0.35, pos.z - size.z * 0.3), dark)
-	_deco(Vector3(0.6, 0.08, 0.08), Vector3(pos.x + size.x * 0.5 + 0.34, foot + 0.04, pos.z - size.z * 0.3), dark)
-
 # Is `p` within `r` of one of this map's pod sites (landing or arrival)?
 func _near_pod(p: Vector3, r: float) -> bool:
 	return _pod_ground(Vector2(p.x, p.z), r)
-
-# A skylight (2026-11-17: it was a wooden box): the solid curb, a glass ridge on
-# it lit warm from the floor below, its frame.
-func _skylight(at: Vector3) -> void:
-	var dark: StandardMaterial3D = _roof_trim["dark"]
-	_add_box(Vector3(2.2, 0.9, 2.2), at + Vector3(0.0, 0.45, 0.0), _mat_keep)
-	var lean := rad_to_deg(atan2(0.5, 1.05))
-	var pane := Vector2(1.05, 0.5).length()
-	for sx in [-1.0, 1.0]:
-		_deco(Vector3(pane, 0.04, 2.1), at + Vector3(sx * 0.525, 0.9 + 0.25, 0.0), _roof_trim["glass"], Vector3(0.0, 0.0, -sx * lean))
-		for k in 3:
-			_deco(Vector3(pane, 0.06, 0.05), at + Vector3(sx * 0.525, 0.9 + 0.27, -0.9 + 0.9 * float(k)), dark, Vector3(0.0, 0.0, -sx * lean))
-	_deco(Vector3(0.08, 0.08, 2.2), at + Vector3(0.0, 1.41, 0.0), dark)
 
 func _static_cyl(radius: float, height: float, pos: Vector3, mat: Material) -> void:
 	_cyl_at(radius, radius, height, Transform3D(Basis.IDENTITY, pos), mat)
@@ -7970,878 +7527,66 @@ func _on_void_entered(body: Node) -> void:
 			body.call_deferred("take_damage", 100000.0, (body as Node3D).global_position)
 		body.call_deferred("queue_free")
 
-# One tower: solid core, brick band, roofline trim, knee-wall parapet (0.45 so
-# bots can step it), and rooftop furniture.
-func _building(cx: float, cz: float, w: float, d: float, h: float, brick: StandardMaterial3D, parapet := true) -> void:
-	_roof_art.tower(Vector3(cx, h, cz), w, d, parapet)
-	_add_box(Vector3(w, h, d), Vector3(cx, h * 0.5, cz), _mat_keep, 0.0)
-	# and on down, out of sight, to a street far below in the dark (only to be
-	# seen: nothing down there to stand on, and the fall still catches you)
-	_deco(Vector3(w, 50.0, d), Vector3(cx, -25.0, cz), _mat_keep)
-	if _roof_deck != null:
-		# Gravel-over-tar decking, 2 cm proud of the core so the walking surface
-		# reads as roofing rather than as the side of the building continued.
-		# Purely visual: the core underneath still carries the collision.
-		_deco(Vector3(w - 0.05, 0.3, d - 0.05), Vector3(cx, h - 0.13, cz), _roof_deck)
-	_deco(Vector3(w + 0.4, 2.2, d + 0.4), Vector3(cx, 1.1, cz), brick)          # street-level band (only to be seen: solid, it was a lip down there that caught you falling, short of the void)
-	_add_box(Vector3(w + 0.5, 0.5, d + 0.5), Vector3(cx, h - 0.25, cz), brick, 0.0)     # cornice
-	_facade_windows(cx, cz, w, d, h, -23.2)   # (lit floors running on down the tower)
-	if not parapet:
-		return
-	# the coping round the roof edge: a low stone lip you see, never one you
-	# catch on (the old knee-wall snagged every jump and every bridge landing)
-	var t := 0.35
-	var ph := 0.1
-	_deco(Vector3(w, ph, t), Vector3(cx, h + ph * 0.5, cz + d * 0.5 - t * 0.5), _mat_stone)
-	_deco(Vector3(w, ph, t), Vector3(cx, h + ph * 0.5, cz - d * 0.5 + t * 0.5), _mat_stone)
-	_deco(Vector3(t, ph, d), Vector3(cx + w * 0.5 - t * 0.5, h + ph * 0.5, cz), _mat_stone)
-	_deco(Vector3(t, ph, d), Vector3(cx - w * 0.5 + t * 0.5, h + ph * 0.5, cz), _mat_stone)
-	# a plant unit, a hooded vent, and a pipe run
-	_roof_unit(Vector3(1.6, 1.2, 1.6), Vector3(cx - w * 0.25, h + 0.6, cz - d * 0.25))
-	_add_box(Vector3(0.8, 1.0, 0.8), Vector3(cx + w * 0.28, h + 0.5, cz + d * 0.22), _mat_metal)
-	_deco(Vector3(0.84, 0.14, 0.84), Vector3(cx + w * 0.28, h + 1.07, cz + d * 0.22), _roof_trim["dark"])      # (the louvred throat)
-	_deco(Vector3(1.1, 0.1, 1.1), Vector3(cx + w * 0.28, h + 1.19, cz + d * 0.22), _mat_metal)               # (its hood)
-	# (stepped through, not over: a man walking into its end stood there, 2026-11-14)
-	_deco_cyl(0.14, d * 0.6, Vector3(cx + w * 0.36, h + 0.2, cz), _mat_metal, Vector3(90.0, 0.0, 0.0))
-	for k in 4:
-		_deco(Vector3(0.36, 0.08, 0.12), Vector3(cx + w * 0.36, h + 0.04, cz + d * 0.6 * (float(k) / 3.0 - 0.5)), _roof_trim["dark"])
-	var sky := Vector3(cx + w * 0.1, h, cz - d * 0.3)
-	var under_tower := false                 # (C's stood under its water tower, a leg through it)
-	for wt: Vector2 in [Vector2(48.0, -50.0), Vector2(-48.0, 4.0), Vector2(48.0, 50.0), Vector2(53.0, 6.0)]:
-		under_tower = under_tower or Vector2(sky.x - wt.x, sky.z - wt.y).length() < 3.6
-	if not _near_pod(sky, 5.5) and not under_tower:   # (G's stood under the pod's landing site)
-		_skylight(sky)
-
-# One axis-aligned quad into an open SurfaceTool, tinted by vertex colour.
-func _pane(st: SurfaceTool, ctr: Vector3, right: Vector3, pw: float, ph: float, col: Color) -> void:
-	var dx := right * (pw * 0.5)
-	var dy := Vector3(0.0, ph * 0.5, 0.0)
-	for v in [ctr - dx - dy, ctr + dx - dy, ctr + dx + dy,
-			ctr - dx - dy, ctr + dx + dy, ctr - dx + dy]:
-		st.set_color(col)
-		st.add_vertex(v)
-
-# Window grid on all four faces of a building. Texture alone cannot save a bare
-# facade at night - what sells it is the scatter of lit and dark panes - so
-# these are real quads, baked into one mesh per building so a couple of hundred
-# panes stay a single draw call. Unshaded with vertex colours: the colour you
-# set is the colour that ships, no lighting pass involved.
-const ROOF_POWER := 0.07       # the share of the panes still lit (about 3%)
-const ROOF_LAMP := 0.55        # and how bright, against what a lit floor was
-func _facade_windows(cx: float, cz: float, w: float, d: float, h: float, bottom := 2.6) -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(cx * 131.0 + cz * 17.0 + w * 7.0)
-	var ww := 0.78
-	var wh := 1.00
-	var storey := 2.15
-	var pitch := 1.30
-	var y0 := bottom
-	var rows := int((h - 1.9 - y0) / storey) + 1
-	if rows < 1:
-		return
-	var lit := [Color(1.00, 0.80, 0.44), Color(1.00, 0.62, 0.30),
-		Color(0.66, 0.83, 1.00), Color(0.95, 0.90, 0.74)]
-	var dark := Color(0.055, 0.062, 0.090)     # unlit glass
-	var reveal := Color(0.028, 0.030, 0.040)   # the recess the pane sits in
-	# each face: offset from the building centre, the direction windows run in,
-	# and how much wall there is to fill
-	var faces := [
-		[Vector3(0.0, 0.0, d * 0.5), Vector3(1.0, 0.0, 0.0), w],
-		[Vector3(0.0, 0.0, -d * 0.5), Vector3(1.0, 0.0, 0.0), w],
-		[Vector3(w * 0.5, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), d],
-		[Vector3(-w * 0.5, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), d],
-	]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for f in faces:
-		var right: Vector3 = f[1]
-		# the face normal is whichever axis `right` is not, pointing outward
-		var out := (Vector3(f[0]) * 2.0).normalized()
-		var cols := int((float(f[2]) - 1.6) / pitch)
-		for r in rows:
-			# lights cluster by floor rather than sprinkling evenly: a couple of
-			# storeys run mostly dark, one or two are nearly full. The power is
-			# out (2026-12-09, asked for: the towers were lit up): ROOF_POWER of
-			# that is left, a lamp on a generator here and there, dimmer
-			var floor_lit := rng.randf_range(0.22, 0.80) * ROOF_POWER
-			for c in cols:
-				var off := (float(c) - float(cols - 1) * 0.5) * pitch
-				var ctr := Vector3(cx, y0 + float(r) * storey, cz) + Vector3(f[0]) + right * off
-				var col := dark
-				if rng.randf() < floor_lit:
-					col = lit[rng.randi() % lit.size()] * rng.randf_range(0.18, 0.85) * ROOF_LAMP
-				_pane(st, ctr + out * 0.025, right, ww + 0.30, wh + 0.26, reveal)
-				_pane(st, ctr + out * 0.055, right, ww, wh, col)
-	var pane := StandardMaterial3D.new()
-	Build.props(pane, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, vertex_color_is_srgb = true,
-		vertex_color_use_as_albedo = true,
-		cull_mode = BaseMaterial3D.CULL_DISABLED,   # saves getting winding right per face
-	})
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {
-		mesh = st.commit(), material_override = pane,
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-	})
-	add_child(mi)
-
-# A plank bridge across the gap between two roofs. Its deck lies flush with the
-# roofs it joins (its ends sunk into them): laid on top, each end was a 0.3 m
-# plank step that stopped anything without a step-up, the Bad Man among them.
-# `fate` is what the storm does to it, "washed" out (_rt_washed) or a length of
-# one rail "torn" into the gap: on the typhoon's block it is built that way; on
-# the plain block it is built whole as a piece of its own, for Rain's lightning
-# to do it to there and then (_roof_tear).
-func _roof_bridge(center: Vector3, length: float, along_x: bool, fate := "") -> void:
-	if _typhoon and fate == "washed":
-		_rt_washed(center, length, along_x)
-	elif _rt_live:
-		var keep = _rt_open()
-		_plank_bridge(center, length, along_x, false)
-		_rt_bridges.append({"piece": _rt_close(keep), "at": center, "len": length, "x": along_x, "fate": fate})
-	else:
-		_plank_bridge(center, length, along_x, _typhoon and fate == "torn")
-
-# Where along a torn bridge its rail's gap is, from its middle.
-func _rt_gap(center: Vector3, length: float) -> float:
-	return lerpf(-length * 0.5 + 4.5, length * 0.5 - 4.5, _ty_hash(center))
-
-func _plank_bridge(center: Vector3, length: float, along_x: bool, torn: bool) -> void:
-	var ax := Vector3.RIGHT if along_x else Vector3.BACK
-	var surface_mid := center + Vector3.UP * 0.02
-	_roof_art.span(surface_mid - ax * length * 0.5, surface_mid + ax * length * 0.5)
-	var deck := Vector3(length, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, length)
-	_add_box(deck, center + Vector3(0.0, -0.13, 0.0), _mat_wood)
-	var rail := Vector3(length, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, length)   # (waist high: nothing steps up onto it and off the side)
-	var off := Vector3(0.0, 0.52, 1.22) if along_x else Vector3(1.22, 0.52, 0.0)
-	if torn:
-		# the rail on its +side in two, a gap of GAP somewhere along it
-		var gap := 4.0
-		var g := _rt_gap(center, length)
-		for part: Vector2 in [Vector2(-length * 0.5, g - gap * 0.5), Vector2(g + gap * 0.5, length * 0.5)]:
-			var ln := part.y - part.x
-			_roof_art.rail(center + off + ax * (part.x + part.y) * 0.5, ax, ln)
-			_add_box(Vector3(ln, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, ln), center + off + ax * (part.x + part.y) * 0.5, _mat_wood)
-	else:
-		_roof_art.rail(center + off, ax, length)
-		_add_box(rail, center + off, _mat_wood)
-	_roof_art.rail(center - off + Vector3.UP * 1.04, ax, length)
-	_add_box(rail, center - off + Vector3(0.0, 1.04, 0.0), _mat_wood)
-
-# ---- THE ROOFTOPS' TYPHOON (2026-12-01, asked for: "our typhoon variant of
-# rooftops next. many of the walkways should be washed out but it should still
-# be navigable"). The same block with `_typhoon` set (TYPHOON_MAPS), the gale at
-# its worst over it (weather.gd: an open map already). Four of the seven plank
-# bridges are washed out (A-B, B-C, D to E's cabin, G-H: `_roof_bridge`'s
-# `washed`, `_rt_washed`): a broken stub at each end, a rail left on it, the
-# rest hanging into the gap or gone. Every roof can still be walked to by the
-# garrison (the ramps, the cabin's stair and the three bridges left: H-F, B to E
-# and H's approach to E, each with a length of rail torn off, `torn`), and a
-# sprinting jump clears any of the four gaps. What else it does: the three
-# low roofs (F, G, H) stand flooded, their water pouring off their edges
-# (`_rooftops_typhoon`), F's water tower is down on its side (`_rt_fallen_tower`),
-# half the neon and the billboards are dark (`_neon_sign`, `_billboard`: by
-# `_ty_hash`) and H's billboard hangs torn off its posts, and the roofs are
-# strewn with planks and tin. The runners who rushed the washed-out bridges
-# start at their mouths (`_spawn_roof_bots`).
-const RT_POOLS := [Vector4(-30.0, 52.0, 26.0, 26.0), Vector4(5.0, 48.0, 20.0, 20.0), Vector4(45.0, 45.0, 24.0, 24.0)]   # the flooded roofs (x, z, w, d), all at 11
-const RT_POOL_Y := 11.07     # their water (the roof's decking is 2 cm proud, its coping 10)
-const RT_DARK := 0.5         # the share of signs and billboards gone dark
-
-# A bridge the storm has had: from each end a stub of deck (a metre over the
-# roof, the rest out over the gap) with one rail left on it, the piece that broke
-# off it hanging down into the gap from its splintered edge, and a length of rail
-# hanging off the stub's.
-func _rt_washed(center: Vector3, length: float, along_x: bool) -> void:
-	var ax := Vector3(1.0, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, 1.0)
-	var side := Vector3(0.0, 0.0, 1.0) if along_x else Vector3(1.0, 0.0, 0.0)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(absf(center.x) * 13.0 + absf(center.z) * 7.0)
-	for s: float in [-1.0, 1.0]:
-		var stub := rng.randf_range(2.2, 3.4)
-		var end := center + ax * s * length * 0.5
-		var mid := end - ax * s * stub * 0.5
-		_add_box(Vector3(stub, 0.3, 2.6) if along_x else Vector3(2.6, 0.3, stub), mid + Vector3(0.0, -0.13, 0.0), _mat_wood)
-		var rs := side * 1.22 * s
-		_add_box(Vector3(stub, 1.0, 0.15) if along_x else Vector3(0.15, 1.0, stub), mid + rs + Vector3(0.0, 0.52, 0.0), _mat_wood)
-		var tip := end - ax * s * stub                 # the broken edge
-		_roof_art.span(end + Vector3.UP * 0.02, tip + Vector3.UP * 0.02)
-		_roof_art.rail(mid + rs + Vector3.UP * 0.52, ax, stub)
-		var inward := -ax * s                          # out over the gap
-		if tip.y > 15.0 and Rect2(-5.0, -10.0, 30.0, 30.0).has_point(Vector2(tip.x, tip.z)):
-			# (the bridge from D: its cabin end is over E's base, a walkway 4 m
-			# under it, not the gap: what broke off lies on the walkway, flat)
-			for k in 3:
-				_deco(Vector3(rng.randf_range(1.6, 2.6), 0.06, 0.24), Vector3(rng.randf_range(-4.0, -1.8), 14.06, tip.z + rng.randf_range(-1.4, 1.4)),
-					_mat_wood, Vector3(rng.randf_range(-2.0, 2.0), rng.randf_range(-30.0, 30.0), rng.randf_range(-2.0, 2.0)))
-			continue
-		# the deck that broke off, hinged at the edge and swung down
-		var hang := rng.randf_range(2.0, 3.4)
-		var ang := deg_to_rad(rng.randf_range(58.0, 78.0))
-		var dir := inward * cos(ang) + Vector3.DOWN * sin(ang)
-		var hb := Basis(dir, side.cross(dir), side) if along_x else Basis(side, dir.cross(side), dir)
-		_box_at(Vector3(hang, 0.3, 2.3) if along_x else Vector3(2.3, 0.3, hang), Transform3D(hb, tip + Vector3(0.0, -0.13, 0.0) + dir * hang * 0.5), _mat_wood, false, true)
-		# splinters off the edge
-		for k in 5:
-			var sl := rng.randf_range(0.5, 1.3)
-			var a := deg_to_rad(rng.randf_range(-8.0, 30.0))
-			var sd := (inward * cos(a) + Vector3.DOWN * sin(a)).rotated(Vector3.UP, rng.randf_range(-0.25, 0.25))
-			var sb := Basis(sd, side.cross(sd).normalized(), side) if along_x else Basis(side, sd.cross(side).normalized(), sd)
-			var at := tip + side * rng.randf_range(-1.1, 1.1) + Vector3(0.0, -0.1, 0.0) + sd * sl * 0.5
-			_box_at(Vector3(sl, 0.04, 0.17) if along_x else Vector3(0.17, 0.04, sl), Transform3D(sb.orthonormalized(), at), _mat_wood, false, false)
-		# the rail's broken end, hanging off the stub's
-		var rl := rng.randf_range(1.6, 2.8)
-		var ra := deg_to_rad(rng.randf_range(65.0, 85.0))
-		var rd := inward * cos(ra) + Vector3.DOWN * sin(ra)
-		var rb := Basis(rd, side.cross(rd), side) if along_x else Basis(side, rd.cross(side), rd)
-		_box_at(Vector3(rl, 0.12, 0.12) if along_x else Vector3(0.12, 0.12, rl), Transform3D(rb, tip + rs + Vector3(0.0, 0.95, 0.0) + rd * rl * 0.5), _mat_wood, false, false)
-
-# F's water tower, blown down: two legs still standing, two buckled under, the
-# tank rolled off onto its side on the roof (cover), its cap torn away beside it.
-func _rt_fallen_tower(pos: Vector3) -> void:
-	var dark: StandardMaterial3D = _roof_trim["dark"]
-	for c in [Vector2(1, 1), Vector2(1, -1)]:
-		_add_box(Vector3(0.3, 3.0, 0.3), pos + Vector3(c.x * 1.3, 1.5, c.y * 1.3), _mat_metal, 0.0)
-	for c in [Vector2(-1, 1), Vector2(-1, -1)]:
-		_deco(Vector3(0.3, 3.0, 0.3), pos + Vector3(-2.5, 0.35, c.y * 1.6), _mat_metal, Vector3(c.y * 12.0, 0.0, 74.0))
-	var tank := pos + Vector3(-3.6, 1.9, 1.2)
-	_cyl_at(1.9, 1.9, 2.8, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), tank), _mat_metal, true, 16, true)
-	for f in [0.12, 0.45, 0.8]:
-		_deco_cyl(1.95, 0.08, tank + Vector3(0.0, 0.0, (f - 0.5) * 2.8), dark, Vector3(90.0, 0.0, 0.0))
-	_cyl_at(1.95, 0.1, 1.4, Transform3D(Basis(Vector3.UP, 0.6), pos + Vector3(-6.4, 0.7, 4.6)), _mat_metal, false, 16, false)   # (on its rim on the roof)
-	_deco_cyl(1.98, 0.14, pos + Vector3(0.6, 3.07, 0.0), _mat_metal, Vector3(0.0, 0.0, 9.0))   # (the deck ring it stood on, hung on the two legs left)
-
-# The rest of the storm's work: the low roofs flooded and draining off their
-# edges, and the roofs strewn with what it tore loose. And a rail, as E's and
-# K's: with A-B and B-C gone everyone on B leaves by the bridge to E, and men
-# crowding its mouth were pushed off B's edge beside it (fallcheck.gd: two in a
-# wave, none on the plain map).
-func _rooftops_typhoon(brick: StandardMaterial3D) -> void:
-	_add_box(Vector3(11.5, 1.1, 0.3), Vector3(2.8, 14.55, -32.15), brick)     # B's north edge, west of the bridge's mouth (x 8.7..11.3)
-	_add_box(Vector3(1.4, 1.1, 0.3), Vector3(12.15, 14.55, -32.15), brick)    # ...and east of it
-	var m := _ty_water(Color(0.12, 0.14, 0.18), 1.0)
-	for p: Vector4 in RT_POOLS:
-		var plane := PlaneMesh.new()
-		Build.props(plane, {size = Vector2(p.z - 0.7, p.w - 0.7), material = m})
-		var mi := MeshInstance3D.new()
-		Build.props(mi, {mesh = plane, position = Vector3(p.x, RT_POOL_Y, p.y), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-		add_child(mi)
-	_flood_y = RT_POOL_Y          # (wet steps on the low roofs, inside them only: the bridges and ramps at 11 are dry)
-	_flood_rects = RT_POOLS.map(func(p: Vector4) -> Rect2: return Rect2(p.x - p.z * 0.5, p.y - p.w * 0.5, p.z, p.w))
-	var plan := _rt_plan()
-	for s: Array in plan["sheets"]:
-		_ty_sheet(s[0], RT_POOL_Y + 0.02, RT_POOL_Y - 30.0, s[1], s[2])
-	for b: Array in plan["litter"]:
-		_deco(b[0], b[1], b[2], b[3])
-
-# Where the storm sends the low roofs' water off their edges ([foot, width,
-# facing]) and what it strews over the block ([size, at, material, rot_deg]):
-# drawn the same every time, for the typhoon's block and for Rain's lightning
-# doing it to the plain one (_roof_tear).
-func _rt_plan() -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7272
-	var sheets := []
-	# the water off them, over their outer edges (which roof, which face of it:
-	# the way out, and where along it) and on down the towers into the dark
-	for d: Array in [[0, Vector2(0.0, 1.0), -36.0], [0, Vector2(-1.0, 0.0), 58.0], [1, Vector2(0.0, 1.0), 1.0], [1, Vector2(0.0, 1.0), 11.0],
-			[2, Vector2(1.0, 0.0), 41.0], [2, Vector2(0.0, 1.0), 50.0]]:
-		var p: Vector4 = RT_POOLS[d[0]]
-		var out: Vector2 = d[1]
-		var face := Vector3(p.x + out.x * (p.z * 0.5 + 0.55), 0.0, p.y + out.y * (p.w * 0.5 + 0.55))
-		if out.x == 0.0:
-			face.x = float(d[2])
-		else:
-			face.z = float(d[2])
-		sheets.append([face, rng.randf_range(1.4, 2.4), Vector3(out.x, 0.0, out.y)])
-	# what it tore loose: planks off the bridges, tin off the awnings, on every
-	# roof (afloat on the flooded ones)
-	var litter := []
-	var roofs := [Vector4(-45.0, -45.0, 30.0, 14.0), Vector4(0.0, -45.0, 26.0, 14.0), Vector4(45.0, -45.0, 24.0, 14.0),
-		Vector4(-45.0, 10.0, 28.0, 18.0), Vector4(2.0, -3.0, 10.0, 14.0), Vector4(47.0, 0.0, 22.0, 16.0),
-		Vector4(-45.0, -17.0, 12.0, 16.0), Vector4(-17.0, 30.0, 10.0, 12.5),
-		Vector4(-30.0, 52.0, 26.0, 11.0), Vector4(5.0, 48.0, 20.0, 11.0), Vector4(45.0, 45.0, 24.0, 11.0)]
-	var tin: StandardMaterial3D = _roof_trim["dark"]
-	for k in 44:
-		var r: Vector4 = roofs[k % roofs.size()]
-		var half := r.z * 0.5 - 1.2
-		var at := Vector3(r.x + rng.randf_range(-half, half), 0.0, r.y + rng.randf_range(-half, half))
-		at.y = (RT_POOL_Y + 0.02) if r.w == 11.0 else (r.w + 0.06)
-		var rot := Vector3(rng.randf_range(-3.0, 3.0), rng.randf() * 360.0, rng.randf_range(-3.0, 3.0))
-		if k % 3 == 0:
-			litter.append([Vector3(1.7, 0.025, 0.95), at, tin, rot])
-		else:
-			litter.append([Vector3(rng.randf_range(1.6, 2.8), 0.06, 0.24), at, _mat_wood, rot])
-	return {"sheets": sheets, "litter": litter}
-
-# ---- THE ROOFTOPS TORN (2026-12-07, asked for: "when rain turns the weather up,
-# the rooftops map itself visibly takes damage to become a rough approximation
-# of the typhoon map ... visually communicate that it's this moment of
-# intensification that sets the typhoon maps in motion"). Egret's scene ends on
-# the Rooftops with THE RAIN calling the storm up (storm_up_live), and the plain
-# block takes its first blows there and then, over about twenty seconds: the
-# signs short out, half of them for good; the low roofs flood, puddles running
-# into one, and pour off their edges; the typhoon's litter blows in from
-# upwind; the four bridges the typhoon washes out shudder and break, nearest you
-# first, their middles gone into the gap (never one you stand on: it waits for
-# you to step off), and the three it tears lose their length of rail; H's
-# billboard tips forward off its posts; and F's water tower groans, topples and
-# crashes onto its roof. What each comes to is the typhoon's own (`_rt_washed`,
-# `_plank_bridge` torn, `_rt_fallen_tower`, `_rt_plan`), so the block ends as a
-# rough copy of the typhoon's. The plain block builds what will break as pieces
-# of its own (`_rt_live` while it builds: `_rt_open` / `_rt_close`, a FortKit
-# each, on a pivot), and the navmesh is baked again once it is all down.
-const RT_BUILT := 1 << 18    # weather.gd BUILT_LAYER: what the storm's cover map sees (the rain stops on it)
-var _rt_live := false        # the plain block building: what the storm will break is built as pieces of its own
-var _rt_bridges: Array = []  # {piece, at, len, x, fate}
-var _rt_tower := {}          # F's water tower: {pivot, body}, the pivot at its west legs' feet
-var _rt_board := {}          # H's billboard on its hinge: {pivot, axis, sign}
-var _rt_signs: Array = []    # every sign and billboard: {mat, light, pos, out, col, board, dark, swing}
-var _rt_water: ShaderMaterial = null
-var _torn := false           # the storm has started on it
-var _tear_done := false
-var _tear_t := 0.0
-var _tear_do: Array = []     # [time, Callable], in time order
-var _tear_bits: Array = []   # what is moving now, each a Dictionary with its "kind"
-
-# A piece of its own: the build's batch put by, a new one for the piece.
-func _rt_open():
-	var keep = _fk
-	_fk = FortKit.new(_navregion)
-	_roof_art.kit = _fk
-	return keep
-
-# ...and closed: drawn under a pivot at `at` (what it turns about), its
-# collision on the navmesh's region as the rest is.
-func _rt_close(keep, at := Vector3.ZERO) -> Dictionary:
-	var kit = _fk
-	_fk = keep
-	_roof_art.kit = keep
-	var pivot := Node3D.new()
-	pivot.position = at
-	add_child(pivot)
-	var inner := Node3D.new()
-	inner.position = -at
-	pivot.add_child(inner)
-	kit.commit(inner)
-	if _torn:
-		for g in inner.get_children():
-			(g as GeometryInstance3D).layers |= RT_BUILT
-	return {"pivot": pivot, "body": kit.body}
-
-func _rt_drop(p: Dictionary) -> void:
-	for k in ["pivot", "body"]:
-		if is_instance_valid(p.get(k)):
-			(p[k] as Node).queue_free()
-
-func _rt_you() -> Node3D:
-	return get_tree().get_first_node_in_group("player") as Node3D
-
-func _rt_shake(at: Vector3, reach: float, most: float) -> void:
-	var pl := _rt_you()
-	if pl != null and pl.has_method("add_shake"):
-		pl.call("add_shake", clampf(1.0 - pl.global_position.distance_to(at) / reach, 0.0, 1.0) * most)
-
-func _tear_at(t: float, c: Callable) -> void:
-	var i := 0
-	while i < _tear_do.size() and float(_tear_do[i][0]) <= t:
-		i += 1
-	_tear_do.insert(i, [t, c])
-
-func _roof_tear() -> void:
-	if _torn:
-		return
-	_torn = true
-	_tear_t = 0.0
-	var pl := _rt_you()
-	var pp := pl.global_position if pl != null else Vector3.ZERO
-	# the power: every sign stutters as the strike comes through the block
-	for s: Dictionary in _rt_signs:
-		if not s["swing"]:
-			_tear_at(randf_range(0.15, 3.2), _rt_short.bind(s))
-	# the water: the low roofs fill, puddles running into one, and pour off their edges
-	var plan := _rt_plan()
-	for i in RT_POOLS.size():
-		_tear_at(0.8 + 1.1 * float(i), _rt_pool.bind(i))
-	var sheets: Array = plan["sheets"]
-	for k in sheets.size():                       # (two to a roof, in RT_POOLS' order)
-		_tear_at(0.8 + 1.1 * floorf(float(k) * 0.5) + 5.5 + randf() * 1.4, _rt_sheet.bind(sheets[k]))
-	# what it tears loose, blown in over the block from upwind
-	var litter: Array = plan["litter"]
-	for k in litter.size():
-		_tear_at(1.5 + 15.0 * float(k) / float(litter.size()) + randf() * 0.8, _rt_blow.bind(litter[k]))
-	# the bridges: the washed-out ones go nearest you first, and a length of rail off each of the rest
-	var washed := _rt_bridges.filter(func(b): return b["fate"] == "washed")
-	washed.sort_custom(func(a, b): return (a["at"] as Vector3).distance_to(pp) < (b["at"] as Vector3).distance_to(pp))
-	for i in washed.size():
-		_tear_at(1.8 + 2.8 * float(i), _rt_wash.bind(washed[i]))
-	var torn := _rt_bridges.filter(func(b): return b["fate"] == "torn")
-	for i in torn.size():
-		_tear_at(3.2 + 2.8 * float(i), _rt_tear_rail.bind(torn[i]))
-	if not _rt_board.is_empty():
-		_tear_at(3.6, _rt_tip)
-	if not _rt_tower.is_empty():
-		_tear_at(2.4 + 2.8 * float(washed.size()), _rt_topple)
-
-func _tear_tick(delta: float) -> void:
-	_tear_t += delta
-	while not _tear_do.is_empty() and float(_tear_do[0][0]) <= _tear_t:
-		var c: Callable = _tear_do.pop_front()[1]
-		c.call()
-	var i := _tear_bits.size() - 1
-	while i >= 0:
-		if not _tear_bit(_tear_bits[i], delta):
-			_tear_bits.remove_at(i)
-		i -= 1
-	if _tear_do.is_empty() and _tear_bits.is_empty():
-		_tear_done = true
-		_bake_nav()                  # (the bridges as they are now)
-
-# One moving thing a frame; false when it is done.
-func _tear_bit(b: Dictionary, delta: float) -> bool:
-	b["t"] = float(b["t"]) + delta
-	var t: float = b["t"]
-	match b["kind"]:
-		"sign":
-			var s: Dictionary = b["s"]
-			var mat: StandardMaterial3D = s["mat"]
-			if t >= float(b["len"]):
-				if s["dark"]:
-					_rt_dead(s)
-				else:
-					mat.emission_energy_multiplier = float(b["e0"])
-					if is_instance_valid(s["light"]):
-						(s["light"] as Light3D).visible = true
-				return false
-			b["flip"] = float(b["flip"]) - delta
-			if float(b["flip"]) <= 0.0:
-				b["flip"] = randf_range(0.03, 0.12)
-				var on := randf() < 0.45
-				mat.emission_energy_multiplier = float(b["e0"]) * (randf_range(0.8, 1.7) if on else 0.03)
-				if is_instance_valid(s["light"]):
-					(s["light"] as Light3D).visible = on
-				if s["dark"] and on and randf() < 0.5:
-					Fx.impact(get_tree().current_scene, (s["pos"] as Vector3) + (s["out"] as Vector3) * 0.2, s["out"], s["col"], 0.6, false, false)
-		"pool":
-			var u := clampf(t / float(b["len"]), 0.0, 1.0)
-			var k := 1.0 - (1.0 - u) * (1.0 - u)
-			var mis: Array = b["mis"]
-			for q in mis.size():
-				var e: Vector2 = b["ends"][q]
-				(mis[q] as Node3D).scale = Vector3(maxf(e.x * k, 0.02), 1.0, maxf(e.y * k, 0.02))
-			if u >= 1.0:
-				_rt_pool_full(int(b["i"]), mis)
-				return false
-		"sheet":
-			var mi: MeshInstance3D = b["mi"]
-			var u := clampf(t / 1.8, 0.0, 1.0)
-			var top: float = b["top"]
-			mi.scale = Vector3(1.0, maxf(u, 0.01), 1.0)
-			mi.position.y = top - (top - float(b["low"])) * u * 0.5
-			return u < 1.0
-		"blow":
-			var mi: MeshInstance3D = b["mi"]
-			var to: Transform3D = b["to"]
-			var u := clampf(t / float(b["len"]), 0.0, 1.0)
-			var at := (b["from"] as Vector3).lerp(to.origin, u) + Vector3.UP * sin(PI * u) * 1.6
-			mi.transform = Transform3D(Basis(b["axis"] as Vector3, (1.0 - u) * float(b["spins"]) * TAU) * to.basis, at)
-			if u >= 1.0:
-				mi.transform = to
-				mi.layers |= RT_BUILT
-				return false
-		"fall":
-			var mi: MeshInstance3D = b["mi"]
-			var v: Vector3 = b["v"]
-			v.y -= 14.0 * delta
-			b["v"] = v
-			mi.position += v * delta
-			var w: Vector3 = b["w"]
-			if w.length() > 0.01:
-				mi.basis = (Basis(w.normalized(), w.length() * delta) * mi.basis).orthonormalized()
-			if mi.position.y <= float(b["floor"]):
-				# down: is there still something under it, where it drifted to?
-				var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
-					mi.position + Vector3.UP * 1.0, mi.position + Vector3.DOWN * 1.0, 1))
-				if hit.is_empty():
-					b["floor"] = -INF
-				else:
-					var bx := mi.basis.x
-					mi.transform = Transform3D(Basis(Vector3.UP, atan2(-bx.z, bx.x)), Vector3(mi.position.x, (hit.position as Vector3).y + float(b["lie"]), mi.position.z))
-					return false
-			if mi.position.y < -30.0 or t > 9.0:
-				mi.queue_free()
-				return false
-		"shake":
-			var pv: Node3D = b["piece"]["pivot"]
-			if not is_instance_valid(pv):
-				return false
-			if t >= float(b["len"]):
-				pv.position = b["rest"]
-				pv.rotation = Vector3.ZERO
-				(b["then"] as Callable).call()
-				return false
-			var a: float = b["amp"]
-			pv.position = (b["rest"] as Vector3) + Vector3(randf_range(-a, a), randf_range(-a, a) * 1.5, randf_range(-a, a))
-			pv.rotation = Vector3(randf_range(-a, a), 0.0, randf_range(-a, a)) * 0.2
-		"tip":
-			var pv: Node3D = _rt_board["pivot"]
-			var deg := 0.0
-			if t < 0.35:
-				deg = randf_range(-1.5, 1.5)
-			elif t < 1.0:
-				var u := (t - 0.35) / 0.65
-				deg = 44.0 * u * u
-			else:
-				if not b.get("hit", false):
-					b["hit"] = true
-					Sfx.play_3d(self, _rt_board["sign"]["pos"], "impact", 4.0, 0.6, 22.0)
-					_rt_shake(_rt_board["sign"]["pos"], 30.0, 0.08)
-				var s := t - 1.0
-				deg = 38.0 + 6.0 * cos(s * 11.0) * exp(-s * 3.5)
-			if t >= 2.4:
-				pv.basis = Basis(_rt_board["axis"] as Vector3, deg_to_rad(38.0))
-				return false
-			pv.basis = Basis(_rt_board["axis"] as Vector3, deg_to_rad(deg))
-		"topple":
-			var pv: Node3D = _rt_tower["pivot"]
-			if t < 1.3:
-				pv.basis = Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(randf_range(0.0, 1.8) * t / 1.3))
-				return true
-			if not b["freed"]:
-				b["freed"] = true
-				if is_instance_valid(_rt_tower["body"]):
-					(_rt_tower["body"] as Node).queue_free()
-				Sfx.play_3d(self, Vector3(46.7, 12.0, 50.0), "rt_snap", 4.0, 0.7, 26.0)   # (its legs going)
-			# a rod toppling: quicker the further over it is
-			b["w"] = float(b["w"]) + 2.4 * sin(float(b["ang"]) + 0.08) * delta
-			b["ang"] = float(b["ang"]) + float(b["w"]) * delta
-			if float(b["ang"]) >= deg_to_rad(79.0):
-				_rt_crash()
-				return false
-			pv.basis = Basis(Vector3(0.0, 0.0, 1.0), float(b["ang"]))     # (+ about z: over to the west, -x)
-	return true
-
-# A sign shorting: it stutters, sparks, and goes out or comes back.
-func _rt_short(s: Dictionary) -> void:
-	var mat: StandardMaterial3D = s["mat"]
-	_tear_bits.append({"kind": "sign", "s": s, "t": 0.0, "len": randf_range(0.7, 1.5), "e0": mat.emission_energy_multiplier, "flip": 0.0})
-	if s["dark"]:
-		Sfx.play_3d(self, s["pos"], "rt_short", 2.0, randf_range(0.9, 1.1), 14.0)
-
-# ...out for good, as the typhoon's dark ones are.
-func _rt_dead(s: Dictionary) -> void:
-	var mat: StandardMaterial3D = s["mat"]
-	Build.props(mat, {shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL, emission_enabled = false})
-	if not s["board"]:
-		mat.albedo_color = (s["col"] as Color).darkened(0.75)
-	if is_instance_valid(s["light"]):
-		(s["light"] as Node).queue_free()
-	s["light"] = null
-
-# A low roof filling: four puddles, one to a quarter of it, spreading till they
-# meet, then the typhoon's one sheet of water in their place.
-func _rt_pool(i: int) -> void:
-	if _rt_water == null:
-		_rt_water = _ty_water(Color(0.12, 0.14, 0.18), 1.0)
-	var p: Vector4 = RT_POOLS[i]
-	var lo := Vector2(p.x - (p.z - 0.7) * 0.5, p.y - (p.w - 0.7) * 0.5)
-	var hi := Vector2(p.x + (p.z - 0.7) * 0.5, p.y + (p.w - 0.7) * 0.5)
-	var plane := PlaneMesh.new()
-	Build.props(plane, {size = Vector2.ONE, material = _rt_water})
-	var mis := []
-	var ends := []
-	for q in 4:
-		var c := Vector2(p.x + (-0.25 if q % 2 == 0 else 0.25) * p.z, p.y + (-0.25 if q < 2 else 0.25) * p.w)
-		c += Vector2(_ty_hash(Vector3(c.x, 1.0, c.y)) - 0.5, _ty_hash(Vector3(c.y, 2.0, c.x)) - 0.5) * 3.0
-		var half := Vector2(p.z * 0.25 + 1.8, p.w * 0.25 + 1.8)
-		var a := Vector2(maxf(c.x - half.x, lo.x), maxf(c.y - half.y, lo.y))
-		var z := Vector2(minf(c.x + half.x, hi.x), minf(c.y + half.y, hi.y))
-		var mi := MeshInstance3D.new()
-		Build.props(mi, {mesh = plane, position = Vector3((a.x + z.x) * 0.5, RT_POOL_Y - 0.004 * float(q + 1), (a.y + z.y) * 0.5),
-			scale = Vector3(0.02, 1.0, 0.02), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-		add_child(mi)
-		mis.append(mi)
-		ends.append(z - a)
-	_tear_bits.append({"kind": "pool", "i": i, "mis": mis, "ends": ends, "t": 0.0, "len": 7.5})
-
-func _rt_pool_full(i: int, puddles: Array) -> void:
-	for m in puddles:
-		(m as Node).queue_free()
-	var p: Vector4 = RT_POOLS[i]
-	var plane := PlaneMesh.new()
-	Build.props(plane, {size = Vector2(p.z - 0.7, p.w - 0.7), material = _rt_water})
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {mesh = plane, position = Vector3(p.x, RT_POOL_Y, p.y), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-	add_child(mi)
-	mi.layers |= RT_BUILT
-	_flood_y = RT_POOL_Y           # (wet steps there from now on, as on the typhoon's)
-	_flood_rects.append(Rect2(p.x - p.z * 0.5, p.y - p.w * 0.5, p.z, p.w))
-
-# The water going over a roof's edge, the sheet run down from the top.
-func _rt_sheet(s: Array) -> void:
-	var top := RT_POOL_Y + 0.02
-	var low := RT_POOL_Y - 30.0
-	var mi := _ty_sheet(s[0], top, low, s[1], s[2])
-	mi.scale = Vector3(1.0, 0.01, 1.0)
-	mi.position.y = top
-	_tear_bits.append({"kind": "sheet", "mi": mi, "top": top, "low": low, "t": 0.0})
-
-# A plank or a sheet of tin blown in from upwind, tumbling, onto where the
-# typhoon's lies.
-func _rt_blow(b: Array) -> void:
-	var to := _euler_xf(b[3], b[1])
-	var from := to.origin - _gale_dir() * randf_range(14.0, 26.0) + Vector3(randf_range(-3.0, 3.0), randf_range(3.0, 7.0), randf_range(-3.0, 3.0))
-	var bm := BoxMesh.new()
-	Build.props(bm, {size = b[0], material = b[2]})
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {mesh = bm, position = from, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-	add_child(mi)
-	_tear_bits.append({"kind": "blow", "mi": mi, "from": from, "to": to, "t": 0.0, "len": from.distance_to(to.origin) / randf_range(10.0, 15.0),
-		"axis": Vector3(randf_range(-1.0, 1.0), 1.0, randf_range(-1.0, 1.0)).normalized(), "spins": randf_range(1.5, 4.0)})
-
-# Something let go of, falling: onto whatever is under it, or into the gap.
-# Its thin side is y (laid flat when it lands).
-func _rt_fall(size: Vector3, xf: Transform3D, mat: Material, v: Vector3, spin: Vector3) -> void:
-	var bm := BoxMesh.new()
-	Build.props(bm, {size = size, material = mat})
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {mesh = bm, transform = xf})
-	add_child(mi)
-	var floor := -INF
-	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(
-		xf.origin + Vector3.DOWN * 0.6, xf.origin + Vector3.DOWN * 40.0, 1))
-	if not hit.is_empty():
-		floor = (hit.position as Vector3).y + size.y * 0.5
-	_tear_bits.append({"kind": "fall", "mi": mi, "v": v, "w": spin, "t": 0.0, "floor": floor, "lie": size.y * 0.5})
-
-# Splinters thrown off a breaking plank.
-func _rt_splinters(pos: Vector3, amount := 22) -> void:
-	var bm := BoxMesh.new()
-	Build.props(bm, {size = Vector3(0.05, 0.05, 0.45), material = _mat_wood})
-	var p := CPUParticles3D.new()
-	Build.props(p, {mesh = bm, amount = amount, lifetime = 2.2, one_shot = true, explosiveness = 0.92, local_coords = false,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 0.6, direction = Vector3.UP, spread = 75.0,
-		gravity = Vector3(0.0, -14.0, 0.0) + _gale_dir() * 3.0, initial_velocity_min = 2.0, initial_velocity_max = 7.0,
-		particle_flag_rotate_y = true, angle_min = -180.0, angle_max = 180.0, angular_velocity_min = -360.0, angular_velocity_max = 360.0,
-		position = pos})
-	add_child(p)
-	p.emitting = true             # (once it is in the tree: before, it costs ~30 ms)
-	get_tree().create_timer(2.6, false).timeout.connect(p.queue_free)
-
-# Water thrown up where the tank came down in it.
-func _rt_spray(pos: Vector3) -> void:
-	var bm := BoxMesh.new()
-	Build.props(bm, {size = Vector3(0.07, 0.07, 0.07), material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
-		albedo_color = Color(0.62, 0.68, 0.76, 0.55), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})})
-	var p := CPUParticles3D.new()
-	Build.props(p, {mesh = bm, amount = 70, lifetime = 1.6, one_shot = true, explosiveness = 0.95, local_coords = false,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE, emission_sphere_radius = 2.0, direction = Vector3.UP, spread = 55.0,
-		gravity = Vector3(0.0, -14.0, 0.0), initial_velocity_min = 3.0, initial_velocity_max = 9.0, position = pos})
-	add_child(p)
-	p.emitting = true
-	get_tree().create_timer(2.0, false).timeout.connect(p.queue_free)
-
-func _rt_on(br: Dictionary) -> bool:
-	var pl := _rt_you()
-	if pl == null:
-		return false
-	var c: Vector3 = br["at"]
-	var half := Vector2(float(br["len"]) * 0.5 + 1.5, 2.8) if br["x"] else Vector2(2.8, float(br["len"]) * 0.5 + 1.5)
-	var d := pl.global_position - c
-	return absf(d.x) < half.x and absf(d.z) < half.y and absf(d.y) < 3.0
-
-# A bridge washed out: it shudders, then its middle goes into the gap (never
-# from under you: it waits for you to step off).
-func _rt_wash(br: Dictionary) -> void:
-	if _rt_on(br):
-		_tear_at(_tear_t + 1.0, _rt_wash.bind(br))
-		return
-	Sfx.play_3d(self, br["at"], "rt_snap", 6.0, randf_range(0.92, 1.05), 26.0)
-	_tear_bits.append({"kind": "shake", "piece": br["piece"], "rest": (br["piece"]["pivot"] as Node3D).position, "t": 0.0, "len": 0.55,
-		"amp": 0.05, "then": _rt_break.bind(br)})
-
-func _rt_break(br: Dictionary) -> void:
-	_rt_drop(br["piece"])
-	var c: Vector3 = br["at"]
-	var ln: float = br["len"]
-	var along: bool = br["x"]
-	var keep = _rt_open()
-	_rt_washed(c, ln, along)
-	_rt_close(keep)
-	# its middle, in lengths of deck and rail, down into the gap
-	var ax := Vector3(1.0, 0.0, 0.0) if along else Vector3(0.0, 0.0, 1.0)
-	var span := ln - 5.6
-	var n := maxi(2, int(span / 1.6))
-	var piece := span / float(n) * 0.92
-	var upright := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5) if along else Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5)
-	for k in n:
-		var f := (float(k) + 0.5) / float(n) - 0.5
-		var at := c + ax * f * span
-		var push := Vector3(randf_range(-0.8, 0.8), randf_range(-1.0, 0.6), randf_range(-0.8, 0.8)) + _gale_dir() * 0.8
-		var spin := Vector3(randf_range(-2.5, 2.5), randf_range(-1.0, 1.0), randf_range(-2.5, 2.5))
-		_rt_fall(Vector3(piece, 0.3, 2.6) if along else Vector3(2.6, 0.3, piece), Transform3D(Basis.IDENTITY, at + Vector3(0.0, -0.13, 0.0)),
-			_mat_wood, push, spin)
-		for sd: float in [1.0, -1.0]:
-			if randf() < 0.6:
-				var rail := Vector3(piece, 0.15, 1.0) if along else Vector3(1.0, 0.15, piece)
-				var off := Vector3(0.0, 0.52, 1.22 * sd) if along else Vector3(1.22 * sd, 0.52, 0.0)
-				_rt_fall(rail, Transform3D(upright, at + off), _mat_wood, push + off.normalized() * 0.6, spin * 1.4)
-	for sd: float in [1.0, -1.0]:
-		_rt_splinters(c + ax * sd * span * 0.5, 22)
-	_rt_shake(c, 40.0, 0.12)
-
-# A length of a bridge's rail torn off and away on the wind.
-func _rt_tear_rail(br: Dictionary) -> void:
-	_rt_drop(br["piece"])
-	var c: Vector3 = br["at"]
-	var along: bool = br["x"]
-	var keep = _rt_open()
-	_plank_bridge(c, br["len"], along, true)
-	_rt_close(keep)
-	var ax := Vector3(1.0, 0.0, 0.0) if along else Vector3(0.0, 0.0, 1.0)
-	var off := Vector3(0.0, 0.52, 1.22) if along else Vector3(1.22, 0.52, 0.0)
-	var at := c + off + ax * _rt_gap(c, br["len"])
-	var upright := Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5) if along else Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5)
-	_rt_fall(Vector3(4.0, 0.15, 1.0) if along else Vector3(1.0, 0.15, 4.0), Transform3D(upright, at), _mat_wood,
-		_gale_dir() * randf_range(5.0, 8.0) + Vector3(off.x, 0.0, off.z).normalized() * 2.0 + Vector3.UP * 3.0,
-		Vector3(randf_range(-3.0, 3.0), randf_range(-2.0, 2.0), randf_range(-3.0, 3.0)))
-	Sfx.play_3d(self, at, "rt_snap", 0.0, 1.25, 20.0)
-	_rt_splinters(at, 10)
-
-# H's billboard: it shudders on its posts, goes over forward, and hangs there.
-func _rt_tip() -> void:
-	var sg: Dictionary = _rt_board["sign"]
-	Sfx.play_3d(self, sg["pos"], "rt_groan", 4.0, 1.35, 24.0)
-	_rt_short(sg)
-	_tear_bits.append({"kind": "tip", "t": 0.0})
-
-# F's water tower: a groan, its legs shudder, and over it goes (never onto you).
-func _rt_topple() -> void:
-	var pl := _rt_you()
-	if pl != null and Rect2(34.0, 42.0, 15.0, 16.0).has_point(Vector2(pl.global_position.x, pl.global_position.z)) and absf(pl.global_position.y - 12.0) < 5.0:
-		_tear_at(_tear_t + 1.5, _rt_topple)
-		return
-	Sfx.play_3d(self, Vector3(48.0, 15.0, 50.0), "rt_groan", 6.0, 0.9, 30.0)
-	_tear_bits.append({"kind": "topple", "t": 0.0, "ang": deg_to_rad(1.0), "w": 0.0, "freed": false})
-
-func _rt_crash() -> void:
-	_rt_drop(_rt_tower)
-	var keep = _rt_open()
-	_rt_fallen_tower(Vector3(48.0, 11.0, 50.0))
-	_rt_close(keep)
-	var tank := Vector3(44.4, 12.2, 51.2)
-	Fx.rubble(get_tree().current_scene, tank, 1.6, Color(0.36, 0.38, 0.4))
-	_rt_spray(tank + Vector3.DOWN * 1.0)
-	Sfx.play_3d(self, tank, "pod_impact", 4.0, 0.75, 40.0)
-	_rt_shake(tank, 45.0, 0.3)
-
-# A plank ramp from roof edge a up (or down) to roof edge b: a sloped deck on
-# its own stringers, a rail down each side, gentle enough that the garrison
-# walks it and nobody has to jump the gap.
-func _roof_ramp(a: Vector3, b: Vector3, width := 2.6) -> void:
-	# the high end tops out 0.7 m short of the roof's edge point, out past the
-	# cornice, and a flat landing level with that roof carries you on: a deck
-	# still climbing under the cornice is a lip you stop dead against
-	var flip := a.y > b.y
-	var lo := b if flip else a
-	var hi := a if flip else b
-	var back := Vector3(lo.x - hi.x, 0.0, lo.z - hi.z).normalized()
-	var top := hi + back * 0.7
-	var land_yaw := atan2(-back.x, -back.z)
-	_add_box3(Vector3(width, 0.3, 1.0), (top + hi) * 0.5 - back * 0.15 - Vector3(0.0, 0.15, 0.0), Vector3(0.0, rad_to_deg(land_yaw), 0.0), _mat_wood)
-	a = top if flip else a
-	b = b if flip else top
-	_roof_art.span(a, b, true)
-	var d := b - a
-	var run := Vector2(d.x, d.z).length()
-	var slope := atan2(d.y, run)
-	var yaw := atan2(d.x, d.z)
-	var rot := Vector3(-rad_to_deg(slope), rad_to_deg(yaw), 0.0)
-	var length := d.length()
-	var lo_dir := (lo - (a if flip else b)).normalized() if false else (a - b).normalized() if not flip else (b - a).normalized()
-	var mid := (a + b) * 0.5 - Vector3(0.0, 0.15 / cos(slope), 0.0) + lo_dir * 0.15
-	_add_box3(Vector3(width, 0.3, length + 0.3), mid, rot, _mat_wood)   # (it runs 0.3 on under the low roof's edge)
-	var side := Vector3(d.z, 0.0, -d.x).normalized() * (width * 0.5 - 0.08)
-	for s in [1.0, -1.0]:
-		_add_box3(Vector3(0.12, 0.12, length), mid + side * s + Vector3(0.0, 0.95, 0.0), rot, _mat_wood)       # handrail
-		_add_box3(Vector3(0.1, 0.9, 0.1), a + side * s + Vector3(0.0, 0.45, 0.0), Vector3.ZERO, _mat_wood)   # posts
-		_add_box3(Vector3(0.1, 0.9, 0.1), b + side * s + Vector3(0.0, 0.45, 0.0), Vector3.ZERO, _mat_wood)
-
-# Scaffold staircase running along z (dir_z = +1 north-to-south ascending, -1 the
-# other way): short overlapping blocks the garrison climbs, each rising an even
-# share of the way up to `top`, so the last is flush with the roof it reaches
-# (2026-11-17: at a fixed 0.45 the H stair stood 0.15 proud of E, a lip a brute
-# coming off E stood against for good).
-func _roof_steps(base: Vector3, dir_z: float, count: int, top: float) -> void:
-	var rise := (top - base.y) / float(count)
-	var run := 0.85
-	for i in count:
-		# each step solid down to the roof it climbs from: floating, the gap under
-		# the top steps was a pocket the navmesh (for a 1.75 m man) sent the tall
-		# men into, where they stood wedged for good (2026-11-14)
-		var bh := rise * float(i + 1) + 0.1
-		var p := base + Vector3(0.0, rise * float(i + 1) - bh * 0.5, dir_z * run * float(i))
-		_roof_art.stair(p + Vector3.UP * bh * 0.5, dir_z)
-		_add_box(Vector3(3.0, bh, run * 1.35), p, _mat_wood)
-		# and a rail either side, a metre over the tread: on at the foot only (a man
-		# shown a way up the side would stand there trying the 0.45 m riser)
-		for sx in [-1.0, 1.0]:
-			_add_box(Vector3(0.12, bh + 1.0, run * 1.35), p + Vector3(sx * 1.56, 0.5, 0.0), _mat_wood)
-
+# The roofs by their letters, as roof_art.gd has them: A the hotel, B the stepped
+# tower's shoulder, C concrete, D the glass office, E the store and the workshop
+# on it, F the loft, G the tenement, H glazed brick, I the honeycomb, J the party
+# walls, K green tile, L the flatiron, M the round one.
 func _spawn_roof_bots() -> void:
 	if _boss_stage_setup(Vector3(0.0, 32.0, 0.0)):
 		return
-	# roofs: A/B/C tier 14, D/E-upper tier 18, E base 14, F/G/H tier 11.
 	# NOTE: roof G is the player's spawn roof — no hostiles start on or over it.
 	_pool("rifle", [
-		Vector3(-50.0, 15.0, -50.0), Vector3(-38.0, 15.0, -40.0),   # A
-		Vector3(-4.0, 15.0, -48.0), Vector3(5.0, 15.0, -40.0),      # B
-		Vector3(42.0, 15.0, -48.0), Vector3(50.0, 15.0, -40.0),     # C
-		Vector3(-50.0, 19.0, 6.0), Vector3(-40.0, 19.0, 16.0),      # D
-		Vector3(4.0, 15.0, 0.0), Vector3(18.0, 15.0, 4.0), Vector3(10.0, 19.0, 15.0),  # E
-		Vector3(50.0, 12.0, 50.0), Vector3(40.0, 12.0, 38.0),        # F
-		Vector3(5.0, 12.0, 44.0),                                    # H
-		Vector3(44.0, 17.0, -6.0), Vector3(52.0, 17.0, 4.0),        # I
-		Vector3(-50.0, 17.0, -17.0),                                # J
+		Vector3(-50.0, 15.0, -54.8), Vector3(-36.0, 15.0, -43.0),   # A
+		Vector3(-4.0, 15.0, -46.0), Vector3(6.4, 15.0, -44.0),      # B
+		Vector3(42.0, 15.0, -48.0),                                 # C
+		Vector3(-50.0, 19.0, 8.6), Vector3(-36.5, 19.0, 12.0),      # D
+		Vector3(3.4, 15.0, -1.0), Vector3(18.0, 15.0, 4.0), Vector3(10.0, 19.0, 15.0),  # E
+		Vector3(50.0, 12.0, 54.0), Vector3(41.0, 12.0, 43.0),       # F
+		Vector3(3.0, 12.0, 46.5),                                   # H
+		Vector3(44.0, 17.0, -7.4), Vector3(50.0, 17.0, 1.6),        # I
+		Vector3(-50.0, 17.0, -16.6),                                # J
+		Vector3(-21.0, 18.0, -17.0),                                # L, under its billboard
+		Vector3(76.0, 14.5, 17.0),                                  # M
 	])
-	# sentries hold the parapet corners overlooking the gaps
+	# sentries hold the corners overlooking the gaps
 	_pool("sentry", [
-		Vector3(-58.0, 15.0, -58.0), Vector3(12.0, 15.0, -57.0),
-		Vector3(56.0, 15.0, -44.0), Vector3(-58.0, 19.0, 22.0),
-		Vector3(24.0, 19.0, 28.0), Vector3(56.0, 12.0, 56.0),
-		Vector3(-58.0, 19.0, 2.0), Vector3(24.0, 15.0, -8.0),
+		Vector3(-58.0, 15.0, -53.0), Vector3(12.0, 15.0, -57.0),
+		Vector3(56.0, 15.0, -44.0), Vector3(-58.0, 19.0, 15.0),
+		Vector3(-16.0, 18.0, 1.5), Vector3(56.0, 12.0, 46.6),
+		Vector3(82.5, 14.5, 25.0), Vector3(23.6, 15.0, -8.6),
 	])
 	# runners rush the bridges
 	_pool("runner", [
 		Vector3(-21.0, 15.0, -45.0), Vector3(23.0, 15.0, -45.0),
 		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
-		Vector3(-15.0, 19.0, 14.0), Vector3(6.0, 12.0, 49.5), Vector3(10.0, 15.0, 2.0),
+		Vector3(-15.0, 19.0, 14.0), Vector3(6.4, 12.0, 47.6), Vector3(12.4, 15.0, -2.0),
 	] if not _typhoon else [
 		Vector3(-34.0, 15.0, -45.0), Vector3(37.0, 15.0, -45.0),     # (the typhoon: the A-B and B-C bridges are gone; their mouths)
 		Vector3(10.0, 15.0, -18.0), Vector3(24.0, 12.0, 48.0),
-		Vector3(-35.0, 19.0, 14.0), Vector3(6.0, 12.0, 49.5), Vector3(10.0, 15.0, 2.0),   # (...and D's, to E's cabin)
+		Vector3(-35.0, 19.0, 14.0), Vector3(6.4, 12.0, 47.6), Vector3(12.4, 15.0, -2.0),   # (...and D's, to E's upper storey)
 	])
 	# brutes anchor the big roofs
 	_pool("brute", [
-		Vector3(-45.0, 15.0, -45.0), Vector3(2.0, 15.0, 5.0), Vector3(45.0, 12.0, 45.0),
+		Vector3(-46.0, 15.0, -44.0), Vector3(2.0, 15.0, 5.0), Vector3(46.0, 12.0, 43.0),
 	])
 	# gargoyles rule the skyline between the towers
 	_pool("gargoyle", [
 		Vector3(-45.0, 24.0, 10.0), Vector3(10.0, 24.0, 14.0), Vector3(0.0, 22.0, -45.0),
 		Vector3(45.0, 18.0, 45.0), Vector3(30.0, 20.0, 32.0), Vector3(45.0, 20.0, -45.0),
 	])
-	_pool("warden", [Vector3(6.0, 15.0, -6.0), Vector3(-45.0, 15.0, -42.0)])
+	_pool("warden", [Vector3(6.0, 15.0, -6.0), Vector3(-45.0, 15.0, -38.0)])
 	# signalmen hold the big central and far roofs, calling the skyline garrison on
 	# (none on E's stair, x 8.5..11.5, z 1..9: a brute, a warden and a signalman
 	# were set down in it until 2026-11-14, and stood wedged)
-	_pool("signalman", [Vector3(18.0, 15.0, 6.0), Vector3(45.0, 12.0, 45.0)])
+	_pool("signalman", [Vector3(18.0, 15.0, 6.6), Vector3(45.0, 12.0, 46.6)])
 	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
 	# for the infantry to spread over and any kind to spill onto
 	_pool("field", [
-		Vector3(-13.9, 14.0, 34.5), Vector3(-32.4, 19.5, -2.1), Vector3(41.9, 15.6, 19.6),
-		Vector3(-31.7, 15.5, -58.0), Vector3(-9.7, 15.5, -32.4), Vector3(35.4, 15.5, -33.4),
-		Vector3(-57.4, 15.5, -30.9), Vector3(-35.5, 17.5, -21.6), Vector3(-25.6, 16.0, 24.8),
-		Vector3(9.5, 12.8, 28.1), Vector3(54.3, 12.5, 34.2), Vector3(35.0, 17.3, 4.8),
+		Vector3(-17.4, 13.0, 30.0), Vector3(-32.6, 19.0, -2.1), Vector3(41.9, 13.4, 23.0),
+		Vector3(-31.7, 15.0, -56.0), Vector3(-9.7, 15.0, -36.0), Vector3(35.0, 15.0, -36.6),
+		Vector3(-56.6, 15.0, -32.4), Vector3(-36.0, 17.0, -14.6), Vector3(-26.4, 16.0, 24.0),
+		Vector3(10.0, 12.0, 30.0), Vector3(54.4, 12.0, 34.6), Vector3(38.0, 17.0, 5.0),
+		Vector3(-18.5, 18.0, -6.0), Vector3(70.0, 14.5, 25.0),
 	])
 	_muster()
 
@@ -16040,8 +14785,6 @@ func _process(delta: float) -> void:
 		_shop_process(delta)
 	if _typhoon:
 		_ty_tick(delta)
-	if _torn and not _tear_done:
-		_tear_tick(delta)
 	if _level == 5 or _menu_scene == "auditorium":
 		_aud_flicker()
 	if _menu_scene == "office":

@@ -6,7 +6,7 @@ shader_type spatial;
 #include "causeway.gdshaderinc"
 varying vec3 world;
 varying vec3 way;
-varying vec2 own;
+varying flat vec2 own;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;

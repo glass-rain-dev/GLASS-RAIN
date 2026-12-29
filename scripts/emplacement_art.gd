@@ -4,7 +4,6 @@ extends "res://scripts/map_art.gd"
 # sandbags, duckboards and lamps, the dugouts and the magazine, what stands
 # about on top, the fence, and beyond it the pines and the Rooftops' city.
 const Skyline = preload("res://scripts/rooftop_skyline.gdshader")
-const RooftopArt = preload("res://scripts/rooftop_art.gd")
 const EMBER := Color(1.0, 0.43, 0.17)
 const COLD := Color(0.74, 0.86, 1.0)
 
@@ -608,8 +607,8 @@ func wood(h: Callable, hx: float, hz: float) -> void:
 	main._lay_chunks(kinds, xs, 70.0)
 
 # The city the Rooftops are in, seen from the hill: that block's own roofs, water
-# towers and signs in the middle of it (x, z, width, depth, height, as main.gd
-# builds them), the rest of it round them, nearly all dark.
+# towers and signs in the middle of it (x, z, width, depth, height, as roof_art.gd
+# has them), the rest of it round them, nearly all dark.
 const BLOCK := [[-45, -45, 30, 30, 14], [0, -45, 26, 26, 14], [45, -45, 24, 24, 14], [-45, 10, 28, 28, 18], [10, 5, 30, 30, 14], [10, 13, 22, 8, 18], [45, 45, 24, 24, 11],
 	[-30, 52, 26, 26, 11], [5, 48, 20, 20, 11], [47, 0, 22, 24, 16], [-45, -17, 20, 12, 16], [-17, 30, 12, 10, 12.5]]
 const STREET := -52.0
@@ -625,20 +624,26 @@ func city(at: Vector3) -> void:
 	for e: Array in BLOCK:
 		_tower(k, wall, at + Vector3(e[0], 0.0, e[1]), e[2], e[3], e[4])
 		_tower(k, wall, at + Vector3(float(e[0]) + 4.0, 0.0, float(e[1]) - 3.0), 6.0, 5.0, float(e[4]) + 3.2)
+	# (its flatiron, narrowing to a prow, and its round tower)
+	for e: Vector2 in [Vector2(6.75, 13.0), Vector2(20.25, 7.0)]:
+		var on := Basis(Vector3.UP, 0.2443)
+		k.box(Vector3(e.y, 17.0 - STREET, 13.5), Transform3D(on, at + Vector3(-22.0, (17.0 + STREET) * 0.5, -23.0) + on.z * e.x), wall, false, 0.0, false)
+	k.cyl(10.5, 10.5, 13.5 - STREET, Transform3D(Basis.IDENTITY, at + Vector3(74.0, (13.5 + STREET) * 0.5, 22.0)), wall, false, 24, false)
 	for e: Vector3 in [Vector3(45, 14, -45), Vector3(-45, 18, 10), Vector3(45, 11, 45)]:
 		var c := at + e + Vector3(-6.0, 0.0, 5.0)
 		k.cyl(2.2, 2.2, 4.0, Transform3D(Basis.IDENTITY, c + Vector3(0.0, 5.2, 0.0)), m["dead"], false, 12, false)
 		k.cyl(2.5, 0.1, 1.3, Transform3D(Basis.IDENTITY, c + Vector3(0.0, 7.8, 0.0)), m["dead"], false, 12, false)
 		for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			k.box(Vector3(0.3, 3.4, 0.3), Transform3D(Basis.IDENTITY, c + Vector3(s.x * 1.6, 1.6, s.y * 1.6)), m["dead"], false, 0.0, false)
-	for e: Array in [[Vector3(5, 11, 48), Color(1.0, 0.28, 0.5), -0.2], [Vector3(-30, 11, 52), Color(0.3, 0.7, 1.0), 0.15], [Vector3(45, 11, 45), Color(0.5, 1.0, 0.4), 0.3]]:
+	# its three billboards, where roof_boards.gd stands them
+	for e: Array in [["incisor", Vector3(-43.0, 24.7, 19.5), 0.384, Vector2(14.0, 7.0), 0.8], ["jubilee", Vector3(-19.6, 25.7, -13.4), 0.244, Vector2(14.0, 7.0), 1.1], ["halls", Vector3(38.3, 21.9, -4.2), -1.31, Vector2(16.0, 5.333), 1.6]]:
 		var q := QuadMesh.new()
-		q.size = Vector2(13.0, 6.5)
-		q.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_texture = RooftopArt.poster(e[1]), albedo_color = Color(0.85, 0.85, 0.85)})
+		q.size = e[3]
+		q.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_texture = load("res://boards/%s.res" % e[0]), albedo_color = Color.WHITE * float(e[4])})
 		var mi := MeshInstance3D.new()
 		mi.mesh = q
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.transform = Transform3D(Basis(Vector3.UP, e[2]), at + (e[0] as Vector3) + Vector3(0.0, 6.5, 10.0))
+		mi.transform = Transform3D(Basis(Vector3.UP, e[2]), at + (e[1] as Vector3))
 		main.add_child(mi)
 	# the rest, on the block's own grid: taller toward its middle and its far side
 	for i in range(-13, 14):
@@ -650,6 +655,8 @@ func city(at: Vector3) -> void:
 			if r.randf() < 0.08 + 0.5 * far * far or c.z > -absf(c.x) * 0.95 - 120.0:
 				continue                       # (only down on the plain: the hill comes round at the sides)
 			var top := r.randf_range(-22.0, 16.0) * (1.0 - 0.3 * far) + 46.0 * pow(r.randf(), 3.5) * (1.0 - far) + (12.0 if j < -2 else 0.0)
+			if j > 0 and absi(i) <= 2:
+				top = minf(top, 1.0)                # (nothing before the block itself tall enough to hide it)
 			var w := r.randf_range(17.0, 32.0)
 			var d := r.randf_range(17.0, 32.0)
 			_tower(k, wall, c, w, d, top)
