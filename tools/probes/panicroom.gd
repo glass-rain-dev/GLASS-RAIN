@@ -1,15 +1,14 @@
 extends SceneTree
-# PANIC ROOM's charges (headless, with --fixed-fps 60; LVL default 8, the
-# garrison cleared): at each tier, killing blows, each as the last shield goes
-# down, till one kills (GODMODE is never on; the last is only told, not dealt):
-# the health and charges after each; then the seconds each spent charge takes to
-# come back; then damage under a killing blow: when the shield goes up and what
-# is given back; and last a medkit's worth.
+# PANIC ROOM's charge (headless, with --fixed-fps 60; LVL default 8, the
+# garrison cleared): at each tier, a killing blow, what it leaves, how long the
+# shield stands and whether the charge is still out as it goes down (the next
+# killing blow would kill: it is told, not dealt); the seconds till it is back;
+# then damage under a killing blow: when the shield goes up and what is given
+# back; and last a medkit's worth.
 const Main = preload("res://scripts/main.gd")
 var _tier := 1
 var _st := 0
 var _t := 0.0
-var _was := 0
 var _line := ""
 
 func _init() -> void:
@@ -33,37 +32,27 @@ func _physics_process(d: float) -> bool:
 		0:
 			for k in ["panicroom", "panicroom_2", "panicroom_3"].slice(0, _tier):
 				Main._upgrades[k] = true
-			p.set("_pr_spent", 0)
 			p.set("_pr_cd", 0.0)
-			_line = "TIER %d  killing blows:" % _tier
+			p.set("_hp", 60.0)
+			p.call("take_damage", 5000.0, p.global_position)
+			_line = "TIER %d  a killing blow: %.0f HP left" % [_tier, p.get("_hp")]
 			_st = 1
 			_t = 0.0
 		1:
 			if float(p.get("_pr_t")) <= 0.0:
-				if int(p.get("_pr_spent")) >= _tier:
-					print(_line + "  then nothing is left")
-					_line = "        back after"
-					_was = _tier
-					_st = 2
-				else:
-					p.set("_hp", 60.0)
-					p.call("take_damage", 5000.0, p.global_position)
-					_line += "  %.0f HP, %d spent (shield %.1f s);" % [p.get("_hp"), p.get("_pr_spent"), p.get("_pr_t")]
+				_line += ", the shield %.2f s, then %s" % [_t, "nothing till it is back" if float(p.get("_pr_cd")) > 0.0 else "WRONG: charged again"]
+				_st = 2
 		2:
-			var n := int(p.get("_pr_spent"))
-			if n < _was:
-				_line += "  %.1f s" % _t
-				_was = n
-				if n == 0:
-					print(_line + " (from the first blow)")
-					p.set("_hp", 160.0)
-					_st = 3
-					_t = 0.0
+			if float(p.get("_pr_cd")) <= 0.0:
+				print(_line + ", back %.1f s after the blow" % _t)
+				p.set("_hp", 160.0)
+				_st = 3
+				_t = 0.0
 		3:
 			for i in 3:
 				if float(p.get("_pr_t")) <= 0.0:
 					p.call("take_damage", 25.0, p.global_position)
-			print("        three of 25 at 160 HP: %.1f HP, shield %.1f s, %d spent" % [p.get("_hp"), p.get("_pr_t"), p.get("_pr_spent")])
+			print("        three of 25 at 160 HP: %.1f HP, shield %.2f s" % [p.get("_hp"), p.get("_pr_t")])
 			p.set("_pr_t", 0.0)
 			_tier += 1
 			_st = 0 if _tier <= 3 else 4

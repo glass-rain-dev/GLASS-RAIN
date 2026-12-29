@@ -43,7 +43,7 @@ func _state() -> String:
 			owned.append(k)
 	var keys: Array = _p.get("_weapon_keys")
 	return "owned %s · upgrades %s · in hand %s · paused %s · mouse %d · picked %s" % [owned, (_ms.get("_upgrades") as Dictionary).keys(),
-		keys[int(_p.get("_weapon_idx"))], paused, Input.mouse_mode, _ms.get("_shop_picked")]
+		keys[int(_p.get("_weapon_idx"))], paused, _ms.get("_mouse"), _ms.get("_shop_picked")]
 
 func _mouse(at: Vector2, button := 0, down := false) -> void:
 	var e: InputEventMouse

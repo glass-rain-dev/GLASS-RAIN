@@ -63,8 +63,9 @@ vec3 leant(vec3 n, vec3 p, vec2 uv, vec2 t) {
 	vec3 b = cross(n, px);
 	vec3 T = a * ux.x + b * uy.x;
 	vec3 B = a * ux.y + b * uy.y;
-	float s = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
-	return normalize(n + (T * t.x + B * t.y) * s);
+	float m = max(dot(T, T), dot(B, B));
+	if (!(m > 0.0)) { return n; }      // (a face mapped to one point: it has no way for the lean to go)
+	return normalize(n + (T * t.x + B * t.y) * inversesqrt(m));
 }
 
 // How sharply the face turns here: a rounded edge, where paint and skin go first.

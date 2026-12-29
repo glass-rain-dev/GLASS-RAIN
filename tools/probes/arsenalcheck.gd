@@ -75,11 +75,9 @@ func _hud(now: float) -> void:
 		_p.set("_oda_n", 3)
 		_p.set("_oda_t", 7.4)
 		_p.set("_pr_cd", 21.0)
-		_p.set("_pr_spent", 1)
 		if now - _at > 0.6:
 			get_root().get_texture().get_image().save_png("res://tools/probes/out/arsenal_hud.png")
 			_p.set("_pr_cd", 0.0)
-			_p.set("_pr_spent", 0)
 			_p.set("_pr_t", 3.0)
 			_at = now
 			_step = 21
@@ -210,8 +208,8 @@ func _process(_d: float) -> bool:
 			_p.set("_pr_t", 0.0)
 			_p.set("_hp", 40.0)
 			_p.take_damage(500.0, _p.global_position)
-			print("PANIC a killing blow at 40 HP -> %.0f HP, shield %.1f s, charges spent %s, recharge %.1f s" % [
-				float(_p.get("_hp")), float(_p.get("_pr_t")), str(_p.get("_pr_spent")), float(_p.get("_pr_cd"))])
+			print("PANIC a killing blow at 40 HP -> %.0f HP, shield %.1f s, recharge %.1f s" % [
+				float(_p.get("_hp")), float(_p.get("_pr_t")), float(_p.get("_pr_cd"))])
 			_p.set("_pr_t", 0.0)
 			_p.set("_hp", 40.0)
 			_p.take_damage(10.0, _p.global_position)

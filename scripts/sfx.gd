@@ -42,7 +42,7 @@ const WARM := [
 	"rain_up", "rain_dart", "rain_twitch", "rain_solid", "rain_tell_slam", "rain_slam", "rain_tell_spear", "rain_spear",
 	"rain_tell_barrage", "rain_shell", "rain_tell_summon", "rain_summon", "rain_tell_bolts", "rain_bolt", "rain_fall", "rain_scream",
 	"rain_hail_form", "rain_hail", "rain_death", "blade_out", "blade_hum", "stab", "end_swell", "sunder", "wind", "snow", "thunder",
-	"em_horn", "em_shot", "em_breech", "em_ram", "em_far", "rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click", "cradle", "clock_tick",
+	"em_horn", "em_shot", "em_breech", "em_ram", "em_far", "rt_snap", "rt_groan", "rt_short", "torch", "bm_tag", "shell_open", "mine_land", "mine_tick", "mine_click", "cradle", "clock_tick", "glass_rain",
 	"host_hum", "host_shriek", "host_burst", "host_death", "host_whip", "host_hiss", "host_spine", "host_squelch",
 	"host_cut", "host_burrow", "host_erupt", "host_spit", "host_step", "host_crouch", "host_wings",
 	# Dedicated hits and casts. See BossSound.CUES for the mix.
@@ -281,6 +281,7 @@ static func _synth(name: String) -> AudioStreamWAV:
 		"mine_click": s = _make_mine_click()
 		"cradle": s = _make_cradle()
 		"clock_tick": s = _make_clock_tick()
+		"glass_rain": s = _make_glass_rain()
 		"c4_clacker": s = _make_c4_clacker()
 		"sniper_bolt": s = _make_sniper_bolt()
 		"pickup_med": s = _make_pickup_med()
@@ -380,7 +381,7 @@ const LEVEL := {
 	"lmg_cover_open": -15.0, "lmg_cover_close": -15.0, "lmg_box_off": -15.0, "lmg_box_on": -15.0,
 	"lmg_belt": -15.0, "lmg_charge": -15.0, "reload": -15.0, "nade_pin": -15.0,
 	"at_load": -15.0, "at_bolt_lock": -15.0, "at_bolt_open": -13.0, "at_bolt_close": -13.0,
-	"c4_plant": -14.0, "c4_clacker": -13.0, "mine_land": -14.0, "mine_tick": -18.0, "mine_click": -12.0, "cradle": -14.0, "clock_tick": -17.0, "torch": -17.0, "bm_tag": -15.0, "shell_open": -10.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
+	"c4_plant": -14.0, "c4_clacker": -13.0, "mine_land": -14.0, "mine_tick": -18.0, "mine_click": -12.0, "cradle": -14.0, "clock_tick": -17.0, "glass_rain": -16.0, "torch": -17.0, "bm_tag": -15.0, "shell_open": -10.0, "dry_fire": -18.0, "brass": -17.0, "draw": -17.0,
 	# what tells you something: a pickup, a hit, a heal, a warning
 	"pickup_ammo": -13.0, "pickup_med": -13.0, "pickup": -13.0, "heal": -14.0, "marker": -16.0,
 	"aegis": -15.0, "heartbeat": -15.0, "nade_tick": -16.0, "sniper_bolt": -13.0, "sunder": -14.0,
@@ -5166,6 +5167,17 @@ static func _make_mine_tick() -> AudioStreamWAV:
 	buf.resize(_at(0.08))
 	_knock(buf, 0, 4100.0, 0.6, 180.0, 0.5)
 	_knock(buf, _at(0.0015), 2300.0, 0.3, 140.0, 0.4)
+	return _soft(buf)
+
+# The Penthouse's hung glass set swinging by the thunder: a few hundred small
+# drops touching, thick at first, then fewer and further apart.
+static func _make_glass_rain() -> AudioStreamWAV:
+	var buf := PackedFloat32Array()
+	buf.resize(_at(2.6))
+	for i in 150:
+		var u := pow(_rng.randf(), 1.9)
+		var at := 0.02 + 2.0 * u
+		_knock(buf, _at(at), _rng.randf_range(1900.0, 5200.0), _rng.randf_range(0.03, 0.16) * (1.0 - 0.65 * u), _rng.randf_range(16.0, 42.0), 0.35, 4)
 	return _soft(buf)
 
 # Stepped on: the pressure plate going down under a boot, and the striker cocking.

@@ -82,7 +82,7 @@ func _title() -> bool:
 				_at = t
 		3:
 			if t > _at + 0.4:
-				print("CON after `debug`: console open %s, paused %s, panel %s, mouse %d" % [str(c.get("_open")), str(paused), str(panel.is_visible_in_tree()), Input.mouse_mode])
+				print("CON after `debug`: console open %s, paused %s, panel %s, mouse %d" % [str(c.get("_open")), str(paused), str(panel.is_visible_in_tree()), Main._mouse])
 				panel.visible = false
 				print("CON panel closed: DEBUG MENU shown %s (should be true)" % str(item.is_visible_in_tree()))
 				_type(c, "debug 0")
@@ -227,7 +227,7 @@ func _process(_d: float) -> bool:
 				_step = 1
 		1:
 			_key(KEY_QUOTELEFT, false)
-			print("CON after ~: open %s, paused %s, mouse %d" % [str(c.get("_open")), str(paused), Input.mouse_mode])
+			print("CON after ~: open %s, paused %s, mouse %d" % [str(c.get("_open")), str(paused), Main._mouse])
 			_type(c, "help")
 			_type(c, "noclip 1")
 			_type(c, "wallhacks")
@@ -294,7 +294,7 @@ func _process(_d: float) -> bool:
 			_type(c, "godmode 1")
 			p.call("take_damage", 500.0, at, by)
 			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its charges spent %s (should be true, 1, true, 1)" % [
-				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(p.get("_pr_spent"))])
+				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(float(p.get("_pr_cd")) > 0.0)])
 			p.set("_pr_t", 0.0)
 			p.call("void_fall")
 			print("CON godmode on, a fall: health %.1f (should be 100.0)" % p.get("_hp"))

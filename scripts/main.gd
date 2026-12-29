@@ -27,6 +27,17 @@ const HIT_TIME := 0.18             # hitmarker flash duration
 # -1 = menu, 0 = the Stronghold, 1 = the Catacombs, 2 = the Rooftops, 3 = shop.
 static var _level := -1
 static var _input_done := false
+
+# Your mouse, taken in play and let go over a menu: asked for here and nowhere
+# else, and read off `_mouse`. A run of a script (the probes) only makes believe
+# it has it (2026-12-29, asked for): the real one is left to whoever is at the PC.
+static var _mouse := Input.MOUSE_MODE_VISIBLE
+static var _own_mouse := not (OS.get_cmdline_args().has("--script") or OS.get_cmdline_args().has("-s"))
+
+static func hold_mouse(mode: Input.MouseMode) -> void:
+	_mouse = mode
+	if _own_mouse:
+		Input.mouse_mode = mode
 const MAPS := [0, 1, 2, 4, 6, 8, 9, 10, 12, 13, 14, 16, 17, 19]  # combat maps in the run rotation (5, the Crucible, and 7, the canyon, were cut)
 const FIGHT_MAPS := [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19]   # every map a fight is had on: the rotation, the Auditorium (5: Wynard's ring, only ever by the story's choice), the Plant (15: THE HOST's) and the Hospital (18: THE RAIN's)
 const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27, 18: 16, 19: 29}   # a map whose score is not its id: the Auditorium plays Wynard's; Breachsite's is track 21 (12 is Wynard's); the city's is 22; Fallback's 24
@@ -117,7 +128,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # everything it changes is under `if _typhoon` in that map's own builders and
 # its own typhoon function (`_cathedral_typhoon`, `_catacombs_typhoon`,
 # `_rooftops_typhoon`, `_stronghold_typhoon`, `_homestead_typhoon`,
-# `_mire_typhoon`, `_city_typhoon`, `_breach_typhoon`, `_pent_typhoon`,
+# `_mire_typhoon`, `_city_typhoon`, `_breach_typhoon`, pent_storm.gd,
 # `_shoreline_typhoon`, `_fallback_typhoon`, `_emplacement_typhoon`), so
 # whatever is done to the map is done to both.
 static var _typhoon := false
@@ -710,7 +721,7 @@ const PERK_TIERS := {
 	"skullcracker": ["SKULLCRACKER II\nHEADSHOTS DO 35% MORE", "SKULLCRACKER III\nA HEADSHOT ALSO HEADSHOTS THE NEAREST FOE"],
 	"medic": ["MEDICAL EXPERT II\n+40 MAX HEALTH", "MEDICAL EXPERT III\nWITH NO MEDKITS: TWICE THE MEDKIT DROPS"],
 	"onedayarmy": ["ONE DAY ARMY II\nA KILL WITH ANOTHER GUN: +25% DMG FOR 10 S, TO +50%", "ONE DAY ARMY III\nTO +100% · 12 S"],
-	"panicroom": ["PANIC ROOM II\n2 CHARGES", "PANIC ROOM III\n3 CHARGES · +22 HP WHEN USED · 5.5 S SHIELD · 21 S RECHARGE"],
+	"panicroom": ["PANIC ROOM II\n4.75 S SHIELD · 24 S RECHARGE", "PANIC ROOM III\n5.5 S SHIELD · 21 S RECHARGE · +15 HP WHEN USED"],
 }
 
 # The mods a gun has on it, by name ("OVERPENETRATION", "TUNGSTEN").
@@ -769,15 +780,10 @@ var _shop_notes: Label = null   # under the shop's title: guns and perks against
 var _shop_hud: CanvasLayer = null
 var _storm_t := 4.0                # penthouse: countdown to the next lightning strike
 var _storm_every := Vector2(7.0, 16.0)   # ...and the gap between strikes (the title's; the Penthouse's by the run's storm: none before RAIN)
-var _storm_rest := 0.42            # the storm light between strikes
 var _thunder_db := -10.0
 var _storm_light: DirectionalLight3D
-var _pent_skypane: StandardMaterial3D = null   # storm skylight over the crossing, flares with lightning
 var _pent_sky: ShaderMaterial = null      # the storm sky shader, flashed with each strike
-var _pm := {}                   # the penthouse's own materials (oak, marble, walnut, brass, ...)
-var _pent_blocks: Array = []    # what stands against or hangs on the walls (AABBs): the panel mouldings go round them
-var _pent_panels: Array = []    # panel mouldings queued by the walls, laid down once the rooms are furnished
-var _pent_wash: Array = []      # sconce spots along the papered walls, likewise
+var _pm := {}                   # what the title's office is made of (oak, walnut, leather, brass, ...)
 # boss stage state (every 5th stage of the story): the boss bar + completion gating
 var _boss_alive := false
 var _boss_bar_layer: CanvasLayer
@@ -1064,7 +1070,8 @@ func _render_quality(hi: bool) -> void:
 	RS.environment_set_ssil_quality(ps.call("rendering/environment/ssil/quality", 2), ps.call("rendering/environment/ssil/half_size", true),
 		ps.call("rendering/environment/ssil/adaptive_target", 0.5), ps.call("rendering/environment/ssil/blur_passes", 4),
 		ps.call("rendering/environment/ssil/fadeout_from", 50.0), ps.call("rendering/environment/ssil/fadeout_to", 300.0))
-	RS.environment_set_ssr_roughness_quality(ps.call("rendering/environment/screen_space_reflection/roughness_quality", 1))
+	# (the Penthouse's polished floors want more than the project's: at Low a lamp in them breaks into a grid of dots)
+	RS.environment_set_ssr_roughness_quality(RS.ENV_SSR_ROUGHNESS_QUALITY_MEDIUM if _level == 6 else ps.call("rendering/environment/screen_space_reflection/roughness_quality", 1))
 	RS.environment_set_volumetric_fog_volume_size(ps.call("rendering/environment/volumetric_fog/volume_size", 64),
 		ps.call("rendering/environment/volumetric_fog/volume_depth", 64))
 	RS.environment_set_volumetric_fog_filter_active(bool(ps.call("rendering/environment/volumetric_fog/use_filter", 1)))
@@ -1486,7 +1493,7 @@ const GRADE := {
 	3: [Color(0.98, 1.0, 1.03), Color(1.0, 1.0, 1.0), 1.04, 1.0],        # the shop
 	4: [Color(0.95, 0.99, 1.06), Color(1.02, 1.0, 0.97), 1.04, 0.98],    # the Homestead: blue snow, the burnt house
 	5: [Color(0.95, 0.98, 1.06), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Auditorium: moon and fires
-	6: [Color(0.97, 1.0, 1.0), Color(1.03, 1.0, 0.95), 1.05, 1.0],       # the Penthouse: lamplight
+	6: [Color(0.94, 0.985, 1.06), Color(1.01, 1.0, 0.985), 1.05, 0.93],  # the Penthouse: lamplight, and the storm's blue behind it
 	8: [Color(0.93, 0.98, 1.07), Color(0.99, 1.0, 1.02), 1.07, 0.9],     # the Shoreline: a cold storm coast (sun and sea, warm, until 2026-12-17)
 	9: [Color(0.99, 0.97, 1.03), Color(1.03, 1.0, 0.97), 1.05, 1.0],     # the Cathedral: rose light, violet shade
 	10: [Color(0.92, 0.98, 1.08), Color(0.98, 1.0, 1.04), 1.06, 0.95],  # the Causeway: blue dusk, cold light
@@ -1504,7 +1511,7 @@ const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 func _grade(env: Environment) -> void:
 	if env.tonemap_mode == Environment.TONE_MAPPER_LINEAR or _hf("GRADE", "1") != "1":
 		return
-	var g: Array = GRADE.get(_level, GRADE_NONE)
+	var g: Array = GRADE.get(6 if _suite != null else _level, GRADE_NONE)   # (the title's library is the Penthouse's)
 	Build.props(env, {
 		tonemap_mode = Environment.TONE_MAPPER_AGX,
 		tonemap_exposure = env.tonemap_exposure * float(_hf("AGX_EXP", str(AGX_EXPOSURE))) * (g[4] if g.size() > 4 else 1.0),
@@ -1540,6 +1547,41 @@ func _add_env(env: Environment) -> void:
 	we.environment = env
 	add_child(we)
 	_world_env = we
+
+# A surface that is only its own light.
+func _glow_surf(col: Color, e: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	Build.props(m, {
+		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
+		emission_energy_multiplier = e, albedo_color = col,
+	})
+	return m
+
+# Rain driven in through a hole: streaks from a box at `at` (`ext` its half
+# size) along `dir`, falling as they go.
+func _rain_in(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vector2, life: float) -> CPUParticles3D:
+	var streak := BoxMesh.new()
+	streak.size = Vector3(0.016, 0.6, 0.016)
+	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.3),
+		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})
+	var p := CPUParticles3D.new()
+	Build.props(p, {
+		mesh = streak, amount = n, lifetime = life, position = at, emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX,
+		emission_box_extents = Vector3(absf(ext.x), absf(ext.y), absf(ext.z)), direction = dir.normalized(), spread = 10.0,
+		initial_velocity_min = speed.x, initial_velocity_max = speed.y, gravity = Vector3(0.0, -9.8, 0.0), particle_flag_align_y = true,
+	})
+	add_child(p)
+	p.emitting = true                             # (only once it is in the tree)
+	return p
+
+# The rain spreads irregularly, with ripples in floor coordinates.
+func _puddle(at: Vector3, r: float, rng: RandomNumberGenerator, mat: Material) -> void:
+	var disc := PlaneMesh.new()
+	Build.props(disc, {size = Vector2.ONE * r * 2.0, material = mat})
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.0, 1.7), 1.0, 1.0)), Vector3(at.x, 0.045, at.z))})
+	add_child(mi)
 
 # A point light at `pos` (under `parent`, main itself by default).
 func _omni(pos: Vector3, col: Color, reach: float, energy: float, parent: Node = null) -> OmniLight3D:
@@ -4867,7 +4909,7 @@ var _offer: Array[Button] = []     # [REMATCH, MAIN MENU], once they are up
 func _offer_rematch(layer: CanvasLayer) -> void:
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hold_mouse(Input.MOUSE_MODE_VISIBLE)
 	var vb := VBoxContainer.new()
 	Build.props(vb, {
 		anchor_left = 0.5, anchor_right = 0.5, anchor_top = 0.5, anchor_bottom = 0.5, offset_left = -600.0,
@@ -5624,7 +5666,7 @@ func _graphics_label() -> String:
 	return "GRAPHICS   ·   %s" % ("HIGH" if Settings.hifi else "STANDARD")
 
 func _build_menu() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hold_mouse(Input.MOUSE_MODE_VISIBLE)
 	# a still LOADING card over black while the scene behind the menu is built (5 to
 	# 11 s, the game held the while: drawn over it, the menu sat frozen on black);
 	# then the menu, and the scene fades up under it
@@ -5836,6 +5878,8 @@ func _exit_tree() -> void:
 	_warm_men.clear()
 	if _roof_art != null:
 		_roof_art.let_go()               # (it and what it made hold one another)
+	if _suite != null:
+		_suite.let_go()
 
 func _warm_on() -> bool:
 	return not _warmed_up and OS.get_environment("WARM") != "0"
@@ -5999,43 +6043,23 @@ func _menu_watch(men: Array, watch := Vector3.INF) -> void:
 
 func _menu_penthouse() -> void:
 	_build_materials()
-	_pent_materials()
-	_build_penthouse_env()
-	_new_navregion(AABB(Vector3(-55.0, -6.0, -45.0), Vector3(110.0, 11.0, 90.0)))
-	_fk = FortKit.new(_navregion)
-	_penthouse_shell()
-	_penthouse_walls()
-	_penthouse_interior()
-	_pent_panels_build()
-	_pent_ceilings()
-	# the slab edges, which nobody inside ever sees, faced in dark stone
-	var m: Dictionary = _pm
-	for zs in [-1.0, 1.0]:
-		_fk.box(Vector3(100.8, 1.4, 0.3), Transform3D(Basis.IDENTITY, Vector3(0.0, -0.5, zs * 35.35)), m["nero"], false, 0.04)
-		_fk.box(Vector3(100.8, 0.9, 0.3), Transform3D(Basis.IDENTITY, Vector3(0.0, 5.3, zs * 35.35)), m["nero"], false, 0.04)
-	for xs in [-1.0, 1.0]:
-		_fk.box(Vector3(0.3, 1.4, 70.8), Transform3D(Basis.IDENTITY, Vector3(xs * 50.35, -0.5, 0.0)), m["nero"], false, 0.04)
-		_fk.box(Vector3(0.3, 0.9, 70.8), Transform3D(Basis.IDENTITY, Vector3(xs * 50.35, 5.3, 0.0)), m["nero"], false, 0.04)
-	_fk.commit(self)
-	_fk = null
-	_city_below()
-	for rp in [[Vector3(0.0, 8.0, -37.5), Vector3(52.0, 3.0, 1.5)],
-			[Vector3(0.0, 8.0, 37.5), Vector3(52.0, 3.0, 1.5)],
-			[Vector3(52.5, 8.0, 0.0), Vector3(1.5, 3.0, 37.0)]]:
-		_rain_sheet(rp[0], rp[1])
+	_pent_lay()
+	_suite.weather(3, 0.22)
+	_suite.life.stand = Vector3(-48.4, 1.7, 17.0)    # (seen from out past the glass: what is drawn is what is seen from just inside it)
+	RenderingServer.environment_set_ssr_roughness_quality(RenderingServer.ENV_SSR_ROUGHNESS_QUALITY_MEDIUM)
 	# the rain on this side comes down right across the lens (finer than the
 	# sheets: a sheet's streaks would pass through the camera as bars)
 	_menu_rain()
-	# a low warm fill off the lamps, so the men read against their room
-	_omni(Vector3(-46.0, 3.0, 16.0), Color(1.0, 0.8, 0.6), 15.0, 1.1)
-	_pent_probes()
-	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
 	_bake_nav()
 	# the library's watch: at their ease, nobody to fight
 	# (one at the window, looking out at the rain; the rest about the room)
-	_menu_watch([[Vector3(-41.5, 1.0, 16.8), PI * 0.5, 0], [Vector3(-35.0, 1.0, 16.5), PI * 0.62, 1],
-			[Vector3(-47.2, 1.0, 20.5), PI * 0.5, 2], [Vector3(-31.5, 1.0, 13.5), PI * 0.5, 3],
-			[Vector3(-40.5, 1.0, 10.5), PI * 0.3, 0], [Vector3(-33.5, 1.0, 20.0), -PI * 0.45, 0]])
+	_menu_watch([[Vector3(-45.4, 0.1, 17.4), PI * 0.42, 0], [Vector3(-40.4, 0.1, 15.9), PI * 0.62, 1],
+			[Vector3(-47.9, 0.1, 10.9), PI * 0.5, 2], [Vector3(-38.7, 0.1, 11.2), PI * 0.5, 3],
+			[Vector3(-29.0, 3.72, 13.6), PI * 0.5, 5], [Vector3(-33.0, 0.1, 17.2), -PI * 0.45, 0]])
+	# a low warm fill on them and nothing else, so they read against their room
+	_omni(Vector3(-47.0, 3.2, 14.6), Color(1.0, 0.8, 0.6), 17.0, 3.0).light_cull_mask = 1
+	_menu_eye = Vector3(-53.4, 2.4, 15.8)
+	_menu_look = Vector3(-36.0, 2.0, 12.5)
 
 # The Homestead: the estate and its wood as the map builds them (no storm, its
 # own light snow), seen from inside a burnt room on the first floor, south side,
@@ -6146,7 +6170,7 @@ var _office_tick: AudioStreamPlayer
 
 func _menu_office() -> void:
 	_build_materials()
-	_pent_materials()
+	_office_materials()
 	_office_env()
 	_fk = FortKit.new(self)
 	_office_room()
@@ -6165,6 +6189,221 @@ func _menu_office() -> void:
 	_menu_look = Vector3(1.6, 1.05, 2.0)       # (her right of the middle: the menu is down the left)
 	_menu_sway = 0.14
 	_menu_fov = 34.0
+
+# What the office is made of and furnished with: oak and walnut, leather and
+# brass. (It was the Penthouse's furniture, until that was drawn again
+# 2026-12-29 and the office kept the old.)
+func _office_materials() -> void:
+	var oak := _tex_surf(Tex.parquet(601, Color(0.6, 0.42, 0.25), Color(0.12, 0.08, 0.05), 4), 1.39, 0.0, 0.5)
+	oak.roughness = 0.5
+	var ceiling := _surf(Color(0.8, 0.78, 0.74), 0.9, 0.0, 0.2)
+	ceiling.normal_scale = 0.06
+	var wainscot := _tex_surf(Tex.panels(604, Color(0.27, 0.18, 0.11), 2, 4, 0.35), 0.42, 0.0, 1.0)
+	wainscot.roughness = 0.55
+	var walnut := _tex_surf(Tex.walnut(605), 0.6, 0.0, 0.7)
+	walnut.roughness = 0.5
+	var cream := _surf(Color(0.9, 0.87, 0.8), 0.5, 0.0, 0.2)
+	cream.normal_scale = 0.04
+	var leather := _tex_surf(Tex.leather(606), 1.2, 0.0, 0.9)
+	leather.albedo_color = Color(0.52, 0.3, 0.17)
+	var brass := _tex_surf(Tex.gunmetal(610), 1.0, 0.9, 0.4)
+	brass.albedo_color = Color(0.86, 0.66, 0.32)
+	brass.roughness = 0.35
+	var black := _surf(Color(0.05, 0.05, 0.055), 0.4, 0.6, 0.3)
+	black.normal_scale = 0.05
+	var books: Array = []
+	for c in [Color(0.45, 0.12, 0.1), Color(0.12, 0.18, 0.36), Color(0.36, 0.28, 0.1), Color(0.14, 0.3, 0.18),
+			Color(0.6, 0.55, 0.45), Color(0.18, 0.12, 0.1), Color(0.3, 0.1, 0.16), Color(0.08, 0.08, 0.09)]:
+		var b := _surf(c, 0.7, 0.0, 0.2)
+		b.normal_scale = 0.08
+		books.append(b)
+	var dkwood := _tex_surf(Tex.walnut(612), 0.6, 0.0, 0.7)
+	dkwood.albedo_color = Color(0.55, 0.5, 0.48)
+	dkwood.roughness = 0.45
+	var gilt := _tex_surf(Tex.gunmetal(614), 1.4, 0.9, 0.6)
+	gilt.albedo_color = Color(0.74, 0.55, 0.26)
+	gilt.roughness = 0.45
+	var shade := _tex_surf(Tex.cloth(617), 2.0, 0.0, 0.4)
+	shade.albedo_color = Color(0.95, 0.9, 0.8)
+	shade.emission_enabled = true
+	shade.emission = Color(1.0, 0.78, 0.5)
+	shade.emission_energy_multiplier = 1.4
+	var pile := _tex_surf(Tex.cloth(619), 2.0, 0.0, 0.6)
+	pile.albedo_color = Color(0.22, 0.16, 0.13)
+	var damask := _tex_surf(Tex.damask(650, Color(0.74, 0.74, 0.74), Color(1.0, 1.0, 1.0)), 1.1, 0.0, 0.45)
+	damask.albedo_color = Color(0.23, 0.39, 0.28)
+	_pm = {"wall": damask, "oak": oak, "ceiling": ceiling, "wainscot": wainscot, "walnut": walnut, "dkwood": dkwood,
+		"cream": cream, "leather": leather, "brass": brass, "gilt": gilt, "black": black, "shade": shade, "pile": pile, "books": books,
+		"pot": _surf(Color(0.08, 0.085, 0.09), 0.15, 0.0, 0.2),
+		"rug": Tex.rug(632, Color(0.08, 0.12, 0.22), Color(0.32, 0.08, 0.07), Color(0.75, 0.6, 0.32), 192),
+		"picture": Build.mat({albedo_texture = Tex.painting(642, [Color(0.75, 0.75, 0.7), Color(0.55, 0.6, 0.7), Color(0.55, 0.35, 0.15), Color(0.4, 0.22, 0.1), Color(0.2, 0.14, 0.08)], false, 128), roughness = 0.55}),
+		"bulb": _glow_surf(Color(1.0, 0.88, 0.66), 2.6), "candle": _surf(Color(0.93, 0.9, 0.82), 0.5, 0.0, 0.2)}
+
+# ── Penthouse furniture ─────────────────────────────────────────────────────
+# Every piece is built in its own frame (`_office_xf`): local x runs along it,
+# local +z is the way it faces, y is up from the floor. Its geometry goes into
+# the merged batch; its collision is the plain boxes the old blocks had.
+static func _office_xf(c: Vector3, along_x: bool, face: float) -> Transform3D:
+	var yaw: float
+	if along_x:
+		yaw = 0.0 if face > 0.0 else PI
+	else:
+		yaw = PI * 0.5 if face > 0.0 else -PI * 0.5
+	return Transform3D(Basis(Vector3.UP, yaw), c)
+
+# Small builders for the merged geometry: a (chamfered) block, a cylinder.
+func _pb(size: Vector3, pos: Vector3, mat: Material, collide := false, bevel := -1.0, rot := Vector3.ZERO) -> void:
+	if _hole_box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, true):
+		return
+	_fk.box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, bevel)
+
+func _pc(r0: float, r1: float, h: float, pos: Vector3, mat: Material, collide := false, seg := 16, rot := Vector3.ZERO) -> void:
+	_fk.cyl(r0, r1, h, Transform3D(Basis.from_euler(rot), pos), mat, collide, seg)
+
+func _lb(xf: Transform3D, size: Vector3, p: Vector3, mat: Material, bevel := -1.0, rot := Vector3.ZERO) -> void:
+	_fk.box(size, xf * Transform3D(Basis.from_euler(rot), p), mat, false, bevel, false)
+
+func _lc(xf: Transform3D, r0: float, r1: float, h: float, p: Vector3, mat: Material, seg := 12, rot := Vector3.ZERO) -> void:
+	_fk.cyl(r0, r1, h, xf * Transform3D(Basis.from_euler(rot), p), mat, false, seg, false)
+
+func _lcol(xf: Transform3D, size: Vector3, p: Vector3) -> void:
+	_fk.collide_box(size, xf * Transform3D(Basis.IDENTITY, p))
+
+# A rod from a to b (local).
+func _lrod(xf: Transform3D, a: Vector3, b: Vector3, r: float, mat: Material, seg := 6) -> void:
+	var d := b - a
+	var y := d.normalized()
+	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
+	var z := x.cross(y)
+	_fk.cyl(r, r, d.length(), xf * Transform3D(Basis(x, y, z), (a + b) * 0.5), mat, false, seg, false)
+
+# An ellipsoid with radii `r`.
+func _lsph(xf: Transform3D, r: Vector3, p: Vector3, mat: Material, rot := Vector3.ZERO) -> void:
+	if not _pm.has("sphere"):
+		var sm := SphereMesh.new()
+		Build.props(sm, {radius = 1.0, height = 2.0, radial_segments = 14, rings = 7})
+		_pm["sphere"] = sm.get_mesh_arrays()
+	_fk.arrays(_pm["sphere"], xf * Transform3D(Basis.from_euler(rot) * Basis.from_scale(r), p), mat, false)
+
+# A tall bookcase against a wall: walnut carcass, bays, shelves, and the books —
+# runs of volumes of every height and binding, gaps, flat stacks, the odd vase.
+func _office_shelf(c: Vector3, along_x: bool, length: float, face: float) -> void:
+	var xf := _office_xf(c, along_x, face)
+	var wd: Material = _pm["walnut"]
+	_lcol(xf, Vector3(length, 3.2, 0.5), Vector3(0.0, 1.6, 0.0))
+	_lb(xf, Vector3(length, 3.1, 0.03), Vector3(0.0, 1.6, -0.235), _pm["black"], 0.0)
+	_lb(xf, Vector3(length, 0.12, 0.48), Vector3(0.0, 0.06, 0.0), wd, 0.01)
+	_lb(xf, Vector3(length + 0.06, 0.1, 0.54), Vector3(0.0, 3.15, 0.02), wd, 0.02)
+	_lb(xf, Vector3(length + 0.12, 0.04, 0.58), Vector3(0.0, 3.22, 0.03), wd, 0.01)
+	var nb := maxi(1, roundi(length / 1.1))
+	var bay := length / float(nb)
+	for i in nb + 1:
+		var x := clampf(-length * 0.5 + float(i) * bay, -length * 0.5 + 0.03, length * 0.5 - 0.03)
+		_lb(xf, Vector3(0.06 if i % nb == 0 else 0.04, 3.1, 0.48), Vector3(x, 1.6, 0.0), wd, 0.008)
+	var rows := [0.12, 0.74, 1.36, 1.98, 2.6]
+	for y in rows:
+		_lb(xf, Vector3(length - 0.04, 0.035, 0.46), Vector3(0.0, float(y) + 0.0175, 0.0), wd, 0.006)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(c.x) * 131.0 + absf(c.z) * 977.0) + 7
+	var books: Array = _pm["books"]
+	for i in nb:
+		var x0 := -length * 0.5 + float(i) * bay + 0.05
+		var x1 := x0 + bay - 0.1
+		for y in rows:
+			var yb := float(y) + 0.035
+			var r := rng.randf()
+			if r < 0.08:
+				_lc(xf, 0.06, 0.09, 0.3, Vector3((x0 + x1) * 0.5, yb + 0.15, 0.0), _pm["pot"], 12)
+				continue
+			var x := x0
+			while x < x1 - 0.05:
+				var w := minf(rng.randf_range(0.07, 0.26), x1 - x)
+				var q := rng.randf()
+				if q < 0.07:
+					x += rng.randf_range(0.06, 0.16)
+					continue
+				var mat: Material = books[rng.randi() % books.size()]
+				if q < 0.13 and x1 - x > 0.32:
+					# a flat stack
+					var sw := rng.randf_range(0.24, 0.3)
+					for s in rng.randi_range(2, 4):
+						_lb(xf, Vector3(sw - float(s) * 0.015, 0.05, 0.22), Vector3(x + sw * 0.5, yb + 0.025 + float(s) * 0.05, 0.1), books[rng.randi() % books.size()], 0.0)
+					x += sw + 0.02
+					continue
+				var bh := rng.randf_range(0.3, 0.46)
+				var bd := rng.randf_range(0.22, 0.3)
+				_lb(xf, Vector3(w, bh, bd), Vector3(x + w * 0.5, yb + bh * 0.5, 0.22 - bd * 0.5), mat, 0.0)
+				x += w + 0.004
+
+# A rug: the weave on a sheet over a dark pile.
+func _office_rug(c: Vector3, w: float, d: float) -> void:
+	var mat := StandardMaterial3D.new()
+	Build.props(mat, {
+		albedo_texture = _pm["rug"], roughness = 0.95, texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
+		uv1_scale = Vector3(maxf(1.0, roundf(w / d)), maxf(1.0, roundf(d / w)), 1.0),
+	})
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(w, d)
+	pm.material = mat
+	var mi := MeshInstance3D.new()
+	Build.props(mi, {mesh = pm, position = Vector3(c.x, 0.05, c.z), cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	add_child(mi)
+	_pb(Vector3(w + 0.02, 0.045, d + 0.02), Vector3(c.x, 0.0225, c.z), _pm["pile"], false, 0.012)
+
+# A framed painting on a wall: `c` is on the wall face, `on_x_wall` the wall
+# runs along x, `face` (±1) the way the picture looks. A brass picture light.
+func _office_picture(c: Vector3, on_x_wall: bool, w: float, h: float, face: float) -> void:
+	var xf := _office_xf(c, on_x_wall, face)
+	var fr: Material = _pm["gilt"]
+	_lb(xf, Vector3(w + 0.24, 0.12, 0.07), Vector3(0.0, h * 0.5 + 0.06, 0.035), fr, 0.025)
+	_lb(xf, Vector3(w + 0.24, 0.12, 0.07), Vector3(0.0, -h * 0.5 - 0.06, 0.035), fr, 0.025)
+	_lb(xf, Vector3(0.12, h, 0.07), Vector3(-w * 0.5 - 0.06, 0.0, 0.035), fr, 0.025)
+	_lb(xf, Vector3(0.12, h, 0.07), Vector3(w * 0.5 + 0.06, 0.0, 0.035), fr, 0.025)
+	_lb(xf, Vector3(w, h, 0.02), Vector3(0.0, 0.0, 0.01), _pm["black"], 0.0)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(w, h)
+	qm.material = _pm["picture"]
+	var mi := MeshInstance3D.new()
+	mi.mesh = qm
+	mi.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.025))
+	add_child(mi)
+	var lw := minf(w * 0.55, 1.3)
+	_lrod(xf, Vector3(0.0, h * 0.5 + 0.1, 0.02), Vector3(0.0, h * 0.5 + 0.2, 0.15), 0.012, _pm["brass"])
+	_lc(xf, 0.03, 0.03, lw, Vector3(0.0, h * 0.5 + 0.2, 0.16), _pm["brass"], 10, Vector3(0.0, 0.0, PI * 0.5))
+	_lb(xf, Vector3(lw - 0.04, 0.012, 0.03), Vector3(0.0, h * 0.5 + 0.172, 0.165), _pm["bulb"], 0.0)
+
+# A sideboard: walnut cabinet on short legs, four panelled doors, brass pulls,
+# a bowl and a pair of candlesticks on top.
+func _office_sideboard(c: Vector3, along_x: bool, length: float, face: float) -> void:
+	var xf := _office_xf(c, along_x, face)
+	var wd: Material = _pm["walnut"]
+	_lcol(xf, Vector3(length, 1.0, 0.7), Vector3(0.0, 0.5, 0.0))
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_lb(xf, Vector3(0.05, 0.18, 0.05), Vector3(sx * (length * 0.5 - 0.1), 0.09, sz * 0.27), wd, 0.008)
+	_lb(xf, Vector3(length, 0.78, 0.64), Vector3(0.0, 0.57, -0.01), wd, 0.015)
+	_lb(xf, Vector3(length + 0.04, 0.04, 0.7), Vector3(0.0, 0.98, 0.0), wd, 0.012)
+	var n := 4
+	var dw := length / float(n)
+	for i in n:
+		var x := -length * 0.5 + dw * (float(i) + 0.5)
+		_lb(xf, Vector3(dw - 0.03, 0.66, 0.02), Vector3(x, 0.57, 0.32), wd, 0.006)
+		_lb(xf, Vector3(dw - 0.2, 0.5, 0.02), Vector3(x, 0.57, 0.335), _pm["dkwood"], 0.012)
+		_lsph(xf, Vector3(0.022, 0.022, 0.022), Vector3(x + (0.12 if i % 2 == 0 else -0.12), 0.6, 0.36), _pm["brass"])
+	_lc(xf, 0.22, 0.12, 0.1, Vector3(0.0, 1.05, 0.0), _pm["brass"], 16)
+	for sx in [-1.0, 1.0]:
+		_lc(xf, 0.018, 0.03, 0.34, Vector3(sx * 1.2, 1.17, 0.0), _pm["brass"], 10)
+		_lc(xf, 0.016, 0.016, 0.18, Vector3(sx * 1.2, 1.43, 0.0), _pm["candle"], 8)
+
+# A table lamp: a brass foot, a dark pot, a lit shade.
+func _office_lamp(c: Vector3) -> void:
+	var xf := Transform3D(Basis.IDENTITY, c)
+	var br: Material = _pm["brass"]
+	_lc(xf, 0.07, 0.08, 0.03, Vector3(0.0, 0.015, 0.0), br, 12)
+	_lsph(xf, Vector3(0.11, 0.14, 0.11), Vector3(0.0, 0.17, 0.0), _pm["pot"])
+	_lc(xf, 0.012, 0.012, 0.18, Vector3(0.0, 0.38, 0.0), br, 6)
+	_lc(xf, 0.17, 0.12, 0.2, Vector3(0.0, 0.52, 0.0), _pm["shade"], 16)
+	_omni(c + Vector3(0.0, 0.5, 0.0), Color(1.0, 0.82, 0.58), 5.0, 0.8)
 
 func _office_env() -> void:
 	_pent_sky = FortKit.storm_sky()
@@ -6188,7 +6427,7 @@ func _office_env() -> void:
 # a skirting and a cornice.
 func _office_room() -> void:
 	var m: Dictionary = _pm
-	var wall: Material = m["finish"]["library"]
+	var wall: Material = m["wall"]
 	var w := OFFICE_W
 	var zc := (OFFICE_FRONT + OFFICE_BACK) * 0.5
 	var d := OFFICE_BACK - OFFICE_FRONT
@@ -6202,7 +6441,7 @@ func _office_room() -> void:
 	# the dado, rail, skirting and cornice along each wall: [centre, length, along x, which way it faces]
 	for run: Array in [[Vector3(0.0, 0.0, OFFICE_BACK), w * 2.0, true, -1.0], [Vector3(0.0, 0.0, OFFICE_FRONT), w * 2.0, true, 1.0],
 			[Vector3(w, 0.0, zc), d, false, -1.0], [Vector3(-w, 0.0, zc), d, false, 1.0]]:
-		var xf := _pent_xf(run[0], run[2], run[3])
+		var xf := _office_xf(run[0], run[2], run[3])
 		var l: float = run[1]
 		var dado := 1.0
 		_lb(xf, Vector3(l, dado, 0.04), Vector3(0.0, dado * 0.5, 0.02), m["wainscot"], 0.0)
@@ -6252,13 +6491,13 @@ func _office_probe() -> void:
 # to one side, the rug.
 func _office_furnish() -> void:
 	var w := OFFICE_W
-	_pent_shelf(Vector3(0.0, 0.0, OFFICE_BACK - 0.25), true, w * 2.0 - 0.1, -1.0)
-	_pent_rug(Vector3(0.5, 0.0, 0.3), 4.4, 3.8, 1)
+	_office_shelf(Vector3(0.0, 0.0, OFFICE_BACK - 0.25), true, w * 2.0 - 0.1, -1.0)
+	_office_rug(Vector3(0.5, 0.0, 0.3), 4.4, 3.8)
 	_office_armchair(Vector3(-0.75, 0.0, 0.25), 0.42)
 	_office_armchair(Vector3(2.0, 0.0, 0.25), -0.42)
-	_pent_art(Vector3(w, 1.75, -0.6), false, 1.1, 0.85, 2, -1.0)
-	_pent_sideboard(Vector3(-w + 0.35, 0.0, -1.6), false, 2.6, 1.0)
-	_pent_lamp(Vector3(-w + 0.35, 1.0, -2.25), true)
+	_office_picture(Vector3(w, 1.75, -0.6), false, 1.1, 0.85, -1.0)
+	_office_sideboard(Vector3(-w + 0.35, 0.0, -1.6), false, 2.6, 1.0)
+	_office_lamp(Vector3(-w + 0.35, 1.0, -2.25))
 
 # A leather club chair facing +z of its frame: a deep base on short feet, a
 # seat cushion, a raked back and rolled arms.
@@ -7279,7 +7518,7 @@ func _open_swap(ped: Dictionary) -> void:
 	if _music != null and is_instance_valid(_music):
 		_music.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hold_mouse(Input.MOUSE_MODE_VISIBLE)
 
 func _close_swap() -> void:
 	if _swap_menu != null:
@@ -7290,7 +7529,7 @@ func _close_swap() -> void:
 	get_tree().paused = false
 	if _music != null and is_instance_valid(_music):
 		_music.process_mode = Node.PROCESS_MODE_INHERIT
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	hold_mouse(Input.MOUSE_MODE_CAPTURED)
 
 # ---- the pause menu (ESC, in a map or the pod, or over a cutscene) ----
 var _pause_menu: Node = null
@@ -7305,7 +7544,7 @@ func open_pause() -> void:
 	if p == null or bool(p.get("_dying")):
 		return
 	_pause_was = get_tree().paused
-	_pause_mouse = Input.mouse_mode
+	_pause_mouse = _mouse
 	var menu := PauseMenu.new()
 	menu.item = _menu_item
 	if _rematch:
@@ -7320,7 +7559,7 @@ func open_pause() -> void:
 		_pause_music = _music.process_mode
 		_music.process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	hold_mouse(Input.MOUSE_MODE_VISIBLE)
 
 func _close_pause() -> void:
 	if _pause_menu == null:
@@ -7330,7 +7569,7 @@ func _close_pause() -> void:
 	get_tree().paused = _pause_was
 	if not _pause_was and _music != null and is_instance_valid(_music):
 		_music.process_mode = _pause_music
-	Input.mouse_mode = _pause_mouse
+	hold_mouse(_pause_mouse)
 
 # MAIN MENU: the run is dropped where it stands (nothing goes on the board).
 func _quit_run() -> void:
@@ -10044,7 +10283,7 @@ func _cata_chapel() -> void:
 			_deco(Vector3(0.9, 0.12, 0.12), cc + Vector3(cos(a), 0.0, sin(a)) * 1.3, _cm_bone, Vector3(0.0, 90.0 - rad_to_deg(a), 0.0))
 			_deco(Vector3(0.28, 0.28, 0.28), cc + Vector3(cos(a) * 1.3, -0.35, sin(a) * 1.3), _cm_bone)
 		_omni(cc + Vector3(0.0, -0.6, 0.0), Color(1.0, 0.64, 0.32), 15.0, 2.6)
-		_deco(Vector3(0.5, 0.3, 0.5), cc + Vector3(0.0, -0.2, 0.0), _pent_glow(Color(1.0, 0.6, 0.25), 2.0))
+		_deco(Vector3(0.5, 0.3, 0.5), cc + Vector3(0.0, -0.2, 0.0), _glow_surf(Color(1.0, 0.6, 0.25), 2.0))
 	for z in [-110.0, -122.0, -134.0, -146.0]:
 		_rib_arch(61.0, z, 30.0, 6.2, 3.4, true, _cm_brick)
 	_loculi(false, 46.0, -151.0, -142.8, 0.5, 4, 1.0)
@@ -10179,7 +10418,7 @@ func _cata_graveyard() -> void:
 		_dead_tree(tp, bark, rng)
 	for lp: Vector3 in [Vector3(2.4, 0.0, -194.0), Vector3(-2.4, 0.0, -219.0), Vector3(14.0, 0.0, -203.6), Vector3(-15.0, 0.0, -208.4)]:
 		_fk.cyl(0.07, 0.05, 3.4, Transform3D(Basis.IDENTITY, lp + Vector3(0.0, 1.7, 0.0)), iron, true, 8)
-		_deco(Vector3(0.34, 0.5, 0.34), lp + Vector3(0.0, 3.55, 0.0), _pent_glow(Color(1.0, 0.68, 0.36), 2.2))
+		_deco(Vector3(0.34, 0.5, 0.34), lp + Vector3(0.0, 3.55, 0.0), _glow_surf(Color(1.0, 0.68, 0.36), 2.2))
 		_deco(Vector3(0.44, 0.08, 0.44), lp + Vector3(0.0, 3.85, 0.0), iron)
 		_omni(lp + Vector3(0.0, 3.4, 0.0), Color(1.0, 0.7, 0.4), 10.0, 1.9)
 	# up on the rim, against the sky: an iron railing round the shaft's mouth
@@ -10288,7 +10527,7 @@ func _grave_tomb(c: Vector3, face: float, stone: Material, iron: StandardMateria
 		_deco_cyl(0.22, 3.7, f + Vector3(sx, 1.85, face * 0.35), stone)
 	_deco(Vector3(4.4, 0.4, 0.8), f + Vector3(0.0, 3.85, face * 0.3), stone)
 	_solid_box(Vector3(3.4, 0.16, 1.0), f + Vector3(0.0, 0.08, face * 0.5), Vector3.ZERO, stone)
-	_deco(Vector3(0.24, 0.34, 0.24), f + Vector3(1.15, 2.9, face * 0.18), _pent_glow(Color(1.0, 0.66, 0.34), 2.0))
+	_deco(Vector3(0.24, 0.34, 0.24), f + Vector3(1.15, 2.9, face * 0.18), _glow_surf(Color(1.0, 0.66, 0.34), 2.0))
 	_omni(f + Vector3(1.15, 2.9, face * 0.6), Color(1.0, 0.68, 0.38), 7.5, 1.5)
 
 # A dead tree: a black trunk, a few limbs reaching up and out from it, twigs
@@ -11250,2262 +11489,139 @@ func _spawn_arena_bots() -> void:
 	_muster()
 
 # ============================ LEVEL 6: PENTHOUSE ===============================
-# A sealed luxury penthouse floating above the night skyline — wide, low, and
-# entirely indoors. Floor-to-ceiling glass on every side, all of it closed, all
-# of it unbreakable: a snow globe of circumstance. Outside is the run's storm
-# (_pent_weather, since 2026-11-16): a dry night under cloud at first, then rain
-# on the glass, then a downpour with lightning tearing the sky, and the lit towers of the city glitter far
-# below. Inside: oak and marble floors, panelled walls, coffered ceilings,
-# leather, brass and books — and a garrison. Its score is the game's title
-# track: GLASS RAIN.
-const PenthouseArt = preload("res://scripts/penthouse_art.gd")
-var _suite: PenthouseArt
+# A whole floor at the top of a tower, glass all the way round it and the run's
+# storm on the glass: a hundred metres of black marble by the lifts, a round
+# hall in the middle with its rain stopped on the way down, a library with a
+# gallery, a lounge, a red dining room, a kitchen, a study under gold stars, a
+# club, a bedroom, a pool. (Drawn again from nothing 2026-12-29, asked for: "can
+# you overhaul penthouse as you did with rooftops? feel free to make minor
+# alterations to the map as needed for your vision": the old floor's plan was
+# kept, its rooms, its doors, its shut glass, and where the pod comes in. The
+# ceilings went up from 5 m to 7, the crossing became the round hall, the
+# library got a gallery over it, and the bath and ensuite became the pool.)
+# Here are only its navmesh, its weather's sound and lightning, and its garrison.
+# What stands where, what it is made of and how it is lit are pent_art.gd's and
+# the scripts it makes. Its score is the game's title track: GLASS RAIN.
+const PentArt = preload("res://scripts/pent_art.gd")
+var _suite: PentArt
 
 func _build_penthouse_level() -> void:
 	_setup_input()
 	_build_materials()
-	_pent_materials()
-	_build_penthouse_env()
-	_new_navregion(AABB(Vector3(-55.0, -6.0, -45.0), Vector3(110.0, 11.0, 90.0)))
-	# everything built here is merged by material (fortkit.gd)
+	_pent_lay()
+	_pent_weather(4 if _typhoon else clampi(storm_level(), 0, 4))      # (the typhoon: TYPHOON, whatever the run's storm)
+	_wet_fn = _suite.wet
+	_no_spawn.append_array(_suite.wells())
+	_bake_nav()
+	_spawn_player(Vector3(0.0, 1.0, 29.0))   # before the lifts
+	_spawn_penthouse_bots()
+	_build_hud()
+	_start_music()
+
+# The floor itself (the title's backdrop is a part of it).
+func _pent_lay() -> void:
+	# (a climb of a quarter of a metre: at the usual half its road ran up over every seat and bench)
+	_new_navregion(AABB(Vector3(-55.0, -6.0, -45.0), Vector3(110.0, 12.5, 90.0)), 0.5, 0.25)
 	_fk = FortKit.new(_navregion)
-	_suite = PenthouseArt.new(_fk, 6106)
-	var finishes := _suite.prepare(_pm, _typhoon, PENT_TY_BROKEN)
-	_hole_begin(Rect2(-20.1, 8.6, 11.2, 11.2), 4.4)   # the roofs the drop pod comes in through (POD_SITES): the lounge,
-	_hole_begin(Rect2(30.4, 12.9, 11.2, 11.2), 4.4)   # ...and the media room
-	_hole_begin(Rect2(-49.0, 25.5, 9.0, 9.0), 4.4)    # ...and over the foyer's corner, where you arrive (POD_ARRIVE: it came in through it, and lifts out through it; inside the glass)
-	_penthouse_shell()
-	_penthouse_walls()
-	_penthouse_interior()
-	_pent_panels_build()
-	_pent_ceilings()
+	_suite = PentArt.new(self, _navregion, _fk, _typhoon, _level == -1)
+	_add_env(_suite.air())
+	_suite.place()                           # (and the roofs the pod comes in through: `_hole_begin`)
 	_hole_end()
-	_suite.sphere()
-	_suite.lifts()
-	_fk.commit(self, finishes)
-	_suite = null
+	_suite.done()
+	_suite.life.env = _world_env.environment
+	flights.append_array(_suite.flights)
 	_fk = null
-	_city_below(true)
-	_pent_weather()
-	_pent_probes()
-	if _typhoon:
-		_pent_typhoon()
 	# The furnished rooms cut the floor into enough small polygons that, at the
 	# default precision, two baked edges can land in one merge slot and one of
 	# them is dropped (a seam in the navmesh, and an error at every load).
 	# Merge this map's edges at a finer scale.
 	NavigationServer3D.map_set_merge_rasterizer_cell_scale(get_world_3d().navigation_map, 0.001)
-	_bake_nav()
-	_spawn_player(Vector3(0.0, 1.0, 29.0))   # stepping out of the elevator lobby
-	_spawn_penthouse_bots()
-	_build_hud()
-	_start_music()
 
-# The penthouse's materials: baked oak and marble, walnut panelling, leather,
-# velvet, linen, brass. (Flat colours were most of why it read as a model.)
-func _pent_materials() -> void:
-	var oak := _tex_surf(Tex.parquet(601, Color(0.6, 0.42, 0.25), Color(0.12, 0.08, 0.05), 4), 1.39, 0.0, 0.5)
-	oak.roughness = 0.5
-	var marble := _tex_surf(Tex.veined(602, Color(0.88, 0.86, 0.82), Color(0.4, 0.38, 0.38), Color(0.72, 0.71, 0.69)), 0.22, 0.0, 0.35)
-	marble.roughness = 0.2
-	var nero := _tex_surf(Tex.veined(603, Color(0.05, 0.055, 0.058), Color(0.42, 0.42, 0.4), Color(0.1, 0.1, 0.11)), 0.3, 0.0, 0.4)
-	nero.roughness = 0.16
-	var plaster := _surf(Color(0.86, 0.83, 0.78), 0.85, 0.0, 0.2)
-	plaster.normal_scale = 0.12
-	var ceiling := _surf(Color(0.8, 0.78, 0.74), 0.9, 0.0, 0.2)
-	ceiling.normal_scale = 0.06
-	var wainscot := _tex_surf(Tex.panels(604, Color(0.27, 0.18, 0.11), 2, 4, 0.35), 0.42, 0.0, 1.0)
-	wainscot.roughness = 0.55
-	var walnut := _tex_surf(Tex.walnut(605), 0.6, 0.0, 0.7)
-	walnut.roughness = 0.5
-	var cream := _surf(Color(0.9, 0.87, 0.8), 0.5, 0.0, 0.2)
-	cream.normal_scale = 0.04
-	var leather := _tex_surf(Tex.leather(606), 1.2, 0.0, 0.9)
-	leather.albedo_color = Color(0.52, 0.3, 0.17)
-	var velvet := _tex_surf(Tex.cloth(607), 1.4, 0.0, 0.8)
-	velvet.albedo_color = Color(0.2, 0.27, 0.31)
-	var linen := _tex_surf(Tex.cloth(608), 1.4, 0.0, 0.6)
-	linen.albedo_color = Color(0.88, 0.86, 0.8)
-	var drape := _tex_surf(Tex.cloth(609), 0.9, 0.0, 0.7)
-	drape.albedo_color = Color(0.36, 0.11, 0.1)
-	var brass := _tex_surf(Tex.gunmetal(610), 1.0, 0.9, 0.4)
-	brass.albedo_color = Color(0.86, 0.66, 0.32)
-	brass.roughness = 0.35
-	var steel := _tex_surf(Tex.gunmetal(611), 1.0, 0.85, 0.4)
-	steel.albedo_color = Color(0.72, 0.74, 0.77)
-	steel.roughness = 0.3
-	var black := _surf(Color(0.05, 0.05, 0.055), 0.4, 0.6, 0.3)
-	black.normal_scale = 0.05
-	var ceramic := _surf(Color(0.92, 0.92, 0.9), 0.2, 0.0, 0.3)
-	ceramic.normal_scale = 0.03
-	var iglass := StandardMaterial3D.new()
-	Build.props(iglass, {
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, albedo_color = Color(0.7, 0.85, 0.85, 0.16),
-		roughness = 0.03, cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	var books: Array = []
-	for c in [Color(0.45, 0.12, 0.1), Color(0.12, 0.18, 0.36), Color(0.36, 0.28, 0.1), Color(0.14, 0.3, 0.18),
-			Color(0.6, 0.55, 0.45), Color(0.18, 0.12, 0.1), Color(0.3, 0.1, 0.16), Color(0.08, 0.08, 0.09)]:
-		var b := _surf(c, 0.7, 0.0, 0.2)
-		b.normal_scale = 0.08
-		books.append(b)
-	var dkwood := _tex_surf(Tex.walnut(612), 0.6, 0.0, 0.7)
-	dkwood.albedo_color = Color(0.55, 0.5, 0.48)
-	dkwood.roughness = 0.45
-	var brushed := _tex_surf(Tex.gunmetal(613), 2.0, 0.95, 0.5)
-	brushed.albedo_color = Color(0.8, 0.62, 0.34)
-	brushed.roughness = 0.55
-	var gilt := _tex_surf(Tex.gunmetal(614), 1.4, 0.9, 0.6)
-	gilt.albedo_color = Color(0.74, 0.55, 0.26)
-	gilt.roughness = 0.45
-	var duvet := _tex_surf(Tex.cloth(615), 1.6, 0.0, 0.6)
-	duvet.albedo_color = Color(0.82, 0.8, 0.76)
-	var globe := _tex_surf(Tex.marble(616, Color(0.52, 0.44, 0.28), Color(0.3, 0.36, 0.3), Color(0.22, 0.17, 0.1), 3.0), 1.4, 0.0, 0.3)
-	globe.roughness = 0.4
-	var mirror := Build.mat({albedo_color = Color(0.86, 0.88, 0.9), metallic = 1.0, roughness = 0.04})
-	var water := Build.mat({albedo_color = Color(0.1, 0.2, 0.22), metallic = 0.2, roughness = 0.02})
-	var crystal := StandardMaterial3D.new()
-	Build.props(crystal, {
-		albedo_color = Color(0.92, 0.95, 1.0), roughness = 0.02, metallic = 0.3, emission_enabled = true,
-		emission = Color(0.8, 0.85, 1.0), emission_energy_multiplier = 0.5,
-	})
-	var shade := _tex_surf(Tex.cloth(617), 2.0, 0.0, 0.4)
-	shade.albedo_color = Color(0.95, 0.9, 0.8)
-	shade.emission_enabled = true
-	shade.emission = Color(1.0, 0.78, 0.5)
-	shade.emission_energy_multiplier = 1.4
-	var green := _pent_glow(Color(0.16, 0.42, 0.24), 0.9)
-	green.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	green.roughness = 0.1
-	var leaf := StandardMaterial3D.new()
-	Build.props(leaf, {
-		albedo_texture = Tex.leaves(618, Color(0.2, 0.36, 0.17)),
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, alpha_scissor_threshold = 0.5,
-		roughness = 0.45, texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
-	})
-	var skyglass := StandardMaterial3D.new()
-	Build.props(skyglass, {
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, albedo_color = Color(0.35, 0.42, 0.52, 0.22),
-		roughness = 0.04, cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	var pile := _tex_surf(Tex.cloth(619), 2.0, 0.0, 0.6)
-	pile.albedo_color = Color(0.22, 0.16, 0.13)
-	# the hero textures, mapped once across one object
-	var rugs: Array = [
-		Tex.rug(631, Color(0.36, 0.08, 0.07), Color(0.1, 0.1, 0.18), Color(0.72, 0.56, 0.3), 192),
-		Tex.rug(632, Color(0.08, 0.12, 0.22), Color(0.32, 0.08, 0.07), Color(0.75, 0.6, 0.32), 192),
-		Tex.rug(633, Color(0.62, 0.56, 0.46), Color(0.2, 0.26, 0.27), Color(0.4, 0.22, 0.15), 192),
-		Tex.rug(634, Color(0.14, 0.14, 0.15), Color(0.28, 0.25, 0.22), Color(0.55, 0.5, 0.42), 192)]
-	var art: Array = []
-	for p in [[[Color(0.85, 0.55, 0.35), Color(0.35, 0.3, 0.45), Color(0.2, 0.25, 0.2), Color(0.15, 0.18, 0.14), Color(0.1, 0.1, 0.08)], false],
-			[[Color(0.12, 0.2, 0.34), Color(0.6, 0.62, 0.6), Color(0.7, 0.25, 0.15), Color(0.85, 0.8, 0.65), Color(0.1, 0.1, 0.12)], true],
-			[[Color(0.75, 0.75, 0.7), Color(0.55, 0.6, 0.7), Color(0.55, 0.35, 0.15), Color(0.4, 0.22, 0.1), Color(0.2, 0.14, 0.08)], false],
-			[[Color(0.8, 0.7, 0.55), Color(0.55, 0.2, 0.12), Color(0.15, 0.15, 0.18), Color(0.85, 0.6, 0.2), Color(0.3, 0.35, 0.4)], true],
-			[[Color(0.1, 0.12, 0.22), Color(0.35, 0.4, 0.55), Color(0.12, 0.16, 0.18), Color(0.08, 0.1, 0.1), Color(0.05, 0.05, 0.06)], false],
-			[[Color(0.8, 0.82, 0.75), Color(0.6, 0.7, 0.65), Color(0.3, 0.42, 0.25), Color(0.2, 0.3, 0.18), Color(0.12, 0.18, 0.1)], false]]:
-		var am := Build.mat({albedo_texture = Tex.painting(640 + art.size(), p[0], p[1], 128), roughness = 0.55})
-		art.append(am)
-	var film := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
-		albedo_texture = (art[4] as StandardMaterial3D).albedo_texture, albedo_color = Color(0.75, 0.8, 0.95),
-	})
-	# the rooms' own walls (see _pent_finish): one damask, tinted three ways
-	var dam := Tex.damask(650, Color(0.74, 0.74, 0.74), Color(1.0, 1.0, 1.0))
-	var fin := {}
-	for e in [["library", Color(0.23, 0.39, 0.28)], ["dining", Color(0.52, 0.13, 0.11)], ["bedroom", Color(0.5, 0.57, 0.66)]]:
-		var dm := _tex_surf(dam, 1.1, 0.0, 0.45)
-		dm.albedo_color = e[1]
-		fin[e[0]] = dm
-	for e in [["lounge", Color(0.62, 0.51, 0.37)], ["study", Color(0.2, 0.26, 0.4)], ["kitchen", Color(0.66, 0.7, 0.64)]]:
-		var paint := _surf(e[1], 0.8, 0.0, 0.2)
-		paint.normal_scale = 0.12
-		fin[e[0]] = paint
-	var acoustic := _tex_surf(Tex.cloth(653), 2.2, 0.0, 0.5)
-	acoustic.albedo_color = Color(0.26, 0.26, 0.3)
-	fin["media"] = acoustic
-	fin["ensuite"] = marble
-	fin["pantry"] = fin["kitchen"]
-	fin["dressing"] = fin["bedroom"]
-	fin["bar"] = fin["library"]          # (green damask)
-	var ceils := {}
-	for e in [["ceilwarm", Color(0.78, 0.72, 0.62)], ["ceilgold", Color(0.8, 0.7, 0.5)], ["ceilblue", Color(0.7, 0.74, 0.78)], ["ceildark", Color(0.05, 0.05, 0.06)]]:
-		var cm := _surf(e[1], 0.9, 0.0, 0.2)
-		cm.normal_scale = 0.06
-		ceils[e[0]] = cm
-	_pm = {"finish": fin, "oak": oak, "marble": marble, "nero": nero, "plaster": plaster, "ceiling": ceiling,
-		"wainscot": wainscot, "walnut": walnut, "dkwood": dkwood, "cream": cream, "leather": leather, "velvet": velvet,
-		"linen": linen, "drape": drape, "duvet": duvet, "brass": brass, "brushed": brushed, "gilt": gilt,
-		"steel": steel, "black": black, "ceramic": ceramic, "pot": _surf(Color(0.08, 0.085, 0.09), 0.15, 0.0, 0.2),
-		"soil": _surf(Color(0.09, 0.07, 0.05), 0.95, 0.0, 0.5), "iglass": iglass, "skyglass": skyglass,
-		"mirror": mirror, "water": water, "crystal": crystal, "shade": shade, "green": green, "leaf": leaf,
-		"globe": globe, "pile": pile, "books": books, "rugs": rugs, "art": art, "film": film,
-		"bulb": _pent_glow(Color(1.0, 0.88, 0.66), 2.6), "candle": _surf(Color(0.93, 0.9, 0.82), 0.5, 0.0, 0.2),
-		"flame": _pent_glow(Color(1.0, 0.72, 0.35), 4.0), "fire": _pent_glow(Color(1.0, 0.46, 0.12), 3.2),
-		"ember": _pent_glow(Color(0.9, 0.22, 0.05), 2.0), "soot": _surf(Color(0.03, 0.028, 0.026), 0.95, 0.0, 0.3),
-		"log": _tex_surf(Tex.bark(620, Color(0.18, 0.13, 0.1), 7), 1.6), "fruit": _surf(Color(0.85, 0.42, 0.08), 0.35, 0.0, 0.2),
-		"screen": _pent_glow(Color(0.3, 0.45, 0.7), 0.9), "amber": _pent_glow(Color(1.0, 0.6, 0.2), 2.5),
-		"glass": FortKit.rain_glass()}
-	for key in ["glass", "iglass", "skyglass", "mirror", "crystal"]:
-		Surfaces.tag(_pm[key], "glass")
-	for key in ["oak", "walnut", "wainscot", "dkwood"]:
-		Surfaces.tag(_pm[key], "wood")
-	_pm.merge(ceils)
-
-# The night: a storm sky lit from below by the city, cool storm light through the
-# glass, a dim warm ambient, and the rooms lit by their own lamps; screen-space
-# bounce light and reflections so the marble and the polish read as such.
-func _build_penthouse_env() -> void:
-	_storm_light = DirectionalLight3D.new()
-	Build.props(_storm_light, {
-		rotation = Vector3(deg_to_rad(-34.0), deg_to_rad(30.0), 0.0),   # low: the mullions fall across the floor
-		light_color = Color(0.6, 0.68, 0.88), light_energy = 0.42, shadow_enabled = true, light_angular_distance = 0.8,
-		directional_shadow_max_distance = 80.0,
-		directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
-	})
-	add_child(_storm_light)
-	_storm_t = randf_range(3.0, 7.0)
-	_pent_sky = FortKit.storm_sky()
-	var sky := Sky.new()
-	sky.sky_material = _pent_sky
-	var env := Environment.new()
-	Build.props(env, {
-		background_mode = Environment.BG_SKY, sky = sky,
-		ambient_light_source = Environment.AMBIENT_SOURCE_COLOR, ambient_light_color = Color(0.62, 0.56, 0.5),
-		ambient_light_energy = 0.42, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
-		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.05, tonemap_white = 5.0,
-		ssao_enabled = true, ssao_radius = 1.0, ssao_intensity = 1.4, ssil_enabled = true, ssil_radius = 4.0,
-		ssil_intensity = 1.0, ssr_enabled = true, ssr_max_steps = 48, ssr_fade_in = 0.15, ssr_fade_out = 2.0,
-		ssr_depth_tolerance = 0.3, glow_enabled = true, glow_intensity = 0.6, glow_bloom = 0.06,
-		glow_hdr_threshold = 1.2, fog_enabled = true, fog_density = 0.0014,
-		fog_light_color = Color(0.05, 0.05, 0.07), fog_sky_affect = 0.25, adjustment_enabled = true,
-		adjustment_contrast = 1.06, adjustment_saturation = 1.05,
-	})
-	_add_env(env)
-
-# Lightning: the storm light spikes in a double flicker, the sky and the wet
-# glass flash white with it, and the thunder rolls in late.
-func _lightning() -> void:
-	if _storm_light == null or not is_instance_valid(_storm_light):
-		return
-	var tw := create_tween()
-	tw.tween_property(_storm_light, "light_energy", 3.2, 0.04)
-	tw.tween_property(_storm_light, "light_energy", 0.7, 0.09)
-	tw.tween_property(_storm_light, "light_energy", 2.4, 0.05)
-	tw.tween_property(_storm_light, "light_energy", _storm_rest, 0.35)
-	var tf := create_tween()
-	tf.tween_method(_pent_flash, 0.0, 1.0, 0.04)
-	tf.tween_method(_pent_flash, 1.0, 0.25, 0.09)
-	tf.tween_method(_pent_flash, 0.25, 0.8, 0.05)
-	tf.tween_method(_pent_flash, 0.8, 0.0, 0.45)
-	if _pent_skypane != null:
-		var tp := create_tween()
-		tp.tween_property(_pent_skypane, "emission_energy_multiplier", 5.0, 0.04)
-		tp.tween_property(_pent_skypane, "emission_energy_multiplier", 1.2, 0.09)
-		tp.tween_property(_pent_skypane, "emission_energy_multiplier", 3.6, 0.05)
-		tp.tween_property(_pent_skypane, "emission_energy_multiplier", 0.6, 0.4)
-	get_tree().create_timer(randf_range(0.4, 1.2), false).timeout.connect(func() -> void:
-		Sfx.play_2d(self, "explosion", _thunder_db, randf_range(0.3, 0.42)))
-
-# The Penthouse's weather is the run's storm (Main.storm_level), seen through
-# the glass: CLOUDY a dry night, DRIZZLE a fine rain and beads on the panes,
-# RAIN rain running down them and lightning now and then, DOWNPOUR (the storm
-# this map was first built in) sheets of it and lightning often, TYPHOON rain
-# driven near flat and the sky lit every few seconds. Its sound comes through
-# the glass, muffled. (It was the same downpour on every visit until
-# 2026-11-16, asked for.) The title screen keeps its own.
-const PENT_STORM := [
-	# sheets of rain outside: how many, how slanted, how fast, how thick; the glass: streaks, beads; lightning every [min, max] s (none: x 0); the storm light; thunder; the rain's sound
-	{"rain": 0, "slant": 0.0, "speed": Vector2(0.0, 0.0), "alpha": 0.0, "streaks": 0.0, "beads": 0.0, "bolt": Vector2(0.0, 0.0), "light": 0.5, "thunder": -14.0, "hiss": -80.0},
-	{"rain": 140, "slant": 0.08, "speed": Vector2(16.0, 22.0), "alpha": 0.18, "streaks": 0.2, "beads": 0.6, "bolt": Vector2(0.0, 0.0), "light": 0.46, "thunder": -14.0, "hiss": -30.0},
-	{"rain": 300, "slant": 0.14, "speed": Vector2(20.0, 28.0), "alpha": 0.26, "streaks": 0.7, "beads": 1.0, "bolt": Vector2(14.0, 28.0), "light": 0.44, "thunder": -13.0, "hiss": -25.0},
-	{"rain": 420, "slant": 0.18, "speed": Vector2(22.0, 30.0), "alpha": 0.3, "streaks": 1.0, "beads": 1.0, "bolt": Vector2(7.0, 16.0), "light": 0.42, "thunder": -10.0, "hiss": -21.0},
-	{"rain": 600, "slant": 0.6, "speed": Vector2(28.0, 38.0), "alpha": 0.36, "streaks": 1.0, "beads": 1.0, "bolt": Vector2(3.0, 8.0), "light": 0.36, "thunder": -6.0, "hiss": -17.0},
+# The storm is the run's (Main.storm_level): CLOUDY a dry night, DRIZZLE drops
+# standing on the glass, RAIN running down it and lightning now and then,
+# DOWNPOUR sheets of it and lightning often, TYPHOON driven near flat and the
+# sky lit every few seconds. The art draws it (pent_art.gd `weather`); here is
+# how often it strikes, how loud, and the rain as it sounds through the glass.
+const PENT_STORM := [                    # lightning every [least, most] s (none: 0), the thunder, the rain
+	[Vector2.ZERO, -14.0, -80.0], [Vector2.ZERO, -14.0, -30.0], [Vector2(14.0, 28.0), -13.0, -25.0],
+	[Vector2(7.0, 16.0), -10.0, -21.0], [Vector2(3.0, 8.0), -6.0, -17.0],
 ]
 
-func _pent_weather() -> void:
-	var w: Dictionary = PENT_STORM[4 if _typhoon else clampi(storm_level(), 0, 4)]   # (the typhoon: TYPHOON, whatever the run's storm)
-	if int(w["rain"]) > 0:
-		for rp in [[Vector3(0.0, 8.0, -37.5), Vector3(52.0, 3.0, 1.5)],
-				[Vector3(0.0, 8.0, 37.5), Vector3(52.0, 3.0, 1.5)],
-				[Vector3(52.5, 8.0, 0.0), Vector3(1.5, 3.0, 37.0)],
-				[Vector3(-52.5, 8.0, 0.0), Vector3(1.5, 3.0, 37.0)]]:
-			_rain_sheet(rp[0], rp[1], int(w["rain"]), float(w["slant"]), w["speed"], float(w["alpha"]))
+func _pent_weather(state: int) -> void:
+	var w: Array = PENT_STORM[state]
+	_suite.weather(state)
+	if _suite.storm != null:
+		_suite.storm.sound()                 # (loud wherever the glass is gone)
+	if float(w[2]) > -60.0:
 		var hiss := AudioStreamPlayer.new()
-		Build.props(hiss, {stream = Sfx._stream("rain"), volume_db = float(w["hiss"])})
+		Build.props(hiss, {stream = Sfx._stream("rain"), volume_db = float(w[2])})
 		hiss.add_to_group("weather")
 		add_child(hiss)
 		hiss.play()
-	var g = _pm.get("glass")
-	if g != null:
-		(g as ShaderMaterial).set_shader_parameter("streaks", float(w["streaks"]))
-		(g as ShaderMaterial).set_shader_parameter("beads", float(w["beads"]))
-	_storm_every = w["bolt"]
-	_storm_rest = float(w["light"])
-	_thunder_db = float(w["thunder"])
-	if _storm_light != null:
-		_storm_light.light_energy = _storm_rest
+	_storm_every = w[0]
+	_thunder_db = float(w[1])
 	_storm_t = randf_range(_storm_every.x * 0.4, _storm_every.y * 0.6) if _storm_every.x > 0.0 else INF
+
+# Lightning, from somewhere out over the city: a double flicker, the sky and the
+# towers and every drop of glass lit with it, the windows thrown across the
+# floors from that side; the thunder late, and what hangs in the round hall
+# ringing with it.
+func _lightning() -> void:
+	if _suite == null:
+		return
+	_suite.strike()
+	var tf := create_tween()
+	for k: Array in [[0.0, 1.0, 0.04], [1.0, 0.25, 0.09], [0.25, 0.8, 0.05], [0.8, 0.0, 0.45]]:
+		tf.tween_method(_pent_flash, float(k[0]), float(k[1]), float(k[2]))
+	get_tree().create_timer(randf_range(0.4, 1.2), false).timeout.connect(func() -> void:
+		Sfx.play_2d(self, "explosion", _thunder_db, randf_range(0.3, 0.42))
+		if _level == 6:
+			Sfx.play_3d(self, Vector3(0.0, 6.0, 0.0), "glass_rain", -9.0 + (_thunder_db + 10.0) * 0.5, randf_range(0.92, 1.08)))
 
 func _pent_flash(v: float) -> void:
 	if _pent_sky != null:
 		_pent_sky.set_shader_parameter("flash", v)
-	var g = _pm.get("glass")
-	if g != null:
-		(g as ShaderMaterial).set_shader_parameter("flash", v)
-
-# Reflection probes, one per room and hall, captured once: the marble, the
-# polish and the mirror reflect the room they're in, not the night sky. All
-# that's been built is put on render layer 2 as well and the probes see only
-# that layer, so the garrison (spawned after this) is never baked in.
-func _pent_probes() -> void:
-	for g in find_children("*", "GeometryInstance3D", true, false):
-		(g as GeometryInstance3D).layers |= 2
-	for r in [[Vector3(-37.5, 2.5, 14.25), Vector3(23.0, 5.0, 21.5)], [Vector3(-14.75, 2.5, 14.25), Vector3(22.5, 5.0, 21.5)],
-			[Vector3(-14.75, 2.5, -15.25), Vector3(22.5, 5.0, 23.5)], [Vector3(-37.5, 2.5, -15.25), Vector3(23.0, 5.0, 23.5)],
-			[Vector3(14.75, 2.5, 14.25), Vector3(22.5, 5.0, 21.5)], [Vector3(37.5, 2.5, 14.25), Vector3(23.0, 5.0, 21.5)],
-			[Vector3(14.75, 2.5, -15.25), Vector3(22.5, 5.0, 23.5)], [Vector3(37.5, 2.5, -15.25), Vector3(23.0, 5.0, 23.5)],
-			[Vector3(0.0, 2.5, 30.0), Vector3(100.0, 5.0, 10.0)], [Vector3(0.0, 2.5, -31.0), Vector3(100.0, 5.0, 8.0)],
-			[Vector3(0.0, 2.5, -1.0), Vector3(7.0, 5.0, 52.0)], [Vector3(0.0, 2.5, 0.0), Vector3(98.0, 5.0, 7.0)]]:
-		var p := ReflectionProbe.new()
-		Build.props(p, {
-			position = r[0], size = r[1], origin_offset = Vector3(0.0, -0.9, 0.0), box_projection = true,
-			interior = true, ambient_mode = ReflectionProbe.AMBIENT_DISABLED,
-			update_mode = ReflectionProbe.UPDATE_ONCE, cull_mask = 2, blend_distance = 0.6,
-		})
-		add_child(p)
-
-func _pent_glow(col: Color, e: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	Build.props(m, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, emission_enabled = true, emission = col,
-		emission_energy_multiplier = e, albedo_color = col,
-	})
-	return m
-
-# Small builders for the merged geometry: a (chamfered) block, a cylinder.
-func _pb(size: Vector3, pos: Vector3, mat: Material, collide := false, bevel := -1.0, rot := Vector3.ZERO) -> void:
-	if _hole_box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, true):
-		return
-	_fk.box(size, Transform3D(Basis.from_euler(rot), pos), mat, collide, bevel)
-
-func _pc(r0: float, r1: float, h: float, pos: Vector3, mat: Material, collide := false, seg := 16, rot := Vector3.ZERO) -> void:
-	_fk.cyl(r0, r1, h, Transform3D(Basis.from_euler(rot), pos), mat, collide, seg)
-
-# The shell: oak floors in the rooms, marble in the foyer, halls and gallery
-# with a black inlay band; rain-streaked floor-to-ceiling glass in slim black
-# frames, a marble sill along it, heavy drapes gathered at the bays; the ceiling
-# stepping down over the halls and opening into a storm skylight at the crossing.
-func _penthouse_shell() -> void:
-	var m: Dictionary = _pm
-	_add_box(Vector3(100.0, 1.0, 70.0), Vector3(0.0, -0.5, 0.0), m["oak"], 0.0)
-	# marble runs (no collision: they lie on the oak)
-	_pb(Vector3(100.0, 0.02, 10.0), Vector3(0.0, 0.01, 30.0), m["marble"], false, 0.0)
-	_pb(Vector3(100.0, 0.02, 8.0), Vector3(0.0, 0.01, -31.0), m["marble"], false, 0.0)
-	_pb(Vector3(98.0, 0.024, 7.0), Vector3(0.0, 0.012, 0.0), m["marble"], false, 0.0)
-	_pb(Vector3(7.0, 0.028, 52.0), Vector3(0.0, 0.014, -1.0), m["marble"], false, 0.0)
-	for s in [-1.0, 1.0]:
-		_pb(Vector3(98.0, 0.032, 0.22), Vector3(0.0, 0.016, s * 3.3), m["nero"], false, 0.0)
-		_pb(Vector3(0.22, 0.034, 52.0), Vector3(s * 3.3, 0.017, -1.0), m["nero"], false, 0.0)
-	_pb(Vector3(100.0, 0.03, 0.25), Vector3(0.0, 0.015, 25.4), m["nero"], false, 0.0)
-	_pb(Vector3(100.0, 0.03, 0.25), Vector3(0.0, 0.015, -27.4), m["nero"], false, 0.0)
-	# the lid, round the skylight shaft over the crossing
-	_add_box(Vector3(100.0, 0.5, 31.8), Vector3(0.0, 5.25, 19.1), m["ceiling"], 0.0)
-	_add_box(Vector3(100.0, 0.5, 31.8), Vector3(0.0, 5.25, -19.1), m["ceiling"], 0.0)
-	_add_box(Vector3(46.8, 0.5, 6.4), Vector3(-26.6, 5.25, 0.0), m["ceiling"], 0.0)
-	_add_box(Vector3(46.8, 0.5, 6.4), Vector3(26.6, 5.25, 0.0), m["ceiling"], 0.0)
-	# the curtain glass — closed, and it stays closed
-	var glass: Material = m["glass"]
-	if _typhoon:
-		_pent_ty_glass(0)                      # (the typhoon: bays of the windward glass blown in)
-	else:
-		_fk.box(Vector3(100.0, 5.0, 0.3), Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, -35.0)), glass, true, 0.0, false)
-	_fk.box(Vector3(100.0, 5.0, 0.3), Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, 35.0)), glass, true, 0.0, false)
-	if _typhoon:
-		_pent_ty_glass(1)
-	else:
-		_fk.box(Vector3(0.3, 5.0, 70.0), Transform3D(Basis.IDENTITY, Vector3(50.0, 2.5, 0.0)), glass, true, 0.0, false)
-	_fk.box(Vector3(0.3, 5.0, 70.0), Transform3D(Basis.IDENTITY, Vector3(-50.0, 2.5, 0.0)), glass, true, 0.0, false)
-	# frames: mullions every 5 m with a cover cap, a transom near the head, the sill
-	for mx in range(-50, 51, 5):
-		for zs in [-35.0, 35.0]:
-			_pb(Vector3(0.16, 5.0, 0.32), Vector3(float(mx), 2.5, zs), m["black"], true, 0.02)
-			_pb(Vector3(0.24, 5.0, 0.06), Vector3(float(mx), 2.5, zs - signf(zs) * 0.19), m["black"], false, 0.01)
-	for mz in range(-35, 36, 5):
-		for xs in [-50.0, 50.0]:
-			_pb(Vector3(0.32, 5.0, 0.16), Vector3(xs, 2.5, float(mz)), m["black"], true, 0.02)
-			_pb(Vector3(0.06, 5.0, 0.24), Vector3(xs - signf(xs) * 0.19, 2.5, float(mz)), m["black"], false, 0.01)
-	for zs in [-35.0, 35.0]:
-		_pb(Vector3(100.0, 0.12, 0.3), Vector3(0.0, 4.55, zs), m["black"], false, 0.01)
-		_pb(Vector3(100.0, 0.3, 0.42), Vector3(0.0, 0.15, zs - signf(zs) * 0.33), m["marble"], true, 0.04)
-	for xs in [-50.0, 50.0]:
-		_pb(Vector3(0.3, 0.12, 70.0), Vector3(xs, 4.55, 0.0), m["black"], false, 0.01)
-		_pb(Vector3(0.42, 0.3, 70.0), Vector3(xs - signf(xs) * 0.33, 0.15, 0.0), m["marble"], true, 0.04)
-	# drapes gathered at the bays of the rooms that look out, on a brass rod
-	for d in [[Vector3(0.0, 0.0, -34.3), true, 98.0], [Vector3(-49.3, 0.0, 14.0), false, 21.0],
-			[Vector3(49.3, 0.0, 14.0), false, 21.0], [Vector3(49.3, 0.0, -15.0), false, 23.0]]:
-		_pent_drapes(d[0], d[1], d[2])
-	# the corridor ceilings drop between the walls, a cream moulding along each
-	# edge and a line of recessed downlights down the middle
-	var down := _pent_glow(Color(1.0, 0.9, 0.72), 3.0)
-	for so in [[Vector3(6.7, 0.55, 23.2), Vector3(0.0, 4.725, -15.25)], [Vector3(6.7, 0.55, 21.2), Vector3(0.0, 4.725, 14.25)],
-			[Vector3(45.35, 0.55, 6.7), Vector3(-26.325, 4.725, 0.0)], [Vector3(45.35, 0.55, 6.7), Vector3(26.325, 4.725, 0.0)]]:
-		var sz: Vector3 = so[0]
-		var sp: Vector3 = so[1]
-		_pb(sz, sp, m["ceiling"], false, 0.0)
-		if sz.x < sz.z:
-			for s in [-1.0, 1.0]:
-				_pb(Vector3(0.12, 0.1, sz.z), sp + Vector3(s * (sz.x * 0.5 - 0.06), -0.32, 0.0), m["cream"], false, 0.03)
-			var z := sp.z - sz.z * 0.5 + 2.0
-			while z < sp.z + sz.z * 0.5 - 1.0:
-				_pc(0.09, 0.09, 0.02, Vector3(0.0, 4.445, z), down, false, 12)
-				z += 4.0
-		else:
-			for s in [-1.0, 1.0]:
-				_pb(Vector3(sz.x, 0.1, 0.12), sp + Vector3(0.0, -0.32, s * (sz.z * 0.5 - 0.06)), m["cream"], false, 0.03)
-			var x := sp.x - sz.x * 0.5 + 2.0
-			while x < sp.x + sz.x * 0.5 - 1.0:
-				_pc(0.09, 0.09, 0.02, Vector3(x, 4.445, 0.0), down, false, 12)
-				x += 4.0
-	_pent_skylight()
-	# a fill in every room and hall, each in its room's mood (amber in the
-	# library, a clean white in the kitchen and bath, the media room's blue),
-	# cooler ones down the corridors
-	for r in [[Vector3(-37.0, 0, 14.0), Color(1.0, 0.78, 0.5), 1.6], [Vector3(-15.0, 0, 14.0), Color(1.0, 0.8, 0.56), 1.6],
-			[Vector3(-37.0, 0, -15.0), Color(0.96, 0.95, 0.9), 2.0], [Vector3(-15.0, 0, -15.0), Color(1.0, 0.8, 0.58), 1.5],
-			[Vector3(15.0, 0, 14.0), Color(1.0, 0.82, 0.6), 1.8], [Vector3(37.0, 0, 14.0), Color(0.62, 0.68, 0.95), 1.5],
-			[Vector3(15.0, 0, -15.0), Color(1.0, 0.8, 0.62), 1.5], [Vector3(37.0, 0, -15.0), Color(0.9, 0.95, 1.0), 1.9],
-			[Vector3(0.0, 0, 30.0), Color(1.0, 0.84, 0.62), 1.9], [Vector3(0.0, 0, -31.0), Color(1.0, 0.84, 0.62), 1.9]]:
-		if _typhoon and _ty_hash(r[0] + Vector3(0.5, 0.0, 0.5)) < PENT_TY_DARK * 0.7:
-			continue                           # (the typhoon: the power's going)
-		var l := OmniLight3D.new()
-		Build.props(l, {light_color = r[1], omni_range = 16.0, light_energy = r[2]})
-		var rp: Vector3 = r[0]
-		l.position = Vector3(rp.x, 2.7, rp.z)
-		add_child(l)
-	for cp in [Vector3(0.0, 3.9, -12.0), Vector3(0.0, 3.9, 12.0), Vector3(-22.0, 3.9, 0.0), Vector3(22.0, 3.9, 0.0),
-			Vector3(-40.0, 3.9, 0.0), Vector3(40.0, 3.9, 0.0)]:
-		if _typhoon and _ty_hash(cp) < PENT_TY_DARK:
-			continue                           # (the typhoon: out)
-		_omni(cp, Color(0.95, 0.88, 0.8), 12.0, 1.0)
-
-# Drapes at a run of glass: pairs of heavy curtains gathered at every other bay,
-# their folds as alternating pleats, hung from a brass rod.
-func _pent_drapes(c: Vector3, along_x: bool, length: float) -> void:
-	var m: Dictionary = _pm
-	var rod := Vector3(length, 0.07, 0.07) if along_x else Vector3(0.07, 0.07, length)
-	_pb(rod, c + Vector3(0.0, 4.7, 0.0), m["brass"], false, 0.0)
-	var n := int(length / 10.0)
-	for i in n + 1:
-		var a := -length * 0.5 + float(i) * 10.0
-		for side in [-0.75, 0.75]:
-			for k in 5:
-				var along: float = a + side + (float(k) - 2.0) * 0.21
-				if absf(along) > length * 0.5:
-					continue
-				var depth := 0.05 * (1.0 if k % 2 == 0 else -1.0)
-				var sz := Vector3(0.24, 4.6, 0.14) if along_x else Vector3(0.14, 4.6, 0.24)
-				var p := c + (Vector3(along, 2.38, depth) if along_x else Vector3(depth, 2.38, along))
-				if _typhoon and _pent_ty_open(p):
-					# (the typhoon: the gale through the broken pane has it, blown up and
-					# in off the rod)
-					var into := Vector3(0.0, 0.0, -signf(c.z)) if along_x else Vector3(-signf(c.x), 0.0, 0.0)
-					var ax := Vector3.RIGHT if along_x else Vector3.BACK
-					var lift := 0.35 + 0.55 * _ty_hash(p)
-					var b := Basis(ax, lift)
-					if (b * Vector3.DOWN).dot(into) < 0.0:
-						b = Basis(ax, -lift)
-					_pb(sz, Vector3(p.x, 4.68, p.z) + b * Vector3(0.0, -2.3, 0.0), m["drape"], false, 0.05, b.get_euler())
-					continue
-				_pb(sz, p, m["drape"], false, 0.05)
-
-# The skylight over the central crossing: a shaft up through the lid to a pane
-# of glass with the storm right above it, so every strike lights the crossing.
-# A cool cove round the top of the shaft flares with it.
-func _pent_skylight() -> void:
-	var m: Dictionary = _pm
-	for w in [[Vector3(6.8, 1.6, 0.3), Vector3(0.0, 5.75, -3.35)], [Vector3(6.8, 1.6, 0.3), Vector3(0.0, 5.75, 3.35)],
-			[Vector3(0.3, 1.6, 6.4), Vector3(-3.35, 5.75, 0.0)], [Vector3(0.3, 1.6, 6.4), Vector3(3.35, 5.75, 0.0)]]:
-		_pb(w[0], w[1], m["ceiling"], false, 0.0)
-	for s in [-1.0, 1.0]:
-		_pb(Vector3(6.8, 0.14, 0.24), Vector3(0.0, 4.93, s * 3.12), m["cream"], false, 0.03)
-		_pb(Vector3(0.24, 0.14, 6.4), Vector3(s * 3.12, 4.93, 0.0), m["cream"], false, 0.03)
-	if _typhoon:
-		_pent_ty_teeth(Vector3(0.0, 6.5, 0.0), 3.2, true, m["skyglass"])   # (the typhoon: blown out, the rain coming down the shaft: _pent_typhoon)
-	else:
-		_fk.box(Vector3(6.4, 0.04, 6.4), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.5, 0.0)), m["skyglass"], false, 0.0, false)
-	# the shaft shut unseen over the glass (2026-12-09: the glass never collided,
-	# and the minelayers rose up the shaft and out over the roof, and hung there)
-	_fk.collide_box(Vector3(6.8, 0.4, 6.8), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.9, 0.0)))
-	for g in [-1.6, 0.0, 1.6]:
-		_pb(Vector3(0.1, 0.1, 6.4), Vector3(g, 6.45, 0.0), m["black"], false, 0.01)
-		_pb(Vector3(6.4, 0.1, 0.1), Vector3(0.0, 6.45, g), m["black"], false, 0.01)
-	_pent_skypane = _pent_glow(Color(0.42, 0.52, 0.75), 0.6)
-	for s in [-1.0, 1.0]:
-		_fk.box(Vector3(6.3, 0.03, 0.06), Transform3D(Basis.IDENTITY, Vector3(0.0, 6.36, s * 3.17)), _pent_skypane, false, 0.0, false)
-		_fk.box(Vector3(0.06, 0.03, 6.3), Transform3D(Basis.IDENTITY, Vector3(s * 3.17, 6.36, 0.0)), _pent_skypane, false, 0.0, false)
-
-# ---- THE PENTHOUSE'S TYPHOON (2026-12-06, asked for: "a typhoon variant for
-# the remaining maps that dont have one already"). Level 6 with `_typhoon` set:
-# the same rooms, built by their own builders, which ask `_typhoon` where the
-# gale has been at them. It comes out of the east and north (the map's wind,
-# _gale_dir) and has blown in bays of the curtain glass on those two sides
-# (PENT_TY_BROKEN, _pent_ty_glass: the rest of each side in its bays, jagged
-# teeth of the pane left in a broken bay's frame, _pent_ty_teeth; every bay
-# still shut unseen, as the plate is a hundred metres up) and the skylight over
-# the crossing (_pent_skylight). The rain drives in at each and comes down the
-# shaft, loud and close (_pent_ty_gust); the floor inside each is wet and
-# strewn with glass and paper (_flood_rects: your steps are wet there); the
-# drapes at a broken bay are blown up and in off their rod (_pent_drapes); a
-# share of the hall lights are out (PENT_TY_DARK); the storm through the glass
-# is the worst (_pent_weather: TYPHOON, whatever the run's). Nothing it does
-# stands in anyone's way: the navmesh is the plain penthouse's.
-# (2026-12-09, asked for: "fuck up apartment a bit more for typhoon variant, kill
-# some of the lights": 16 bays from 7, PENT_TY_DARK 0.4 to 0.6 and on the rooms'
-# lamps too, more paper)
-const PENT_TY_BROKEN := [[0, 2], [0, 4], [0, 7], [0, 9], [0, 12], [0, 13], [0, 15], [0, 17], [0, 18], [1, 1], [1, 3], [1, 5], [1, 8], [1, 9], [1, 11], [1, 12]]   # [side, bay]: side 0 the north glass (z -35, bays 5 m wide from x -50), 1 the east (x 50, from z -35)
-const PENT_TY_DARK := 0.6                   # the share of the hall lights and the rooms' lamps out
-
-# A bay of the windward glass: [its middle, along the glass, into the room].
-static func _pent_ty_bay(side: int, bay: int) -> Array:
-	if side == 0:
-		return [Vector3(-47.5 + 5.0 * float(bay), 2.5, -35.0), Vector3.RIGHT, Vector3.BACK]
-	return [Vector3(50.0, 2.5, -32.5 + 5.0 * float(bay)), Vector3.BACK, Vector3.LEFT]
-
-static func _pent_ty_broken(side: int, bay: int) -> bool:
-	for bb: Array in PENT_TY_BROKEN:
-		if int(bb[0]) == side and int(bb[1]) == bay:
-			return true
-	return false
-
-# Whether p (beside the glass) is in front of a broken bay.
-static func _pent_ty_open(p: Vector3) -> bool:
-	for bb: Array in PENT_TY_BROKEN:
-		var b := _pent_ty_bay(int(bb[0]), int(bb[1]))
-		var d: Vector3 = p - (b[0] as Vector3)
-		if absf(d.dot(b[1])) < 2.6 and absf(d.dot(b[2])) < 1.5:
-			return true
-	return false
-
-# One windward side of the curtain glass: shut whole and unseen, drawn bay by
-# bay, the broken bays only their teeth.
-func _pent_ty_glass(side: int) -> void:
-	var glass: Material = _pm["glass"]
-	_fk.collide_box(Vector3(100.0, 5.0, 0.3) if side == 0 else Vector3(0.3, 5.0, 70.0),
-		Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, -35.0) if side == 0 else Vector3(50.0, 2.5, 0.0)), "glass")
-	for i in (20 if side == 0 else 14):
-		var b := _pent_ty_bay(side, i)
-		if _pent_ty_broken(side, i):
-			_pent_ty_teeth(b[0], 2.5, false, glass)
-		else:
-			_fk.box(Vector3(5.0, 5.0, 0.3) if side == 0 else Vector3(0.3, 5.0, 5.0), Transform3D(Basis.IDENTITY, b[0]), glass, false, 0.0, false)
-
-# What is left of a pane in its frame: shards along each edge, each leaning its
-# own way. `c` its middle, `half` half its width (and height, upright); `flat`
-# a pane lying level (the skylight).
-func _pent_ty_teeth(c: Vector3, half: float, flat: bool, mat: Material) -> void:
-	var up_side := c.z == -35.0                 # (the north glass runs along x; the east along z)
-	for k in 14:
-		var h0 := _ty_hash(c + Vector3(float(k) * 1.7, 0.3, float(k) * 0.9))
-		var h1 := _ty_hash(c + Vector3(float(k) * 0.6, 2.1, float(k) * 2.3))
-		var h2 := _ty_hash(c + Vector3(float(k) * 2.9, 4.7, float(k) * 0.4))
-		var w := 0.25 + 0.7 * h0
-		var ln := 0.3 + 1.1 * h1
-		var u := 0.0                            # along the pane
-		var v := 0.0                            # across it (up, for an upright pane)
-		match k % 4:
-			0:
-				u = lerpf(-half + 0.4, half - 0.4, h2)
-				v = half - ln * 0.3
-			1:
-				u = lerpf(-half + 0.4, half - 0.4, h2)
-				v = -half + 0.2 + ln * 0.3
-			2:
-				u = -half + w * 0.3
-				v = lerpf(-half + 0.6, half - 0.6, h2)
-			_:
-				u = half - w * 0.3
-				v = lerpf(-half + 0.6, half - 0.6, h2)
-		var lean := (h0 - 0.5) * 1.8
-		var xf := Transform3D.IDENTITY
-		var size := Vector3.ZERO
-		if flat:
-			size = Vector3(w, 0.02, ln) if k % 4 < 2 else Vector3(ln, 0.02, w)
-			xf = Transform3D(Basis(Vector3.UP, lean), c + Vector3(u, 0.0, v))
-		elif up_side:
-			size = Vector3(w, ln, 0.02)
-			xf = Transform3D(Basis(Vector3.BACK, lean), c + Vector3(u, v, 0.0))
-		else:
-			size = Vector3(0.02, ln, w)
-			xf = Transform3D(Basis(Vector3.RIGHT, lean), c + Vector3(0.0, v, u))
-		_fk.box(size, xf, mat, false, 0.0, false)
-
-# The rain, the wet, the glass and paper on the floor and the noise at every
-# hole the gale has made.
-func _pent_typhoon() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6150
-	_flood_y = 0.0                              # (wet underfoot only in _flood_rects)
-	var holes: Array = []                       # [middle, along, into, half width, how far in it reaches]
-	for bb: Array in PENT_TY_BROKEN:
-		var b := _pent_ty_bay(int(bb[0]), int(bb[1]))
-		holes.append([b[0], b[1], b[2], 2.4, 4.5])
-	var wet := PenthouseArt.surface(preload("res://scripts/penthouse_water.gdshader"), {grain = Tex.masonry_grain()})
-	var shards: Array = []
-	var papers: Array = []
-	for hl: Array in holes:
-		var c: Vector3 = hl[0]
-		var along: Vector3 = hl[1]
-		var into: Vector3 = hl[2]
-		var foot := Vector3(c.x, 0.0, c.z)
-		_pent_ty_gust(foot + into * 0.45 + Vector3(0.0, 2.5, 0.0), along * 2.3 + Vector3(0.0, 2.2, 0.0) + into * 0.25, into + Vector3(0.0, -0.3, 0.0), 180, Vector2(8.0, 13.0), 0.6)
-		var rect := Rect2(Vector2(foot.x, foot.z) - Vector2(absf(along.x), absf(along.z)) * 3.0 + Vector2(minf(into.x, 0.0), minf(into.z, 0.0)) * 5.0,
-			Vector2(absf(along.x), absf(along.z)) * 6.0 + Vector2(absf(into.x), absf(into.z)) * 5.0)
-		_flood_rects.append(rect)
-		for j in 3:
-			var at := foot + into * rng.randf_range(0.8, 3.4) + along * rng.randf_range(-1.8, 1.8)
-			_pent_ty_puddle(at, rng.randf_range(0.9, 2.0), rng, wet)
-		for j in 46:
-			var at := foot + into * (0.35 + 4.4 * pow(rng.randf(), 1.6)) + along * rng.randf_range(-2.8, 2.8)
-			var sc := rng.randf_range(0.5, 1.6)
-			shards.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1.0, sc * rng.randf_range(0.5, 1.2))), at + Vector3(0.0, 0.04, 0.0)))
-		for j in 40:
-			var at := foot + into * rng.randf_range(1.0, 9.0) + along * rng.randf_range(-6.0, 6.0)
-			papers.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).rotated(Vector3.RIGHT, rng.randf_range(-0.05, 0.05)), at + Vector3(0.0, 0.042, 0.0)))
-		var snd := AudioStreamPlayer3D.new()
-		Build.props(snd, {stream = Sfx._stream("rain"), volume_db = 2.0, unit_size = 5.0, max_distance = 40.0, position = foot + into + Vector3(0.0, 2.0, 0.0)})
-		add_child(snd)
-		snd.play()
-		var gale := AudioStreamPlayer3D.new()
-		Build.props(gale, {stream = Sfx._stream("wind"), volume_db = 0.0, unit_size = 4.0, max_distance = 35.0, pitch_scale = 0.8 + 0.3 * _ty_hash(c),
-			position = foot + into + Vector3(0.0, 3.0, 0.0)})
-		add_child(gale)
-		gale.play()
-	# the skylight: the rain down the shaft onto the crossing
-	var g := _gale_dir()
-	_pent_ty_gust(Vector3(0.0, 6.9, 0.0), Vector3(2.9, 0.2, 2.9), Vector3(-g.x * 0.25, -1.0, -g.z * 0.25), 300, Vector2(20.0, 26.0), 0.27)
-	_flood_rects.append(Rect2(-3.6, -3.6, 7.2, 7.2))
-	for j in 4:
-		_pent_ty_puddle(Vector3(rng.randf_range(-1.8, 1.8), 0.0, rng.randf_range(-1.8, 1.8)), rng.randf_range(1.0, 1.9), rng, wet)
-	for j in 50:
-		var a := rng.randf() * TAU
-		var r := 3.6 * sqrt(rng.randf())
-		var sc := rng.randf_range(0.5, 1.6)
-		shards.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, 1.0, sc)), Vector3(cos(a) * r, 0.04, sin(a) * r)))
-	var snd2 := AudioStreamPlayer3D.new()
-	Build.props(snd2, {stream = Sfx._stream("rain"), volume_db = 0.0, unit_size = 5.0, max_distance = 40.0, position = Vector3(0.0, 3.0, 0.0)})
-	add_child(snd2)
-	snd2.play()
-	# the glass on the floor, catching the light, and the paper the gale has had off every desk
-	var shard := BoxMesh.new()
-	shard.size = Vector3(0.09, 0.006, 0.13)
-	shard.material = Build.mat({albedo_color = Color(0.75, 0.85, 0.88, 0.5), transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, roughness = 0.02, metallic = 0.4})
-	var paper := BoxMesh.new()
-	paper.size = Vector3(0.21, 0.004, 0.297)
-	paper.material = Build.mat({albedo_color = Color(0.82, 0.8, 0.74), roughness = 0.9})
-	for kind: Array in [[shard, shards], [paper, papers]]:
-		var mm := MultiMesh.new()
-		Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = kind[0], instance_count = (kind[1] as Array).size()})
-		for i in (kind[1] as Array).size():
-			mm.set_instance_transform(i, kind[1][i])
-		var mi := MultiMeshInstance3D.new()
-		Build.props(mi, {multimesh = mm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
-		add_child(mi)
-
-# Rain driven in through a hole: streaks from a box at `at` (`ext` its half
-# size) along `dir`, falling as they go.
-func _pent_ty_gust(at: Vector3, ext: Vector3, dir: Vector3, n: int, speed: Vector2, life: float) -> CPUParticles3D:
-	var streak := BoxMesh.new()
-	streak.size = Vector3(0.016, 0.6, 0.016)
-	streak.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.72, 0.78, 0.86, 0.3),
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA})
-	var p := CPUParticles3D.new()
-	Build.props(p, {
-		mesh = streak, amount = n, lifetime = life, position = at, emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX,
-		emission_box_extents = Vector3(absf(ext.x), absf(ext.y), absf(ext.z)), direction = dir.normalized(), spread = 10.0,
-		initial_velocity_min = speed.x, initial_velocity_max = speed.y, gravity = Vector3(0.0, -9.8, 0.0), particle_flag_align_y = true,
-	})
-	add_child(p)
-	p.emitting = true                             # (only once it is in the tree)
-	return p
-
-# The rain spreads irregularly, with ripples in floor coordinates.
-func _pent_ty_puddle(at: Vector3, r: float, rng: RandomNumberGenerator, mat: Material) -> void:
-	var disc := PlaneMesh.new()
-	Build.props(disc, {size = Vector2.ONE * r * 2.0, material = mat})
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {mesh = disc, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-		transform = Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(1.0, 1.7), 1.0, 1.0)), Vector3(at.x, 0.045, at.z))})
-	add_child(mi)
-
-# The floor plan: full-height walls carve the plate into eight rooms off a
-# cross-shaped corridor spine. Sightlines die at every wall; you move room to
-# room through cased doorways. Nothing here is chest-high.
-# The E–W walls run on to the glass (they stopped at x +-49, 0.85 m short of
-# it: a gap at every window end you could see the storm through).
-const PENT_GLASS_IN := 49.85
-
-func _penthouse_walls() -> void:
-	var runs := [
-		# N–S corridor walls (x = ±3.5), open at the crossing and one door per room
-		[Vector2(-3.5, -27.0), Vector2(-3.5, 25.0), [[-15.0, 2.4], [0.0, 7.0], [15.0, 2.4]]],
-		[Vector2(3.5, -27.0), Vector2(3.5, 25.0), [[-15.0, 2.4], [0.0, 7.0], [15.0, 2.4]]],
-		# E–W corridor walls (z = ±3.5)
-		[Vector2(-PENT_GLASS_IN, 3.5), Vector2(PENT_GLASS_IN, 3.5), [[-37.0, 2.4], [0.0, 7.0], [37.0, 2.4]]],
-		[Vector2(-PENT_GLASS_IN, -3.5), Vector2(PENT_GLASS_IN, -3.5), [[-37.0, 2.4], [-28.75, 2.4], [0.0, 7.0], [37.0, 2.4]]],   # (-28.75: the pantry's)
-		# foyer divider (z = 25) and gallery divider (z = -27)
-		[Vector2(-PENT_GLASS_IN, 25.0), Vector2(PENT_GLASS_IN, 25.0), [[-14.0, 2.6], [0.0, 7.0], [14.0, 2.6], [47.0, 2.4]]],     # (47: the bar's)
-		[Vector2(-PENT_GLASS_IN, -27.0), Vector2(PENT_GLASS_IN, -27.0), [[-14.0, 2.6], [0.0, 7.0], [5.4, 2.4], [14.0, 2.6]]],   # (5.4: the dressing room's)
-		# sub-dividers splitting each quadrant into two rooms (x = ±26)
-		[Vector2(-26.0, 3.5), Vector2(-26.0, 25.0), [[14.0, 2.4]]],
-		[Vector2(-26.0, -27.0), Vector2(-26.0, -3.5), [[-14.0, 2.4]]],
-		[Vector2(26.0, 3.5), Vector2(26.0, 25.0), [[14.0, 2.4]]],
-		[Vector2(26.0, -27.0), Vector2(26.0, -3.5), [[-14.0, 2.4]]],
-		# the small rooms (2026-11-16, asked for: a few more rooms, a little more
-		# complex, no bigger): each a corner of a big room, each with a second door
-		# out, so they are ways round and not dead ends (PENT_SUBROOMS)
-		[Vector2(-31.5, -10.0), Vector2(-31.5, -3.5), [[-6.75, 2.4]]],     # the butler's pantry: from the kitchen...
-		[Vector2(-31.5, -10.0), Vector2(-26.0, -10.0), []],               # ...(out to the corridor at x -28.75)
-		[Vector2(11.0, -27.0), Vector2(11.0, -20.5), [[-23.75, 2.4]]],     # the dressing room: from the bedroom...
-		[Vector2(3.5, -20.5), Vector2(11.0, -20.5), []],                  # ...(out to the gallery at x 5.4)
-		[Vector2(44.0, 15.0), Vector2(44.0, 25.0), [[19.0, 2.4]]],         # the bar: from the media room...
-		[Vector2(44.0, 15.0), Vector2(PENT_GLASS_IN, 15.0), []],          # ...(out to the foyer at x 47)
-	]
-	for r in runs:
-		_pent_partition(r[0], r[1], r[2])
-
-# One interior wall run a→b, broken by door gaps.
-func _pent_partition(a: Vector2, b: Vector2, doors: Array) -> void:
-	var along_x := absf(b.x - a.x) > absf(b.y - a.y)
-	var lo: float
-	var hi: float
-	var fixed: float
-	if along_x:
-		lo = minf(a.x, b.x); hi = maxf(a.x, b.x); fixed = a.y
-	else:
-		lo = minf(a.y, b.y); hi = maxf(a.y, b.y); fixed = a.x
-	var gaps := doors.duplicate()
-	gaps.sort_custom(func(p, q): return p[0] < q[0])
-	var cur := lo
-	for g in gaps:
-		var g0: float = g[0] - g[1] * 0.5
-		var g1: float = g[0] + g[1] * 0.5
-		if g0 > cur + 0.05:
-			_pent_wall_seg(cur, g0, fixed, along_x)
-		_pent_header(g[0], g[1], fixed, along_x)
-		cur = g1
-	if hi > cur + 0.05:
-		_pent_wall_seg(cur, hi, fixed, along_x)
-
-# Where a point `a` along a wall run, `out` off its face and `y` up, is.
-static func _wall_at(a: float, fixed: float, along_x: bool, out: float, y: float) -> Vector3:
-	return Vector3(a, y, fixed + out) if along_x else Vector3(fixed + out, y, a)
-
-static func _wall_size(len: float, h: float, d: float, along_x: bool) -> Vector3:
-	return Vector3(len, h, d) if along_x else Vector3(d, h, len)
-
-# A wall segment: plaster above, walnut-panelled wainscot below with a chair
-# rail, a walnut skirting, and a two-step cream crown, on both faces.
-func _pent_wall_seg(lo: float, hi: float, fixed: float, along_x: bool) -> void:
-	var m: Dictionary = _pm
-	var h := 5.0
-	var t := 0.3
-	var len := hi - lo
-	var mid := (lo + hi) * 0.5
-	_add_box(_wall_size(len, h, t, along_x), _wall_at(mid, fixed, along_x, 0.0, h * 0.5), m["plaster"], 0.0)
-	for s in [-1.0, 1.0]:
-		_pb(_wall_size(len, 1.15, 0.04, along_x), _wall_at(mid, fixed, along_x, s * (t * 0.5 + 0.02), 0.575), m["wainscot"], false, 0.0)
-		_pb(_wall_size(len, 0.07, 0.08, along_x), _wall_at(mid, fixed, along_x, s * (t * 0.5 + 0.04), 1.17), m["walnut"], false, 0.02)
-		_pb(_wall_size(len, 0.2, 0.06, along_x), _wall_at(mid, fixed, along_x, s * (t * 0.5 + 0.05), 0.1), m["walnut"], false, 0.015)
-		_pb(_wall_size(len, 0.16, 0.12, along_x), _wall_at(mid, fixed, along_x, s * (t * 0.5 + 0.06), 4.86), m["cream"], false, 0.03)
-		_pb(_wall_size(len, 0.08, 0.22, along_x), _wall_at(mid, fixed, along_x, s * (t * 0.5 + 0.11), 4.96), m["cream"], false, 0.02)
-		_pent_finish(lo, hi, fixed, along_x, s)
-
-# A doorway: the lintel over it (blocks over-door sightlines) and a cream
-# architrave cased round it on both faces.
-func _pent_header(centre: float, width: float, fixed: float, along_x: bool) -> void:
-	var m: Dictionary = _pm
-	var door_h := 3.1
-	var lintel_h := 5.0 - door_h
-	var t := 0.3
-	_add_box(_wall_size(width, lintel_h, t, along_x), _wall_at(centre, fixed, along_x, 0.0, door_h + lintel_h * 0.5), m["plaster"], 0.0)
-	if width > 4.0:
-		if _suite:
-			_suite.transom(_wall_at(centre, fixed, along_x, 0.0, 0.0), along_x, width)
-		return
-	for s in [-1.0, 1.0]:
-		var o: float = s * (t * 0.5 + 0.03)
-		for j in [-1.0, 1.0]:
-			_pb(_wall_size(0.16, door_h + 0.08, 0.06, along_x), _wall_at(centre + j * (width * 0.5 + 0.08), fixed, along_x, o, (door_h + 0.08) * 0.5), m["cream"], false, 0.02)
-		_pb(_wall_size(width + 0.48, 0.18, 0.07, along_x), _wall_at(centre, fixed, along_x, o, door_h + 0.17), m["cream"], false, 0.02)
-		_pb(_wall_size(width + 0.62, 0.07, 0.12, along_x), _wall_at(centre, fixed, along_x, s * (t * 0.5 + 0.06), door_h + 0.3), m["cream"], false, 0.02)
-	for j in [-1.0, 1.0]:                # the reveal: the opening's own sides, lined in walnut
-		_pb(_wall_size(0.04, door_h, t + 0.02, along_x), _wall_at(centre + j * (width * 0.5 - 0.02), fixed, along_x, 0.0, door_h * 0.5), m["walnut"], false, 0.0)
-
-# ── Room finishes ───────────────────────────────────────────────────────────
-# Each room has its own walls above the chair rail: the library in green
-# damask, the dining room in oxblood, the bedroom in slate; the lounge a warm
-# ochre and the study navy, both in picture-frame panels; the kitchen a pale
-# sage, the media room in charcoal acoustic cloth, the ensuite in marble. The
-# halls keep their cream plaster, panelled, with sconces and small pictures.
-const PENT_ROOMS := {
-	"library": [-50.0, -26.0, 3.5, 25.0], "lounge": [-26.0, -3.5, 3.5, 25.0],
-	"dining": [-26.0, -3.5, -27.0, -3.5], "kitchen": [-50.0, -26.0, -27.0, -3.5],
-	"study": [3.5, 26.0, 3.5, 25.0], "media": [26.0, 50.0, 3.5, 25.0],
-	"bedroom": [3.5, 26.0, -27.0, -3.5], "ensuite": [26.0, 50.0, -27.0, -3.5]}
-
-# The small rooms cut out of three of them (their own walls and finish; under
-# the big room's ceiling, in its reflection probe).
-const PENT_SUBROOMS := {
-	"pantry": [-31.5, -26.0, -10.0, -3.5], "dressing": [3.5, 11.0, -27.0, -20.5], "bar": [44.0, 50.0, 15.0, 25.0]}
-
-static func _pent_room(p: Vector3) -> String:
-	for k in PENT_SUBROOMS:
-		var r: Array = PENT_SUBROOMS[k]
-		if p.x > float(r[0]) and p.x < float(r[1]) and p.z > float(r[2]) and p.z < float(r[3]):
-			return k
-	for k in PENT_ROOMS:
-		var r: Array = PENT_ROOMS[k]
-		if p.x > float(r[0]) and p.x < float(r[1]) and p.z > float(r[2]) and p.z < float(r[3]):
-			return k
-	return "hall"
-
-# One face of a wall segment, finished by whichever room it looks into (a run
-# that passes two rooms is cut where they meet). Panels are only queued here:
-# they go up last (_pent_panels_build), round whatever was hung or stood there.
-func _pent_finish(lo: float, hi: float, fixed: float, along_x: bool, s: float) -> void:
-	var cuts: Array = [-31.5, -26.0, -3.5, 3.5, 11.0, 26.0, 44.0] if along_x else [-27.0, -20.5, -10.0, -3.5, 3.5, 15.0, 25.0]   # (the rooms' edges, the small rooms' too)
-	var pts: Array = [lo]
-	for c in cuts:
-		if float(c) > lo + 0.05 and float(c) < hi - 0.05:
-			pts.append(c)
-	pts.append(hi)
-	var fins: Dictionary = _pm["finish"]
-	for j in pts.size() - 1:
-		var a: float = pts[j]
-		var b: float = pts[j + 1]
-		var mid := (a + b) * 0.5
-		var room := _pent_room(_wall_at(mid, fixed, along_x, s * 1.0, 2.0))
-		if fins.has(room):
-			_pb(_wall_size(b - a, 3.575, 0.022, along_x), _wall_at(mid, fixed, along_x, s * 0.161, 2.9925), fins[room], false, 0.0)
-		if room == "media":
-			# the acoustic cloth is stretched in panels: a dark joint every 1.2 m
-			var x := a + 0.6
-			while x < b - 0.3:
-				_pb(_wall_size(0.025, 3.575, 0.03, along_x), _wall_at(x, fixed, along_x, s * 0.17, 2.9925), _pm["black"], false, 0.0)
-				x += 1.2
-		if room in ["lounge", "study", "hall"] and b - a > 1.4:
-			var n := maxi(1, roundi((b - a - 0.7) / 2.3))
-			var pw := (b - a - 0.7 - float(n - 1) * 0.35) / float(n)
-			var corridor := room == "hall" and (absf(mid if along_x else fixed) < 3.6 or absf(fixed if along_x else mid) < 3.6)
-			for k in n:
-				var cx := a + 0.35 + pw * 0.5 + float(k) * (pw + 0.35)
-				_pent_panels.append([cx, fixed, along_x, s, pw, room, k < n - 1, corridor])
-		elif room in ["library", "dining", "media", "bedroom"] and b - a > 4.0:
-			var x := a + 2.75
-			while x < b - 2.0:
-				_pent_wash.append([x, fixed, along_x, s])
-				x += 5.5
-
-# The panels, now that everything that hangs on or stands against a wall is
-# known: a frame of moulding round each, skipped where it would run behind a
-# painting, a bookcase or a hearth. Down the corridors every third gap carries
-# a sconce (every other one lit), and every third panel a small picture.
-func _pent_panels_build() -> void:
-	var k := 0
-	var g := 0
-	var q := 0
-	for pn in _pent_panels:
-		var cx: float = pn[0]
-		var fixed: float = pn[1]
-		var along_x: bool = pn[2]
-		var s: float = pn[3]
-		var pw: float = pn[4]
-		var room: String = pn[5]
-		var y0 := 1.5
-		var y1 := 4.45
-		var sz := _wall_size(pw, y1 - y0, 0.6, along_x)
-		var box := AABB(_wall_at(cx, fixed, along_x, s * 0.45, (y0 + y1) * 0.5) - sz * 0.5, sz)
-		var blocked := false
-		for b in _pent_blocks:
-			if (b as AABB).grow(0.08).intersects(box):
-				blocked = true
-				break
-		if blocked:
-			continue
-		var mat: Material = _pm["gilt"] if room == "study" else _pm["cream"]
-		var o := s * 0.186
-		if _suite and pw > 0.78:
-			var centre := _wall_at(cx, fixed, along_x, o, (y0 + y1) * 0.5)
-			_suite.panel(_pent_xf(centre, along_x, s), pw)
-		for y in [y0, y1]:
-			_pb(_wall_size(pw, 0.045, 0.025, along_x), _wall_at(cx, fixed, along_x, o, y), mat, false, 0.008)
-		for e in [-1.0, 1.0]:
-			_pb(_wall_size(0.045, y1 - y0 + 0.045, 0.025, along_x), _wall_at(cx + e * pw * 0.5, fixed, along_x, o, (y0 + y1) * 0.5), mat, false, 0.008)
-		var n := Vector3(0.0, 0.0, s) if along_x else Vector3(s, 0.0, 0.0)
-		var gap := _wall_at(cx + pw * 0.5 + 0.175, fixed, along_x, s * 0.172, 2.95)
-		if room == "hall":
-			k += 1
-			if k % 3 == 0 and pw > 1.6:
-				_pent_art(_wall_at(cx, fixed, along_x, s * 0.172, 2.95), along_x, minf(pw * 0.6, 1.5), 1.0, k, s)
-			if bool(pn[6]) and bool(pn[7]):
-				g += 1
-				if g % 3 == 0:
-					_pent_sconce(gap, n, g % 6 == 0)
-		elif bool(pn[6]) and not _pent_blocked(gap, 0.3):
-			q += 1
-			if q % 2 == 0:
-				_pent_sconce(gap, n, q % 4 == 0)
-	# the papered and upholstered rooms get sconces at even spacing to wash them
-	var j := 0
-	for wp in _pent_wash:
-		var s2: float = wp[3]
-		var p := _wall_at(wp[0], wp[1], wp[2], s2 * 0.172, 2.85)
-		if _pent_blocked(p, 0.35):
-			continue
-		j += 1
-		_pent_sconce(p, Vector3(0.0, 0.0, s2) if bool(wp[2]) else Vector3(s2, 0.0, 0.0), j % 2 == 0)
-
-func _pent_blocked(p: Vector3, r: float) -> bool:
-	var box := AABB(p - Vector3(r, r * 1.4, r), Vector3(r, r * 1.4, r) * 2.0)
-	for b in _pent_blocks:
-		if (b as AABB).intersects(box):
-			return true
-	return false
-
-# What a piece of furniture takes up, as a box in the world.
-static func _xf_aabb(xf: Transform3D, size: Vector3, p: Vector3) -> AABB:
-	var t := xf * Transform3D(Basis.IDENTITY, p)
-	var h := size * 0.5
-	var ab := AABB(t.origin, Vector3.ZERO)
-	for sx in [-1.0, 1.0]:
-		for sy in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
-				ab = ab.expand(t * Vector3(sx * h.x, sy * h.y, sz * h.z))
-	return ab
-# The ceilings, a different one in each room: cream coffers over the lounge;
-# heavy walnut beams over the library and the study; a tray over the dining
-# room and the bedroom (a deep soffit round the edge, a warm cove glowing up
-# off its lip onto the raised field, a moulded medallion in the middle); flat
-# and white over the kitchen and the ensuite, set with downlights; over the
-# media room a dark ceiling pricked with fibre-optic stars. The long foyer and
-# gallery keep their beams across.
-func _pent_ceilings() -> void:
-	var m: Dictionary = _pm
-	var down := _pent_glow(Color(1.0, 0.9, 0.72), 3.0)
-	var cove := _pent_glow(Color(1.0, 0.74, 0.42), 2.2)
-	var star := _pent_glow(Color(0.85, 0.9, 1.0), 3.5)
-	for room in PENT_ROOMS:
-		var r: Array = PENT_ROOMS[room]
-		var x0: float = float(r[0]) + 0.4
-		var x1: float = float(r[1]) - 0.4
-		var z0: float = float(r[2]) + 0.4
-		var z1: float = float(r[3]) - 0.4
-		var cx := (x0 + x1) * 0.5
-		var cz := (z0 + z1) * 0.5
-		var w := x1 - x0
-		var d := z1 - z0
-		match room:
-			"library", "study":
-				_pb(Vector3(w + 0.8, 0.01, d + 0.8), Vector3(cx, 4.994, cz), m["ceilwarm"], false, 0.0)
-				var nx := maxi(1, int(w / 3.6))
-				for i in range(1, nx):
-					var x := lerpf(x0, x1, float(i) / float(nx))
-					_pb(Vector3(0.34, 0.38, d), Vector3(x, 4.81, cz), m["walnut"], false, 0.03)
-				for zz in [z0 + 0.1, z1 - 0.1]:
-					_pb(Vector3(w, 0.3, 0.26), Vector3(cx, 4.85, zz), m["walnut"], false, 0.03)
-			"dining", "bedroom":
-				_pb(Vector3(w + 0.8, 0.01, d + 0.8), Vector3(cx, 4.994, cz), m["ceilgold"] if room == "dining" else m["ceilblue"], false, 0.0)
-				var band := 1.9
-				var drop := 0.42
-				for e in [[Vector3(w, drop, band), Vector3(cx, 5.0 - drop * 0.5, z0 + band * 0.5)],
-						[Vector3(w, drop, band), Vector3(cx, 5.0 - drop * 0.5, z1 - band * 0.5)],
-						[Vector3(band, drop, d - band * 2.0), Vector3(x0 + band * 0.5, 5.0 - drop * 0.5, cz)],
-						[Vector3(band, drop, d - band * 2.0), Vector3(x1 - band * 0.5, 5.0 - drop * 0.5, cz)]]:
-					_pb(e[0], e[1], m["ceiling"], false, 0.0)
-				# the lip round the inner edge, and the cove light along its top
-				var iw := w - band * 2.0
-				var idp := d - band * 2.0
-				for s in [-1.0, 1.0]:
-					_pb(Vector3(iw + 0.16, 0.16, 0.08), Vector3(cx, 5.0 - drop + 0.02, cz + s * (idp * 0.5 + 0.04)), m["cream"], false, 0.02)
-					_pb(Vector3(0.08, 0.16, idp + 0.16), Vector3(cx + s * (iw * 0.5 + 0.04), 5.0 - drop + 0.02, cz), m["cream"], false, 0.02)
-					_pb(Vector3(iw, 0.03, 0.05), Vector3(cx, 5.0 - drop + 0.12, cz + s * (idp * 0.5 + 0.14)), cove, false, 0.0)
-					_pb(Vector3(0.05, 0.03, idp), Vector3(cx + s * (iw * 0.5 + 0.14), 5.0 - drop + 0.12, cz), cove, false, 0.0)
-					_pb(Vector3(iw + 0.3, 0.08, 0.1), Vector3(cx, 5.0 - drop - 0.02, cz + s * (idp * 0.5 + 0.06)), m["cream"], false, 0.02)
-					_pb(Vector3(0.1, 0.08, idp + 0.3), Vector3(cx + s * (iw * 0.5 + 0.06), 5.0 - drop - 0.02, cz), m["cream"], false, 0.02)
-				# the medallion, under the chandelier's rose
-				var mc := Vector3(-14.5, 4.97, -15.0) if room == "dining" else Vector3(cx, 4.97, cz)
-				for k in 3:
-					_pc(0.9 - float(k) * 0.25, 0.9 - float(k) * 0.25, 0.04 + float(k) * 0.025, mc - Vector3(0.0, float(k) * 0.02, 0.0), m["cream"], false, 28)
-			"kitchen", "ensuite":
-				_pb(Vector3(w + 0.8, 0.01, d + 0.8), Vector3(cx, 4.994, cz), m["ceiling"], false, 0.0)
-				var nx := maxi(2, int(w / 3.2))
-				var nz := maxi(2, int(d / 3.2))
-				for i in nx:
-					for k in nz:
-						var p := Vector3(lerpf(x0 + 1.2, x1 - 1.2, (float(i) + 0.5) / float(nx)), 4.982, lerpf(z0 + 1.2, z1 - 1.2, (float(k) + 0.5) / float(nz)))
-						_pc(0.1, 0.1, 0.018, p, m["black"], false, 14)
-						_pc(0.075, 0.075, 0.02, p - Vector3(0.0, 0.002, 0.0), down, false, 12)
-			"media":
-				_pb(Vector3(w + 0.8, 0.01, d + 0.8), Vector3(cx, 4.994, cz), m["ceildark"], false, 0.0)
-				var rng := RandomNumberGenerator.new()
-				rng.seed = 707
-				for k in 170:
-					var s := rng.randf_range(0.012, 0.028)
-					_pb(Vector3(s, 0.008, s), Vector3(rng.randf_range(x0, x1), 4.987, rng.randf_range(z0, z1)), star, false, 0.0)
-			_:
-				var nx := maxi(1, int(w / 2.9))
-				var nz := maxi(1, int(d / 2.9))
-				for i in range(1, nx):
-					var x := lerpf(x0, x1, float(i) / float(nx))
-					_pb(Vector3(0.22, 0.26, d), Vector3(x, 4.87, cz), m["cream"], false, 0.04)
-				for k in range(1, nz):
-					var z := lerpf(z0, z1, float(k) / float(nz))
-					_pb(Vector3(w, 0.26, 0.22), Vector3(cx, 4.87, z), m["cream"], false, 0.04)
-	for zr in [[25.4, 34.6], [-34.6, -27.4]]:
-		var x := -48.0
-		while x <= 48.0:
-			_pb(Vector3(0.24, 0.3, float(zr[1]) - float(zr[0])), Vector3(x, 4.85, (float(zr[0]) + float(zr[1])) * 0.5), m["cream"], false, 0.04)
-			x += 4.0
-
-# The interior: eight furnished rooms off the corridor cross — library, lounge
-# with a fireplace, dining, kitchen, study, media room, bedroom, ensuite — plus
-# the foyer and the north view gallery. The furniture stands where the old
-# blocks stood and keeps their collision, so the cover is where it was.
-func _penthouse_interior() -> void:
-	var m: Dictionary = _pm
-	# ── FOYER (south) : elevator core, rug, chandeliers, planters, paintings ──
-	_pent_elevators()
-	_pent_rug(Vector3(0.0, 0, 29.5), 13.0, 6.0, 0)
-	for sx in [-30.0, 30.0]:
-		# console tables against the foyer wall of the library and media room
-		_pent_console(Vector3(sx, 0.0, 24.48), true, -1.0)
-		_pent_art(Vector3(sx, 2.55, 24.84), true, 2.4, 1.5, 0 if sx < 0.0 else 3, -1.0)
-		_pent_planter(Vector3(sx + (6.0 if sx < 0.0 else -6.0), 0, 32.0))
-	for ax in [-34.0, -8.5, 8.5, 34.0]:
-		_pent_art(Vector3(ax, 2.45, 25.16), true, 2.2, 1.4, int(absf(ax)) % 6, 1.0)
-	_pent_chandelier(Vector3(-18.0, 4.3, 29.5))
-	_pent_chandelier(Vector3(18.0, 4.3, 29.5))
-
-	# ── LIBRARY (SW, west glass) : shelves, a reading chair, the globe ───────
-	_pent_rug(Vector3(-38.0, 0, 13.0), 12.0, 14.0, 1)
-	_pent_shelf(Vector3(-39.5, 0, 24.6), true, 15.0, -1.0)          # tall case on the solid south wall
-	_pent_shelf(Vector3(-26.4, 0, 20.0), false, 7.0, -1.0)          # case beside the door
-	_pent_sofa(Vector3(-45.5, 0, 13.0), false, 3.0, 1.0, m["leather"])
-	_pent_side_table(Vector3(-42.5, 0, 13.0))
-	_pent_lamp(Vector3(-45.5, 0, 8.0))
-	_pent_globe(Vector3(-33.0, 0, 8.0))
-	_pent_shelf(Vector3(-26.4, 0, 8.0), false, 7.0, -1.0)            # a second case on the east wall
-	_pent_reading_table(Vector3(-38.0, 0, 21.0))                     # by the tall case, two lamps lit
-	_pent_ladder(Vector3(-42.0, 0, 24.35), true, -1.0)
-	_pent_sconce(Vector3(-49.76, 3.0, 5.0), Vector3.RIGHT)
-	_pent_sconce(Vector3(-49.76, 3.0, 20.0), Vector3.RIGHT)
-
-	# ── LOUNGE (SW-inner) : fireplace wall, sofa set around a low table ──────
-	_pent_rug(Vector3(-14.5, 0, 14.0), 15.0, 15.0, 0)
-	_pent_fireplace(Vector3(-3.85, 0, 9.0), -1.0)                   # hearth on the east wall, faces -x
-	_pent_sofa(Vector3(-23.0, 0, 14.0), false, 5.0, 1.0, m["leather"])   # long sofa, faces the fire
-	_pent_sofa(Vector3(-14.5, 0, 21.5), true, 4.0, -1.0, m["velvet"])    # loveseat, faces -z
-	# (no low table on the rug: the drop pod comes down there)
-	_pent_lamp(Vector3(-22.5, 0, 6.5))
-	_pent_sofa(Vector3(-6.2, 0, 6.0), true, 1.15, 1.0, m["leather"])     # armchairs either side of the hearth
-	_pent_sofa(Vector3(-6.2, 0, 12.0), true, 1.15, -1.0, m["leather"])
-	for tz in [10.6, 17.4]:
-		_pent_side_table(Vector3(-23.0, 0, tz))
-		_pent_lamp(Vector3(-23.2, 0.5, tz - 0.15), true)
-	_pent_bar_cart(Vector3(-19.0, 0, 24.3))
-	for az in [8.0, 20.0]:                                            # a pair either side of the library door
-		_pent_art(Vector3(-25.84, 2.5, az), false, 2.4, 1.5, 4 if az < 14.0 else 1, 1.0)
-
-	# ── DINING (NW-inner) : long table + chairs, sideboard, chandelier ──────
-	_pent_rug(Vector3(-14.5, 0, -15.0), 13.0, 11.0, 2)
-	_pent_dining_table(Vector3(-14.5, 0, -15.0))
-	for cz in [-17.6, -12.4]:
-		for cx in [-19.0, -16.0, -13.0, -10.0]:
-			_pent_chair(Vector3(cx, 0, cz), true, 1.0 if cz < -15.0 else -1.0)
-	_pent_sideboard(Vector3(-25.48, 0, -21.0), false, 3.6, 1.0)        # on the solid wall, clear of the kitchen door
-	_pent_art(Vector3(-25.84, 2.6, -21.0), false, 3.0, 1.6, 2, 1.0)
-	_pent_chandelier(Vector3(-14.5, 4.3, -15.0))
-	_pent_cabinet(Vector3(-21.0, 0, -26.575), true, 1.0)                 # china cabinets on the gallery wall
-	_pent_cabinet(Vector3(-8.0, 0, -26.575), true, 1.0)
-
-	# ── KITCHEN (NW, west glass) : island, counters, range, stools ──────────
-	_pent_island(Vector3(-38.0, 0, -15.0))
-	_pent_counter(Vector3(-38.0, 0, -26.45), true, 20.0, 1.0, true)      # along the gallery wall, range at its middle
-	_pent_counter(Vector3(-49.05, 0, -15.0), false, 20.0, 1.0, false)    # along the west glass, sink at its middle
-	_pent_lamp_pendant(Vector3(-38.0, 0, -15.0))
-	_pent_fridge(Vector3(-27.05, 0, -26.47), true, 1.0)
-
-	# ── STUDY (SE-inner) : desk facing the door, shelves, rug ───────────────
-	_pent_rug(Vector3(15.0, 0, 13.0), 12.0, 13.0, 1)
-	_pent_desk(Vector3(15.0, 0, 11.0))
-	_pent_office_chair(Vector3(15.0, 0, 13.0))
-	_pent_shelf(Vector3(8.0, 0, 24.6), true, 8.0, -1.0)
-	_pent_shelf(Vector3(21.0, 0, 24.6), true, 8.0, -1.0)
-	_pent_lamp(Vector3(23.0, 0, 8.0))
-	_pent_sconce(Vector3(3.66, 3.0, 20.0), Vector3.RIGHT)
-	_pent_art(Vector3(15.0, 2.5, 3.66), true, 2.8, 1.6, 5, 1.0)
-	_pent_sofa(Vector3(13.6, 0, 8.6), true, 1.15, 1.0, m["leather"])     # two chairs across the desk
-	_pent_sofa(Vector3(16.4, 0, 8.6), true, 1.15, 1.0, m["leather"])
-
-	# ── MEDIA ROOM (SE, east glass) : screen wall, sofa, low light ──────────
-	_pent_rug(Vector3(37.8, 0, 12.0), 12.0, 14.0, 3)                   # (clear of the bar's wall)
-	_pent_screen(Vector3(26.15, 0, 8.0))
-	_pent_sofa(Vector3(42.0, 0, 8.0), false, 5.0, -1.0, m["velvet"])   # faces the screen (-x)
-	_pent_coffee_table(Vector3(35.0, 0, 8.0), false, 3.0, 1.5)
-	_pent_speaker(Vector3(26.6, 0, 4.4), false, 1.0)
-	_pent_speaker(Vector3(26.6, 0, 11.6), false, 1.0)
-	_pent_media_console(Vector3(26.5, 0, 8.0), false, 5.0, 1.0)
-	_pent_sofa(Vector3(46.4, 0, 8.0), false, 5.0, -1.0, m["velvet"])     # the back row
-	_pent_sconce(Vector3(49.76, 3.0, 5.0), Vector3.LEFT)
-	_pent_sconce(Vector3(49.76, 3.0, 20.0), Vector3.LEFT)
-
-	# ── BEDROOM SUITE (NE-inner) : bed, nightstands, bench, wardrobe ────────
-	_pent_rug(Vector3(17.0, 0, -15.0), 12.0, 11.0, 2)                  # (clear of the dressing room's walls)
-	_pent_bed(Vector3(20.5, 0, -18.0))
-	_pent_wardrobe(Vector3(4.2, 0, -18.0))
-	for sx in [-2.3, 2.3]:
-		_pent_lamp(Vector3(20.5 + sx, 0.59, -20.0), true)               # a lamp on each nightstand
-	_pent_bench(Vector3(20.5, 0, -15.1), true, 2.4)
-	_pent_dresser(Vector3(25.55, 0, -8.0), false, -1.0)
-	_pent_art(Vector3(15.0, 2.4, -3.66), true, 2.6, 1.6, 0, -1.0)
-
-	# ── ENSUITE (NE, east glass) : tub by the view, vanity, glass shower ────
-	_pb(Vector3(22.7, 0.02, 23.2), Vector3(37.5, 0.01, -15.25), m["marble"], false, 0.0)
-	_pent_rug(Vector3(41.0, 0, -15.0), 2.4, 1.4, 3)
-	_pent_tub(Vector3(46.0, 0, -15.0))
-	_pent_vanity(Vector3(37.0, 0, -26.48))
-	_pent_shower()
-
-	# ── BUTLER'S PANTRY (off the kitchen, out to the corridor) : china, a counter ─
-	_pent_counter(Vector3(-26.55, 0, -6.75), false, 6.0, -1.0, true)
-	_pent_cabinet(Vector3(-30.4, 0, -9.575), true, 1.0)
-	_pent_cabinet(Vector3(-28.6, 0, -9.575), true, 1.0)
-	_pent_omni(Vector3(-28.75, 4.2, -6.75), Color(1.0, 0.86, 0.66), 7.0, 0.9)
-	# ── DRESSING ROOM (off the bedroom, out to the gallery) : wardrobe, dresser, a chair ─
-	_pent_wardrobe(Vector3(4.2, 0, -23.75))
-	_pent_dresser(Vector3(7.3, 0, -20.95), true, -1.0)
-	_pent_sofa(Vector3(8.6, 0, -25.9), true, 1.15, 1.0, m["velvet"])
-	_pent_lamp(Vector3(10.3, 0, -26.3))
-	_pent_rug(Vector3(7.6, 0, -23.75), 4.4, 3.6, 1)
-	# ── THE BAR (off the media room, out to the foyer) : the bar, stools, a sofa by the glass ─
-	_pent_counter(Vector3(46.9, 0, 15.55), true, 5.0, 1.0, true)
-	for bx in [45.6, 47.2, 48.8]:
-		_pent_chair(Vector3(bx, 0, 16.7), true, -1.0)
-	_pent_bar_cart(Vector3(45.0, 0, 24.55))
-	_pent_sofa(Vector3(48.9, 0, 20.5), false, 2.4, -1.0, m["velvet"])
-	_pent_lamp(Vector3(49.0, 0, 23.2))
-	_pent_art(Vector3(44.16, 2.5, 22.5), false, 1.6, 1.1, 2, 1.0)
-	# ── GALLERY (north, north glass) : chaises + sculptures facing the storm ─
-	_pent_rug(Vector3(0.0, 0, -30.5), 30.0, 5.0, 3)
-	for gx in [-34.0, -12.0, 12.0, 34.0]:
-		_pent_sofa(Vector3(gx, 0, -30.5), true, 4.0, -1.0, m["velvet"])   # chaises face the glass
-	var k := 0
-	for px in [-42.0, -20.0, 20.0, 42.0]:
-		_pent_plinth(Vector3(px, 0, -28.5), k)
-		k += 1
-	for ax in [-31.0, -8.0, 9.4, 31.0]:                               # (9.4: clear of the dressing room's door)
-		_pent_art(Vector3(ax, 2.5, -27.16), true, 3.0, 1.8, k, -1.0)
-		k += 1
-	_pent_planter(Vector3(-47.0, 0, -31.0))
-	_pent_planter(Vector3(47.0, 0, -31.0))
-
-	# ── THE CROSSING : four fluted columns round a sculpture under the skylight ─
-	for cp in [Vector3(-8.5, 0, -8.5), Vector3(8.5, 0, -8.5), Vector3(-8.5, 0, 8.5), Vector3(8.5, 0, 8.5)]:
-		_pent_column(cp)
-	_pent_centrepiece()
-
-	# ── THE HALLS : runners down the corridors to the crossing ──────────────
-	_pent_rug(Vector3(0.0, 0, 14.5), 2.4, 19.0, 2)
-	_pent_rug(Vector3(0.0, 0, -15.5), 2.4, 21.0, 2)
-	_pent_rug(Vector3(-26.5, 0, 0.0), 43.0, 2.4, 2)
-	_pent_rug(Vector3(26.5, 0, 0.0), 43.0, 2.4, 2)
-
-# ── Penthouse furniture ─────────────────────────────────────────────────────
-# Every piece is built in its own frame (`_pent_xf`): local x runs along it,
-# local +z is the way it faces, y is up from the floor. Its geometry goes into
-# the merged batch; its collision is the plain boxes the old blocks had.
-static func _pent_xf(c: Vector3, along_x: bool, face: float) -> Transform3D:
-	var yaw: float
-	if along_x:
-		yaw = 0.0 if face > 0.0 else PI
-	else:
-		yaw = PI * 0.5 if face > 0.0 else -PI * 0.5
-	return Transform3D(Basis(Vector3.UP, yaw), c)
-
-func _lb(xf: Transform3D, size: Vector3, p: Vector3, mat: Material, bevel := -1.0, rot := Vector3.ZERO) -> void:
-	_fk.box(size, xf * Transform3D(Basis.from_euler(rot), p), mat, false, bevel, false)
-
-func _lc(xf: Transform3D, r0: float, r1: float, h: float, p: Vector3, mat: Material, seg := 12, rot := Vector3.ZERO) -> void:
-	_fk.cyl(r0, r1, h, xf * Transform3D(Basis.from_euler(rot), p), mat, false, seg, false)
-
-func _lcol(xf: Transform3D, size: Vector3, p: Vector3) -> void:
-	_fk.collide_box(size, xf * Transform3D(Basis.IDENTITY, p))
-	_pent_blocks.append(_xf_aabb(xf, size, p))
-
-# A rod from a to b (local).
-func _lrod(xf: Transform3D, a: Vector3, b: Vector3, r: float, mat: Material, seg := 6) -> void:
-	var d := b - a
-	var y := d.normalized()
-	var x := y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.RIGHT).normalized()
-	var z := x.cross(y)
-	_fk.cyl(r, r, d.length(), xf * Transform3D(Basis(x, y, z), (a + b) * 0.5), mat, false, seg, false)
-
-# An ellipsoid with radii `r`.
-func _lsph(xf: Transform3D, r: Vector3, p: Vector3, mat: Material, rot := Vector3.ZERO) -> void:
-	if not _pm.has("sphere"):
-		var sm := SphereMesh.new()
-		Build.props(sm, {radius = 1.0, height = 2.0, radial_segments = 14, rings = 7})
-		_pm["sphere"] = sm.get_mesh_arrays()
-	_fk.arrays(_pm["sphere"], xf * Transform3D(Basis.from_euler(rot) * Basis.from_scale(r), p), mat, false)
-
-# A ring of radius `r` and tube radius `tube`, lying flat (rotate to stand it).
-func _lring(xf: Transform3D, r: float, tube: float, p: Vector3, mat: Material, rot := Vector3.ZERO) -> void:
-	var tm := TorusMesh.new()
-	Build.props(tm, {inner_radius = r - tube, outer_radius = r + tube, rings = 28, ring_segments = 8})
-	_fk.arrays(tm.get_mesh_arrays(), xf * Transform3D(Basis.from_euler(rot), p), mat, false)
-
-func _pent_omni(p: Vector3, col: Color, rng: float, e: float) -> OmniLight3D:
-	var l := _omni(p, col, rng, e)
-	if _typhoon and col.g > 0.6 and _ty_hash(p) < PENT_TY_DARK:
-		l.visible = false                      # (the typhoon: a lamp out; never a fire's glow)
-	return l
-
-# The playable suite fits the weave to each rug. The title and story sets
-# keep their original printed texture and floor materials.
-func _pent_rug(c: Vector3, w: float, d: float, idx: int) -> void:
-	var rugs: Array = _pm["rugs"]
-	var mat := StandardMaterial3D.new()
-	Build.props(mat, {
-		albedo_texture = rugs[idx % rugs.size()], roughness = 0.95,
-		texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
-		uv1_scale = Vector3(maxf(1.0, roundf(w / d)), maxf(1.0, roundf(d / w)), 1.0),
-	})
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(w, d)
-	pm.material = _suite.rug(w, d, idx) if _suite else mat
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {
-		mesh = pm, position = Vector3(c.x, 0.05, c.z),
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-	})
-	add_child(mi)
-	_pb(Vector3(w + 0.02, 0.045, d + 0.02), Vector3(c.x, 0.0225, c.z), _pm["pile"], false, 0.012)
-
-# A framed painting on a wall: `c` is on the wall face, `on_x_wall` the wall
-# runs along x, `face` (±1) the way the picture looks. A brass picture light.
-func _pent_art(c: Vector3, on_x_wall: bool, w: float, h: float, idx: int, face: float) -> void:
-	var xf := _pent_xf(c, on_x_wall, face)
-	_pent_blocks.append(_xf_aabb(xf, Vector3(w + 0.3, h + 0.3, 0.3), Vector3.ZERO))
-	var fr: Material = _pm["gilt"]
-	_lb(xf, Vector3(w + 0.24, 0.12, 0.07), Vector3(0.0, h * 0.5 + 0.06, 0.035), fr, 0.025)
-	_lb(xf, Vector3(w + 0.24, 0.12, 0.07), Vector3(0.0, -h * 0.5 - 0.06, 0.035), fr, 0.025)
-	_lb(xf, Vector3(0.12, h, 0.07), Vector3(-w * 0.5 - 0.06, 0.0, 0.035), fr, 0.025)
-	_lb(xf, Vector3(0.12, h, 0.07), Vector3(w * 0.5 + 0.06, 0.0, 0.035), fr, 0.025)
-	_lb(xf, Vector3(w, h, 0.02), Vector3(0.0, 0.0, 0.01), _pm["black"], 0.0)
-	var arts: Array = _pm["art"]
-	var qm := QuadMesh.new()
-	qm.size = Vector2(w, h)
-	qm.material = _suite.prints[idx % arts.size()] if _suite else arts[idx % arts.size()]
-	var mi := MeshInstance3D.new()
-	mi.mesh = qm
-	mi.transform = xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.025))
-	add_child(mi)
-	var lw := minf(w * 0.55, 1.3)
-	_lrod(xf, Vector3(0.0, h * 0.5 + 0.1, 0.02), Vector3(0.0, h * 0.5 + 0.2, 0.15), 0.012, _pm["brass"])
-	_lc(xf, 0.03, 0.03, lw, Vector3(0.0, h * 0.5 + 0.2, 0.16), _pm["brass"], 10, Vector3(0.0, 0.0, PI * 0.5))
-	_lb(xf, Vector3(lw - 0.04, 0.012, 0.03), Vector3(0.0, h * 0.5 + 0.172, 0.165), _pm["bulb"], 0.0)
-
-# A brass chandelier: canopy and rod, a turned stem, eight swept arms with
-# candle cups and flames, crystal drops catching the light.
-func _pent_chandelier(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var br: Material = _pm["brass"]
-	var top := 5.0 - c.y
-	_lc(xf, 0.14, 0.1, 0.06, Vector3(0.0, top - 0.03, 0.0), br, 14)
-	_lrod(xf, Vector3(0.0, top - 0.05, 0.0), Vector3(0.0, 0.3, 0.0), 0.014, br)
-	_lc(xf, 0.04, 0.08, 0.16, Vector3(0.0, 0.24, 0.0), br, 12)
-	_lsph(xf, Vector3(0.11, 0.08, 0.11), Vector3(0.0, 0.1, 0.0), br)
-	_lc(xf, 0.03, 0.03, 0.3, Vector3(0.0, -0.08, 0.0), br, 10)
-	_lsph(xf, Vector3(0.17, 0.12, 0.17), Vector3(0.0, -0.27, 0.0), br)
-	_lc(xf, 0.025, 0.0, 0.16, Vector3(0.0, -0.45, 0.0), br, 8)
-	for a in 8:
-		var ang := TAU * float(a) / 8.0
-		var d := Vector3(cos(ang), 0.0, sin(ang))
-		var p0 := d * 0.1 + Vector3(0.0, -0.22, 0.0)
-		var p1 := d * 0.4 + Vector3(0.0, -0.3, 0.0)
-		var p2 := d * 0.62 + Vector3(0.0, -0.14, 0.0)
-		var p3 := d * 0.66 + Vector3(0.0, 0.0, 0.0)
-		_lrod(xf, p0, p1, 0.016, br)
-		_lrod(xf, p1, p2, 0.016, br)
-		_lrod(xf, p2, p3, 0.016, br)
-		_lc(xf, 0.035, 0.065, 0.04, p3 + Vector3(0.0, 0.02, 0.0), br, 10)
-		_lc(xf, 0.02, 0.02, 0.15, p3 + Vector3(0.0, 0.115, 0.0), _pm["candle"], 8)
-		_lsph(xf, Vector3(0.017, 0.04, 0.017), p3 + Vector3(0.0, 0.23, 0.0), _pm["flame"])
-		_lsph(xf, Vector3(0.022, 0.045, 0.022), p1 + Vector3(0.0, -0.08, 0.0), _pm["crystal"])
-	for a in 12:
-		var ang := TAU * (float(a) + 0.5) / 12.0
-		_lsph(xf, Vector3(0.02, 0.05, 0.02), Vector3(cos(ang) * 0.22, -0.4, sin(ang) * 0.22), _pm["crystal"])
-	_pent_omni(c + Vector3(0.0, 0.1, 0.0), Color(1.0, 0.8, 0.52), 12.0, 1.7)
-
-# A glossy ceramic pot (the cover) holding a spray of broad leaves.
-func _pent_planter(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, Vector3(c.x, 0.0, c.z))
-	_lc(xf, 0.38, 0.52, 0.78, Vector3(0.0, 0.39, 0.0), _pm["pot"], 20)
-	_lring(xf, 0.52, 0.03, Vector3(0.0, 0.78, 0.0), _pm["pot"])
-	_lc(xf, 0.49, 0.49, 0.02, Vector3(0.0, 0.73, 0.0), _pm["soil"], 16)
-	_lcol(xf, Vector3(1.2, 0.8, 1.2), Vector3(0.0, 0.4, 0.0))
-	var mi := MeshInstance3D.new()
-	mi.mesh = _pent_plant_mesh()
-	mi.position = Vector3(c.x, 0.72, c.z)
-	mi.rotation.y = fposmod(c.x * 1.3 + c.z * 0.7, TAU)
-	add_child(mi)
-
-# The foliage: leaf cards spiralling up and out from the pot, both faces lit
-# as if turned up to the light.
-func _pent_plant_mesh() -> ArrayMesh:
-	if _pm.has("plant"):
-		return _pm["plant"]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9133
-	var n := 18
-	for k in n:
-		var f := float(k) / float(n)
-		var ang := TAU * f * 2.6 + rng.randf_range(-0.3, 0.3)
-		var hgt := 0.25 + f * 1.7
-		var rad := rng.randf_range(0.12, 0.42) * (1.0 - f * 0.4)
-		var s := rng.randf_range(0.75, 1.1) * (1.0 - f * 0.25)
-		var out := Vector3(cos(ang), 0.0, sin(ang))
-		var side := Vector3(-out.z, 0.0, out.x)
-		var tilt := rng.randf_range(0.3, 0.85)
-		var up := (Vector3.UP * cos(tilt) + out * sin(tilt)).normalized()
-		var ctr := out * rad + Vector3(0.0, hgt, 0.0)
-		var nrm := (out * 0.5 + Vector3.UP * 0.85).normalized()
-		var q := [ctr - side * s * 0.5 - up * s * 0.5, ctr + side * s * 0.5 - up * s * 0.5,
-			ctr + side * s * 0.5 + up * s * 0.5, ctr - side * s * 0.5 + up * s * 0.5]
-		var uv := [Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)]
-		for o in [0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2]:
-			st.set_normal(nrm)
-			st.set_uv(uv[o])
-			st.add_vertex(q[o])
-	var am := st.commit()
-	am.surface_set_material(0, _pm["leaf"])
-	_pm["plant"] = am
-	return am
-
-# A wall sconce: brass backplate and arm holding a lit linen shade. `n` is the
-# wall's outward normal.
-func _pent_sconce(c: Vector3, n: Vector3, lit := true) -> void:
-	var xf := Transform3D(Basis(Vector3.UP, atan2(n.x, n.z)), c)
-	_pent_blocks.append(AABB(c - Vector3(0.25, 0.35, 0.25), Vector3(0.5, 0.7, 0.5)))
-	_lb(xf, Vector3(0.11, 0.26, 0.025), Vector3(0.0, -0.06, 0.012), _pm["brass"], 0.008)
-	_lrod(xf, Vector3(0.0, -0.1, 0.02), Vector3(0.0, -0.03, 0.2), 0.013, _pm["brass"])
-	_lc(xf, 0.1, 0.075, 0.17, Vector3(0.0, 0.05, 0.2), _pm["shade"], 14)
-	if lit:
-		_pent_omni(c + n * 0.3, Color(1.0, 0.8, 0.52), 6.5, 0.9)
-
-# A lamp: a floor lamp (brass pole, drum shade), or a table lamp (a glazed
-# ceramic body) standing at c.y.
-func _pent_lamp(c: Vector3, table := false) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var br: Material = _pm["brass"]
-	if table:
-		_lc(xf, 0.07, 0.08, 0.03, Vector3(0.0, 0.015, 0.0), br, 12)
-		_lsph(xf, Vector3(0.11, 0.14, 0.11), Vector3(0.0, 0.17, 0.0), _pm["pot"])
-		_lc(xf, 0.012, 0.012, 0.18, Vector3(0.0, 0.38, 0.0), br, 6)
-		_lc(xf, 0.17, 0.12, 0.2, Vector3(0.0, 0.52, 0.0), _pm["shade"], 16)
-		_pent_omni(c + Vector3(0.0, 0.5, 0.0), Color(1.0, 0.82, 0.58), 5.0, 0.8)
-	else:
-		_lc(xf, 0.17, 0.15, 0.03, Vector3(0.0, 0.015, 0.0), br, 16)
-		_lc(xf, 0.016, 0.016, 1.45, Vector3(0.0, 0.75, 0.0), br, 6)
-		_lc(xf, 0.24, 0.19, 0.32, Vector3(0.0, 1.6, 0.0), _pm["shade"], 18)
-		_pent_omni(c + Vector3(0.0, 1.55, 0.0), Color(1.0, 0.82, 0.58), 7.0, 1.0)
-
-# Three dome pendants on cords over the kitchen island.
-func _pent_lamp_pendant(c: Vector3) -> void:
-	for dx in [-1.6, 0.0, 1.6]:
-		var xf := Transform3D(Basis.IDENTITY, Vector3(c.x + dx, 0.0, c.z))
-		_lc(xf, 0.06, 0.06, 0.03, Vector3(0.0, 4.985, 0.0), _pm["black"], 10)
-		_lc(xf, 0.006, 0.006, 2.2, Vector3(0.0, 3.87, 0.0), _pm["black"], 4)
-		_lc(xf, 0.3, 0.07, 0.3, Vector3(0.0, 2.62, 0.0), _pm["brass"], 18)
-		_lc(xf, 0.27, 0.27, 0.012, Vector3(0.0, 2.464, 0.0), _pm["bulb"], 16)
-	_pent_omni(Vector3(c.x, 2.3, c.z), Color(1.0, 0.85, 0.6), 8.0, 1.3)
-
-# A tall bookcase against a wall: walnut carcass, bays, shelves, and the books —
-# runs of volumes of every height and binding, gaps, flat stacks, the odd vase.
-func _pent_shelf(c: Vector3, along_x: bool, length: float, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(length, 3.2, 0.5), Vector3(0.0, 1.6, 0.0))
-	_lb(xf, Vector3(length, 3.1, 0.03), Vector3(0.0, 1.6, -0.235), _pm["black"], 0.0)
-	_lb(xf, Vector3(length, 0.12, 0.48), Vector3(0.0, 0.06, 0.0), wd, 0.01)
-	_lb(xf, Vector3(length + 0.06, 0.1, 0.54), Vector3(0.0, 3.15, 0.02), wd, 0.02)
-	_lb(xf, Vector3(length + 0.12, 0.04, 0.58), Vector3(0.0, 3.22, 0.03), wd, 0.01)
-	var nb := maxi(1, roundi(length / 1.1))
-	var bay := length / float(nb)
-	for i in nb + 1:
-		var x := clampf(-length * 0.5 + float(i) * bay, -length * 0.5 + 0.03, length * 0.5 - 0.03)
-		_lb(xf, Vector3(0.06 if i % nb == 0 else 0.04, 3.1, 0.48), Vector3(x, 1.6, 0.0), wd, 0.008)
-	var rows := [0.12, 0.74, 1.36, 1.98, 2.6]
-	for y in rows:
-		_lb(xf, Vector3(length - 0.04, 0.035, 0.46), Vector3(0.0, float(y) + 0.0175, 0.0), wd, 0.006)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = int(absf(c.x) * 131.0 + absf(c.z) * 977.0) + 7
-	var books: Array = _pm["books"]
-	for i in nb:
-		var x0 := -length * 0.5 + float(i) * bay + 0.05
-		var x1 := x0 + bay - 0.1
-		for y in rows:
-			var yb := float(y) + 0.035
-			var r := rng.randf()
-			if r < 0.08:
-				_lc(xf, 0.06, 0.09, 0.3, Vector3((x0 + x1) * 0.5, yb + 0.15, 0.0), _pm["pot"], 12)
-				continue
-			var x := x0
-			while x < x1 - 0.05:
-				var w := minf(rng.randf_range(0.07, 0.26), x1 - x)
-				var q := rng.randf()
-				if q < 0.07:
-					x += rng.randf_range(0.06, 0.16)
-					continue
-				var mat: Material = books[rng.randi() % books.size()]
-				if q < 0.13 and x1 - x > 0.32:
-					# a flat stack
-					var sw := rng.randf_range(0.24, 0.3)
-					for s in rng.randi_range(2, 4):
-						_lb(xf, Vector3(sw - float(s) * 0.015, 0.05, 0.22), Vector3(x + sw * 0.5, yb + 0.025 + float(s) * 0.05, 0.1), books[rng.randi() % books.size()], 0.0)
-					x += sw + 0.02
-					continue
-				var bh := rng.randf_range(0.3, 0.46)
-				var bd := rng.randf_range(0.22, 0.3)
-				_lb(xf, Vector3(w, bh, bd), Vector3(x + w * 0.5, yb + bh * 0.5, 0.22 - bd * 0.5), mat, 0.0)
-				x += w + 0.004
-
-# A sofa: walnut feet, a base, rolled arms, seat and back cushions, pillows.
-# along_x = the seat runs along x; `face` (±1) the way it faces.
-func _pent_sofa(c: Vector3, along_x: bool, length: float, face: float, mat: Material) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	_lcol(xf, Vector3(length, 0.68, 1.0), Vector3(0.0, 0.34, 0.0))
-	_lcol(xf, Vector3(length, 0.92, 0.28), Vector3(0.0, 0.46, -0.36))
-	var hl := length * 0.5
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lc(xf, 0.028, 0.04, 0.1, Vector3(sx * (hl - 0.1), 0.05, sz * 0.4), _pm["walnut"], 8)
-	_lb(xf, Vector3(length, 0.24, 0.98), Vector3(0.0, 0.22, 0.0), mat, 0.05)
-	_lb(xf, Vector3(length, 0.62, 0.18), Vector3(0.0, 0.6, -0.4), mat, 0.07)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.24, 0.36, 0.98), Vector3(sx * (hl - 0.12), 0.48, 0.0), mat, 0.08)
-		_lc(xf, 0.13, 0.13, 0.98, Vector3(sx * (hl - 0.12), 0.64, 0.0), mat, 12, Vector3(PI * 0.5, 0.0, 0.0))
-	var inner := length - 0.48
-	var n := maxi(1, roundi(inner / 0.9))
-	var cw := inner / float(n)
-	for i in n:
-		var x := -inner * 0.5 + cw * (float(i) + 0.5)
-		_lb(xf, Vector3(cw - 0.02, 0.2, 0.78), Vector3(x, 0.44, 0.08), mat, 0.08)
-		_lb(xf, Vector3(cw - 0.03, 0.46, 0.2), Vector3(x, 0.72, -0.27), mat, 0.09, Vector3(-0.16, 0.0, 0.0))
-	if length > 2.5:
-		var pil: Material = _pm["linen"] if mat == _pm["velvet"] else _pm["velvet"]
-		for sx in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.44, 0.42, 0.13), Vector3(sx * (inner * 0.5 - 0.3), 0.72, -0.1), pil, 0.06, Vector3(-0.3, 0.0, sx * 0.2))
-
-# A dining chair facing +z of its frame: turned legs, an upholstered seat and back.
-func _pent_chair(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(0.55, 0.95, 0.55), Vector3(0.0, 0.475, 0.0))
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.045, 0.46, 0.045), Vector3(sx * 0.21, 0.23, 0.2), wd, 0.008)
-		_lb(xf, Vector3(0.045, 1.0, 0.045), Vector3(sx * 0.2, 0.5, -0.2), wd, 0.008, Vector3(-0.08, 0.0, 0.0))
-	_lb(xf, Vector3(0.48, 0.06, 0.48), Vector3(0.0, 0.47, 0.0), wd, 0.01)
-	_lb(xf, Vector3(0.46, 0.06, 0.44), Vector3(0.0, 0.525, 0.01), _pm["velvet"], 0.025)
-	_lb(xf, Vector3(0.38, 0.4, 0.05), Vector3(0.0, 0.76, -0.235), _pm["velvet"], 0.02, Vector3(-0.08, 0.0, 0.0))
-	_lb(xf, Vector3(0.46, 0.05, 0.05), Vector3(0.0, 0.98, -0.24), wd, 0.01, Vector3(-0.08, 0.0, 0.0))
-
-# The long dining table: a walnut top on an apron and six turned legs, a linen
-# runner and brass candlesticks.
-func _pent_dining_table(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(6.5, 0.78, 1.7), Vector3(0.0, 0.39, 0.0))
-	_lb(xf, Vector3(6.5, 0.06, 1.7), Vector3(0.0, 0.75, 0.0), wd, 0.02)
-	_lb(xf, Vector3(6.1, 0.1, 1.4), Vector3(0.0, 0.67, 0.0), wd, 0.01)
-	for lx in [-2.95, 0.0, 2.95]:
-		for lz in [-0.6, 0.6]:
-			_lc(xf, 0.035, 0.055, 0.62, Vector3(lx, 0.31, lz), wd, 10)
-	_lb(xf, Vector3(5.6, 0.006, 0.45), Vector3(0.0, 0.783, 0.0), _pm["linen"], 0.0)
-	for cx in [-1.6, 0.0, 1.6]:
-		_lc(xf, 0.06, 0.06, 0.02, Vector3(cx, 0.79, 0.0), _pm["brass"], 12)
-		_lc(xf, 0.018, 0.03, 0.26, Vector3(cx, 0.92, 0.0), _pm["brass"], 10)
-		_lc(xf, 0.017, 0.017, 0.2, Vector3(cx, 1.15, 0.0), _pm["candle"], 8)
-		_lsph(xf, Vector3(0.015, 0.035, 0.015), Vector3(cx, 1.28, 0.0), _pm["flame"])
-	_lsph(xf, Vector3(0.24, 0.08, 0.24), Vector3(-0.8, 0.82, 0.0), _pm["pot"])
-	_lsph(xf, Vector3(0.24, 0.08, 0.24), Vector3(0.8, 0.82, 0.0), _pm["pot"])
-
-# A sideboard: walnut cabinet on short legs, four panelled doors, brass pulls,
-# a bowl and a pair of candlesticks on top.
-func _pent_sideboard(c: Vector3, along_x: bool, length: float, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(length, 1.0, 0.7), Vector3(0.0, 0.5, 0.0))
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.05, 0.18, 0.05), Vector3(sx * (length * 0.5 - 0.1), 0.09, sz * 0.27), wd, 0.008)
-	_lb(xf, Vector3(length, 0.78, 0.64), Vector3(0.0, 0.57, -0.01), wd, 0.015)
-	_lb(xf, Vector3(length + 0.04, 0.04, 0.7), Vector3(0.0, 0.98, 0.0), wd, 0.012)
-	var n := 4
-	var dw := length / float(n)
-	for i in n:
-		var x := -length * 0.5 + dw * (float(i) + 0.5)
-		_lb(xf, Vector3(dw - 0.03, 0.66, 0.02), Vector3(x, 0.57, 0.32), wd, 0.006)
-		_lb(xf, Vector3(dw - 0.2, 0.5, 0.02), Vector3(x, 0.57, 0.335), _pm["dkwood"], 0.012)
-		_lsph(xf, Vector3(0.022, 0.022, 0.022), Vector3(x + (0.12 if i % 2 == 0 else -0.12), 0.6, 0.36), _pm["brass"])
-	_lc(xf, 0.22, 0.12, 0.1, Vector3(0.0, 1.05, 0.0), _pm["brass"], 16)
-	for sx in [-1.0, 1.0]:
-		_lc(xf, 0.018, 0.03, 0.34, Vector3(sx * 1.2, 1.17, 0.0), _pm["brass"], 10)
-		_lc(xf, 0.016, 0.016, 0.18, Vector3(sx * 1.2, 1.43, 0.0), _pm["candle"], 8)
-
-# A console table against a wall: a walnut top on slim brass legs with an
-# undershelf, a lamp and a stack of books on it.
-func _pent_console(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	_lcol(xf, Vector3(3.2, 0.9, 0.7), Vector3(0.0, 0.45, 0.0))
-	_lb(xf, Vector3(3.2, 0.05, 0.6), Vector3(0.0, 0.875, 0.0), _pm["walnut"], 0.015)
-	_lb(xf, Vector3(3.0, 0.03, 0.5), Vector3(0.0, 0.2, 0.0), _pm["walnut"], 0.01)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.035, 0.85, 0.035), Vector3(sx * 1.52, 0.425, sz * 0.25), _pm["brass"], 0.006)
-	_pent_lamp(xf * Vector3(-1.1, 0.9, 0.0), true)
-	for s in 3:
-		_lb(xf, Vector3(0.34 - float(s) * 0.03, 0.05, 0.25), Vector3(0.9, 0.925 + float(s) * 0.05, 0.0), _pm["books"][s], 0.0)
-	_lsph(xf, Vector3(0.12, 0.17, 0.12), Vector3(0.2, 1.07, 0.0), _pm["pot"])
-
-# A low coffee table: a walnut frame holding a marble top, books and a bowl.
-func _pent_coffee_table(c: Vector3, along_x: bool, length: float, depth: float) -> void:
-	var xf := _pent_xf(c, along_x, 1.0)
-	_lcol(xf, Vector3(length, 0.5, depth), Vector3(0.0, 0.25, 0.0))
-	_lb(xf, Vector3(length, 0.06, depth), Vector3(0.0, 0.47, 0.0), _pm["marble"], 0.015)
-	_lb(xf, Vector3(length - 0.08, 0.08, depth - 0.08), Vector3(0.0, 0.4, 0.0), _pm["walnut"], 0.01)
-	_lb(xf, Vector3(length - 0.3, 0.025, depth - 0.3), Vector3(0.0, 0.1, 0.0), _pm["walnut"], 0.006)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.06, 0.38, 0.06), Vector3(sx * (length * 0.5 - 0.1), 0.19, sz * (depth * 0.5 - 0.1)), _pm["walnut"], 0.008)
-	for s in 2:
-		_lb(xf, Vector3(0.36, 0.05, 0.28), Vector3(-length * 0.25, 0.525 + float(s) * 0.05, 0.0), _pm["books"][s + 2], 0.0, Vector3(0.0, 0.2 * float(s), 0.0))
-	_lsph(xf, Vector3(0.2, 0.06, 0.2), Vector3(length * 0.22, 0.53, 0.0), _pm["brass"])
-
-# A round side table on a pedestal.
-func _pent_side_table(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_lcol(xf, Vector3(1.0, 0.5, 1.0), Vector3(0.0, 0.25, 0.0))
-	_lc(xf, 0.42, 0.42, 0.04, Vector3(0.0, 0.48, 0.0), _pm["walnut"], 24)
-	_lc(xf, 0.04, 0.06, 0.42, Vector3(0.0, 0.25, 0.0), _pm["walnut"], 10)
-	_lc(xf, 0.24, 0.2, 0.04, Vector3(0.0, 0.02, 0.0), _pm["walnut"], 18)
-	for s in 2:
-		_lb(xf, Vector3(0.3, 0.05, 0.22), Vector3(0.05, 0.525 + float(s) * 0.05, 0.05), _pm["books"][s], 0.0, Vector3(0.0, 0.4 * float(s), 0.0))
-
-# A library globe on a turned walnut stand, held in a brass meridian.
-func _pent_globe(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_fk.collide_cyl(0.5, 1.2, xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.6, 0.0)))
-	_lc(xf, 0.34, 0.3, 0.06, Vector3(0.0, 0.03, 0.0), _pm["walnut"], 18)
-	_lc(xf, 0.05, 0.08, 0.6, Vector3(0.0, 0.36, 0.0), _pm["walnut"], 12)
-	_lc(xf, 0.38, 0.38, 0.05, Vector3(0.0, 0.69, 0.0), _pm["walnut"], 24)
-	_lsph(xf, Vector3(0.34, 0.34, 0.34), Vector3(0.0, 1.06, 0.0), _pm["globe"], Vector3(0.0, 0.0, 0.41))
-	_lring(xf, 0.37, 0.012, Vector3(0.0, 1.06, 0.0), _pm["brass"], Vector3(PI * 0.5, 0.0, 0.41))
-
-# The fireplace, built into a chimney breast on the lounge's east wall: a nero
-# marble surround and mantel, a real firebox with logs on a grate and flames,
-# a marble hearth, a painting above. `face` (±1) is the direction into the room.
-func _pent_fireplace(c: Vector3, face: float) -> void:
-	var xf := _pent_xf(Vector3(c.x + face * -0.2, 0.0, c.z), false, face)
-	var pl: Material = _pm["plaster"]
-	var nero: Material = _pm["nero"]
-	_lcol(xf, Vector3(3.4, 5.0, 0.55), Vector3(0.0, 2.5, 0.275))
-	# the breast, round an opening 1.6 wide and 1.1 high
-	_lb(xf, Vector3(0.9, 5.0, 0.55), Vector3(-1.25, 2.5, 0.275), pl, 0.0)
-	_lb(xf, Vector3(0.9, 5.0, 0.55), Vector3(1.25, 2.5, 0.275), pl, 0.0)
-	_lb(xf, Vector3(1.6, 3.9, 0.55), Vector3(0.0, 3.05, 0.275), pl, 0.0)
-	_lb(xf, Vector3(1.6, 1.1, 0.04), Vector3(0.0, 0.55, 0.06), _pm["soot"], 0.0)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.04, 1.1, 0.5), Vector3(sx * 0.78, 0.55, 0.3), _pm["soot"], 0.0)
-	_lb(xf, Vector3(1.6, 0.04, 0.5), Vector3(0.0, 1.08, 0.3), _pm["soot"], 0.0)
-	# the surround and mantel
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.36, 1.3, 0.1), Vector3(sx * 0.98, 0.65, 0.6), nero, 0.02)
-		_lb(xf, Vector3(0.44, 0.1, 0.14), Vector3(sx * 0.98, 0.05, 0.61), nero, 0.02)
-	_lb(xf, Vector3(2.32, 0.3, 0.1), Vector3(0.0, 1.27, 0.6), nero, 0.02)
-	_lb(xf, Vector3(2.7, 0.08, 0.3), Vector3(0.0, 1.46, 0.66), nero, 0.02)
-	_lb(xf, Vector3(2.6, 0.05, 0.24), Vector3(0.0, 1.395, 0.64), nero, 0.015)
-	_lb(xf, Vector3(3.0, 0.05, 0.75), Vector3(0.0, 0.025, 0.85), nero, 0.012)
-	# grate, logs, embers, flames
-	for gx in [-0.45, 0.45]:
-		_lb(xf, Vector3(0.04, 0.16, 0.36), Vector3(gx, 0.08, 0.3), _pm["black"], 0.005)
-	_lb(xf, Vector3(1.1, 0.03, 0.34), Vector3(0.0, 0.16, 0.3), _pm["black"], 0.0)
-	_lb(xf, Vector3(1.0, 0.02, 0.3), Vector3(0.0, 0.18, 0.3), _pm["ember"], 0.0)
-	_lc(xf, 0.07, 0.07, 1.0, Vector3(0.0, 0.25, 0.22), _pm["log"], 8, Vector3(0.0, 0.0, PI * 0.5))
-	_lc(xf, 0.065, 0.065, 0.95, Vector3(0.0, 0.25, 0.38), _pm["log"], 8, Vector3(0.0, 0.2, PI * 0.5))
-	_lc(xf, 0.06, 0.06, 0.85, Vector3(0.05, 0.37, 0.3), _pm["log"], 8, Vector3(0.0, -0.25, PI * 0.5))
-	for k in 7:
-		var fx := -0.42 + float(k) * 0.14
-		var fh := 0.16 + 0.12 * absf(sin(float(k) * 2.3))
-		_lsph(xf, Vector3(0.06, fh, 0.03), Vector3(fx, 0.36 + fh * 0.6, 0.3), _pm["fire"], Vector3(0.0, 0.0, sin(float(k) * 1.7) * 0.2))
-	_pent_art(xf * Vector3(0.0, 2.95, 0.55), false, 1.9, 1.2, 1, face)
-	var l := _pent_omni(xf * Vector3(0.0, 0.6, 1.1), Color(1.0, 0.5, 0.2), 9.0, 1.6)
-	var tw := create_tween().set_loops()
-	tw.tween_property(l, "light_energy", 2.0, 0.13)
-	tw.tween_property(l, "light_energy", 1.3, 0.21)
-	tw.tween_property(l, "light_energy", 1.8, 0.09)
-	tw.tween_property(l, "light_energy", 1.45, 0.17)
-
-# A run of kitchen counter against a wall: walnut doors and drawers on a black
-# carcass, brass pulls, a marble top. The run along the wall carries a marble
-# splashback, wall cabinets and the range and its hood; the run under the glass
-# carries the sink.
-func _pent_counter(c: Vector3, along_x: bool, length: float, face: float, wall := true) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	var br: Material = _pm["brass"]
-	_lcol(xf, Vector3(length, 0.97, 0.8), Vector3(0.0, 0.485, 0.0))
-	_lb(xf, Vector3(length, 0.1, 0.66), Vector3(0.0, 0.05, -0.06), _pm["black"], 0.0)
-	_lb(xf, Vector3(length, 0.8, 0.74), Vector3(0.0, 0.5, -0.03), _pm["black"], 0.0)
-	var n := maxi(1, roundi(length / 0.6))
-	var dw := length / float(n)
-	for i in n:
-		var x := -length * 0.5 + dw * (float(i) + 0.5)
-		if wall and absf(x) < 0.45:
-			# the oven
-			_lb(xf, Vector3(dw - 0.012, 0.78, 0.025), Vector3(x, 0.5, 0.35), _pm["steel"], 0.006)
-			_lb(xf, Vector3(dw - 0.12, 0.32, 0.01), Vector3(x, 0.45, 0.365), _pm["black"], 0.0)
-			_lc(xf, 0.012, 0.012, dw - 0.14, Vector3(x, 0.75, 0.39), _pm["steel"], 6, Vector3(0.0, 0.0, PI * 0.5))
-			continue
-		_lb(xf, Vector3(dw - 0.012, 0.17, 0.025), Vector3(x, 0.8, 0.35), wd, 0.006)
-		_lb(xf, Vector3(dw - 0.012, 0.6, 0.025), Vector3(x, 0.4, 0.35), wd, 0.006)
-		_lb(xf, Vector3(0.18, 0.014, 0.02), Vector3(x, 0.84, 0.375), br, 0.004)
-		_lb(xf, Vector3(0.014, 0.16, 0.02), Vector3(x + (dw * 0.5 - 0.07) * (1.0 if i % 2 == 0 else -1.0), 0.6, 0.375), br, 0.004)
-	_lb(xf, Vector3(length + 0.02, 0.05, 0.82), Vector3(0.0, 0.945, 0.01), _pm["marble"], 0.01)
-	if wall:
-		_lb(xf, Vector3(length, 0.86, 0.02), Vector3(0.0, 1.4, -0.39), _pm["marble"], 0.0)
-		# the range: a black glass hob, four burners, a steel hood and flue
-		_lb(xf, Vector3(0.86, 0.012, 0.56), Vector3(0.0, 0.976, 0.04), _pm["black"], 0.0)
-		for bx in [-0.22, 0.22]:
-			for bz in [-0.1, 0.16]:
-				_lring(xf, 0.08, 0.008, Vector3(bx, 0.984, bz), _pm["steel"])
-		_lc(xf, 0.78, 0.2, 0.45, Vector3(0.0, 2.1, -0.08), _pm["steel"], 4, Vector3(0.0, PI * 0.25, 0.0))
-		_lb(xf, Vector3(0.4, 2.65, 0.32), Vector3(0.0, 3.65, -0.24), _pm["steel"], 0.01)
-		_lb(xf, Vector3(0.8, 0.01, 0.5), Vector3(0.0, 1.87, -0.08), _pm["bulb"], 0.0)
-		# wall cabinets either side of the hood
-		for side in [-1.0, 1.0]:
-			var a := 0.75
-			var b := length * 0.5 - 0.1
-			var mid: float = side * (a + b) * 0.5
-			var ln := b - a
-			_lb(xf, Vector3(ln, 0.9, 0.36), Vector3(mid, 2.3, -0.22), _pm["black"], 0.0)
-			var m2 := maxi(1, roundi(ln / 0.6))
-			var w2 := ln / float(m2)
-			for j in m2:
-				var x2: float = mid - ln * 0.5 + w2 * (float(j) + 0.5)
-				_lb(xf, Vector3(w2 - 0.012, 0.88, 0.025), Vector3(x2, 2.3, -0.03), wd, 0.006)
-				_lb(xf, Vector3(0.014, 0.16, 0.02), Vector3(x2 + (w2 * 0.5 - 0.07) * (1.0 if j % 2 == 0 else -1.0), 1.95, -0.005), br, 0.004)
-			_lb(xf, Vector3(ln, 0.02, 0.3), Vector3(mid, 1.84, -0.22), _pm["bulb"], 0.0)
-	else:
-		# the sink and its tap
-		_lb(xf, Vector3(0.84, 0.006, 0.46), Vector3(0.0, 0.972, 0.04), _pm["steel"], 0.0)
-		_lb(xf, Vector3(0.76, 0.004, 0.38), Vector3(0.0, 0.976, 0.04), _pm["black"], 0.0)
-		_lc(xf, 0.025, 0.025, 0.36, Vector3(0.0, 1.15, -0.26), br, 10)
-		_lrod(xf, Vector3(0.0, 1.32, -0.26), Vector3(0.0, 1.34, -0.04), 0.018, br)
-		_lrod(xf, Vector3(0.0, 1.34, -0.04), Vector3(0.0, 1.24, 0.02), 0.016, br)
-
-# The island: a walnut base under a black marble waterfall top, with an
-# overhang for the stools, a fruit bowl, and a brass pot rack above.
-func _pent_island(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var nero: Material = _pm["nero"]
-	_lcol(xf, Vector3(4.4, 1.0, 2.0), Vector3(0.0, 0.5, 0.0))
-	_lb(xf, Vector3(4.0, 0.12, 1.3), Vector3(0.0, 0.06, -0.2), _pm["black"], 0.0)
-	_lb(xf, Vector3(4.2, 0.82, 1.5), Vector3(0.0, 0.53, -0.2), _pm["walnut"], 0.01)
-	for gx in range(-3, 4):
-		_lb(xf, Vector3(0.012, 0.78, 0.01), Vector3(float(gx) * 0.6, 0.53, 0.553), _pm["black"], 0.0)
-	_lb(xf, Vector3(4.4, 0.06, 2.0), Vector3(0.0, 0.97, 0.0), nero, 0.01)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.06, 0.94, 2.0), Vector3(sx * 2.17, 0.47, 0.0), nero, 0.01)
-	_lc(xf, 0.12, 0.22, 0.1, Vector3(0.9, 1.05, -0.2), _pm["brass"], 16)
-	for k in 4:
-		_lsph(xf, Vector3(0.05, 0.05, 0.05), Vector3(0.84 + float(k % 2) * 0.12, 1.1 + float(k / 2) * 0.05, -0.24 + float(k % 3) * 0.06), _pm["fruit"])
-	for st in [-2.0, 0.0, 2.0]:
-		var sx := Transform3D(Basis.IDENTITY, c + Vector3(st, 0.0, 2.4))
-		_fk.collide_cyl(0.2, 0.7, sx * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.35, 0.0)))
-		_lc(sx, 0.2, 0.2, 0.02, Vector3(0.0, 0.01, 0.0), _pm["steel"], 16)
-		_lc(sx, 0.022, 0.022, 0.66, Vector3(0.0, 0.35, 0.0), _pm["steel"], 8)
-		_lring(sx, 0.16, 0.01, Vector3(0.0, 0.3, 0.0), _pm["brass"])
-		for a in 3:
-			var ang := TAU * float(a) / 3.0
-			_lrod(sx, Vector3(0.0, 0.3, 0.0), Vector3(cos(ang) * 0.16, 0.3, sin(ang) * 0.16), 0.008, _pm["brass"])
-		_lc(sx, 0.2, 0.21, 0.07, Vector3(0.0, 0.715, 0.0), _pm["leather"], 16)
-	# pot rack
-	for rz in [-0.25, 0.25]:
-		_lc(xf, 0.016, 0.016, 3.0, Vector3(0.0, 3.4, rz), _pm["brass"], 8, Vector3(0.0, 0.0, PI * 0.5))
-	for rx in [-1.4, 1.4]:
-		_lrod(xf, Vector3(rx, 3.4, 0.0), Vector3(rx, 5.0, 0.0), 0.008, _pm["brass"])
-		_lb(xf, Vector3(0.03, 0.03, 0.5), Vector3(rx, 3.4, 0.0), _pm["brass"], 0.0)
-	for k in 5:
-		var px := -1.0 + float(k) * 0.5
-		var rz := -0.25 if k % 2 == 0 else 0.25
-		_lrod(xf, Vector3(px, 3.4, rz), Vector3(px, 3.1, rz), 0.012, _pm["steel"])
-		_lc(xf, 0.12 + 0.02 * float(k % 3), 0.12 + 0.02 * float(k % 3), 0.04, Vector3(px, 2.97 - 0.02 * float(k % 3), rz), _pm["steel"], 16, Vector3(PI * 0.5, 0.0, 0.0))
-
-# The study desk: a walnut pedestal desk with a leather inlay, a monitor, a
-# keyboard, a banker's lamp, papers.
-func _pent_desk(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(3.0, 0.78, 1.5), Vector3(0.0, 0.39, 0.0))
-	_lb(xf, Vector3(3.0, 0.05, 1.5), Vector3(0.0, 0.755, 0.0), wd, 0.015)
-	_lb(xf, Vector3(2.0, 0.004, 0.8), Vector3(0.0, 0.782, 0.15), _pm["leather"], 0.0)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.7, 0.7, 1.4), Vector3(sx * 1.1, 0.38, 0.0), wd, 0.012)
-		for k in 3:
-			var y := 0.17 + float(k) * 0.22
-			_lb(xf, Vector3(0.64, 0.2, 0.02), Vector3(sx * 1.1, y, 0.705), _pm["dkwood"], 0.008)
-			_lb(xf, Vector3(0.12, 0.016, 0.02), Vector3(sx * 1.1, y, 0.725), _pm["brass"], 0.004)
-	_lb(xf, Vector3(1.5, 0.5, 0.03), Vector3(0.0, 0.48, -0.6), wd, 0.008)
-	_lb(xf, Vector3(0.26, 0.012, 0.18), Vector3(0.0, 0.786, -0.42), _pm["black"], 0.004)
-	_lb(xf, Vector3(0.04, 0.3, 0.03), Vector3(0.0, 0.94, -0.46), _pm["black"], 0.005)
-	_lb(xf, Vector3(0.72, 0.43, 0.03), Vector3(0.0, 1.12, -0.43), _pm["black"], 0.008)
-	_lb(xf, Vector3(0.68, 0.39, 0.004), Vector3(0.0, 1.12, -0.413), _pm["screen"], 0.0)
-	_lb(xf, Vector3(0.44, 0.016, 0.14), Vector3(0.0, 0.79, 0.1), _pm["black"], 0.004)
-	_lb(xf, Vector3(0.3, 0.008, 0.4), Vector3(-0.7, 0.788, 0.05), _pm["linen"], 0.0, Vector3(0.0, 0.2, 0.0))
-	# the banker's lamp
-	_lc(xf, 0.08, 0.08, 0.02, Vector3(0.95, 0.79, -0.35), _pm["brass"], 12)
-	_lc(xf, 0.012, 0.012, 0.3, Vector3(0.95, 0.94, -0.35), _pm["brass"], 6)
-	_lsph(xf, Vector3(0.2, 0.05, 0.08), Vector3(0.95, 1.1, -0.3), _pm["green"])
-	_pent_omni(xf * Vector3(0.95, 1.0, -0.2), Color(0.9, 1.0, 0.75), 3.5, 0.6)
-
-# A desk chair: a five-star base on casters, a gas lift, a leather seat and back.
-func _pent_office_chair(c: Vector3) -> void:
-	var xf := _pent_xf(c, true, -1.0)
-	_lcol(xf, Vector3(0.6, 0.95, 0.6), Vector3(0.0, 0.475, 0.0))
-	for k in 5:
-		var ang := TAU * float(k) / 5.0
-		var e := Vector3(cos(ang) * 0.3, 0.06, sin(ang) * 0.3)
-		_lrod(xf, Vector3(0.0, 0.1, 0.0), e, 0.018, _pm["black"])
-		_lsph(xf, Vector3(0.03, 0.03, 0.03), e + Vector3(0.0, -0.03, 0.0), _pm["black"])
-	_lc(xf, 0.028, 0.028, 0.36, Vector3(0.0, 0.28, 0.0), _pm["steel"], 8)
-	_lb(xf, Vector3(0.52, 0.1, 0.5), Vector3(0.0, 0.5, 0.0), _pm["leather"], 0.04)
-	_lb(xf, Vector3(0.48, 0.66, 0.08), Vector3(0.0, 0.92, -0.25), _pm["leather"], 0.04, Vector3(-0.12, 0.0, 0.0))
-	for sx in [-1.0, 1.0]:
-		_lrod(xf, Vector3(sx * 0.25, 0.5, -0.1), Vector3(sx * 0.27, 0.68, -0.05), 0.015, _pm["black"])
-		_lb(xf, Vector3(0.06, 0.03, 0.26), Vector3(sx * 0.27, 0.69, 0.0), _pm["black"], 0.01)
-
-# The media wall: a black surround with the screen (showing a frame of a film)
-# and a pair of tower speakers.
-func _pent_screen(c: Vector3) -> void:
-	var xf := _pent_xf(Vector3(c.x, 0.0, c.z), false, 1.0)
-	_pent_blocks.append(_xf_aabb(xf, Vector3(6.0, 3.4, 0.3), Vector3(0.0, 1.9, 0.05)))
-	_lb(xf, Vector3(5.8, 3.2, 0.1), Vector3(0.0, 1.9, 0.05), _pm["black"], 0.01)
-	var qm := QuadMesh.new()
-	qm.size = Vector2(5.4, 2.85)
-	qm.material = _pm["film"]
-	var mi := MeshInstance3D.new()
-	Build.props(mi, {
-		mesh = qm, transform = xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.9, 0.105)),
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-	})
-	add_child(mi)
-	_lb(xf, Vector3(5.0, 0.4, 0.5), Vector3(0.0, 0.2, 0.25), _pm["walnut"], 0.012)
-	_lcol(xf, Vector3(5.0, 0.4, 0.5), Vector3(0.0, 0.2, 0.25))
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.3, 1.15, 0.32), Vector3(sx * 3.4, 0.575, 0.2), _pm["black"], 0.02)
-		_lcol(xf, Vector3(0.3, 1.15, 0.32), Vector3(sx * 3.4, 0.575, 0.2))
-		for k in 3:
-			_lc(xf, 0.08 - float(k) * 0.015, 0.08 - float(k) * 0.015, 0.01, Vector3(sx * 3.4, 0.35 + float(k) * 0.3, 0.362), _pm["steel"], 14, Vector3(PI * 0.5, 0.0, 0.0))
-
-# The bed: a walnut plinth, a mattress under a duvet and a folded throw,
-# pillows, a tall channel-tufted headboard, nightstands with lamps, a bench.
-func _pent_bed(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_lcol(xf, Vector3(3.4, 0.55, 4.2), Vector3(0.0, 0.275, 0.0))
-	_lcol(xf, Vector3(3.8, 1.5, 0.3), Vector3(0.0, 0.75, -2.3))
-	_lb(xf, Vector3(3.2, 0.06, 4.0), Vector3(0.0, 0.03, 0.0), _pm["black"], 0.0)
-	_lb(xf, Vector3(3.4, 0.22, 4.2), Vector3(0.0, 0.17, 0.0), _pm["walnut"], 0.02)
-	_lb(xf, Vector3(3.2, 0.24, 4.0), Vector3(0.0, 0.39, 0.05), _pm["linen"], 0.06)
-	_lb(xf, Vector3(3.3, 0.1, 2.9), Vector3(0.0, 0.53, 0.62), _pm["duvet"], 0.05)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.05, 0.3, 2.9), Vector3(sx * 1.64, 0.4, 0.62), _pm["duvet"], 0.02)
-	_lb(xf, Vector3(3.3, 0.3, 0.05), Vector3(0.0, 0.4, 2.06), _pm["duvet"], 0.02)
-	_lb(xf, Vector3(3.36, 0.07, 0.6), Vector3(0.0, 0.6, 1.55), _pm["drape"], 0.03)
-	_lb(xf, Vector3(3.3, 0.12, 0.3), Vector3(0.0, 0.56, -0.7), _pm["duvet"], 0.05)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(1.2, 0.24, 0.5), Vector3(sx * 0.78, 0.66, -1.6), _pm["linen"], 0.1, Vector3(0.45, 0.0, 0.0))
-		_lb(xf, Vector3(0.62, 0.38, 0.14), Vector3(sx * 0.5, 0.74, -1.3), _pm["velvet"], 0.06, Vector3(-0.25, 0.0, 0.0))
-	_lb(xf, Vector3(3.8, 1.5, 0.22), Vector3(0.0, 0.75, -2.32), _pm["velvet"], 0.03)
-	for k in 9:
-		_lb(xf, Vector3(0.38, 1.28, 0.08), Vector3(-1.68 + float(k) * 0.42, 0.84, -2.18), _pm["velvet"], 0.035)
-	_lb(xf, Vector3(3.86, 0.05, 0.26), Vector3(0.0, 1.52, -2.32), _pm["walnut"], 0.01)
-	for sx in [-2.3, 2.3]:
-		var nx := Transform3D(Basis.IDENTITY, c + Vector3(sx, 0.0, -2.0))
-		_lcol(nx, Vector3(0.9, 0.55, 0.8), Vector3(0.0, 0.275, 0.0))
-		_lb(nx, Vector3(0.9, 0.5, 0.8), Vector3(0.0, 0.3, 0.0), _pm["walnut"], 0.015)
-		_lb(nx, Vector3(0.94, 0.04, 0.84), Vector3(0.0, 0.57, 0.0), _pm["walnut"], 0.01)
-		for k in 2:
-			_lb(nx, Vector3(0.82, 0.2, 0.02), Vector3(0.0, 0.18 + float(k) * 0.22, 0.4), _pm["dkwood"], 0.008)
-			_lb(nx, Vector3(0.14, 0.016, 0.02), Vector3(0.0, 0.18 + float(k) * 0.22, 0.42), _pm["brass"], 0.004)
-		_pent_lamp(nx * Vector3(0.0, 0.59, -0.05), true)
-	var bx := Transform3D(Basis.IDENTITY, c + Vector3(0.0, 0.0, 2.6))
-	_lcol(bx, Vector3(3.0, 0.5, 0.7), Vector3(0.0, 0.25, 0.0))
-	_lb(bx, Vector3(3.0, 0.12, 0.6), Vector3(0.0, 0.44, 0.0), _pm["leather"], 0.04)
-	_lb(bx, Vector3(2.9, 0.05, 0.54), Vector3(0.0, 0.355, 0.0), _pm["walnut"], 0.01)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lb(bx, Vector3(0.05, 0.34, 0.05), Vector3(sx * 1.38, 0.17, sz * 0.24), _pm["walnut"], 0.008)
-
-# A tall walnut wardrobe on the bedroom's west wall: four doors, long brass
-# pulls, a cornice and a plinth.
-func _pent_wardrobe(c: Vector3) -> void:
-	var xf := _pent_xf(c, false, 1.0)
-	_lcol(xf, Vector3(4.0, 3.2, 1.0), Vector3(0.0, 1.6, 0.0))
-	_lb(xf, Vector3(4.0, 3.0, 0.96), Vector3(0.0, 1.6, -0.02), _pm["walnut"], 0.01)
-	_lb(xf, Vector3(3.96, 0.1, 0.92), Vector3(0.0, 0.05, -0.04), _pm["black"], 0.0)
-	_lb(xf, Vector3(4.08, 0.12, 1.04), Vector3(0.0, 3.14, 0.0), _pm["walnut"], 0.02)
-	for k in 4:
-		var x := -1.5 + float(k)
-		_lb(xf, Vector3(0.97, 2.86, 0.03), Vector3(x, 1.6, 0.47), _pm["walnut"], 0.008)
-		_lb(xf, Vector3(0.75, 1.2, 0.012), Vector3(x, 2.25, 0.488), _pm["dkwood"], 0.01)
-		_lb(xf, Vector3(0.75, 1.2, 0.012), Vector3(x, 0.95, 0.488), _pm["dkwood"], 0.01)
-		_lb(xf, Vector3(0.018, 0.5, 0.024), Vector3(x + (0.4 if k % 2 == 0 else -0.4), 1.6, 0.5), _pm["brass"], 0.005)
-
-# The freestanding tub by the east glass: an oval glazed shell, still water, a
-# floor-mounted brass filler.
-func _pent_tub(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_lcol(xf, Vector3(2.4, 0.65, 1.3), Vector3(0.0, 0.4, 0.0))
-	var sh := Basis.from_scale(Vector3(1.18, 1.0, 0.64))
-	_fk.cyl(0.92, 1.0, 0.62, xf * Transform3D(sh, Vector3(0.0, 0.31, 0.0)), _pm["ceramic"], false, 32)
-	_fk.cyl(0.92, 0.92, 0.01, xf * Transform3D(sh, Vector3(0.0, 0.625, 0.0)), _pm["ceramic"], false, 32)
-	_fk.cyl(0.86, 0.86, 0.012, xf * Transform3D(sh, Vector3(0.0, 0.628, 0.0)), _pm["water"], false, 32)
-	_lc(xf, 0.025, 0.025, 1.0, Vector3(-1.4, 0.5, 0.0), _pm["brass"], 10)
-	_lrod(xf, Vector3(-1.4, 1.0, 0.0), Vector3(-1.2, 1.02, 0.0), 0.02, _pm["brass"])
-	_lc(xf, 0.08, 0.08, 0.02, Vector3(-1.4, 0.01, 0.0), _pm["brass"], 12)
-
-# The vanity on the ensuite's north wall: a floating walnut cabinet with a
-# marble top and two basins, brass taps, a long backlit mirror.
-func _pent_vanity(c: Vector3) -> void:
-	var xf := _pent_xf(c, true, 1.0)
-	_lcol(xf, Vector3(4.0, 1.0, 0.7), Vector3(0.0, 0.5, 0.0))
-	_lb(xf, Vector3(3.9, 0.55, 0.62), Vector3(0.0, 0.62, -0.03), _pm["walnut"], 0.012)
-	for k in 4:
-		_lb(xf, Vector3(0.95, 0.5, 0.02), Vector3(-1.46 + float(k) * 0.975, 0.62, 0.29), _pm["dkwood"], 0.008)
-		_lb(xf, Vector3(0.2, 0.014, 0.02), Vector3(-1.46 + float(k) * 0.975, 0.84, 0.31), _pm["brass"], 0.004)
-	_lb(xf, Vector3(4.0, 0.06, 0.7), Vector3(0.0, 0.93, 0.0), _pm["marble"], 0.012)
-	for sx in [-1.0, 1.0]:
-		_lc(xf, 0.24, 0.2, 0.12, Vector3(sx * 1.0, 1.0, 0.03), _pm["ceramic"], 20)
-		_lc(xf, 0.19, 0.19, 0.005, Vector3(sx * 1.0, 1.058, 0.03), _pm["black"], 16)
-		_lc(xf, 0.02, 0.02, 0.3, Vector3(sx * 1.0, 1.11, -0.27), _pm["brass"], 8)
-		_lrod(xf, Vector3(sx * 1.0, 1.25, -0.27), Vector3(sx * 1.0, 1.25, -0.08), 0.014, _pm["brass"])
-	_lb(xf, Vector3(3.5, 1.4, 0.03), Vector3(0.0, 2.1, -0.33), _pm["mirror"], 0.0)
-	_lb(xf, Vector3(3.6, 1.5, 0.02), Vector3(0.0, 2.1, -0.345), _pm["bulb"], 0.0)
-
-# The walk-in shower in the ensuite's south-west corner: glass panels in thin
-# black frames (they stop bullets, as they always did), marble walls, a rain head.
-func _pent_shower() -> void:
-	var g: Material = _pm["iglass"]
-	_fk.box(Vector3(0.06, 3.0, 3.0), Transform3D(Basis.IDENTITY, Vector3(30.5, 1.5, -6.0)), g, true, 0.0, false)
-	_fk.box(Vector3(3.0, 3.0, 0.06), Transform3D(Basis.IDENTITY, Vector3(29.0, 1.5, -7.5)), g, true, 0.0, false)
-	for f in [[Vector3(0.05, 3.0, 0.05), Vector3(30.5, 1.5, -7.5)], [Vector3(0.05, 3.0, 0.05), Vector3(27.5, 1.5, -7.5)],
-			[Vector3(0.05, 0.05, 3.0), Vector3(30.5, 3.0, -6.0)], [Vector3(3.0, 0.05, 0.05), Vector3(29.0, 3.0, -7.5)],
-			[Vector3(0.05, 0.05, 3.0), Vector3(30.5, 0.02, -6.0)], [Vector3(3.0, 0.05, 0.05), Vector3(29.0, 0.02, -7.5)]]:
-		_pb(f[0], f[1], _pm["black"], false, 0.0)
-	_pb(Vector3(4.3, 0.04, 3.9), Vector3(28.32, 0.02, -5.6), _pm["nero"], false, 0.01)
-	_pb(Vector3(0.03, 3.0, 4.0), Vector3(26.165, 1.5, -5.6), _pm["marble"], false, 0.0)
-	_pb(Vector3(4.4, 3.0, 0.03), Vector3(28.3, 1.5, -3.665), _pm["marble"], false, 0.0)
-	_pb(Vector3(0.6, 0.02, 0.6), Vector3(28.3, 0.045, -5.5), _pm["steel"], false, 0.0)
-	_pc(0.012, 0.012, 1.3, Vector3(28.3, 4.35, -5.5), _pm["steel"], false, 6)
-	_pc(0.2, 0.2, 0.03, Vector3(28.3, 3.69, -5.5), _pm["steel"], false, 20)
-
-# A banker's lamp in a frame's local space: a brass foot and stem, the green
-# glass shade, and its own small pool of light.
-func _pent_banker(xf: Transform3D, p: Vector3) -> void:
-	_lc(xf, 0.08, 0.08, 0.02, p + Vector3(0.0, 0.01, 0.0), _pm["brass"], 12)
-	_lc(xf, 0.012, 0.012, 0.3, p + Vector3(0.0, 0.16, 0.0), _pm["brass"], 6)
-	_lsph(xf, Vector3(0.2, 0.05, 0.08), p + Vector3(0.0, 0.32, 0.05), _pm["green"])
-	_pent_omni(xf * (p + Vector3(0.0, 0.22, 0.15)), Color(0.92, 1.0, 0.78), 4.0, 0.7)
-
-# A library reading table: walnut on four square legs, a banker's lamp at each
-# end, books open and stacked; two chairs to each long side.
-func _pent_reading_table(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(2.6, 0.78, 1.1), Vector3(0.0, 0.39, 0.0))
-	_lb(xf, Vector3(2.6, 0.05, 1.1), Vector3(0.0, 0.755, 0.0), wd, 0.015)
-	_lb(xf, Vector3(2.4, 0.12, 0.9), Vector3(0.0, 0.67, 0.0), wd, 0.01)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.08, 0.7, 0.08), Vector3(sx * 1.18, 0.35, sz * 0.43), wd, 0.01)
-		_pent_banker(xf, Vector3(sx * 1.05, 0.78, 0.0))
-	var books: Array = _pm["books"]
-	for k in 4:
-		_lb(xf, Vector3(0.24, 0.035, 0.17), Vector3(-0.4 + float(k % 2) * 0.03, 0.8 + float(k) * 0.035, -0.15), books[k], 0.0, Vector3(0.0, float(k) * 0.3, 0.0))
-	_lb(xf, Vector3(0.36, 0.01, 0.25), Vector3(0.35, 0.785, 0.1), _pm["linen"], 0.0, Vector3(0.0, 0.0, -0.05))
-	for cx in [-0.6, 0.6]:
-		_pent_chair(c + Vector3(cx, 0.0, -0.95), true, 1.0)
-		_pent_chair(c + Vector3(cx, 0.0, 0.95), true, -1.0)
-
-# The rolling ladder on a library case: two walnut rails leaning on a brass
-# rod, rungs between.
-func _pent_ladder(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	for sx in [-0.25, 0.25]:
-		_lrod(xf, Vector3(sx, 0.0, 0.85), Vector3(sx, 3.05, 0.05), 0.025, _pm["walnut"], 6)
-	for k in 9:
-		var t := (float(k) + 0.6) / 10.0
-		_lrod(xf, Vector3(-0.25, t * 3.05, 0.85 - t * 0.8), Vector3(0.25, t * 3.05, 0.85 - t * 0.8), 0.016, _pm["walnut"], 6)
-	_lrod(xf, Vector3(-3.0, 3.0, 0.03), Vector3(3.0, 3.0, 0.03), 0.014, _pm["brass"], 6)
-
-# A glass-fronted display cabinet: walnut frame, glazed doors, three shelves
-# of crystal, porcelain and gilt, lit from inside.
-func _pent_cabinet(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(1.7, 2.5, 0.55), Vector3(0.0, 1.25, 0.0))
-	_lb(xf, Vector3(1.7, 0.15, 0.55), Vector3(0.0, 0.075, 0.0), wd, 0.01)
-	_lb(xf, Vector3(1.78, 0.1, 0.6), Vector3(0.0, 2.45, 0.02), wd, 0.02)
-	_lb(xf, Vector3(1.66, 2.3, 0.03), Vector3(0.0, 1.3, -0.25), _pm["drape"], 0.0)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.06, 2.3, 0.55), Vector3(sx * 0.82, 1.3, 0.0), wd, 0.008)
-	_lb(xf, Vector3(0.04, 2.25, 0.04), Vector3(0.0, 1.3, 0.25), wd, 0.006)
-	_lb(xf, Vector3(1.6, 2.2, 0.01), Vector3(0.0, 1.3, 0.26), _pm["iglass"], 0.0)
-	_lb(xf, Vector3(1.5, 0.02, 0.03), Vector3(0.0, 2.36, 0.1), _pm["bulb"], 0.0)
-	var things: Array = [_pm["crystal"], _pm["ceramic"], _pm["gilt"]]
-	for sh in 3:
-		var y := 0.55 + float(sh) * 0.62
-		_lb(xf, Vector3(1.58, 0.025, 0.45), Vector3(0.0, y, 0.0), _pm["iglass"], 0.0)
-		for k in 4:
-			var x := -0.55 + float(k) * 0.37
-			var mt: Material = things[(sh + k) % 3]
-			if (sh + k) % 2 == 0:
-				_lc(xf, 0.05, 0.07, 0.22, Vector3(x, y + 0.12, 0.02), mt, 10)
-			else:
-				_lsph(xf, Vector3(0.08, 0.1, 0.08), Vector3(x, y + 0.1, 0.02), mt)
-
-# A tall floor speaker: a black cabinet, its drivers, a dark grille edge.
-func _pent_speaker(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	_lcol(xf, Vector3(0.42, 1.45, 0.45), Vector3(0.0, 0.725, 0.0))
-	_lb(xf, Vector3(0.42, 1.4, 0.45), Vector3(0.0, 0.75, 0.0), _pm["black"], 0.02)
-	_lb(xf, Vector3(0.5, 0.05, 0.5), Vector3(0.0, 0.025, 0.0), _pm["dkwood"], 0.01)
-	for e in [[0.06, 1.25], [0.13, 0.95], [0.13, 0.6], [0.13, 0.27]]:
-		_lc(xf, float(e[0]), float(e[0]) * 0.8, 0.02, Vector3(0.0, float(e[1]), 0.226), _pm["pot"], 18, Vector3(PI * 0.5, 0.0, 0.0))
-		_lc(xf, float(e[0]) * 0.3, float(e[0]) * 0.3, 0.025, Vector3(0.0, float(e[1]), 0.23), _pm["steel"], 10, Vector3(PI * 0.5, 0.0, 0.0))
-
-# A long low media console: black lacquer, a strip of warm light under it.
-func _pent_media_console(c: Vector3, along_x: bool, length: float, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	_lcol(xf, Vector3(length, 0.45, 0.45), Vector3(0.0, 0.225, 0.0))
-	_lb(xf, Vector3(length, 0.38, 0.45), Vector3(0.0, 0.25, 0.0), _pm["black"], 0.012)
-	_lb(xf, Vector3(length - 0.1, 0.012, 0.02), Vector3(0.0, 0.05, 0.2), _pm["amber"], 0.0)
-	var n := maxi(2, roundi(length / 0.9))
-	for k in n:
-		var x := -length * 0.5 + (float(k) + 0.5) * length / float(n)
-		_lb(xf, Vector3(length / float(n) - 0.03, 0.32, 0.01), Vector3(x, 0.25, 0.228), _pm["dkwood"], 0.004)
-
-# A bedroom dresser of six drawers, and a gilt-framed mirror over it.
-func _pent_dresser(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	var wd: Material = _pm["walnut"]
-	_lcol(xf, Vector3(2.2, 0.95, 0.6), Vector3(0.0, 0.475, 0.0))
-	_lb(xf, Vector3(2.2, 0.85, 0.58), Vector3(0.0, 0.5, 0.0), wd, 0.012)
-	_lb(xf, Vector3(2.26, 0.05, 0.64), Vector3(0.0, 0.95, 0.0), _pm["marble"], 0.01)
-	for col in 2:
-		for row in 3:
-			var x := -0.54 + float(col) * 1.08
-			var y := 0.24 + float(row) * 0.25
-			_lb(xf, Vector3(1.02, 0.22, 0.02), Vector3(x, y, 0.295), _pm["dkwood"], 0.006)
-			_lb(xf, Vector3(0.16, 0.014, 0.02), Vector3(x, y, 0.315), _pm["brass"], 0.004)
-	_pent_lamp(xf * Vector3(-0.75, 0.975, 0.0), true)
-	_lsph(xf, Vector3(0.12, 0.05, 0.12), Vector3(0.45, 1.0, 0.05), _pm["gilt"])
-	# the mirror on the wall behind
-	_lb(xf, Vector3(1.5, 1.1, 0.03), Vector3(0.0, 1.85, -0.27), _pm["mirror"], 0.0)
-	for e in [[Vector3(1.66, 0.08, 0.06), Vector3(0.0, 2.44, -0.27)], [Vector3(1.66, 0.08, 0.06), Vector3(0.0, 1.26, -0.27)],
-			[Vector3(0.08, 1.26, 0.06), Vector3(-0.79, 1.85, -0.27)], [Vector3(0.08, 1.26, 0.06), Vector3(0.79, 1.85, -0.27)]]:
-		_lb(xf, e[0], e[1], _pm["gilt"], 0.015)
-
-# An upholstered bench, buttoned, on four turned legs.
-func _pent_bench(c: Vector3, along_x: bool, length: float) -> void:
-	var xf := _pent_xf(c, along_x, 1.0)
-	_lcol(xf, Vector3(length, 0.5, 0.5), Vector3(0.0, 0.25, 0.0))
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lc(xf, 0.025, 0.035, 0.32, Vector3(sx * (length * 0.5 - 0.08), 0.16, sz * 0.17), _pm["walnut"], 8)
-	_lb(xf, Vector3(length, 0.18, 0.48), Vector3(0.0, 0.41, 0.0), _pm["velvet"], 0.06)
-
-# A brass bar cart: two glass shelves, decanters and glasses.
-func _pent_bar_cart(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_lcol(xf, Vector3(1.0, 0.9, 0.5), Vector3(0.0, 0.45, 0.0))
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			_lc(xf, 0.014, 0.014, 0.85, Vector3(sx * 0.46, 0.45, sz * 0.21), _pm["brass"], 6)
-		_lring(xf, 0.06, 0.012, Vector3(sx * 0.46, 0.07, 0.0), _pm["black"], Vector3(0.0, 0.0, PI * 0.5))
-	for y in [0.25, 0.75]:
-		_lb(xf, Vector3(0.96, 0.02, 0.46), Vector3(0.0, y, 0.0), _pm["iglass"], 0.0)
-	var tint := [Color(0.55, 0.3, 0.08, 0.6), Color(0.85, 0.82, 0.7, 0.4), Color(0.4, 0.12, 0.06, 0.6)]
-	for k in 3:
-		var dm := Build.mat({
-			albedo_color = tint[k], transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, roughness = 0.05,
-		})
-		_lc(xf, 0.07, 0.07, 0.22, Vector3(-0.28 + float(k) * 0.28, 0.87, 0.0), dm, 12)
-		_lsph(xf, Vector3(0.035, 0.035, 0.035), Vector3(-0.28 + float(k) * 0.28, 1.01, 0.0), _pm["crystal"])
-	for k in 4:
-		_lc(xf, 0.035, 0.03, 0.09, Vector3(-0.3 + float(k) * 0.2, 0.305, 0.08), _pm["crystal"], 10)
-
-# The kitchen's refrigerator: a tall brushed steel column, two long handles.
-func _pent_fridge(c: Vector3, along_x: bool, face: float) -> void:
-	var xf := _pent_xf(c, along_x, face)
-	_lcol(xf, Vector3(1.0, 2.3, 0.75), Vector3(0.0, 1.15, 0.0))
-	_lb(xf, Vector3(1.0, 2.3, 0.72), Vector3(0.0, 1.15, -0.01), _pm["steel"], 0.015)
-	_lb(xf, Vector3(0.004, 2.2, 0.02), Vector3(0.0, 1.15, 0.355), _pm["black"], 0.0)
-	for sx in [-1.0, 1.0]:
-		_lb(xf, Vector3(0.025, 1.1, 0.04), Vector3(sx * 0.08, 1.25, 0.39), _pm["steel"], 0.008)
-
-# A gallery plinth: a nero-capped marble block, a sculpture on it, a spotlight.
-func _pent_plinth(c: Vector3, kind: int) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_lcol(xf, Vector3(0.8, 1.3, 0.8), Vector3(0.0, 0.65, 0.0))
-	_lb(xf, Vector3(0.9, 0.1, 0.9), Vector3(0.0, 0.05, 0.0), _pm["nero"], 0.015)
-	_lb(xf, Vector3(0.76, 1.12, 0.76), Vector3(0.0, 0.66, 0.0), _pm["marble"], 0.01)
-	_lb(xf, Vector3(0.86, 0.08, 0.86), Vector3(0.0, 1.26, 0.0), _pm["nero"], 0.015)
-	var y := 1.3
-	match kind % 4:
-		0:
-			_lb(xf, Vector3(0.3, 0.04, 0.3), Vector3(0.0, y + 0.02, 0.0), _pm["nero"], 0.01)
-			_lring(xf, 0.34, 0.07, Vector3(0.0, y + 0.42, 0.0), _pm["brass"], Vector3(PI * 0.5, 0.4, 0.0))
-		1:
-			for k in 4:
-				_lb(xf, Vector3(0.34 - float(k) * 0.05, 0.22, 0.34 - float(k) * 0.05), Vector3(0.0, y + 0.11 + float(k) * 0.22, 0.0), _pm["nero"], 0.02, Vector3(0.0, float(k) * 0.42, 0.0))
-		2:
-			_lc(xf, 0.16, 0.06, 0.8, Vector3(0.0, y + 0.4, 0.0), _pm["marble"], 16)
-			_lsph(xf, Vector3(0.12, 0.15, 0.12), Vector3(0.0, y + 0.92, 0.0), _pm["marble"])
-		_:
-			_lsph(xf, Vector3(0.3, 0.3, 0.3), Vector3(0.0, y + 0.32, 0.0), _pm["brass"])
-			_lring(xf, 0.42, 0.018, Vector3(0.0, y + 0.32, 0.0), _pm["brass"], Vector3(0.5, 0.0, 0.3))
-	var sp := SpotLight3D.new()
-	Build.props(sp, {
-		light_color = Color(1.0, 0.9, 0.75), light_energy = 4.0, spot_range = 6.0, spot_angle = 16.0,
-		position = c + Vector3(0.0, 4.7, 0.6), rotation = Vector3(-PI * 0.5 + 0.13, 0.0, 0.0),
-	})
-	add_child(sp)
-	_lc(xf, 0.06, 0.08, 0.16, Vector3(0.0, 4.86, 0.6), _pm["black"], 12)
-
-# A fluted column at a corner of the crossing: a nero plinth and torus base, a
-# shaft of twenty flutes, a flared capital under a square abacus.
-func _pent_column(c: Vector3) -> void:
-	var xf := Transform3D(Basis.IDENTITY, c)
-	_fk.collide_cyl(0.4, 5.0, xf * Transform3D(Basis.IDENTITY, Vector3(0.0, 2.5, 0.0)))
-	_lb(xf, Vector3(1.0, 0.24, 1.0), Vector3(0.0, 0.12, 0.0), _pm["nero"], 0.02)
-	_lring(xf, 0.4, 0.06, Vector3(0.0, 0.3, 0.0), _pm["marble"])
-	_lc(xf, 0.44, 0.4, 0.1, Vector3(0.0, 0.29, 0.0), _pm["marble"], 24)
-	_lc(xf, 0.37, 0.34, 4.0, Vector3(0.0, 2.34, 0.0), _pm["marble"], 20)
-	for k in 20:
-		var ang := TAU * (float(k) + 0.5) / 20.0
-		_lc(xf, 0.035, 0.035, 3.8, Vector3(cos(ang) * 0.355, 2.34, sin(ang) * 0.355), _pm["marble"], 6)
-	_lring(xf, 0.36, 0.035, Vector3(0.0, 4.36, 0.0), _pm["marble"])
-	_lc(xf, 0.36, 0.5, 0.36, Vector3(0.0, 4.56, 0.0), _pm["marble"], 24)
-	_lb(xf, Vector3(1.06, 0.12, 1.06), Vector3(0.0, 4.8, 0.0), _pm["marble"], 0.02)
-	_lb(xf, Vector3(1.12, 0.08, 1.12), Vector3(0.0, 4.9, 0.0), _pm["cream"], 0.015)
-
-# The centrepiece under the skylight: a low black marble table bearing a tall
-# brass armillary — rings within rings round a sphere.
-func _pent_centrepiece() -> void:
-	var xf := Transform3D(Basis.IDENTITY, Vector3.ZERO)
-	_lcol(xf, Vector3(2.4, 0.5, 2.4), Vector3(0.0, 0.25, 0.0))
-	_lb(xf, Vector3(2.4, 0.08, 2.4), Vector3(0.0, 0.46, 0.0), _pm["nero"], 0.02)
-	_lb(xf, Vector3(2.0, 0.42, 2.0), Vector3(0.0, 0.21, 0.0), _pm["nero"], 0.015)
-	_lc(xf, 0.24, 0.18, 0.12, Vector3(0.0, 0.56, 0.0), _pm["brass"], 18)
-	_lc(xf, 0.04, 0.04, 0.5, Vector3(0.0, 0.85, 0.0), _pm["brass"], 10)
-	var y := 1.55
-	_lring(xf, 0.62, 0.025, Vector3(0.0, y, 0.0), _pm["brass"], Vector3(PI * 0.5, 0.0, 0.0))
-	_lring(xf, 0.6, 0.02, Vector3(0.0, y, 0.0), _pm["brass"], Vector3(PI * 0.5, PI * 0.5, 0.0))
-	_lring(xf, 0.58, 0.02, Vector3(0.0, y, 0.0), _pm["brass"], Vector3(0.41, 0.0, 0.0))
-	_lring(xf, 0.5, 0.015, Vector3(0.0, y, 0.0), _pm["brass"], Vector3(PI * 0.5, PI * 0.25, 0.41))
-	_lsph(xf, Vector3(0.16, 0.16, 0.16), Vector3(0.0, y, 0.0), _pm["nero"])
-	_lrod(xf, Vector3(0.0, y - 0.7, 0.0), Vector3(0.0, y + 0.72, 0.0), 0.012, _pm["brass"])
-	if _suite:
-		_lsph(xf, Vector3.ONE * 0.17, Vector3(0, y, 0), _suite.lapis)
-		_lsph(xf, Vector3.ONE * 0.066, Vector3(0.439, y + 0.439, 0), _pm["cream"])
-		_pent_omni(Vector3(0.39, 2.73, 0.62), Color(1.0, 0.79, 0.51), 5.5, 1.26)
-
-# The elevator core in the foyer: nero marble cladding, two lifts in brass
-# frames with brushed brass doors and lit floor indicators, a call panel.
-func _pent_elevators() -> void:
-	var xf := Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 32.6))
-	_add_box(Vector3(9.0, 5.0, 2.2), Vector3(0.0, 2.5, 33.7), _pm["nero"], 0.0)
-	for ex in [-2.2, 2.2]:
-		_lb(xf, Vector3(1.9, 0.14, 0.08), Vector3(ex, 2.85, -0.04), _pm["brass"], 0.015)
-		for sx in [-1.0, 1.0]:
-			_lb(xf, Vector3(0.14, 2.85, 0.08), Vector3(ex + sx * 0.88, 1.425, -0.04), _pm["brass"], 0.015)
-			_lb(xf, Vector3(0.79, 2.76, 0.03), Vector3(ex + sx * 0.4, 1.39, -0.02), _pm["brushed"], 0.004)
-		_lb(xf, Vector3(0.7, 0.18, 0.03), Vector3(ex, 3.15, -0.02), _pm["black"], 0.005)
-		_lb(xf, Vector3(0.5, 0.06, 0.01), Vector3(ex, 3.15, -0.04), _pm["amber"], 0.0)
-	_lb(xf, Vector3(0.16, 0.34, 0.025), Vector3(0.0, 1.2, -0.015), _pm["brass"], 0.006)
-	for by in [1.12, 1.28]:
-		_lc(xf, 0.025, 0.025, 0.02, Vector3(0.0, by, -0.03), _pm["amber"], 10, Vector3(PI * 0.5, 0.0, 0.0))
-	for px in [-4.35, 4.35]:
-		_lb(xf, Vector3(0.36, 5.0, 0.12), Vector3(px, 2.5, -0.06), _pm["marble"], 0.02)
-
-# The city, far below and all around: a grid of towers in their own haze,
-# windows lit and dark, a few on the horizon standing taller than this one, and
-# the streets burning sodium-orange at the bottom of it all. Meshes only.
-func _city_below(suite_view := false) -> void:
-	var ck = FortKit.new(self)
-	ck.cell = 4000.0
-	var facades: Array = []
-	for k in 3:
-		if suite_view:
-			facades.append(PenthouseArt.surface(preload("res://scripts/penthouse_city.gdshader"), {style = float(k)}))
-			continue
-		var t: Dictionary = Tex.facade(620 + k, 8, 8, [0.22, 0.3, 0.38][k], 256)
-		var fm := StandardMaterial3D.new()
-		Build.props(fm, {
-			albedo_texture = t["albedo"], roughness = 0.25, metallic = 0.5, emission_enabled = true,
-			emission_texture = t["emission"],
-			emission = Color(0.0, 0.0, 0.0),   # added to the texture (the default operator), so black: only the lit windows glow
-			emission_energy_multiplier = 2.4, uv1_triplanar = true, uv1_world_triplanar = true,
-			uv1_scale = Vector3.ONE / float([26.0, 30.0, 22.0][k]),
-			texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
-		})
-		facades.append(fm)
-	var roof := _surf(Color(0.05, 0.05, 0.06), 0.8, 0.2, 0.1)
-	var red := _pent_glow(Color(1.0, 0.08, 0.04), 4.0)
-	var ground := -150.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 6606
-	# this tower, under the floor plate
-	ck.box(Vector3(98.0, 148.0, 68.0), Transform3D(Basis.IDENTITY, Vector3(0.0, -75.2, 0.0)), facades[0], false, 0.0, false)
-	for gx in range(-8, 9):
-		for gz in range(-8, 9):
-			var cx := float(gx) * 60.0 + rng.randf_range(-8.0, 8.0)
-			var cz := float(gz) * 60.0 + rng.randf_range(-8.0, 8.0)
-			var dist := Vector2(cx, cz).length()
-			if dist > 480.0 or (absf(cx) < 100.0 and absf(cz) < 85.0) or rng.randf() < 0.2:
-				continue
-			var w := rng.randf_range(16.0, 36.0)
-			var d := rng.randf_range(16.0, 36.0)
-			var top: float
-			if dist < 220.0:
-				top = rng.randf_range(-95.0, -12.0)
-			else:
-				top = rng.randf_range(-70.0, 10.0) + (rng.randf_range(20.0, 90.0) if rng.randf() < 0.25 else 0.0)
-			var h := top - ground
-			var fm: Material = facades[rng.randi() % 3]
-			ck.box(Vector3(w, h, d), Transform3D(Basis.IDENTITY, Vector3(cx, ground + h * 0.5, cz)), fm, false, 0.0, false)
-			ck.box(Vector3(w + 0.8, 1.2, d + 0.8), Transform3D(Basis.IDENTITY, Vector3(cx, top + 0.5, cz)), roof, false, 0.3, false)
-			var crown := top
-			if rng.randf() < 0.45:
-				# a setback storey and plant room on the roof
-				var sw := w * rng.randf_range(0.45, 0.7)
-				var sd := d * rng.randf_range(0.45, 0.7)
-				var sh := rng.randf_range(6.0, 16.0)
-				ck.box(Vector3(sw, sh, sd), Transform3D(Basis.IDENTITY, Vector3(cx, top + sh * 0.5, cz)), fm, false, 0.0, false)
-				ck.box(Vector3(sw + 0.6, 1.0, sd + 0.6), Transform3D(Basis.IDENTITY, Vector3(cx, top + sh + 0.4, cz)), roof, false, 0.3, false)
-				crown = top + sh
-			if top > -30.0 and rng.randf() < 0.6:
-				var mh := rng.randf_range(8.0, 22.0)
-				ck.cyl(0.6, 0.15, mh, Transform3D(Basis.IDENTITY, Vector3(cx, crown + mh * 0.5, cz)), roof, false, 6, false)
-				ck.box(Vector3(1.2, 1.2, 1.2), Transform3D(Basis.IDENTITY, Vector3(cx, crown + mh + 0.4, cz)), red, false, 0.0, false)
-			elif rng.randf() < 0.5:
-				ck.box(Vector3(1.0, 1.0, 1.0), Transform3D(Basis.IDENTITY, Vector3(cx + w * 0.4, crown + 1.4, cz + d * 0.4)), red, false, 0.0, false)
-	ck.commit(self)
-	# the ground: wet black streets, and the street lights strung along them
-	var gm := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(1100.0, 1100.0)
-	pm.material = _surf(Color(0.02, 0.02, 0.025), 0.2, 0.3, 0.05)
-	Build.props(gm, {
-		mesh = pm, position = Vector3(0.0, ground, 0.0),
-		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
-	})
-	add_child(gm)
-	var dot := BoxMesh.new()
-	dot.size = Vector3(1.6, 0.6, 1.6)
-	dot.material = _pent_glow(Color(1.0, 0.58, 0.22), 3.5)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = dot
-	var pts: Array = []
-	for line in range(-8, 8):
-		var s := float(line) * 60.0 + 30.0
-		var t := -480.0
-		while t < 480.0:
-			for p in [Vector3(s - 4.0, ground + 0.5, t), Vector3(s + 4.0, ground + 0.5, t + 9.0),
-					Vector3(t, ground + 0.5, s - 4.0), Vector3(t + 9.0, ground + 0.5, s + 4.0)]:
-				if Vector2(p.x, p.z).length() < 480.0:
-					pts.append(p)
-			t += 18.0
-	mm.instance_count = pts.size()
-	for i in pts.size():
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pts[i]))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
-
-# A sheet of heavy rain just outside one glass wall.
-func _rain_sheet(pos: Vector3, extents: Vector3, amount := 420, slant := 0.18, speed := Vector2(22.0, 30.0), alpha := 0.3) -> void:
-	var mat := StandardMaterial3D.new()
-	Build.props(mat, {
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.6, 0.7, 0.85, alpha), billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y,
-	})
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.035, 0.55)
-	qm.material = mat
-	var p := CPUParticles3D.new()
-	Build.props(p, {
-		mesh = qm, amount = amount, lifetime = 0.5, local_coords = true,
-		emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX, emission_box_extents = extents,
-		direction = Vector3(slant, -1.0, slant * 0.33).normalized(), spread = 2.0, gravity = Vector3.ZERO,
-		initial_velocity_min = speed.x, initial_velocity_max = speed.y, position = pos,
-	})
-	p.add_to_group("weather")   # (THE RAIN's downpour pauses the map's own weather)
-	add_child(p)
+	if _suite != null:
+		_suite.flash(v)
 
 func _spawn_penthouse_bots() -> void:
-	if _boss_stage_setup(Vector3(0.0, 3.0, 0.0)):
+	if _boss_stage_setup(Vector3(0.0, 3.0, -13.0)):     # (the north hall: the basin stands in the middle)
 		return
-	# indoor garrison: no fliers under a 5 m ceiling. Riflemen hold each room,
-	# runners flank through the corridor spine, sentries watch from the view rooms.
+	# indoors: no fliers under a ceiling. Riflemen hold each room, runners come
+	# through the halls, sentries watch from over the library and from the rooms
+	# at the glass's corners. (`floorplan.gd` draws them on the floor as it is.)
 	_pool("rifle", [
-		Vector3(-40, 1, 18), Vector3(-33, 1, 10),   # library
-		Vector3(-10, 1, 18),                        # lounge
-		Vector3(-9, 1, -9), Vector3(-20, 1, -10),   # dining
-		Vector3(-33, 1, -9), Vector3(-43, 1, -20),  # kitchen
-		Vector3(20, 1, 16), Vector3(10, 1, 15),     # study
-		Vector3(33, 1, 16), Vector3(43, 1, 18),     # media
-		Vector3(10, 1, -14), Vector3(13, 1, -8),    # bedroom
-		Vector3(33, 1, -9), Vector3(43, 1, -20),    # ensuite
-		Vector3(-23, 1, -29), Vector3(23, 1, -29),  # gallery
-		Vector3(-29.0, 1, -7.0), Vector3(7.6, 1, -23.6), Vector3(46.5, 1, 22.6),   # the pantry, the dressing room, the bar
+		Vector3(-38.5, 1.0, 10.3), Vector3(-28.1, 4.7, 14.0),    # the library, and its gallery
+		Vector3(-10.0, 1.0, 17.6),                               # the lounge
+		Vector3(-9.0, 1.0, -9.0), Vector3(-20.0, 1.0, -12.6),    # the dining room
+		Vector3(-35.0, 1.0, -11.0), Vector3(-43.0, 1.0, -20.4),  # the kitchen
+		Vector3(20.6, 1.0, 14.0), Vector3(9.8, 1.0, 14.6),       # the study
+		Vector3(31.0, 1.0, 13.0), Vector3(41.4, 1.0, 19.6),      # the club
+		Vector3(11.8, 1.0, -12.4), Vector3(13.0, 1.0, -8.0),     # the bedroom
+		Vector3(30.0, 1.0, -11.4), Vector3(38.6, 1.0, -21.6),    # the pool
+		Vector3(-23.0, 1.0, -29.0), Vector3(23.0, 1.0, -29.0),   # the gallery
+		Vector3(-29.0, 1.0, -7.2), Vector3(9.4, 1.0, -21.8), Vector3(45.4, 1.0, 21.8),   # the pantry, the dressing room, the bar
 	])
 	_pool("runner", [
-		Vector3(0, 1, -10), Vector3(0, 1, 20),      # N–S corridor
-		Vector3(-15, 1, 0), Vector3(15, 1, 0), Vector3(35, 1, 0), Vector3(-35, 1, 0),   # E–W corridor
-		Vector3(0, 1, -30),                          # gallery
+		Vector3(0.0, 1.0, -10.0), Vector3(0.0, 1.0, 20.0),       # the halls
+		Vector3(-15.0, 1.0, 0.0), Vector3(15.0, 1.0, 0.0), Vector3(35.0, 1.0, 0.0), Vector3(-35.0, 1.0, 0.0),
+		Vector3(0.0, 1.0, -30.0),                                # the gallery
 	])
 	_pool("brute", [
-		Vector3(-18, 1, 10), Vector3(-14, 1, -20), Vector3(38, 1, 20), Vector3(16, 1, -24),
+		Vector3(-19.6, 1.0, 11.8), Vector3(-14.0, 1.0, -22.6), Vector3(31.2, 1.0, 20.6), Vector3(16.0, 1.0, -23.6),
 	])
-	# sentries hold the four glass-corner view rooms, watching down the long lanes
 	_pool("sentry", [
-		Vector3(-46, 1, 20), Vector3(46, 1, 20), Vector3(-46, 1, -24), Vector3(46, 1, -24),
+		Vector3(-47.8, 4.7, 22.6), Vector3(46.2, 1.0, 19.8), Vector3(-47.4, 1.0, -22.0), Vector3(47.8, 1.0, -21.2),
 	])
-	_pool("warden", [Vector3(-14.0, 1.0, 6.0), Vector3(15.0, 1.0, 20.0)])
-	# signalmen hold the deep interior rooms (no fliers under the low ceiling)
-	_pool("artillery", [Vector3(-44, 1, 14), Vector3(44, 1, -16)])
-	_pool("signalman", [Vector3(12, 1, -24), Vector3(40, 1, 14)])
-	# the field: open floor across the whole map, from its navmesh (scratchpad spawnfield.gd),
-	# for the infantry to spread over and any kind to spill onto
+	_pool("warden", [Vector3(-9.4, 1.0, 9.6), Vector3(15.0, 1.0, 19.6)])
+	_pool("artillery", [Vector3(-45.4, 1.0, 16.4), Vector3(29.6, 1.0, -21.6)])
+	_pool("signalman", [Vector3(21.6, 1.0, -22.4), Vector3(40.0, 1.0, 13.6)])
 	_pool("field", [
-		Vector3(-22.5, 1.5, 30.1), Vector3(27.2, 1.6, 33.4), Vector3(42.4, 1.7, 34.2), Vector3(-0.1, 1.5, 4.7),
+		Vector3(-38.0, 1.0, 29.6), Vector3(-22.5, 1.0, 29.6), Vector3(-9.0, 1.0, 28.6), Vector3(9.0, 1.0, 28.6), Vector3(27.0, 1.0, 29.6), Vector3(41.0, 1.0, 29.6),
+		Vector3(-42.0, 1.0, -29.2), Vector3(-12.0, 1.0, -30.0), Vector3(14.5, 1.0, -30.0), Vector3(33.0, 1.0, -29.2), Vector3(44.0, 1.0, -30.0),
+		Vector3(0.0, 1.0, 14.0), Vector3(0.0, 1.0, -18.0), Vector3(-25.0, 1.0, 0.0), Vector3(25.0, 1.0, 0.0), Vector3(-43.0, 1.0, 0.0), Vector3(43.0, 1.0, 0.0),
+		Vector3(-31.0, 1.0, 17.0), Vector3(-9.0, 1.0, 13.0), Vector3(-14.0, 1.0, -13.4), Vector3(-35.0, 1.0, -15.6), Vector3(8.4, 1.0, 10.8), Vector3(33.6, 1.0, 12.4),
+		Vector3(21.4, 1.0, -12.0), Vector3(38.0, 1.0, -8.6),
 	])
 	_muster()
 
@@ -13650,7 +11766,7 @@ func _beach_materials() -> void:
 		"concrete": concrete, "plaster": plaster, "red": red, "trunk": trunk, "frond": frond, "marram": marram,
 		"sandbag": sandbag, "iron": _surf(Color(0.1, 0.1, 0.1), 0.5, 0.7, 0.3),
 		"rust": _surf(Color(0.33, 0.2, 0.13), 0.85, 0.4, 0.4), "rope": _surf(Color(0.5, 0.43, 0.3), 0.95, 0.0, 0.3),
-		"lamp": _pent_glow(Color(1.0, 0.82, 0.52), 4.0), "dark": _surf(Color(0.06, 0.05, 0.05), 0.8, 0.0, 0.3),
+		"lamp": _glow_surf(Color(1.0, 0.82, 0.52), 4.0), "dark": _surf(Color(0.06, 0.05, 0.05), 0.8, 0.0, 0.3),
 		"steel": steel, "burnt": burnt, "obstacle": obstacle, "crate": crate, "drum": _surf(Color(0.17, 0.2, 0.16), 0.55, 0.5, 0.4),
 		"bark": _tex_surf(Tex.bark(831, Color(0.19, 0.17, 0.15), 7), 1.1),
 		"needles": _tex_surf(Tex.needles(830, Color(0.08, 0.13, 0.1), 0.0), 0.55)}
@@ -23176,7 +21292,7 @@ func _fallback_typhoon(valley: FallbackArt) -> void:
 	_fb_apron = valley.flood(g, falls)
 	_fb_ty_plane(Rect2(-44.0, -50.0, 88.0, 64.0), FB_TY_APRON, _fb_apron, false)
 	# the rain driven in at the mouth
-	var gust := _pent_ty_gust(Vector3(0.0, 5.5, -1.5), Vector3(8.0, 4.5, 0.6), Vector3(g.x * 0.67, -0.85, 1.0), 300, Vector2(11.0, 17.0), 0.68)
+	var gust := _rain_in(Vector3(0.0, 5.5, -1.5), Vector3(8.0, 4.5, 0.6), Vector3(g.x * 0.67, -0.85, 1.0), 300, Vector2(11.0, 17.0), 0.68)
 	var streak := gust.mesh as BoxMesh
 	streak.size = Vector3(0.011, 0.43, 0.011)
 	Build.props(streak.material, {albedo_color = Color(0.61, 0.68, 0.78, 0.16),
@@ -24760,9 +22876,9 @@ func _pl_water() -> void:
 		var a := float(o[0])
 		var b := float(o[1])
 		for j in 3:
-			_pent_ty_puddle(Vector3(prng.randf_range(a, b), 0.0, PL_S - prng.randf_range(0.8, 3.0)), prng.randf_range(0.6, 1.4), prng, _pl["wet"])
+			_puddle(Vector3(prng.randf_range(a, b), 0.0, PL_S - prng.randf_range(0.8, 3.0)), prng.randf_range(0.6, 1.4), prng, _pl["wet"])
 		var mid := Vector3((a + b) * 0.5, float(o[2]) * 0.5 + 0.5, PL_S + 0.6)
-		_pent_ty_gust(mid, Vector3((b - a) * 0.45, float(o[2]) * 0.35, 0.3), Vector3(0.0, -0.4, -1.0), 50 if o.size() < 4 else 28, Vector2(4.0, 7.0), 0.9)
+		_rain_in(mid, Vector3((b - a) * 0.45, float(o[2]) * 0.35, 0.3), Vector3(0.0, -0.4, -1.0), 50 if o.size() < 4 else 28, Vector2(4.0, 7.0), 0.9)
 
 func _pl_sounds() -> void:
 	var loop := func(sname: String, at: Vector3, db: float, pitch: float, unit: float, reach: float) -> void:

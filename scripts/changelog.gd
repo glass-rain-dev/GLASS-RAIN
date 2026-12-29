@@ -10,7 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["29 DEC 2026", "THE ROOFTOPS, HEALTH, PANIC ROOM", [
+	["29 DEC 2026", "THE PENTHOUSE, THE ROOFTOPS, HEALTH", [
+		"The Penthouse: every room is redrawn, with new lighting, a new city outside the glass and a pool you can wade in. The floor plan and the doors are the same.",
+		"The Penthouse: the library has a gallery with a stair at each end.",
+		"The Penthouse, typhoon: the north and east windows are blown in, rain falls through the round hall's roof, and water lies on the floors. A chandelier and one of the gallery's walls are down.",
+		"Title screen: the Penthouse scene is new.",
 		"The Rooftops: detail pass. The buildings, roofs, bridges, stairs, neon, the city around and the sky are all redrawn. It is now an hour before sunrise, and the fog is thin enough to see across the whole block.",
 		"The Rooftops: three new billboards replace the old ones: Incisor Genetics, Jubilee's 75 years since the revolution, and Select Halls.",
 		"The Rooftops: two new buildings, a flatiron in the middle of the block and a round tower with a landing pad at its east edge. Five ramps join them to the roofs around. The drop pod can land on the pad.",
@@ -20,9 +24,9 @@ const NOTES := [
 		"Bodies take wounds and bleed from your shots, melee and blasts, and a shot shoves one that is still falling. They no longer stop your rounds while they fall.",
 		"The Bad Man's hitbox now fits his model. It covers all of his head, and follows him as he leans into a charge. Shots at the top of his head used to pass through.",
 		"Your base health is 160 (was 150).",
-		"A medkit heals 55 HP (was a quarter of your maximum, 37.5).",
-		"PANIC ROOM: it holds charges now, one per tier, all ready at the start of a map. A charge goes on 45 damage in 2 s or on a blow that would kill you, which leaves you at 1 HP. This replaces the once-a-map save.",
-		"PANIC ROOM: recharge cut by 40%, to 27 s a charge (21 s at III). III also gives back 22 HP each time it triggers.",
+		"A medkit heals 48 HP (was a quarter of your maximum, 37.5).",
+		"PANIC ROOM: it has one charge, used by 45 damage in 2 s or by a blow that would kill you, which leaves you at 1 HP. This replaces the once-a-map save, and the banked charges from earlier today.",
+		"PANIC ROOM: each tier now recharges faster and shields for longer: 27 s and 4 s, 24 s and 4.75 s at II, 21 s and 5.5 s at III. III also gives back 15 HP each time it triggers.",
 	]],
 	["28 DEC 2026", "RUNNERS, YOUR SHADOW, FALLING BODIES", [
 		"The Bad Man takes 25% more damage while stunned (x1.63, was x1.3).",

@@ -121,9 +121,9 @@ func _show() -> void:
 	_open = true
 	add_to_group("pause_menu")       # a cutscene holds still under it, as under the pause menu
 	_was_paused = get_tree().paused
-	_was_mouse = Input.mouse_mode
+	_was_mouse = Main._mouse
 	get_tree().paused = true
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Main.hold_mouse(Input.MOUSE_MODE_VISIBLE)
 	_panel.visible = true
 	_show_log()
 	_line.clear()
@@ -141,7 +141,7 @@ func _close() -> void:
 	tree.create_timer(0.06, true).timeout.connect(func() -> void:
 		if tree.get_first_node_in_group("pause_menu") == null:
 			tree.paused = was
-		Input.mouse_mode = mouse)
+		Main.hold_mouse(mouse))
 
 func _run(text: String) -> void:
 	_line.clear()

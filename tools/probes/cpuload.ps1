@@ -14,10 +14,11 @@ param(
 )
 $godot = "$env:USERPROFILE\Downloads\Godot_v4.4.1-stable_win64.exe\Godot_v4.4.1-stable_win64.exe"   # (not _console.exe: that is a wrapper that launches this one)
 $env:LVL = "$Lvl"; $env:STG = "$Stg"; $env:OFF = $Off; $env:WARM = "14"; $env:SECS = "$($Warm + $Window + 5)"
-$gargs = @("--path", "C:\GodotProjects\GLASS RAIN", "--resolution", "1280x720", "--script", "res://tools/probes/cpuprof.gd")
+$env:QUIET_SIZE = "1280x720"      # (started from quiet/, as tools/quiet.sh does: no focus, off the screen, no sound)
+$gargs = @("--upwards", "--audio-driver", "Dummy", "--script", "res://tools/probes/cpuprof.gd")
 $env:CAP = "$MaxFps"     # (cpuprof.gd sets Engine.max_fps from it: 0 uncapped)
 if ($NoVsync) { $gargs += "--disable-vsync" }
-$p = Start-Process -FilePath $godot -ArgumentList $gargs -PassThru -WindowStyle Normal
+$p = Start-Process -FilePath $godot -ArgumentList $gargs -WorkingDirectory (Join-Path $PSScriptRoot "quiet") -PassThru
 Start-Sleep -Seconds $Warm
 $p.Refresh(); $c0 = $p.TotalProcessorTime.TotalSeconds; $w0 = Get-Date
 Start-Sleep -Seconds $Window

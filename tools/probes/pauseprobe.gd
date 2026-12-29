@@ -71,7 +71,7 @@ func _process(_d: float) -> bool:
 					_key(KEY_ESCAPE); _step = 1; _mark = t
 			1:
 				_a = _pos()
-				print("PAUSE map: after ESC: menu %s, paused %s, mouse %d" % [str(_menu() != null), str(paused), Input.mouse_mode])
+				print("PAUSE map: after ESC: menu %s, paused %s, mouse %d" % [str(_menu() != null), str(paused), load("res://scripts/main.gd").get("_mouse")])
 				_step = 2; _mark = t
 			2:
 				print("PAUSE map: a second on, the music moved %.2f s (it plays on under the menu)" % (_pos() - _a))
