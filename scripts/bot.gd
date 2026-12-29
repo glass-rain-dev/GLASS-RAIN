@@ -2447,8 +2447,34 @@ func _skull_base() -> Vector3:
 func _neck() -> float:
 	return NECK - (WARDEN_CROUCH if is_warden and _shield_up else 0.0)
 
+# Dead, he still takes what hits him (asked for 2026-12-29): the wound on his
+# body and the blood of it, and, till he lies still, a shove. Nothing else: no
+# marker, no damage counted, and he stays whole (THE HOST may want him). A round
+# comes by Main.shoot_dead, a blast by take_damage.
+const DEAD_SHOVE := 0.012        # of the round's damage, a second's speed (m/s) to the piece it strikes...
+const DEAD_SHOVE_MOST := 3.0     # ...at most
+var _died_f := -1                # the physics tick he died in: that shot was already his death
+var _dead_bled := -1000          # when he last bled for one (msec)
+
+func dead_hit(amount: float, point: Vector3, dir: Vector3, piece: Object = null, blast := false) -> void:
+	if not _dead or is_gargoyle or _sk == null or not is_visible_in_tree() or Engine.get_physics_frames() == _died_f:
+		return
+	if piece is RigidBody3D:
+		var rb := piece as RigidBody3D
+		rb.apply_impulse(dir * minf(amount * DEAD_SHOVE, DEAD_SHOVE_MOST) * rb.mass, point - rb.global_position)
+	if _kit_fx != null:
+		Soldier.mark_hit(_kit_fx, _sk, _sk.to_local(point), (_sk.global_basis.inverse() * dir).normalized(), false, is_brute, amount, blast)
+	var now := Time.get_ticks_msec()
+	if blast or now - _dead_bled < 60:
+		return
+	_dead_bled = now
+	Fx.blood(get_tree().current_scene, point, dir, clampf(amount / 40.0, 0.6, 1.3), [get_rid()], randf() < 0.4)
+
 func take_damage(amount: float, point: Vector3) -> void:
 	if _dead:
+		if Main._blast_at.is_finite() and _ragdoll != null:
+			var lies: Vector3 = _ragdoll.pelvis_world()
+			dead_hit(amount, lies, (lies - Main._blast_at).normalized(), null, true)
 		return
 	if Main._src != "":
 		_last_src = Main._src
@@ -2554,6 +2580,7 @@ func cold_rounds() -> bool:
 
 func _die() -> void:
 	_dead = true
+	_died_f = Engine.get_physics_frames()
 	if _kit_fx != null:
 		_kit_fx.release()
 	if _shock_t > 0.0:
@@ -5056,6 +5083,7 @@ func _settle_corpse() -> void:
 	global_position = to
 	_d_gun = _rig.global_transform.affine_inverse() * gun_w
 	_ragdoll.reapply()
+	_ragdoll.lay_out()
 	_d_chest = _sk.get_bone_global_pose(Soldier.CHEST)
 
 func _chain_chest() -> Transform3D:

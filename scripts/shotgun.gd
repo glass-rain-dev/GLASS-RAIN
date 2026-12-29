@@ -801,7 +801,7 @@ func _reload_events() -> void:
 				_eject_hull(i)
 				Sfx.play_2d(self, "sg_eject", -6.0, randf_range(0.94, 1.08))
 				thrown = true
-		if thrown:
+		if thrown and not Sfx.hush:
 			_breech_smoke.restart()
 	if not _loaded and not _skip_load and u >= R_IN:
 		_loaded = true
@@ -869,6 +869,8 @@ func _build_hulls() -> void:
 # right shoulder (thrown in the view's frame, since the open barrels point
 # anywhere), spinning, so it clears the screen in a few frames.
 func _eject_hull(i: int) -> void:
+	if Sfx.hush:
+		return                               # (thrown on the last map)
 	var k := _hull_idx
 	_hull_idx = (_hull_idx + 1) % _hulls.size()
 	var h := _hulls[k]
@@ -1037,6 +1039,11 @@ func _pattern(i: int, turn: float, n := PELLETS) -> Vector2:
 		r = 0.92
 		a += TAU * float(i - 1 - inner) / float(outer) + 0.3
 	return Vector2(cos(a), sin(a)) * r + Vector2(randf_range(-0.12, 0.12), randf_range(-0.12, 0.12))
+
+# (The shells in, or left out of it, there is nothing more to carry to the next
+# map: it is only being shut.)
+func reload_at() -> float:
+	return -1.0 if _loaded or _skip_load else super()
 
 func _start_reload() -> void:
 	if _reloading or _draw_t < DRAW_READY:

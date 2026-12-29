@@ -113,7 +113,13 @@ static func _room_bus(scene: Node, name: String) -> StringName:
 		return scene.get_meta(&"environment_bus", &"Master")
 	return &"Master"
 
+# A reload picked up part way through after a map load (gun.gd resume_reload): what
+# of it was heard on the last map is not heard again.
+static var hush := false
+
 static func play_2d(node: Node, name: String, vol := 0.0, pitch := 1.0) -> void:
+	if hush:
+		return
 	var scene := node.get_tree().current_scene
 	if scene == null:
 		return

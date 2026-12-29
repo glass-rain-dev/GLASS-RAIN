@@ -158,6 +158,8 @@ func _physics_process(delta: float) -> void:
 	if not _targets.has("bots"):
 		q.collision_mask = 0xFFFFFFFF & ~Shield.LAYER   # the garrison's fire passes its own shields
 	var hit := Main.shot_ray(space, q) if _targets.has("bots") else Main.seen_ray(space, q)   # (yours: WALLHACKS)
+	if _yours:
+		Main.shoot_dead(space, from, to if hit.is_empty() else hit.position, _dmg)
 	if not hit.is_empty():
 		global_position = hit.position
 		_impact(hit.collider, hit.position, hit.normal, hit.shape)

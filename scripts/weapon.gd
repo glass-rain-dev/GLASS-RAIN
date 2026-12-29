@@ -636,6 +636,7 @@ func _fire() -> void:
 			pass_i += 1
 			if pass_i >= 16:
 				break
+		Main.shoot_dead(space, origin, to if pierce else endp, DAMAGE * _dmg_mult())
 		ends.append(to if pierce else endp)   # an FMJ round draws its full streak down the lane
 	Sfx.play_2d(self, "ar_shot", 0.0, randf_range(0.97, 1.04))
 	# now the kick: the view, and the rifle on its spring in the shoulder

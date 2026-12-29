@@ -293,6 +293,10 @@ func _spawn_weapon() -> void:
 	_weapon_idx = maxi(0, _weapon_keys.find(Main._saved_weapon))
 	for i in _weapons.size():
 		_weapons[i].set_active(i == _weapon_idx)
+	if not _weapons.is_empty():
+		var at := float((Main._saved_ammo.get(_weapon_keys[_weapon_idx], {}) as Dictionary).get("reload", -1.0))
+		if at >= 0.0:
+			_weapons[_weapon_idx].resume_reload(at)      # (you were reloading it as the last map went)
 
 # Re-read the run's permanent perks (called on spawn and after shop buys).
 func apply_upgrades() -> void:
@@ -875,6 +879,7 @@ func save_run_state() -> void:
 		Main._saved_ammo[_weapon_keys[i]] = {
 			"mag": _weapons[i].get("_mag"),
 			"reserve": _weapons[i].get("_reserve"),
+			"reload": _weapons[i].reload_at(),     # (one under way goes on after the load)
 		}
 
 func _set_weapon_key(k: String) -> void:

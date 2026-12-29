@@ -1029,6 +1029,7 @@ func _fire() -> void:
 			exclude.append((col as CollisionObject3D).get_rid())
 			cast_from = hit.position + fwd * 0.05
 		ends.append(endp)
+		Main.shoot_dead(space, origin, endp, DAMAGE * _dmg_mult())
 	_kick(1.0 * rm, 0.35 * rm, 0.15 * minf(rm, 1.0), 0.0, 0.014 * rm)   # mostly vertical, little of it stays: hold it through a strafe
 	# and the gun on its spring: heavy, so each round moves it less than the
 	# rifle's does, but they come faster

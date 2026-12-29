@@ -878,6 +878,7 @@ func _fire() -> void:
 				if randf() < 0.5:
 					Sfx.play_3d(self, hit.position, sound, -4.0, randf_range(0.95, 1.08))
 		ends.append(endp)
+		Main.shoot_dead(space, origin, endp, DAMAGE * _dmg_mult())
 	Sfx.play_2d(self, "smg_shot", -1.0, randf_range(0.96, 1.05))
 	# now the kick: the view, and the gun on its spring in the hand. A burst
 	# shivers and climbs; the yaw wanders one way then the other.

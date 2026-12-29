@@ -737,6 +737,8 @@ func _reload_events() -> void:
 # ---------------------------------------------------------------- casings --
 
 func _eject_case(at: Vector3, b: Basis) -> void:
+	if Sfx.hush:
+		return                               # (thrown on the last map)
 	var i := _case_idx
 	_case_idx = (_case_idx + 1) % _cases.size()
 	var c := _cases[i]

@@ -590,6 +590,7 @@ func _fire() -> void:
 				var sound := _spawn_impact(hit)
 				Sfx.play_3d(self, hit.position, sound, -3.0, randf_range(0.95, 1.08))
 		ends.append(endp)
+		Main.shoot_dead(space, origin, endp, DAMAGE * _dmg_mult())
 	if hunter and headshot:
 		_skulls = mini(_skulls + 1, 3)
 		_mag = mini(_mag + 1, Main.mag_cap(MAG_SIZE) + 1)   # the round comes back

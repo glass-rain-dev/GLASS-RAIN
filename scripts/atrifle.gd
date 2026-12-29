@@ -661,6 +661,7 @@ func _fire() -> void:
 		# to cross, and would crawl along it 2 cm a cast: the next cast steps off it
 		from_inside = not (inside and depth < 0.05)
 	last_passes = n
+	Main.shoot_dead(space, origin, endp, DAMAGE)
 	Sfx.play_2d(self, "at_shot", 2.0, randf_range(0.97, 1.03))
 	# the kick: the view thrown up, the gun slammed back into the shoulder
 	_kick(lerpf(10.0, 7.0, _aim), 1.8, 0.3, 0.0, 0.24)

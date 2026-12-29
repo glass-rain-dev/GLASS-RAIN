@@ -90,6 +90,7 @@ const DARK_FOG := 0.17         # the shroud's fog at the end of his twenty-five 
 const MASK_PX := 0.016         # a face-pixel on a soldier's mask (his own are 0.038, on a bigger head)
 const BODY_H := 1.5            # the capsule he moves with, before his 1.18 scale: 1.77 m, the navmesh agent's height (the hitbox is all of him)
 const HITBOX_LAYER := 1 << 9   # rounds' rays find it; nothing's movement does
+const HEAD_HIT := 0.27         # his head's hitbox, a ball round it (it is 0.21 across the middle and half a metre tall)
 const STUCK_WINDOW := 0.6      # a charge that covers under STUCK_GAIN in this long is wedged
 const STUCK_GAIN := 1.5
 const STEP_UP := 0.55           # ledges he is lifted onto mid-stride, as you are (the navmesh walks over half a metre)
@@ -115,6 +116,8 @@ var _last_pos := Vector3.ZERO  # stuck-detector: where this window of a charge b
 var _win_t := 0.0              # ...and how long ago
 var _stuck_n := 0              # windows running that he got nowhere in
 var _hitbox: StaticBody3D      # all of him, to shoot at: his body that walks is a man's height
+var _body_hit: CollisionShape3D
+var _head_hit: CollisionShape3D
 var _rage_t := 0.0             # total time this rage rush has been hunting
 var _add_t := 6.0
 var _laugh_t := 3.0
@@ -178,7 +181,15 @@ func _ready() -> void:
 	hs.shape = hcap
 	hs.position.y = (2.3 + RISE) * 0.5
 	_hitbox.add_child(hs)
+	_body_hit = hs
+	# ...and his head apart, on his head wherever it goes (_fit_hitbox)
+	var ball := SphereShape3D.new()
+	ball.radius = HEAD_HIT
+	_head_hit = CollisionShape3D.new()
+	_head_hit.shape = ball
+	_hitbox.add_child(_head_hit)
 	add_child(_hitbox)
+	_fit_hitbox()
 	floor_snap_length = STEP_UP + 0.05   # held to a ramp or a stair at his speed, not thrown off its crest
 	get_tree().call_group("game", "boss_bar_init", _called())
 	get_tree().call_group("game", "claim_music", _track())   # the dark brings his lullaby with it
@@ -802,6 +813,7 @@ func _physics_process(delta: float) -> void:
 		_:
 			velocity = Vector3.ZERO   # "spawn": stands motionless until the first hide
 	_update_face()
+	_fit_hitbox()
 	_add_t -= delta
 	if _add_t <= 0.0:
 		_add_t = ADD_CD / Main.BOSS_ADD_RATE
@@ -1178,9 +1190,34 @@ func _point_blank() -> void:
 
 # Is a round landing here a headshot? Anywhere above where his head starts,
 # leaning with him when he leans into a charge.
+# The middle of his head as he is drawn (BEN's turns at the neck).
+func _head_at() -> Vector3:
+	return _skull.global_transform * (Vector3(0.0, 0.3, 0.0) if _ben != null else Vector3.ZERO)
+
+# What you shoot laid on what you see (2026-12-29, asked for: a round went clean
+# through his head). It was one upright capsule: it stopped at his eyes, and he
+# leans half a radian into a charge, his head a metre and a half in front of it.
+# In a flurry the body of it stands where it always did, for your swing at the
+# face that just struck you (_flurry_model), and his head's stays with it while
+# his figure rushes round you.
+func _fit_hitbox() -> void:
+	if _skull == null or not is_instance_valid(_skull):
+		return
+	var mid := (2.3 + RISE) * 0.5
+	if _state == "flurry":
+		_body_hit.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, mid, 0.0))
+		if Vector2(_lean.position.x, _lean.position.z).length() > 0.3:
+			_head_hit.position = Vector3(0.0, 2.2 + RISE, 0.0)
+			return
+	else:
+		_body_hit.transform = _lean.transform * Transform3D(Basis.IDENTITY, Vector3(0.0, mid, 0.0))
+	_head_hit.position = global_transform.affine_inverse() * _head_at()
+
 func is_head_point(point: Vector3) -> bool:
 	if _dead or point == Vector3.ZERO or _lean == null:
 		return false
+	if point.distance_to(_head_hit.global_position) < (HEAD_HIT + 0.02) * scale.x:
+		return true
 	return point.y >= (_lean.global_transform * Vector3(0.0, 1.95 + RISE, 0.0)).y
 
 func take_damage(amount: float, point: Vector3) -> void:

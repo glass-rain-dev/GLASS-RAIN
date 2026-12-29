@@ -268,6 +268,28 @@ func add_reserve(n: int) -> void:
 		_reserve = mini(_reserve, _reserve_cap)
 	_update_ammo()
 
+# A reload under way as the map changes is carried over (player.gd save_run_state,
+# _spawn_weapon) and goes on from where it was: how far through it is, 0 to 1, or
+# -1 with none...
+func reload_at() -> float:
+	return clampf(_reload_t / maxf(_reload_time, 0.001), 0.0, 1.0) if _reloading else -1.0
+
+# ...and taken up again there, the gun already up, its moments so far gone
+# through unheard (in steps: the launcher seats its rounds one at a time).
+func resume_reload(u: float) -> void:
+	_draw_t = _draw_time
+	call("_start_reload")
+	if not _reloading:
+		return
+	Sfx.hush = true
+	for i in 25:
+		_reload_t = _reload_time * u * float(i) / 24.0
+		call("_reload_events")
+	Sfx.hush = false
+	_rpv = 0.0                    # (nor felt again)
+	_rbv = 0.0
+	_rrv = 0.0
+
 func reserve_cap() -> int:
 	return _reserve_cap
 
@@ -819,6 +841,7 @@ func melee_strike(aim := Vector3.INF) -> bool:
 	for i in rays.size():
 		var q := PhysicsRayQueryParameters3D.create(origin, origin + rays[i][0] * float(rays[i][1]))
 		q.collide_with_areas = false
+		q.collision_mask &= ~Main.DEAD_LAYER
 		q.exclude = ex
 		var h := space.intersect_ray(q)
 		if h.is_empty():
@@ -830,6 +853,10 @@ func melee_strike(aim := Vector3.INF) -> bool:
 			hit = h
 			break
 	if hit.is_empty():
+		# (nobody living: a body straight ahead takes it)
+		if Main.shoot_dead(space, origin, origin + fwd * reach if ahead.is_empty() else ahead.position, _melee_damage):
+			Sfx.play_2d(self, "sword_hit" if Main.act_two() else "melee_hit", -4.0, randf_range(0.92, 1.05))
+			return true
 		hit = ahead
 	if hit.is_empty():
 		return false

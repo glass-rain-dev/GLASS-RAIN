@@ -10,12 +10,15 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["29 DEC 2026", "THE ROOFTOPS", [
+	["29 DEC 2026", "THE ROOFTOPS, RELOADS, BODIES", [
 		"The Rooftops: detail pass. The buildings, roofs, bridges, stairs, neon, the city around and the sky are all redrawn. It is now an hour before sunrise, and the fog is thin enough to see across the whole block.",
 		"The Rooftops: three new billboards replace the old ones: Incisor Genetics, Jubilee's 75 years since the revolution, and Select Halls.",
 		"The Rooftops: two new buildings, a flatiron in the middle of the block and a round tower with a landing pad at its east edge. Five ramps join them to the roofs around. The drop pod can land on the pad.",
 		"The Rooftops, typhoon: the billboards can be seen from further off through the rain.",
 		"The Emplacement: the city on the horizon shows the new buildings and billboards.",
+		"A reload still under way when the map changes carries on where it was after the load.",
+		"Bodies take wounds and bleed from your shots, melee and blasts, and a shot shoves one that is still falling. They no longer stop your rounds while they fall.",
+		"The Bad Man's hitbox now fits his model. It covers all of his head, and follows him as he leans into a charge. Shots at the top of his head used to pass through.",
 	]],
 	["28 DEC 2026", "RUNNERS, YOUR SHADOW, FALLING BODIES", [
 		"The Bad Man takes 25% more damage while stunned (x1.63, was x1.3).",

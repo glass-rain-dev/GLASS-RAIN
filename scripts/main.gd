@@ -494,6 +494,7 @@ static var _debug_menu := false    # `debug` typed in it: DEBUG MENU is on the t
 # past whatever it met that is not the enemy (the map is one or two bodies, so
 # a few casts see it through).
 static func shot_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParameters3D) -> Dictionary:
+	q.collision_mask &= ~DEAD_LAYER          # (the dead stop nothing: shoot_dead)
 	var hit := seen_ray(space, q)
 	if not _wallhack:
 		return hit
@@ -508,6 +509,30 @@ static func shot_ray(space: PhysicsDirectSpaceState3D, q: PhysicsRayQueryParamet
 		q.exclude = ex
 		hit = space.intersect_ray(q)
 	return {}
+
+# The dead on your round's line, from where it left to where it ended: each takes
+# the wound (bot.gd dead_hit) and none of them stops it. shot_ray looks past them,
+# falling or lying, so a body is never cover. True if it struck one.
+const DEAD_LAYER := 1 << 14      # (ragdoll.gd LAYER)
+const DEAD_MOST := 4             # bodies marked by one round
+static func shoot_dead(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, amount: float) -> bool:
+	var ex: Array[RID] = []
+	var seen := {}
+	var q := PhysicsRayQueryParameters3D.create(from, to, DEAD_LAYER)
+	q.collide_with_areas = true
+	for i in 24:
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var who: Node = (hit.collider as Node).get_parent()
+		if who != null and not seen.has(who) and who.has_method("dead_hit"):
+			seen[who] = true
+			who.dead_hit(amount, hit.position, (to - from).normalized(), hit.collider)
+			if seen.size() >= DEAD_MOST:
+				break
+		ex.append(hit.rid)
+		q.exclude = ex
+	return not seen.is_empty()
 
 # What a round meets: the first thing on its line that is there to be seen. A
 # map's unseen walls (Surfaces.hide) are passed: until 2026-12-21 a round out

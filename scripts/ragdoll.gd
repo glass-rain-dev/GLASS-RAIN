@@ -15,7 +15,7 @@ extends RefCounted
 
 const Soldier = preload("res://scripts/soldier.gd")
 const Build = preload("res://scripts/build.gd")
-const LAYER := 1 << 14            # nothing looks for it; it collides with the world (layer 1) only
+const LAYER := 1 << 14            # it collides with the world (layer 1) only; your rounds ask for it apart (Main.shoot_dead)
 const MAX_TIME := 4.0             # frozen by then however he lies, if he lies on something (_lying)
 const MAX_AIR := 15.0             # ...and by then even with nothing under him (off the map)
 const STILL := 0.4                # this long barely moving and he is frozen
@@ -46,6 +46,7 @@ var _sk: Skeleton3D
 var _scale := 1.0
 var _bodies: Array[RigidBody3D] = []
 var _joints: Array[Joint3D] = []
+var _shapes: Array = []           # each piece's shape and where it sits on it, for lay_out
 var _lay: Array[Transform3D] = []   # where the pieces were last, in the world
 var _t := 0.0
 var _still_t := 0.0
@@ -132,6 +133,7 @@ func start(velocity: Vector3, push: Vector3, part: int) -> void:
 				cs.shape = cp
 				cs.position = (shp[3] as Vector3) * s
 		rb.add_child(cs)
+		_shapes.append([cs.shape, cs.position])
 		_bot.add_child(rb)
 		rb.global_transform = _to_world(m, _sk.get_bone_global_rest(sp[0]))
 		_bodies.append(rb)
@@ -318,6 +320,23 @@ func _lying() -> bool:
 		if not space.intersect_ray(q).is_empty():
 			return true
 	return false
+
+# What a round finds of him once he lies still (Main.shoot_dead): the pieces'
+# shapes where they lay, in one area that touches nothing. Ordinary rays never
+# ask for areas, so nothing else in the game knows he is there.
+func lay_out() -> void:
+	if _lay.size() != _spec.size():
+		return
+	var a := Area3D.new()
+	Build.props(a, {collision_layer = LAYER, collision_mask = 0, monitoring = false, monitorable = false})
+	_bot.add_child(a)
+	a.global_transform = Transform3D(Basis.IDENTITY, _pelvis_at)
+	var inv := a.global_transform.affine_inverse()
+	for i in _shapes.size():
+		var o := a.create_shape_owner(a)
+		a.shape_owner_set_transform(o, inv * _lay[i] * Transform3D(Basis.IDENTITY, _shapes[i][1]))
+		a.shape_owner_add_shape(o, _shapes[i][0])
+	_shapes.clear()
 
 # Are all his pieces still there?
 func intact() -> bool:
