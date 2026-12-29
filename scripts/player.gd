@@ -60,7 +60,8 @@ const ADS_SENS_MULT := 0.45
 const FOV := 64.0108
 const MADE_FOV := 76.0
 static var VIEW_SQUASH := tan(deg_to_rad(FOV) * 0.5) / tan(deg_to_rad(MADE_FOV) * 0.5)
-const MAX_HP := 150.0       # keep in sync with PLAYER_MAX_HP in main.gd
+const MAX_HP := 160.0       # keep in sync with PLAYER_MAX_HP in main.gd (150 until 2026-12-29, asked for)
+const KIT_HEAL := 55.0      # what a medkit gives back (a quarter of your health until 2026-12-29, asked for)
 # (the medkit pouch holds Main.kit_cap(): 5, or 7 with MEDICAL EXPERT)
 const BOB_AMP := 0.05       # view-bob amplitude
 const LAND_DIP := 0.13      # camera dip depth on landing
@@ -171,19 +172,22 @@ const ODA_TIME := [0.0, 0.0, 10.0, 12.0]
 var _oda_n := 0
 var _oda_t := 0.0
 var _oda_last := ""           # what made your last kill (on_kill's src)
-# PANIC ROOM: more than PANIC_DMG taken within PANIC_WINDOW raises a shield that
-# takes every blow for PANIC_SHIELD, then it recharges for PANIC_CD; it is ready
-# again on every map. II: once a map, a blow that would kill you leaves you at
-# 1 HP and raises the shield, recharging or not. III: a longer shield, a
-# shorter recharge.
+# PANIC ROOM: it holds a charge a tier, all of them ready as a map begins. One is
+# spent when more than PANIC_DMG is taken within PANIC_WINDOW, or by a blow that
+# would kill you, which leaves you at 1 HP instead; either way a shield takes every
+# blow for PANIC_SHIELD. Spent charges come back one at a time, PANIC_CD each.
+# III: a longer shield, a shorter recharge, and PANIC_HEAL back as it goes up.
+# (2026-12-29, asked for: until then one charge at every tier, 45, 45 and 35 s, and
+# from II a save of its own once a map.)
 const PANIC_DMG := 45.0            # (60 until 2026-12-09, asked for: "make PR 45")
 const PANIC_WINDOW := 2.0
 const PANIC_SHIELD := [0.0, 4.0, 4.0, 5.5]     # (a second longer at every tier since 2026-12-21, asked for)
-const PANIC_CD := [0.0, 45.0, 45.0, 35.0]
+const PANIC_CD := [0.0, 27.0, 27.0, 21.0]
+const PANIC_HEAL := [0.0, 0.0, 0.0, 22.0]
 const PANIC_COL := Color(0.5, 1.0, 0.82)
 var _pr_t := 0.0              # the shield's time left
-var _pr_cd := 0.0             # the recharge's
-var _pr_saved := false        # II's save, spent on this map
+var _pr_cd := 0.0             # till the next spent charge is back
+var _pr_spent := 0            # charges spent and not back yet
 var _pr_clock := 0.0
 var _pr_hits: Array = []      # [_pr_clock, damage] of the blows in the window
 var _pr_veil: TextureRect     # the shield, round the edge of your sight
@@ -551,13 +555,15 @@ func _update_rows() -> void:
 	if pr == 0:
 		_row_show(_pr_row, false)
 	else:
-		var save := "" if pr < 2 else ("   ·   SAVE SPENT" if _pr_saved else "   ·   SAVE READY")
+		var left := maxi(pr - _pr_spent, 0)
+		var held := "" if pr < 2 else "  ×%d" % left
 		if _pr_t > 0.0:
-			_row_show(_pr_row, true, "PANIC ROOM  SHIELD UP    %s%s" % [_secs(_pr_t), save], _pr_t / float(PANIC_SHIELD[pr]))
-		elif _pr_cd > 0.0:
-			_row_show(_pr_row, true, "PANIC ROOM  RECHARGING    %s%s" % [_secs(_pr_cd), save], 1.0 - _pr_cd / float(PANIC_CD[pr]), 0.55)
+			_row_show(_pr_row, true, "PANIC ROOM%s  SHIELD UP    %s" % [held, _secs(_pr_t)], _pr_t / float(PANIC_SHIELD[pr]))
+		elif _pr_spent > 0:
+			_row_show(_pr_row, true, "PANIC ROOM%s  %s    %s" % [held, "READY   ·   NEXT" if left > 0 else "RECHARGING", _secs(_pr_cd)],
+				1.0 - _pr_cd / float(PANIC_CD[pr]), 0.75 if left > 0 else 0.55)
 		else:
-			_row_show(_pr_row, true, "PANIC ROOM  READY%s" % save, 1.0, 0.75)
+			_row_show(_pr_row, true, "PANIC ROOM%s  READY" % held, 1.0, 0.75)
 	_layout_rows()
 
 # The trackers stacked up from over the health, each over the last that shows:
@@ -588,7 +594,11 @@ func _tick_perks(delta: float) -> void:
 		if _pr_t <= 0.0:
 			_pr_t = 0.0
 			Sfx.play_2d(self, "aegis", -10.0, 0.62)          # (the shield going down)
-	_pr_cd = maxf(0.0, _pr_cd - delta)
+	if _pr_spent > 0:
+		_pr_cd -= delta
+		if _pr_cd <= 0.0:
+			_pr_spent -= 1
+			_pr_cd = float(PANIC_CD[Main.tier("panicroom")]) if _pr_spent > 0 else 0.0
 	if _pr_veil != null:
 		var on := _pr_t > 0.0
 		_pr_veil.visible = on
@@ -597,12 +607,15 @@ func _tick_perks(delta: float) -> void:
 			_pr_veil.modulate.a = (0.42 + 0.14 * sin(_pr_clock * 9.0)) * fade
 	_update_rows()
 
-# PANIC ROOM's shield goes up (free: II's save starts no recharge).
-func _panic_up(pr: int, free: bool) -> void:
+# PANIC ROOM's shield goes up, on one of its charges.
+func _panic_up(pr: int) -> void:
 	_pr_t = float(PANIC_SHIELD[pr])
 	_pr_hits.clear()
-	if not free:
-		_pr_cd = float(PANIC_CD[pr])
+	if _pr_spent == 0:
+		_pr_cd = float(PANIC_CD[pr])       # (one already on its way back keeps its time)
+	_pr_spent += 1
+	if float(PANIC_HEAL[pr]) > 0.0:
+		add_health(float(PANIC_HEAL[pr]))
 	Sfx.play_2d(self, "aegis", -2.0, 0.55)
 	Sfx.play_2d(self, "shield_ping", -4.0, 0.8)
 	add_shake(0.05)
@@ -1495,12 +1508,11 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 		amount *= 0.6                      # EMPLACEMENT: planted, 40% off every blow
 	if _rav_t > 0.0:
 		amount *= 1.0 - RAV_GUARD          # RAVAGING STRIKES III: a melee kill just now
-	# PANIC ROOM II: once a map, a killing blow leaves you at 1 HP, and the shield goes up
+	# PANIC ROOM: with a charge left, a killing blow leaves you at 1 HP, and the shield goes up
 	var pr := Main.tier("panicroom")
 	var saved := false
-	if pr >= 2 and not _pr_saved and not _dying and not Main._godmode and _hp - amount < 1.0:
+	if pr > _pr_spent and not _dying and not Main._godmode and _hp - amount < 1.0:
 		amount = maxf(_hp - 1.0, 0.0)
-		_pr_saved = true
 		saved = true
 	# (GODMODE, the console's: the blow is felt as any other, and takes nothing)
 	if not Main._godmode:
@@ -1508,7 +1520,7 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 			Main.taken(attacker, minf(amount, maxf(_hp, 0.0)))   # (RUN HISTORY: by whoever struck)
 		_hp -= amount
 	if pr > 0:
-		# PANIC ROOM: more than PANIC_DMG within PANIC_WINDOW raises it, if it is charged
+		# PANIC ROOM: more than PANIC_DMG within PANIC_WINDOW raises it, if a charge is left
 		_pr_hits.append([_pr_clock, amount])
 		var sum := 0.0
 		var keep: Array = []
@@ -1517,10 +1529,8 @@ func take_damage(amount: float, point: Vector3, attacker: Node = null) -> void:
 				keep.append(h)
 				sum += float(h[1])
 		_pr_hits = keep
-		if saved:
-			_panic_up(pr, true)
-		elif sum > PANIC_DMG and _pr_cd <= 0.0 and _hp > 0.0:
-			_panic_up(pr, false)
+		if saved or (sum > PANIC_DMG and pr > _pr_spent and _hp > 0.0):
+			_panic_up(pr)
 	_dmg_t = 0.25
 	_hit_kick = 0.07
 	# flare a directional indicator at whoever hit us (the attacker is the true
@@ -1900,7 +1910,7 @@ func _physics_process(delta: float) -> void:
 		_medkits -= 1
 		Main._saved_kits = _medkits   # keep the run state authoritative at all times
 		var was := _hp
-		add_health(_hp_max * 0.25)
+		add_health(KIT_HEAL)
 		Main.RunStats.kit_used(_hp - was)   # (RUN HISTORY: what it healed)
 		_adren_n = 0         # ADRENALINE: a medkit spends every stack (2026-12-15, asked for)
 		_adren_t = 0.0

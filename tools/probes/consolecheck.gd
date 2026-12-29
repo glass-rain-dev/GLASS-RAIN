@@ -4,7 +4,7 @@ extends SceneTree
 # (JUMP held: you rise, nothing under you), and WALLHACKS: a ray from your eye
 # at a soldier behind cover is stopped by the stone without, and finds him with;
 # then GODMODE: a blow of 500 and a fall cost nothing (and are felt: the flash,
-# ADRENALINE's stack, PANIC ROOM's shield, its once-a-map save unspent), flipped
+# ADRENALINE's stack, PANIC ROOM's shield, one charge spent), flipped
 # off a blow costs again, and with it on K twice still ends you.
 # BOARD=1: BEST RUNS instead: a story run that has a switch on for a moment and
 # off again is not put on the board; one that never had one is, and so is one
@@ -293,8 +293,8 @@ func _process(_d: float) -> bool:
 			p.set("_hp", 100.0)
 			_type(c, "godmode 1")
 			p.call("take_damage", 500.0, at, by)
-			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its save spent %s (should be true, 1, true, false)" % [
-				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(p.get("_pr_saved"))])
+			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its charges spent %s (should be true, 1, true, 1)" % [
+				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(p.get("_pr_spent"))])
 			p.set("_pr_t", 0.0)
 			p.call("void_fall")
 			print("CON godmode on, a fall: health %.1f (should be 100.0)" % p.get("_hp"))

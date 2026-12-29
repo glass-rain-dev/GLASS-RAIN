@@ -79,7 +79,7 @@ var _play_floor := -INF
 var _stray_t := 0.0                # the stray watch's own clock (_stray_watch)
 var _void_cd := 0.0                # debounce so overlapping catch volumes cannot double-punish
 static var _owned := {"pistol": true, "smg": false, "rifle": false, "shotgun": false, "lmg": false, "launcher": false, "atrifle": false}
-const PLAYER_MAX_HP := 150.0       # keep in sync with MAX_HP in player.gd
+const PLAYER_MAX_HP := 160.0       # keep in sync with MAX_HP in player.gd
 static var _saved_ammo := {}       # weapon key -> {mag, reserve} carried between maps
 static var _saved_hp := PLAYER_MAX_HP
 static var _saved_kits := 0        # stored medkits carried between maps
@@ -687,7 +687,7 @@ const PERK_NAMES := {
 	"skullcracker": "SKULLCRACKER\nA HEADSHOT STUNS FOR 1.5 S",
 	"medic": "MEDICAL EXPERT\nCARRY 7 MEDKITS",
 	"onedayarmy": "ONE DAY ARMY\nCARRY A THIRD GUN",
-	"panicroom": "PANIC ROOM\n45+ DMG IN 2 S: INVULNERABLE FOR 4 S · 45 S RECHARGE",
+	"panicroom": "PANIC ROOM\n45+ DMG IN 2 S OR A KILLING BLOW: 4 S SHIELD · 27 S RECHARGE",
 }
 # Each perk's II and III: a tier joins the pod's pool once you hold the one
 # under it, and takes no slot of its own. A tier keeps everything below it; a
@@ -710,7 +710,7 @@ const PERK_TIERS := {
 	"skullcracker": ["SKULLCRACKER II\nHEADSHOTS DO 35% MORE", "SKULLCRACKER III\nA HEADSHOT ALSO HEADSHOTS THE NEAREST FOE"],
 	"medic": ["MEDICAL EXPERT II\n+40 MAX HEALTH", "MEDICAL EXPERT III\nWITH NO MEDKITS: TWICE THE MEDKIT DROPS"],
 	"onedayarmy": ["ONE DAY ARMY II\nA KILL WITH ANOTHER GUN: +25% DMG FOR 10 S, TO +50%", "ONE DAY ARMY III\nTO +100% · 12 S"],
-	"panicroom": ["PANIC ROOM II\nONCE A MAP, A KILLING BLOW LEAVES 1 HP AND RAISES THE SHIELD", "PANIC ROOM III\nSHIELD 5.5 S · 35 S RECHARGE"],
+	"panicroom": ["PANIC ROOM II\n2 CHARGES", "PANIC ROOM III\n3 CHARGES · +22 HP WHEN USED · 5.5 S SHIELD · 21 S RECHARGE"],
 }
 
 # The mods a gun has on it, by name ("OVERPENETRATION", "TUNGSTEN").
@@ -4831,7 +4831,7 @@ func _death_screen() -> void:
 # HISTORY as lost before this is offered. But if it was a boss that did it, the
 # death screen has a way back to him, once: the same fight on the same ground,
 # with what you walked in with (_walked_in, taken as his map loads: medkits,
-# ammunition, C4, ADRENALINE, and your health, but never under 150; your guns
+# ammunition, C4, ADRENALINE, and your health, but never under a whole 160; your guns
 # and perks cannot have changed since). It is for learning him, and for having it out: win or lose it counts
 # for nothing (no board, no history, no scenes, no ending, no ACT II), and either
 # way it is the title after it. Leave the death screen and it is gone.
@@ -4907,7 +4907,7 @@ func _begin_rematch() -> void:
 	for k: String in _walked_in:
 		var v: Variant = _walked_in[k]
 		set(k, v.duplicate(true) if v is Dictionary or v is Array else v)
-	_saved_hp = maxf(_saved_hp, PLAYER_MAX_HP)     # (never less than a whole 150, asked for: come to on 1 HP, it was no rematch at all)
+	_saved_hp = maxf(_saved_hp, PLAYER_MAX_HP)     # (never less than a whole bar without perks, asked for: come to on 1 HP, it was no rematch at all)
 	_rematch = true
 	_pod_carry = {}
 	_pod_arriving = POD_ARRIVE.has(_level)
