@@ -10,6 +10,11 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["30 DEC 2026", "THE STRONGHOLD", [
+		"The Stronghold: the whole map is redrawn, now just after sunrise. It is an old Lavonese castle that Redoubt took a few hours ago and is turning into a forward base, with lorries, tents, sandbags, gun positions, floodlights and a command post among the old walls. The layout is mostly the same.",
+		"The Stronghold: a field bridge joins the tops of the outer and middle walls, over the yard between them.",
+		"The Stronghold, typhoon: redrawn to match. The middle wall is broken open, the ditch and the valleys are flooded, and the bridge is down.",
+	]],
 	["29 DEC 2026", "THE PENTHOUSE, THE ROOFTOPS, HEALTH", [
 		"The Penthouse: every room is redrawn, with new lighting, a new city outside the glass and a pool you can wade in. The floor plan and the doors are the same.",
 		"The Penthouse: the library has a gallery with a stair at each end.",

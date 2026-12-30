@@ -41,7 +41,7 @@ func _run() -> void:
 		# against the terrain height, independently of the baked navmesh.
 		var goals := FORT.duplicate()
 		for site: Array in FORT_FIELD:
-			goals.append([site[0], Vector3(site[1], m._fort_h(site[1], site[2]), site[2])])
+			goals.append([site[0], Vector3(site[1], load("res://scripts/fort_land.gd").height(site[1], site[2]), site[2])])
 		_routes(goals)
 	elif ROUTES.has(Main._level):
 		_routes(ROUTES[Main._level])

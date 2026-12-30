@@ -29,7 +29,7 @@ extends Node3D
 # not ours to stop: it falls indoors).
 #
 # Everything is relative to how the map was made: a map built in the rain (the
-# Stronghold, the drowned yard) is lit for that, so CLOUDY lifts it and the
+# Catacombs, for its drowned yard) is lit for that, so CLOUDY lifts it and the
 # states past RAIN take it further down.
 
 const Sfx = preload("res://scripts/sfx.gd")
