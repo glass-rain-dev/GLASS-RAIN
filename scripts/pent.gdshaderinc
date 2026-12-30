@@ -21,7 +21,9 @@ uniform float seen = 1.0;                                        // how much of 
 uniform vec3 base_light = vec3(0.034, 0.032, 0.033);
 uniform float bounce = 2.1;                                     // the lamps' light round the corners, against what it truly is
 uniform float pool_on = 1.0;                                     // the lamps under the pool
-uniform float ball_on = 1.0;                                     // the club's ball of looking-glass
+uniform float ball_on = 1.0;                                     // the club's ball of looking-glass...
+uniform vec3 ball_at = vec3(36.0, 5.5, 18.5);                    // ...where it hangs (or lies)...
+uniform float ball_turn = 1.0;                                   // ...and whether it still goes round
 
 varying vec3 v_world;
 varying vec3 v_soft;          // x how far light wraps round it, y its sheen, z how open
@@ -57,13 +59,13 @@ vec3 thrown(vec3 w, vec3 n) {
 		return vec3(0.26, 0.80, 0.80) * (0.055 + 0.34 * net) * face / (1.0 + d * d * 0.045) * pool_on * power;
 	}
 	if (w.z > 4.0 && w.z < 24.6 && ball_on > 0.0 && (w.x < 43.95 || w.z < 14.95)) {
-		vec3 d = w - vec3(36.0, 5.5, 18.5);
+		vec3 d = w - ball_at;
 		float l = length(d);
 		d /= l;
 		float lat = asin(clamp(d.y, -1.0, 1.0)) * 5.4;
 		float row = floor(lat);
 		float many = max(4.0, floor(34.0 * cos((row + 0.5) / 5.4)));
-		float lon = (atan(d.z, d.x) / 6.2831853 + 0.5 + TIME * 0.011 + h11(row + 40.0)) * many;
+		float lon = (atan(d.z, d.x) / 6.2831853 + 0.5 + TIME * 0.011 * ball_turn + h11(row + 40.0)) * many;
 		float cell = floor(lon);
 		vec2 f = vec2((fract(lon) - 0.5) * 6.2831853 / many * cos(lat / 5.4), (fract(lat) - 0.5) / 5.4);
 		float h = h11(mod(cell, many) * 3.7 + row * 17.0);
@@ -125,7 +127,7 @@ void light() {
 	float d = max(nl + wrap, 0.0) / ((1.0 + wrap) * (1.0 + wrap));
 	float sheen = v_soft.y * pow(1.0 - nv, 3.0) * max(nl * 0.7 + 0.3, 0.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR * a * (d + sheen) / PI * (1.0 - METALLIC);
-	if (nl > 0.0) {
+	if (nl > 0.0 && a > 1e-4) {                // (most lamps, at most places, are out of reach)
 		vec3 h = normalize(LIGHT + VIEW);
 		float nh = max(dot(NORMAL, h), 0.0);
 		float lh = max(dot(LIGHT, h), 0.0);
@@ -137,7 +139,8 @@ void light() {
 		float f = pow(1.0 - lh, 5.0);
 		vec3 f0 = mix(vec3(0.04 * (1.0 - 0.75 * wrap)), ALBEDO, METALLIC);
 		vec3 F = f0 + (vec3(1.0) - f0) * f * (1.0 - 0.8 * step(0.01, wrap));
-		SPECULAR_LIGHT += LIGHT_COLOR * a * min(D * V, 60.0) * F * nl * SPECULAR_AMOUNT;
+		// (no brighter than a lamp itself: past that a thin edge of brass blazed and went out as you moved)
+		SPECULAR_LIGHT += min(LIGHT_COLOR * a * min(D * V, 60.0) * F * nl * SPECULAR_AMOUNT, vec3(5.0));
 	}
 }
 

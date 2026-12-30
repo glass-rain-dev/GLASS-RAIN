@@ -293,7 +293,7 @@ func _process(_d: float) -> bool:
 			p.set("_hp", 100.0)
 			_type(c, "godmode 1")
 			p.call("take_damage", 500.0, at, by)
-			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its charges spent %s (should be true, 1, true, 1)" % [
+			print("CON godmode on, a blow of 500: health %.1f (should be 100.0), dying %s; felt: flash %s, ADRENALINE %d, PANIC ROOM's shield %s, its charge spent %s (should be true, 1, true, true)" % [
 				p.get("_hp"), str(p.get("_dying")), str(float(p.get("_dmg_t")) > 0.0), int(p.get("_adren_n")), str(float(p.get("_pr_t")) > 0.0), str(float(p.get("_pr_cd")) > 0.0)])
 			p.set("_pr_t", 0.0)
 			p.call("void_fall")

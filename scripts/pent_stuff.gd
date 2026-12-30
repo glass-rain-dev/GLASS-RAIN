@@ -100,12 +100,12 @@ func stuffed(mat: int, sec: PackedVector2Array, path: Array, round_ := 0.08) -> 
 	for i in rows.size() - 1:
 		for q in m:
 			var a := k0 + i * w + q
-			b.i.append_array(PackedInt32Array([a, a + 1, a + w, a + 1, a + w + 1, a + w]))
+			b.i.append_array(PackedInt32Array([a, a + w, a + 1, a + 1, a + w, a + w + 1]))
 	# the ends shut
 	for e in 2:
 		var base := k0 + (0 if e == 0 else (rows.size() - 1) * w)
 		for q in range(1, m - 1):
-			b.i.append_array(PackedInt32Array([base, base + q + 1, base + q] if e == 0 else [base, base + q, base + q + 1]))
+			b.i.append_array(PackedInt32Array([base, base + q, base + q + 1] if e == 0 else [base, base + q + 1, base + q]))
 
 static func line(a: Vector3, b: Vector3, parts := 1) -> Array:
 	var z := (b - a).normalized()

@@ -92,7 +92,9 @@ func _water() -> void:
 	(art.mats[Kit.WATER] as ShaderMaterial).set_shader_parameter("rough_water", 1.0)
 	(art.mats[Kit.CLOTH] as ShaderMaterial).set_shader_parameter("blow", 0.035)
 	art.tell("sky_col", art.SKY * art.OPEN)   # (nothing between it and the rooms now)
-	art.tell("ball_on", 0.0)                 # (the club's ball is on the floor)
+	art.tell("ball_at", Vector3(31.0, 0.5, 14.0))      # (the club's ball is on the floor: pent_rooms.gd `_ball_down`)
+	art.tell("ball_turn", 0.0)
+	art.tell("lit", 0.5)
 
 # How high it stands on the floor at a place, -INF where it doesn't.
 func wet(p: Vector3) -> float:

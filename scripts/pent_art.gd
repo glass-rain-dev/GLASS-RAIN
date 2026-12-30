@@ -255,7 +255,8 @@ func shade(size: Vector3, at: Vector3, basis := Basis.IDENTITY) -> void:
 const BOUNCE := 2.1                 # the light round the corners, against what it truly is
 const SKY := Vector3(0.30, 0.40, 0.62)      # what comes in off the sky through the glass (pent.gdshaderinc `sky_col`)
 const OPEN := 2.1                   # ...and that much more of it where the typhoon has the glass out
-const LAMPS := 1.6                  # every one of them, this much stronger than it is asked for
+const LAMPS := 1.6                  # every one of them, this much stronger than it is asked for...
+const REACH := 0.9                  # ...and reaching this share as far (the last tenth of it lit nothing you could see, and cost a quarter of them)
 
 # A light at `at`: `live` it is one the engine draws (its room's, let go of when
 # that is out of sight), else it is only in the bake. `way` and `cone` for one
@@ -263,6 +264,7 @@ const LAMPS := 1.6                  # every one of them, this much stronger than
 # flame, 2 failing.
 func lamp(at: Vector3, col: Color, strength: float, reach: float, live := true, way := Vector3.ZERO, cone := 0.0, shadow := false, waver := 0) -> Light3D:
 	strength *= LAMPS
+	reach *= REACH
 	if gale and waver == 0 and ty_hash(at * 1.7) < 0.2:
 		waver = 2                              # (some of those still lit are failing)
 	lamps.append([at, col, strength, reach, live, way, cone])
@@ -332,7 +334,12 @@ const PROBE_LAYER := 1 << 16          # render layer 17: nothing else is on it
 const CUT := {FOYER: [-49.85, -28.0, -7.5, 7.5, 28.0, 49.85], GALLERY: [-49.85, -25.0, 0.0, 25.0, 49.85], WEST: [-49.85, -29.5, -9.3], EAST: [9.3, 29.5, 49.85]}
 var probes := 0
 
+# They hang on a node of their own, never on their rooms': one that is hidden with
+# its room is taken all over again as the room comes back into sight, and until it
+# has been the room's floor shows the sky.
 func _probes() -> void:
+	var all := Node3D.new()
+	homes[FOYER].get_parent().add_child(all)
 	for room: int in OUTSIDE:
 		var plan: PackedVector2Array = plan_of(room)[0]
 		var lo := plan[0]
@@ -348,7 +355,7 @@ func _probes() -> void:
 			Build.props(r, {size = Vector3(float(xs[k + 1]) - float(xs[k]) + edge * 2.0, top + edge * 2.0, hi.y - lo.y + edge * 2.0), box_projection = true, interior = true, update_mode = ReflectionProbe.UPDATE_ONCE,
 				ambient_mode = ReflectionProbe.AMBIENT_DISABLED, cull_mask = 2, enable_shadows = false, max_distance = 420.0, intensity = 1.0, blend_distance = 0.0 if xs.size() == 2 else 0.48,
 				layers = 1 | PROBE_LAYER})
-			homes[room].add_child(r)
+			all.add_child(r)
 			r.position = Vector3((float(xs[k]) + float(xs[k + 1])) * 0.5, top * 0.5, (lo.y + hi.y) * 0.5)
 			r.origin_offset = Vector3(0.0, 1.8 - top * 0.5, 0.0)
 			probes += 1
@@ -395,7 +402,7 @@ static func plan_of(room: int) -> Array:
 			var door := asin(1.3 / RING)
 			for q in 4:
 				var o := PI * 0.5 * float(q)
-				for s: Array in [[o - wide, o + wide, 8, 4.7], [o + wide, o + PI * 0.25 - door, 3, 0.0], [o + PI * 0.25 - door, o + PI * 0.25 + door, 2, DOOR], [o + PI * 0.25 + door, o + PI * 0.5 - wide, 3, 0.0]]:
+				for s: Array in [[o - wide, o + wide, 8, 4.74], [o + wide, o + PI * 0.25 - door, 3, 0.0], [o + PI * 0.25 - door, o + PI * 0.25 + door, 2, DOOR], [o + PI * 0.25 + door, o + PI * 0.5 - wide, 3, 0.0]]:
 					var a := Kit.arc(Vector2.ZERO, RING, float(s[0]), float(s[1]), int(s[2]))
 					for k in int(s[2]):
 						pts.append(a[k])
@@ -510,13 +517,15 @@ static func sun_way() -> Vector3:
 	return Basis.from_euler(Vector3(deg_to_rad(SUN_TURN.x), deg_to_rad(SUN_TURN.y), 0.0)).z
 
 # The night, and the light it gives: a low cold one off the storm from the
-# south-west, its shadows a little soft, and next to nothing else.
+# south-west, its shadows a little soft, and next to nothing else. (A plain
+# blurred shadow in one map: as a light with a size, in two, it cost 0.6 ms a
+# frame more at 1080p and looked the same.)
 func air() -> Environment:
 	var storm := DirectionalLight3D.new()
 	Build.props(storm, {
 		rotation = Vector3(deg_to_rad(SUN_TURN.x), deg_to_rad(SUN_TURN.y), 0.0), light_color = Color(0.60, 0.71, 1.0), light_energy = 0.62, shadow_enabled = true,
-		light_angular_distance = 0.7, directional_shadow_max_distance = 78.0, directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS,
-		shadow_bias = 0.05, shadow_normal_bias = 1.4, light_volumetric_fog_energy = 2.2,
+		light_angular_distance = 0.0, shadow_blur = 1.6, directional_shadow_max_distance = 72.0, directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL,
+		shadow_bias = 0.05, shadow_normal_bias = 1.4, light_volumetric_fog_energy = 2.2, light_specular = 0.22,      # (there is no moon to see in the floor: only its glare)
 	})
 	storm.set_meta("dappled", true)
 	main.add_child(storm)
@@ -532,7 +541,7 @@ func air() -> Environment:
 		ambient_light_color = Color(0.50, 0.47, 0.46), ambient_light_energy = 0.30, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
 		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.3, ssao_enabled = true, ssao_radius = 0.9, ssao_intensity = 1.7, ssao_power = 1.4,
 		glow_enabled = true, glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE, glow_intensity = 0.55, glow_bloom = 0.04, glow_hdr_threshold = 1.05,
-		ssr_enabled = true, ssr_max_steps = 180, ssr_fade_in = 0.04, ssr_fade_out = 0.6, ssr_depth_tolerance = 0.30,
+		ssr_enabled = true, ssr_max_steps = 128, ssr_fade_in = 0.04, ssr_fade_out = 0.6, ssr_depth_tolerance = 0.30,
 		fog_enabled = true, fog_density = 0.0011, fog_light_color = Color(0.05, 0.055, 0.08), fog_sky_affect = 0.0,
 		volumetric_fog_enabled = true, volumetric_fog_density = 0.0075, volumetric_fog_albedo = Color(0.86, 0.88, 0.95), volumetric_fog_length = 46.0,
 		volumetric_fog_anisotropy = 0.35, volumetric_fog_ambient_inject = 0.0, volumetric_fog_sky_affect = 0.0,

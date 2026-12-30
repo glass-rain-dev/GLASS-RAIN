@@ -13761,7 +13761,14 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 			ex.append((b as CollisionObject3D).get_rid())
 	if pl is CollisionObject3D:
 		ex.append((pl as CollisionObject3D).get_rid())
-	q.exclude = ex
+	# (nor a hole's own piece of roof, which goes as the shell comes through it:
+	# the Penthouse's club has a ceiling low enough to be in the casing's way)
+	var plugs := ex.duplicate()
+	for h in _holes:
+		if is_instance_valid(h["node"]):
+			for b: Node in (h["node"] as Node).find_children("*", "CollisionObject3D", true, false):
+				plugs.append((b as CollisionObject3D).get_rid())
+	q.exclude = plugs
 	var out: Array = []
 	for c: Vector3 in cands:
 		if out.size() >= n:

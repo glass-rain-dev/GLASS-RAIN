@@ -90,6 +90,10 @@ Stuff stuff(int k, vec2 p, vec3 c, float o, float far, float up, float turn) {
 		s.metal = 1.0;
 		s.rough = mix(0.20, 0.46, dull) + 0.05 * g.g;
 		s.lean = (m.rg - 0.5) * 0.02;
+		if (o > 0.99) {                             // (a whole sheet of it, beaten: too rough for the screen's reflections, which come back without its colour)
+			s.rough = 0.62 + 0.08 * dull;
+			s.lean = (texture(relief, p * 1.15).rg - 0.5) * 0.10;
+		}
 	} else if (k == 9) {                            // steel, brushed along
 		float b = texture(grain, vec2(p.x * 0.12, p.y * 6.0) + at).g;
 		s.col = c * (0.86 + 0.24 * b);

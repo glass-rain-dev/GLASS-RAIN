@@ -346,10 +346,15 @@ func _floors() -> void:
 	for w: Array in art.ways:
 		var at: Vector2 = w[0]
 		var h := float(w[1])
-		var t := float(w[4]) * 0.5
+		var t := float(w[4]) * 0.5 + 0.012          # (over the floors' edges either side, or there is a crack of the night along them)
 		var b := Rect2(at.x - h, at.y - t, h * 2.0, t * 2.0) if w[5] == "x" else Rect2(at.x - t, at.y - h, t * 2.0, h * 2.0)
 		kit.use(Kit.NERO, BLACK, fposmod(at.x * 0.13 + at.y * 0.31, 1.0))
 		kit.sheet(Kit.SOLID, kit.hall(b.position.x, b.end.x, b.position.y, b.end.y), 0.004)
+		for e: float in [-1.0, 1.0]:
+			if w[5] == "x":
+				_lip(Vector2(b.position.x, at.y + t * e), Vector2(b.end.x, at.y + t * e), Vector2(0.0, e))
+			else:
+				_lip(Vector2(at.x + t * e, b.position.y), Vector2(at.x + t * e, b.end.y), Vector2(e, 0.0))
 	for q in 4:
 		var a := PI * (0.25 + 0.5 * float(q))
 		var u := Vector2.from_angle(a)
@@ -357,7 +362,15 @@ func _floors() -> void:
 		var r0: float = sqrt(float(art.RING) * float(art.RING) - 1.69)
 		var r1: float = sqrt(float(art.RING_OUT) * float(art.RING_OUT) - 1.69)
 		kit.use(Kit.NERO, BLACK, 0.3 * float(q))
-		kit.sheet(Kit.SOLID, PackedVector2Array([u * r0 - v * 1.3, u * r1 - v * 1.3, u * r1 + v * 1.3, u * r0 + v * 1.3]), 0.004)
+		kit.sheet(Kit.SOLID, PackedVector2Array([u * (r0 - 0.012) - v * 1.3, u * (r1 + 0.012) - v * 1.3, u * (r1 + 0.012) + v * 1.3, u * (r0 - 0.012) + v * 1.3]), 0.004)
+		_lip(u * (r0 - 0.012) - v * 1.3, u * (r0 - 0.012) + v * 1.3, -u)
+		_lip(u * (r1 + 0.012) - v * 1.3, u * (r1 + 0.012) + v * 1.3, u)
+
+# The edge of a slab laid a hair over the floor: shut, or from across the room it
+# is a line of the night.
+func _lip(a: Vector2, b: Vector2, n: Vector2) -> void:
+	kit.facet(Kit.SOLID, Vector3(a.x, -0.02, a.y), Vector3(b.x, -0.02, b.y), Vector3(b.x, 0.004, b.y), Vector3(a.x, 0.004, a.y), Vector3(n.x, 0.0, n.y),
+		Vector2(0.0, 0.024), Vector2(a.distance_to(b), 0.024), Vector2(a.distance_to(b), 0.0), Vector2(0.0, 0.0))
 
 # ---- the foyer: a hundred metres of black marble and pale stone, end to end ----
 
@@ -493,7 +506,7 @@ func _gallery() -> void:
 		var t := Rect2(x + 0.55, -33.2, x1 - x - 1.1, 4.5)
 		kit.sheet(Kit.SOLID, bay, 6.6, true, t)
 		var tray := kit.hall(t.position.x, t.end.x, t.position.y, t.end.y)
-		kit.wall(Kit.SOLID, tray, 6.95, 6.6)
+		kit.wall(Kit.SOLID, tray, 6.95, 6.592)              # (a hair past the plaster: edge to edge there was a line of night between them)
 		var out: bool = art.dark(Vector3(mid, 6.0, -31.0), 0.5)
 		kit.use(3, Color(1.0, 0.90, 0.74), 0.0 if out else 0.62)
 		kit.sheet(Kit.GLOW, tray, 6.93, true)
@@ -546,6 +559,27 @@ func _halls() -> void:
 				var s := p0.distance_to(p1)
 				kit.facet(Kit.GLOW, p0, p1, p1 + e, p0 + e, Vector3(-sg * (p1.y - p0.y), -absf(p1.x - p0.x), 0.0).normalized(), Vector2(0, run), Vector2(0, run + s), Vector2(L, run + s), Vector2(L, run))
 				run += s
+		# each end of it, as it is seen from the room it opens to: the ledges shut, and black marble filling the corners over the curve
+		for e: float in [-1.0, 1.0]:
+			for sg: float in [-1.0, 1.0]:
+				var z := L * 0.5 * e
+				var ledge := PackedVector3Array()
+				for p: Vector2 in [Vector2(3.4, 3.92), Vector2(3.10, 3.92), Vector2(2.98, 3.98), Vector2(2.92, 4.10), Vector2(2.92, 4.18)]:
+					ledge.append(Vector3(p.x * sg, p.y, z))
+				var over := PackedVector3Array()
+				for q in 9:
+					var a0 := PI * 0.5 * float(q) / 8.0
+					over.append(Vector3((3.40 - (1.0 - cos(a0)) * 1.5) * sg, 4.05 + sin(a0) * 0.55, z + 0.003 * e))
+				over.append(Vector3(1.9 * sg, 4.63, z + 0.003 * e))
+				if sg * e > 0.0:
+					ledge.reverse()
+					over.reverse()
+				ledge.insert(0, Vector3(3.4 * sg, 4.18, z))
+				over.insert(0, Vector3(3.4 * sg, 4.63, z + 0.003 * e))
+				kit.use(Kit.PLASTER, IVORY, 0.4)
+				kit.face(Kit.SOLID, ledge)
+				kit.use(Kit.NERO, BLACK, 0.3)
+				kit.face(Kit.SOLID, over)
 		kit.use(Kit.PLASTER, IVORY, 0.4)
 		kit.facet(Kit.SOLID, Vector3(-1.9, 4.6, -L * 0.5), Vector3(1.9, 4.6, -L * 0.5), Vector3(1.9, 4.6, L * 0.5), Vector3(-1.9, 4.6, L * 0.5), Vector3.DOWN, Vector2(0, 0), Vector2(3.8, 0), Vector2(3.8, L), Vector2(0, L))
 		# ribs across it, and a pilaster of pale stone under each with a lamp on it
@@ -614,7 +648,7 @@ func _round() -> void:
 		kit.use(7, Color(IVORY, 0.43), 0.42)
 		kit.fluted(Kit.GLOW, Transform3D(Basis(Vector3(n.y, 0.0, -n.x), Vector3.UP, Vector3(n.x, 0.0, n.y)), Vector3(m.x, 5.5, m.y)), a.distance_to(b) + 0.002, 4.3, 1, 0.13, false, 0.16)
 	# its ceiling, coming in by steps to the glass
-	var steps := [[8.6, 9.8], [7.6, 10.05], [6.9, 10.3], [6.2, 10.6]]
+	var steps := [[8.8, 9.8], [7.6, 10.05], [6.9, 10.3], [6.2, 10.6]]
 	for q in steps.size():
 		var r0: float = steps[q][0]
 		var y: float = steps[q][1]
@@ -656,10 +690,15 @@ func _round() -> void:
 		kit.use(Kit.NERO, BLACK, 0.15 + 0.2 * float(q))
 		kit.sheet(Kit.SOLID, under, 0.0)
 		kit.sheet(Kit.SOLID, under, 4.62, true)
+		for i in 8:                              # (over it, up behind the ring's foot: the wall is cut a hand higher than this is lined, and that was a slit to the sky)
+			var a := under[i]
+			var b := under[i + 1]
+			kit.facet(Kit.SOLID, Vector3(a.x, 4.62, a.y), Vector3(b.x, 4.62, b.y), Vector3(b.x, 4.75, b.y), Vector3(a.x, 4.75, a.y), Vector3(-(a.x + b.x), 0.0, -(a.y + b.y)).normalized(),
+				Vector2(a.x, 0.13), Vector2(b.x, 0.13), Vector2(b.x, 0.0), Vector2(a.x, 0.0))
 		for sg: float in [-1.0, 1.0]:
 			kit.facet(Kit.SOLID, Vector3(3.4 * sg, 0.0, 7.88), Vector3(3.4 * sg, 0.0, 9.3), Vector3(3.4 * sg, 4.62, 9.3), Vector3(3.4 * sg, 4.62, 7.88), Vector3(-sg, 0.0, 0.0), Vector2(0.0, 4.62), Vector2(1.42, 4.62), Vector2(1.42, 0.0), Vector2(0.0, 0.0))
 		kit.use(Kit.BRASS, BRASS, 0.5)
-		kit.surround(Kit.SOLID, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 9.27)), 3.36, 4.58, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.0, 0.05), Vector2(0.06, 0.05), Vector2(0.06, 0.0)]))
+		kit.surround(Kit.SOLID, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 9.27)), 3.36, 4.58, PackedVector2Array([Vector2(0.06, 0.0), Vector2(0.0, 0.0), Vector2(0.0, 0.05), Vector2(0.06, 0.05), Vector2(0.06, 0.0)]))
 	kit.frame = Transform3D()
 	kit.room = art.ROUND
 	# a pair of tall bronze leaves of light each side of every opening
@@ -675,13 +714,13 @@ func _torch_leaf(at: Transform3D) -> void:
 	kit.use(Kit.BRONZE, BRONZE, 0.5)
 	kit.beam(Kit.SOLID, at * Vector3(0.0, -1.05, 0.05), at * Vector3(0.0, 0.05, 0.12), 0.09, 0.06, 0.015, at.basis.z)
 	kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.05, 0.0), Vector2(0.09, 0.03), Vector2(0.17, 0.12), Vector2(0.17, 0.15), Vector2(0.0, 0.15)]), at * Transform3D(Basis.IDENTITY, Vector3(0.0, -0.05, 0.16)), 16)
-	kit.use(1, Color(1.0, 0.85, 0.66), 0.0 if out else 1.6)
+	kit.use(1, Color(1.0, 0.85, 0.66), 0.0 if out else 0.95)
 	for q in 5:
 		var a := (float(q) - 2.0) * 0.17
 		var h := 0.98 - absf(float(q) - 2.0) * 0.17
 		kit.box(Kit.GLOW, Vector3(0.10, h, 0.022), at * Transform3D(Basis(Vector3.BACK, -a), Vector3(sin(a) * h * 0.52, 0.10 + cos(a) * h * 0.5, 0.16 + 0.012 * float(q % 2))), 0.006)
 	if not out:
-		art.lamp(at * Vector3(0.0, 0.55, 0.62), WARM, 1.3, 6.0)
+		art.lamp(at * Vector3(0.0, 0.55, 0.72), WARM, 1.0, 6.5)
 
 # ---- the library ----
 
@@ -691,7 +730,7 @@ func _library() -> void:
 	_trim(art.LIBRARY, 0.0, skirt(0.30), Kit.TIMBER, EBONY, [0, 1, 2])
 	var x0: float = -art.W
 	kit.use(Kit.PLASTER, IVORY, 0.4)
-	kit.sheet(Kit.SOLID, art.plan_of(art.LIBRARY)[0], 6.55, true, Rect2(x0 + 2.2, 6.5, 18.6, 15.5))
+	kit.sheet(Kit.SOLID, art.plan_of(art.LIBRARY)[0], 6.55, true, Rect2(x0 + 2.06, 6.36, 18.88, 15.78))
 	# coffers of walnut
 	var nx := 6
 	var nz := 5
@@ -700,17 +739,18 @@ func _library() -> void:
 			var a := Vector2(x0 + 2.2 + 18.6 * float(i) / float(nx), 6.5 + 15.5 * float(j) / float(nz))
 			var c := kit.hall(a.x + 0.14, a.x + 18.6 / float(nx) - 0.14, a.y + 0.14, a.y + 15.5 / float(nz) - 0.14)
 			kit.use(Kit.VENEER, WALNUT, 0.2)
-			kit.wall(Kit.SOLID, c, 6.95, 6.55)
+			kit.wall(Kit.SOLID, c, 6.95, 6.522)        # (a hair past the beams' undersides)
 			kit.trim(Kit.SOLID, c, PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.09, 0.0), Vector2(0.09, 0.05), Vector2(0.03, 0.12), Vector2(0.0, 0.12)]), 6.62)
 			kit.use(Kit.PLASTER, IVORY, 0.4)
 			kit.sheet(Kit.SOLID, c, 6.93, true)
 	kit.use(Kit.VENEER, WALNUT, 0.4)
 	for i in nx + 1:
 		var x := x0 + 2.2 + 18.6 * float(i) / float(nx)
-		kit.sheet(Kit.SOLID, kit.hall(x - 0.14, x + 0.14, 6.36, 22.14), 6.55, true)
+		kit.sheet(Kit.SOLID, kit.hall(x - 0.14, x + 0.14, 6.36, 22.14), 6.53, true)
 	for j in nz + 1:
 		var z := 6.5 + 15.5 * float(j) / float(nz)
-		kit.sheet(Kit.SOLID, kit.hall(x0 + 2.06, x0 + 20.94, z - 0.14, z + 0.14), 6.548, true)
+		kit.sheet(Kit.SOLID, kit.hall(x0 + 2.06, x0 + 20.94, z - 0.14, z + 0.14), 6.528, true)
+	kit.walls(Kit.SOLID, _other_way(kit.hall(x0 + 2.06, x0 + 20.94, 6.36, 22.14)), 6.56, 6.522)
 	_trim(art.LIBRARY, 6.55, cornice(0.34, 0.42), Kit.VENEER, WALNUT, [0, 1, 2], false)
 
 # ---- the lounge ----
@@ -851,6 +891,8 @@ func _club() -> void:
 	kit.sheet(Kit.SOLID, plan, 5.6, true, h)
 	kit.facet(Kit.SOLID, Vector3(48.4, 5.6, 4.2), Vector3(48.4, 5.6, 14.8), Vector3(48.4, 7.0, 14.8), Vector3(48.4, 7.0, 4.2), Vector3.RIGHT, Vector2(0, 1.4), Vector2(10.6, 1.4), Vector2(10.6, 0), Vector2(0, 0))
 	kit.sheet(Kit.SOLID, kit.hall(48.4, art.W, 4.2, 14.8), 7.0, true)
+	for e: Array in [[4.2, 1.0], [14.8, -1.0]]:
+		kit.facet(Kit.SOLID, Vector3(48.4, 5.6, e[0]), Vector3(art.W, 5.6, e[0]), Vector3(art.W, 7.0, e[0]), Vector3(48.4, 7.0, e[0]), Vector3(0.0, 0.0, e[1]), Vector2(0, 1.4), Vector2(1.45, 1.4), Vector2(1.45, 0), Vector2(0, 0))
 	_trim(art.CLUB, 5.6, cornice(0.3, 0.36), Kit.GILT, GOLD, [0, 2, 3, 4, 5], false)
 	_plug(1, 5.6, func(p: PackedVector2Array) -> void:
 		_tray(p, 5.6, 6.7, [Kit.GILT, GOLD], [Kit.PLASTER, Color(0.90, 0.52, 0.42)], [Kit.MIRROR, Color(0.55, 0.50, 0.48)], 2.0)
@@ -878,11 +920,12 @@ func _bedroom() -> void:
 
 func _pool() -> void:
 	_in(art.POOL)
-	_wall(art.POOL, 0.0, 6.9, Kit.VERDE, GREEN, 0.1, [0, 2, 3])
+	_wall(art.POOL, 0.0, 4.64, Kit.VERDE, GREEN, 0.1, [0, 2, 3])      # (parted for the band of mosaic: laid over it, the two flickered)
+	_wall(art.POOL, 5.02, 6.9, Kit.VERDE, GREEN, 0.1, [0, 2, 3])
 	_trim(art.POOL, 0.0, skirt(0.4, 0.05), Kit.NERO, BLACK, [0, 2, 3])
 	_trim(art.POOL, 4.6, fillet(0.06, 0.05), Kit.BRASS, BRASS, [0, 2, 3], false)
 	_trim(art.POOL, 5.0, fillet(0.06, 0.05), Kit.BRASS, BRASS, [0, 2, 3], false)
-	_wall(art.POOL, 4.66, 5.0, Kit.MOSAIC, Color(0.20, 0.42, 0.42), 0.1, [0, 2, 3])
+	_wall(art.POOL, 4.64, 5.02, Kit.MOSAIC, Color(0.20, 0.42, 0.42), 0.1, [0, 2, 3])
 	# overhead: gold mosaic in deep coffers
 	var plan: PackedVector2Array = art.plan_of(art.POOL)[0]
 	var x0 := 26.4
@@ -945,6 +988,8 @@ func _small() -> void:
 			kit.use(Kit.VENEER, EBONY, 0.4)
 			kit.facet(Kit.SOLID, Vector3(48.8, 4.4, 15.2), Vector3(48.8, 4.4, 24.3), Vector3(48.8, 7.0, 24.3), Vector3(48.8, 7.0, 15.2), Vector3.RIGHT, Vector2(0, 2.6), Vector2(9.1, 2.6), Vector2(9.1, 0), Vector2(0, 0))
 			kit.sheet(Kit.SOLID, kit.hall(48.8, art.W, 15.2, 24.3), 7.0, true)
+			for e: Array in [[15.2, 1.0], [24.3, -1.0]]:
+				kit.facet(Kit.SOLID, Vector3(48.8, 4.4, e[0]), Vector3(art.W, 4.4, e[0]), Vector3(art.W, 7.0, e[0]), Vector3(48.8, 7.0, e[0]), Vector3(0.0, 0.0, e[1]), Vector2(0, 2.6), Vector2(1.05, 2.6), Vector2(1.05, 0), Vector2(0, 0))
 		kit.use(r[4], r[5], 0.4)
 		kit.sheet(Kit.SOLID, plan, r[3], true)
 		var b := Rect2(plan[0], plan[2] - plan[0])

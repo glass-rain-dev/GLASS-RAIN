@@ -67,10 +67,14 @@ const DOWN := Vector2(-12.5, 29.95)
 
 func fallen() -> void:
 	_begin(Transform3D(Basis(Vector3.UP, 0.7) * Basis(Vector3.RIGHT, 1.22), Vector3(DOWN.x, 0.86, DOWN.y) - Basis(Vector3.UP, 0.7) * Vector3(0.0, 0.0, -1.0)))
-	_blades(0.95, 1.7, true)
+	_blades(0.95, 1.7, true, 0.34)
 	_begin(Transform3D(Basis(Vector3.UP, 0.7), Vector3(DOWN.x, 0.0, DOWN.y)))
 	_solid(Vector3(1.9, 1.0, 1.6), Vector3(0.0, 0.5, 0.0), "glass")
 	kit.heavy = false
+	# one of its bulbs still going, in the heart of it
+	kit.use(0, Color(1.0, 0.78, 0.50), 2.6)
+	kit.turned(Kit.GLOW, PackedVector2Array([Vector2(0.0, -0.05), Vector2(0.035, -0.02), Vector2(0.040, 0.015), Vector2(0.02, 0.05), Vector2(0.0, 0.06)]), up(0.05, 0.42, 0.10), 10)
+	art.lamp(kit.frame * Vector3(0.05, 0.50, 0.10), Color(1.0, 0.74, 0.46), 0.75, 4.5, true, Vector3.ZERO, 0.0, false, 1)
 	kit.small = true
 	var rng: RandomNumberGenerator = art.roll(Vector3(DOWN.x, 0.0, DOWN.y), 9)
 	for q in 64:
@@ -96,7 +100,9 @@ func chandelier(p: Vector3, r := 0.95, drop := 1.7, strength := 1.4, reach := 7.
 		_lamp(Vector3(0.0, -drop * 0.55 - 0.45, 0.0), strength, reach)
 	_end()
 
-func _blades(r: float, drop: float, out: bool) -> void:
+# (`gone` the share of its blades that are not on it any more: the rest hang anyhow)
+func _blades(r: float, drop: float, out: bool, gone := 0.0) -> void:
+	var rng: RandomNumberGenerator = art.roll(kit.frame.origin, 3)
 	var y := -drop * 0.55
 	kit.use(Kit.BRASS, S.BRASS, 0.4)
 	kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.0, -0.10), Vector2(0.05, -0.09), Vector2(0.10, -0.04), Vector2(0.20, 0.0)]), Transform3D(), 20)
@@ -115,7 +121,12 @@ func _blades(r: float, drop: float, out: bool) -> void:
 		kit.use(1, Color(1.0, 0.84, 0.62), 0.0 if out else 1.25)
 		for q in n:
 			var a := TAU * (float(q) + 0.5 * float(t % 2)) / float(n)
-			kit.box(Kit.GLOW, Vector3(0.10, h, 0.014), Transform3D(Basis(Vector3.UP, PI * 0.5 - a), Vector3(cos(a) * rr, yy - h * 0.5 - 0.02, sin(a) * rr)), 0.0)
+			var hang := Transform3D(Basis(Vector3.UP, PI * 0.5 - a), Vector3(cos(a) * rr, yy - 0.02, sin(a) * rr))
+			if gone > 0.0:
+				if rng.randf() < gone:
+					continue
+				hang.basis = hang.basis * Basis.from_euler(Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.6, 0.6), rng.randf_range(-0.35, 0.35)))
+			kit.box(Kit.GLOW, Vector3(0.10, h, 0.014), hang * Transform3D(Basis.IDENTITY, Vector3(0.0, -h * 0.5, 0.0)), 0.0)
 	kit.use(Kit.BRASS, S.BRASS, 0.4)
 	kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.0, y - 1.18), Vector2(0.03, y - 1.14), Vector2(0.05, y - 1.06), Vector2(0.02, y - 0.98), Vector2(0.016, y - 0.7)]), Transform3D(), 12)
 
@@ -485,7 +496,7 @@ func flight(a: Vector3, b: Vector3, w: float, wood := S.WALNUT, top_ := Color(0.
 		for sg: float in [-1.0, 1.0]:
 			kit.facet(Kit.SOLID, f * Vector3(w * 0.5 * sg, 0.0, z - go * 0.5 * fz), f * Vector3(w * 0.5 * sg, 0.0, z + go * 0.5 * fz), f * Vector3(w * 0.5 * sg, y - 0.02, z + go * 0.5 * fz), f * Vector3(w * 0.5 * sg, y - 0.02, z - go * 0.5 * fz), side * sg,
 				Vector2(float(q) * go, y), Vector2(float(q + 1) * go, y), Vector2(float(q + 1) * go, 0), Vector2(float(q) * go, 0))
-	art.flights.append([a, b, w])
+	art.flights.append([a, b, w, "pent_stair"])
 	_end()
 
 # A rail of bronze bars under a brass hand, along a floor or up a flight.
@@ -969,7 +980,7 @@ func island(f: Transform3D, w: float, d: float, top: int, c: Color) -> void:
 	for q in 5:
 		var x := rng.randf_range(-w * 0.44, w * 0.44)
 		var z := rng.randf_range(-0.35, 0.35)
-		kit.use([Kit.COPPER, Kit.CERAMIC, Kit.CHROME][q % 3], [Color(0.72, 0.38, 0.24), Color(0.72, 0.68, 0.58), S.SILVER][q % 3], rng.randf())
+		kit.use([Kit.COPPER, Kit.CERAMIC, Kit.CHROME][q % 3], [Color(0.88, 0.54, 0.38), Color(0.72, 0.68, 0.58), S.SILVER][q % 3], rng.randf())
 		var s := rng.randf_range(0.15, 0.24)
 		kit.turned(Kit.SOLID, PackedVector2Array([Vector2(s * 0.6, 0.0), Vector2(s * 0.95, s * 0.4), Vector2(s, s * 0.85), Vector2(s * 0.94, s * 0.85), Vector2(s * 0.85, s * 0.4), Vector2(0.0, s * 0.15)]), up(x, h, z), 20)
 	_end()
@@ -1025,7 +1036,7 @@ func _shelves(f: Transform3D, w: float, key: int) -> void:
 					kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.07, 0.0), Vector2(0.13, 0.014), Vector2(0.0, 0.012)]), up(x, y + 0.026 + 0.013 * float(k), 0.17), 14)
 			elif what == 1:
 				var s_ := rng.randf_range(0.07, 0.11)
-				kit.use(Kit.COPPER, Color(0.72, 0.38, 0.24), rng.randf())
+				kit.use(Kit.COPPER, Color(0.88, 0.54, 0.38), rng.randf())
 				kit.turned(Kit.SOLID, PackedVector2Array([Vector2(s_, 0.0), Vector2(s_ * 1.06, s_ * 1.9), Vector2(s_, s_ * 1.9), Vector2(0.03, s_ * 2.2), Vector2(0.02, s_ * 2.5), Vector2(0.0, s_ * 2.5)]), up(x, y + 0.026, 0.17), 16)
 			else:
 				var s_ := rng.randf_range(0.055, 0.09)
@@ -1060,12 +1071,12 @@ func stove(f: Transform3D, w: float) -> void:
 	kit.box(Kit.SOLID, Vector3(w + 0.02, 0.05, d + 0.03), up(0.0, h - 0.02, d * 0.5), 0.01)
 	_solid(Vector3(w, h, d), Vector3(0.0, h * 0.5, d * 0.5), "steel")
 	for q: Array in [[-2.55, 0.68, 0.23, 0.28], [-0.1, 0.28, 0.20, 0.20], [1.3, 0.66, 0.26, 0.36]]:
-		kit.use(Kit.COPPER, Color(0.72, 0.38, 0.24), 0.3)
+		kit.use(Kit.COPPER, Color(0.88, 0.54, 0.38), 0.3)
 		var r: float = q[2]
 		var hh: float = q[3]
 		kit.turned(Kit.SOLID, PackedVector2Array([Vector2(r * 0.96, 0.0), Vector2(r, 0.03), Vector2(r, hh), Vector2(r * 1.04, hh + 0.012), Vector2(r * 0.94, hh + 0.02), Vector2(r * 0.92, hh * 0.2), Vector2(0.0, hh * 0.18)]), up(q[0], h + 0.045, q[1]), 24)
 	# the hood
-	kit.use(Kit.COPPER, Color(0.70, 0.37, 0.23), 0.6)
+	kit.use(Kit.COPPER, Color(0.94, 0.62, 0.46), 1.0)
 	var lo := 2.55
 	var a0 := [Vector3(-w * 0.5 - 0.1, lo + 0.22, 1.18), Vector3(w * 0.5 + 0.1, lo + 0.22, 1.18), Vector3(w * 0.5 + 0.1, lo + 0.22, 0.0), Vector3(-w * 0.5 - 0.1, lo + 0.22, 0.0)]
 	var a1 := [Vector3(-w * 0.26, 4.92, 0.62), Vector3(w * 0.26, 4.92, 0.62), Vector3(w * 0.26, 4.92, 0.0), Vector3(-w * 0.26, 4.92, 0.0)]
@@ -1106,7 +1117,7 @@ func pans(p: Vector3, w: float) -> void:
 		var x := -w * 0.47 + w * 0.94 * (float(q) + rng.randf_range(0.2, 0.8)) / 15.0
 		var z := 0.42 if q % 2 == 0 else -0.42
 		var r := rng.randf_range(0.10, 0.19)
-		kit.use(Kit.COPPER, Color(0.72, 0.38, 0.24), rng.randf())
+		kit.use(Kit.COPPER, Color(0.88, 0.54, 0.38), rng.randf())
 		var g := up(x, -0.10 - r * 1.9, z, rng.randf_range(-0.7, 0.7)) * Transform3D(Basis(Vector3.RIGHT, PI * 0.5 + rng.randf_range(-0.12, 0.12)), Vector3.ZERO)
 		kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.0, 0.0), Vector2(r * 0.92, 0.002), Vector2(r, 0.02), Vector2(r * 1.03, r * 0.55), Vector2(r * 0.98, r * 0.55), Vector2(r * 0.95, 0.025), Vector2(0.0, 0.012)]), g, 20)
 		kit.use(Kit.IRON, Color(0.12, 0.11, 0.10), 0.4)
@@ -1432,13 +1443,22 @@ func bandstand() -> void:
 			art.lamp(Vector3(43.6, 5.35, z), Color(1.0, 0.82, 0.62), 3.4, 8.5, true, Vector3(0.62, -0.78, 0.0), 24.0, false)
 	_end()
 
-# (the typhoon) The ball on the floor it hung over, half its squares about it.
+# (the typhoon) The ball on the floor it hung over, half its squares about it,
+# and the one of its lamps that came down with it still lit, laid across the
+# boards at it: so it throws its lights yet, all of them standing still.
 func _ball_down() -> void:
 	var at_ := Vector3(31.0, 0.0, 14.0)
-	_mirrored(Transform3D(Basis.from_euler(Vector3(1.0, 0.4, 2.0)), at_ + Vector3(0.0, 0.44, 0.0)), 0.55)
+	_mirrored(Transform3D(Basis.from_euler(Vector3(1.0, 0.4, 2.0)), at_ + Vector3(0.0, 0.44, 0.0)), 0.36, Vector3(2.35, -0.31, 2.05))
 	_begin(Transform3D(Basis.IDENTITY, at_))
 	_solid(Vector3(0.8, 0.85, 0.8), Vector3(0.0, 0.42, 0.0), "glass")
 	kit.heavy = false
+	var can := Vector3(2.35, 0.13, 2.05)
+	var way := (Vector3(0.0, 0.42, 0.0) - can).normalized()
+	kit.use(Kit.IRON, Color(0.05, 0.05, 0.05), 0.4)
+	kit.turned(Kit.SOLID, PackedVector2Array([Vector2(0.0, -0.30), Vector2(0.06, -0.29), Vector2(0.09, -0.24), Vector2(0.10, 0.0), Vector2(0.115, 0.02), Vector2(0.105, 0.03), Vector2(0.092, -0.02)]), Transform3D(Basis(Quaternion(Vector3.UP, way)), can), 18)
+	kit.use(0, Color(1.0, 0.90, 0.76), 5.0)
+	kit.turned(Kit.GLOW, PackedVector2Array([Vector2(0.094, -0.02), Vector2(0.0, -0.015)]), Transform3D(Basis(Quaternion(Vector3.UP, way)), can), 18)
+	art.lamp(at_ + can + way * 0.06, Color(1.0, 0.90, 0.78), 5.5, 13.0, true, way, 25.0, true, 1)
 	kit.small = true
 	var rng: RandomNumberGenerator = art.roll(at_, 2)
 	for q in 90:
@@ -1447,7 +1467,10 @@ func _ball_down() -> void:
 		kit.use(Kit.MIRROR, Color(0.86, 0.87, 0.90), rng.randf())
 		var b := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.12, 0.12))
 		var c := Vector3(cos(a) * r, 0.012, sin(a) * r)
-		kit.facet(Kit.SOLID, c + b * Vector3(-0.04, 0, -0.04), c + b * Vector3(0.04, 0, -0.04), c + b * Vector3(0.04, 0, 0.04), c + b * Vector3(-0.04, 0, 0.04), Vector3.UP)
+		var bright := rng.randf() < 0.22 and Vector2(c.x, c.z).normalized().dot(Vector2(2.35, 2.05).normalized()) > 0.3
+		if bright:
+			kit.use(0, Color(1.0, 0.92, 0.80), rng.randf_range(0.8, 2.4))      # (one that the beam finds)
+		kit.facet(Kit.GLOW if bright else Kit.SOLID, c + b * Vector3(-0.04, 0, -0.04), c + b * Vector3(0.04, 0, -0.04), c + b * Vector3(0.04, 0, 0.04), c + b * Vector3(-0.04, 0, 0.04), Vector3.UP)
 	_end()
 
 # A ball of looking-glass squares hung over the floor (pent_shell.gd's plug asks for it).
@@ -1458,7 +1481,8 @@ func ball(p: Vector3) -> void:
 	_mirrored(Transform3D(Basis.IDENTITY, p + Vector3(0.0, -1.2, 0.0)), 0.0)
 	kit.frame = Transform3D()
 
-func _mirrored(f: Transform3D, gone: float) -> void:
+# (`lit_from`, where its lamp is from its middle: a square that throws that at you blazes)
+func _mirrored(f: Transform3D, gone: float, lit_from := Vector3.ZERO) -> void:
 	kit.frame = f
 	var c := Vector3.ZERO
 	var r := 0.46
@@ -1475,7 +1499,12 @@ func _mirrored(f: Transform3D, gone: float) -> void:
 			var b1 := TAU * float(i + 1) / float(m) - 0.006
 			var n := Vector3(cos((b0 + b1) * 0.5) * cos((a0 + a1) * 0.5), sin((a0 + a1) * 0.5), sin((b0 + b1) * 0.5) * cos((a0 + a1) * 0.5))
 			var pt := func(b: float, a: float) -> Vector3: return c + Vector3(cos(b) * cos(a), sin(a), sin(b) * cos(a)) * r
-			kit.facet(Kit.SOLID, pt.call(b0, a0 + 0.006), pt.call(b1, a0 + 0.006), pt.call(b1, a1 - 0.006), pt.call(b0, a1 - 0.006), n)
+			var hot := lit_from != Vector3.ZERO and (f.basis * n).dot(lit_from.normalized()) > 0.05 and rng.randf() < 0.42
+			if hot:
+				kit.use(0, Color(1.0, 0.92, 0.80), rng.randf_range(0.5, 1.0) if rng.randf() < 0.7 else 4.0)
+			else:
+				kit.use(Kit.MIRROR, Color(0.86, 0.87, 0.90), 0.1)
+			kit.facet(Kit.GLOW if hot else Kit.SOLID, pt.call(b0, a0 + 0.006), pt.call(b1, a0 + 0.006), pt.call(b1, a1 - 0.006), pt.call(b0, a1 - 0.006), n)
 	kit.use(Kit.IRON, Color(0.05, 0.05, 0.05), 0.4)
 	ball_(Transform3D(Basis.IDENTITY, c), r - 0.006, 20)
 	kit.frame = Transform3D()

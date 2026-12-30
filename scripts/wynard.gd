@@ -169,6 +169,17 @@ const SKY_DMG := 22.0
 const SKY_CD := 3.5            # (x0.7 stimmed)
 const SKY_SETTLE := 0.3
 # the rally
+# What is in his way (2026-12-29, asked for: "wynard gets stuck on the stage and
+# chandilier a lot, and it really caps his effectiveness"). Nothing this high or
+# lower over his feet is a wall to him: he goes over it or up onto it, walking or
+# in the middle of a lunge. Until then a chandelier 0.7 m high staggered him, and
+# kept between you it held him off for the whole fight.
+const HURDLE := 1.85           # (the stage is 1.4)
+const HURDLE_STEP := 0.4       # how closely the ground ahead of him is read...
+const HURDLE_FAR := 8.0        # ...and how far
+const JAM_WAIT := 0.45         # walking and getting nowhere for this long, he sidesteps...
+const JAM_STEP := 0.45         # ...for this long, one hand and then the other
+
 const RALLY_TIME := 2.6
 const RALLY_PUSH := 9.0
 # waking
@@ -261,6 +272,13 @@ var _fly_apex := 0.0
 var _fly_time := 1.0
 var _fly_t := 0.0
 var _fly_rise := false
+var _fly_late := 0.0           # 1: up first and then forward, for a thing right in front of him
+var _hop := false              # going over something, whatever he was at: it waits till he is down
+var _hop_cd := 0.0
+var _jam_t := 0.0              # walking and getting nowhere...
+var _jam_at := Vector3.ZERO
+var _side_t := 0.0             # ...so stepping aside
+var _side := 1.0
 var _marker: MeshInstance3D
 var _t := 0.0
 var _home := Vector3.ZERO
@@ -763,6 +781,7 @@ func _physics_process(delta: float) -> void:
 	_leap_cd -= delta
 	_wind_cd -= delta
 	_sky_cd -= delta
+	_hop_cd -= delta
 	if _player == null or not is_instance_valid(_player):
 		_player = get_tree().get_first_node_in_group("player")
 		if still:
@@ -792,7 +811,7 @@ func _physics_process(delta: float) -> void:
 		_far_t += delta
 	elif dist < ENGAGE:
 		_far_t = 0.0
-	if _rally_due and _state in ["stalk", "guard", "recover", "stagger"]:
+	if _rally_due and not _hop and _state in ["stalk", "guard", "recover", "stagger"]:
 		_enter_rally()
 
 	# the model faces -Z, so -Z is what gets pointed at you. How fast he can turn
@@ -832,6 +851,26 @@ func _physics_process(delta: float) -> void:
 	elif turn > 0.0:
 		rotation.y = lerp_angle(rotation.y, atan2(-face.x, -face.z), 1.0 - exp(-turn * delta))
 
+	if _air and not _hop and not _state in ["swing", "leap", "skyward"]:
+		_air = false                   # (nothing else steps a flight: he would hang there)
+	if _hop:
+		_in -= delta                   # (what he was at waits for him)
+		if _fly_step(delta) >= 1.0:
+			_hop_down()
+	else:
+		_act(delta, dir, dist)
+
+	if not _air:                       # (in the air his flight places him: _fly_step)
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		if _state == "rush":
+			_rush_bump()
+	_animate(delta)
+
+	if global_position.y < _home.y - 30.0:
+		_vanish()
+
+func _act(delta: float, dir: Vector3, dist: float) -> void:
 	match _state:
 		"kneel": _kneel(delta, dist)
 		"rise": _rise(delta)
@@ -847,19 +886,9 @@ func _physics_process(delta: float) -> void:
 		"skyward": _skyward(delta)
 		"rally": _rally(delta, dir, dist)
 
-	if not _air:                       # (in the air his flight places him: _fly_step)
-		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
-		move_and_slide()
-		if _state == "rush":
-			_rush_bump()
-	_animate(delta)
-
-	if global_position.y < _home.y - 30.0:
-		_vanish()
-
 # Can he see you, and is the floor between you clear? Rays from his eyes to
-# your chest and from his knees to yours, a few times a second. He can see you
-# over a parapet; he cannot lunge through one.
+# your chest and from his knees to yours, a few times a second. Something low
+# between you, or you up on a ledge he can jump to, is still a lane (_run_clear).
 func _sight(delta: float) -> void:
 	_los_t -= delta
 	if _los_t > 0.0:
@@ -873,11 +902,29 @@ func _sight(delta: float) -> void:
 	var k := PhysicsRayQueryParameters3D.create(global_position + Vector3(0.0, 0.6, 0.0), _player.global_position + Vector3(0.0, 0.6, 0.0))
 	k.exclude = ex
 	var dy := _player.global_position.y - global_position.y
-	_lane = _los and space.intersect_ray(k).is_empty() and dy < 0.9
+	_lane = _los and (dy < 0.9 and space.intersect_ray(k).is_empty() or dy < HURDLE and _run_clear())
 	# at arm's length, on his own level, nothing stands between: he cuts through it
 	# (a man of his in the way, a wall at your back in a corner)
 	if not _lane and absf(dy) < 0.9 and Vector2(_player.global_position.x - global_position.x, _player.global_position.z - global_position.z).length() < 4.5:
 		_lane = true
+
+# Can he get to you in a straight line, going over what is low? The ground read
+# along it: no step up of more than HURDLE, no hole, nothing taller standing.
+func _run_clear() -> bool:
+	var top := Vector3(0.0, HURDLE + 0.3, 0.0)
+	var a := global_position + top
+	var b := _player.global_position + top
+	if not _ray(a, b).is_empty():
+		return false
+	var n := clampi(ceili(a.distance_to(b) / 0.6), 1, 50)
+	var was := global_position.y
+	for i in range(1, n + 1):
+		var p := a.lerp(b, float(i) / float(n))
+		var g := _ray(p, p - Vector3(0.0, 5.0, 0.0))
+		if g.is_empty() or (g.position as Vector3).y - was > HURDLE:
+			return false
+		was = (g.position as Vector3).y
+	return true
 
 # Which way to walk: straight at you when the way is clear, otherwise along the
 # navmesh round whatever is between you. A route that never gets to you (he
@@ -903,6 +950,125 @@ func _route(dir: Vector3, delta: float) -> Vector3:
 			return to.normalized()
 		_path_i += 1
 	return dir
+
+# Walking the way `d`: over whatever low thing stands in it, and round anything
+# that has stopped him dead (a corner clipped, his own slab).
+func _step_round(d: Vector3, delta: float, dist: float) -> Vector3:
+	if Main.enemies_held() or dist <= REACH:
+		_jam_t = 0.0
+		_side_t = 0.0
+		_jam_at = global_position
+		return d
+	if _hop_cd <= 0.0 and is_on_floor():
+		_hop_cd = 0.12
+		if _blocked(d, 0.75) and _hurdle(d, 0.0):
+			return d
+	if _side_t > 0.0:
+		_side_t -= delta
+		return d.rotated(Vector3.UP, _side * 1.25)
+	if global_position.distance_to(_jam_at) > 0.35:
+		_jam_at = global_position
+		_jam_t = 0.0
+	else:
+		_jam_t += delta
+		if _jam_t > JAM_WAIT:
+			_jam_t = 0.0
+			_side = -_side
+			_side_t = JAM_STEP
+	return d
+
+# Is there anything but you (or a floor he can walk up) in the next `l` metres?
+func _blocked(d: Vector3, l: float) -> bool:
+	var go := d.slide(get_floor_normal()).normalized() if is_on_floor() else d
+	var hit := KinematicCollision3D.new()
+	if not test_move(global_transform.translated(Vector3(0.0, 0.06, 0.0)), go * l, hit):
+		return false
+	return hit.get_collider() != _player and hit.get_normal().y < 0.7
+
+# Over what is ahead of him, or up onto it: the ground read out along `d`, the
+# first place past the thing he fits (never past you), else a place on top of it,
+# and a flight high enough for all of it. `pace` 0 is a jump from a walk. False,
+# and nothing begun, if what is there is a wall.
+func _hurdle(d: Vector3, pace: float) -> bool:
+	var feet := global_position
+	var across := Vector3(-d.z, 0.0, d.x) * 0.4
+	var top := Vector3(0.0, HURDLE + 0.3, 0.0)
+	var far := HURDLE_FAR
+	var you := _player.global_position - feet
+	var along := you.dot(d)
+	if along > 0.0 and Vector2(you.x - d.x * along, you.z - d.z * along).length() < 1.4:
+		far = minf(far, along - 1.1)
+	for s: float in [-1.0, 0.0, 1.0]:
+		var a := feet + across * s + top
+		var wall := _ray(a, a + d * (far + 0.6))
+		if not wall.is_empty():
+			far = minf(far, a.distance_to(wall.position) - 0.6)
+	var hs := PackedFloat32Array([0.0])
+	var first := -1
+	for i in range(1, int(far / HURDLE_STEP) + 1):
+		var h := -9.0
+		for s: float in [-1.0, 0.0, 1.0]:
+			var p := feet + across * s + d * (HURDLE_STEP * float(i))
+			var g := _ray(p + top, p - Vector3(0.0, 3.5, 0.0))
+			if not g.is_empty():
+				h = maxf(h, (g.position as Vector3).y - feet.y)
+		if first < 0 and h - hs[i - 1] > 0.3:
+			first = i
+		hs.append(h)
+	if first < 0 or hs[first] > HURDLE:
+		return false
+	var land := -1
+	for i in range(first + 1, hs.size()):
+		if hs[i] > -3.0 and hs[i] < hs[first - 1] + 0.3 and _fits(feet + d * (HURDLE_STEP * float(i)) + Vector3(0.0, hs[i], 0.0)):
+			land = i                       # (clear over it)
+			break
+	if land < 0:
+		for i in range(first + 1, hs.size()):
+			if absf(hs[i] - hs[i - 1]) < 0.3 and _fits(feet + d * (HURDLE_STEP * float(i)) + Vector3(0.0, hs[i], 0.0)):
+				land = i                   # (up onto it, a stride in from its edge)
+				if i >= first + 2:
+					break
+	if land < 0:
+		return false
+	var l := HURDLE_STEP * float(land)
+	_fly_late = 1.0 if HURDLE_STEP * float(first) < 1.3 else 0.0
+	var near := 0.45 if HURDLE_STEP * float(first) > 1.3 else 0.0      # (right up against it his boots scrape its edge, or he would go up like a rocket)
+	var apex := 0.35
+	var most := 0.0
+	for i in range(first, land):
+		most = maxf(most, hs[i])
+		for e: float in [-near, 0.45]:         # (his width, either side of each reading)
+			var x := clampf((HURDLE_STEP * float(i) + e) / l, 0.02, 0.98)
+			var u := sqrt(x) if _fly_late > 0.0 else x
+			apex = maxf(apex, (hs[i] + 0.12 - hs[land] * u) / (4.0 * u * (1.0 - u)))
+	apex = minf(apex, most + 0.7)
+	var to := feet + d * l + Vector3(0.0, hs[land], 0.0)
+	if not _arc_clear(feet, to, apex):
+		return false
+	_fly(feet, to, apex, maxf(l / pace, 0.26) if pace > 0.0 else clampf(l / 8.5, 0.36, 0.7) / (HOT_SPEED if _hot else 1.0), false)
+	_hop = true
+	Sfx.play_3d(self, feet, "wyn_whoosh", -1.0 if pace <= 0.0 else 1.0, 1.25)
+	return true
+
+func _hop_down() -> void:
+	_hop = false
+	_hop_cd = 0.1
+	_jam_t = 0.0
+	_jam_at = _fly_to
+	_touch_down()
+	Sfx.play_3d(self, global_position, "wyn_step", 3.0, 0.85)
+	Fx.impact(get_tree().current_scene, global_position + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.4, 0.34, 0.3), 0.8, false, false)
+
+# Room for him to stand there?
+func _fits(p: Vector3) -> bool:
+	var cap := CapsuleShape3D.new()
+	cap.radius = WALK_RADIUS
+	cap.height = 2.0 * SIZE - 0.25
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = cap
+	q.transform = Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.28 + cap.height * 0.5, 0.0))
+	q.exclude = [get_rid(), _hitbox.get_rid(), (_player as CollisionObject3D).get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 func _plant(delta: float, rate := 30.0) -> void:
 	velocity.x = move_toward(velocity.x, 0.0, rate * delta)
@@ -965,7 +1131,9 @@ func _rise(delta: float) -> void:
 # and never backs off. Shot as he walks, or after a little while of it, the
 # ward comes up (most times: not always).
 func _stalk(delta: float, dir: Vector3, dist: float) -> void:
-	_walk_dir = _route(dir, delta)
+	_walk_dir = _step_round(_route(dir, delta), delta, dist)
+	if _hop:
+		return
 	var pace := STALK_SPEED * (HOT_SPEED if _hot else 1.0)
 	if not _los and dist > 40.0:
 		pace *= 1.8                    # out of sight and far off he hunts you at a jog
@@ -991,7 +1159,9 @@ func _stalk(delta: float, dir: Vector3, dist: float) -> void:
 # it. Anything put into its face comes back. A beat after it goes up he
 # attacks out of it; with nothing in reach it holds a while, then drops.
 func _guard(delta: float, dir: Vector3, dist: float) -> void:
-	_walk_dir = _route(dir, delta)
+	_walk_dir = _step_round(_route(dir, delta), delta, dist)
+	if _hop:
+		return
 	var pace := GUARD_SPEED * (HOT_SPEED if _hot else 1.0)
 	var want := _walk_dir * pace if dist > REACH and not Main.enemies_held() else Vector3.ZERO
 	velocity.x = move_toward(velocity.x, want.x, 12.0 * delta)
@@ -1072,6 +1242,10 @@ func _rush(delta: float, dir: Vector3, dist: float) -> void:
 		velocity = Vector3.ZERO            # the edge: he digs in rather than go over it
 		_open(WHIFF_RECOVER)
 		return
+	if _hop_cd <= 0.0 and is_on_floor() and _blocked(_rush_dir, 2.6):
+		_hop_cd = 0.05
+		if _hurdle(_rush_dir, RUSH_SPEED * 0.9):
+			return                         # (over it, and the lunge goes on)
 	if _spring and _in > 0.12:
 		for y: float in [1.3, 0.5]:            # a wall, or a row of seats, or a crate: anything he would run into
 			var from := global_position + Vector3(0.0, y, 0.0)
@@ -1133,9 +1307,11 @@ func _rush_bump() -> void:
 			continue
 		var n := c.get_normal()
 		if absf(n.y) < 0.6 and n.dot(_rush_dir) < -0.55:
-			if _in < 0.15:
+			if _ray(global_position + Vector3(0.0, HURDLE, 0.0), c.get_position() * Vector3(1.0, 0.0, 1.0) - n * 0.3 + Vector3(0.0, global_position.y + HURDLE, 0.0)).is_empty():
+				_begin_combo(false)        # something low with nowhere to come down past it: no wall. He cuts from there
+			elif _in < 0.15:
 				_enter_stalk()             # blocked before he got going: no lunge, no opening
-				_wind_cd = 2.0
+				_wind_cd = 0.8
 			else:
 				_enter_stagger(c.get_position(), n)
 			return
@@ -1202,6 +1378,8 @@ func _try_bound(spring := false) -> bool:
 	if g.is_empty():
 		return false
 	land.y = (g.position as Vector3).y
+	if not _fits(land):
+		return false
 	var apex := BOUND_APEX * (1.6 if spring else 1.0)
 	if not _arc_clear(global_position, land, apex):
 		return false
@@ -1237,7 +1415,8 @@ func _swing(delta: float, dir: Vector3, dist: float) -> void:
 		var fwd := -global_transform.basis.z
 		var in_front := fwd.dot(dir) > (0.0 if big else SWING_ARC)
 		var dy := _player.global_position.y - global_position.y
-		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and dy > -3.0 and dy < (3.0 if big else SWING_OVER) and in_front and _player.has_method("take_damage"):
+		var over := SWING_OVER if not (_player as CharacterBody3D).is_on_floor() else HURDLE     # (stood on a ledge is not jumping: it takes your legs)
+		if dist <= REACH + SWING_REACH + (0.5 if big else 0.0) and dy > -3.0 and dy < (3.0 if big else over) and in_front and _player.has_method("take_damage"):
 			_player.call("take_damage", BOUND_DMG if _bound else (OVERHEAD_DMG if big else SWING_DMG), global_position, self)
 			Sfx.play_3d(self, _player.global_position + Vector3.UP, "wyn_cut", 0.0, .86 if big else 1.05)
 		else:
@@ -1344,6 +1523,8 @@ func _fly(from: Vector3, to: Vector3, apex: float, secs: float, rise: bool) -> v
 	_fly_t = 0.0
 	_fly_rise = rise
 	_air = true
+	if not _hop:
+		_fly_late = 0.0
 	velocity = Vector3.ZERO
 
 # One step along the flight; how far along it he is, 0 to 1. An arc rises and
@@ -1351,7 +1532,8 @@ func _fly(from: Vector3, to: Vector3, apex: float, secs: float, rise: bool) -> v
 func _fly_step(delta: float) -> float:
 	_fly_t += delta
 	var u := clampf(_fly_t / _fly_time, 0.0, 1.0)
-	var p := _fly_from.lerp(_fly_to, u)
+	var p := _fly_from.lerp(_fly_to, lerpf(u, u * u, _fly_late))
+	p.y = lerpf(_fly_from.y, _fly_to.y, u)
 	if _fly_rise:
 		p.y = lerpf(_fly_from.y, _fly_to.y, 1.0 - (1.0 - u) * (1.0 - u))
 	else:
@@ -1518,6 +1700,14 @@ func _leap_launch() -> bool:
 		if g.is_empty():
 			return false
 	to.y = (g.position as Vector3).y
+	for i in 5:                            # (never half into the stage's edge or a wall: a little shorter, till he fits)
+		if _fits(to):
+			break
+		to += (global_position - to) * Vector3(1.0, 0.0, 1.0) * 0.12
+		g = _ray(to + Vector3(0.0, 2.5, 0.0), to + Vector3(0.0, -6.0, 0.0))
+		if g.is_empty():
+			return false
+		to.y = (g.position as Vector3).y
 	# headroom: the arc flattens under a roof; with no room at all, no leap
 	var apex := LEAP_APEX
 	for p: Vector3 in [global_position, (global_position + to) * 0.5, to]:
@@ -1606,6 +1796,7 @@ func _vanish() -> void:
 	_home = at
 	velocity = Vector3.ZERO
 	_air = false
+	_hop = false
 	if _marker != null:
 		_marker.queue_free()
 		_marker = null
@@ -1840,6 +2031,7 @@ func _die() -> void:
 	if _air or not is_on_floor():
 		# killed in the air: he comes down where he was, on whatever is under him
 		_air = false
+		_hop = false
 		var g := _ray(global_position + Vector3(0.0, 0.5, 0.0), global_position + Vector3(0.0, -30.0, 0.0))
 		global_position = (g.position as Vector3) if not g.is_empty() else _fly_to
 	if _marker != null:
@@ -2227,6 +2419,12 @@ func _animate(delta: float) -> void:
 				glow = 0.0
 				core = 0.0
 			k = 1.0 - exp(-6.0 * delta)
+	if _hop:
+		# over it: his knees up under him, thrown a little forward
+		legs = 0.0
+		tuck = 0.85 * sin(PI * clampf(_fly_t / maxf(_fly_time, 0.01), 0.0, 1.0))
+		lean = maxf(lean, 0.14)
+		k = maxf(k, 1.0 - exp(-24.0 * delta))
 	# a hit while he is open jolts him
 	_flinch = maxf(0.0, _flinch - delta * 5.0)
 	# The knees give first, then the collar and helmet catch up.

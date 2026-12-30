@@ -22,7 +22,7 @@ func _init(a: RefCounted) -> void:
 # small one over the whole place, that can see nothing else, has them all taken
 # while you are still on your way down.
 func _ready() -> void:
-	hold = art.probes * 14 + 8
+	hold = art.probes * 18 + 30          # (about seventeen frames each: at fourteen the last of them were still to take as you landed)
 	_eye = SubViewport.new()
 	Build.props(_eye, {size = Vector2i(16, 16), render_target_update_mode = SubViewport.UPDATE_ALWAYS, gui_disable_input = true, handle_input_locally = false, positional_shadow_atlas_size = 0})
 	add_child(_eye)

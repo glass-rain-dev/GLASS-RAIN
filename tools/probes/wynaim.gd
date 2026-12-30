@@ -151,6 +151,7 @@ func _process(d: float) -> bool:
 			_w.set("_rallied", true)
 			_w.set("_rally_due", false)
 			_w.set("_wind_cd", 0.0)
+			_w.set("_leap_cd", 99.0)      # (at this range he would leap, and no trial ever end)
 			_w.set("_far_t", 0.0)
 			_w.set("_behind_t", 0.0)
 			_w.set("_chain", 0)

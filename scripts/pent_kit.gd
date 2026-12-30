@@ -211,18 +211,30 @@ func trim(mat: int, plan: PackedVector2Array, sec: PackedVector2Array, y: float,
 		down[j] = down[j + 1] + sec[j].distance_to(sec[j + 1])
 	if not v.is_empty():
 		down = v
+	# (where it is cut across it is shut with a piece of its own shape: down the wall behind it too, where it does not begin or end on the wall)
+	var ends := sec.duplicate()
+	if (sec[0].x > 0.0005) != (sec[sec.size() - 1].x > 0.0005):
+		ends.insert(0, Vector2(0.0, sec[0].y if sec[0].x > 0.0005 else sec[sec.size() - 1].y))
+	var laid: Array = []
+	for i in m:
+		laid.append(_left(plan, i, ways, y + lo, y + hi) if sides.is_empty() or sides.has(i) else [])
 	var run := 0.0
 	for i in m:
 		var a := plan[i]
 		var b := plan[(i + 1) % m]
 		var len := a.distance_to(b)
-		if sides.is_empty() or sides.has(i):
+		if not (laid[i] as Array).is_empty():
 			var d := (b - a) / maxf(len, 1e-5)
 			var n := outward(plan, i)
 			var nn := _lit_ways(plan, soft, i)
-			for s: Array in _left(plan, i, ways, y + lo, y + hi):
-				var first := float(s[0]) <= 0.001
-				var last := float(s[1]) >= len - 0.001
+			# (at a corner it turns, if it goes on round it; else it is shut there)
+			var before: Array = laid[(i + m - 1) % m]
+			var after: Array = laid[(i + 1) % m]
+			var from: bool = not before.is_empty() and float(before[before.size() - 1][1]) >= plan[(i + m - 1) % m].distance_to(a) - 0.001
+			var on: bool = not after.is_empty() and float(after[0][0]) <= 0.001
+			for s: Array in laid[i]:
+				var first := float(s[0]) <= 0.001 and from
+				var last := float(s[1]) >= len - 0.001 and on
 				var p0 := a + d * float(s[0])
 				var p1 := a + d * float(s[1])
 				_length(mat, p0, p1, ms[i] if first else n, ms[(i + 1) % m] if last else n, nn[0] if first else n, nn[1] if last else n, sec, down, y, run + float(s[0]))
@@ -231,10 +243,12 @@ func trim(mat: int, plan: PackedVector2Array, sec: PackedVector2Array, y: float,
 						continue
 					var c := p0 if e == 0 else p1
 					var pts := PackedVector3Array()
-					for q in sec:
+					for q in ends:
 						pts.append(Vector3(c.x + n.x * q.x, y + q.y, c.y + n.y * q.x))
 					if e == 1:
 						pts.reverse()
+						pts.insert(0, pts[pts.size() - 1])     # (still fanned from its first point, the wall's)
+						pts.remove_at(pts.size() - 1)
 					face(mat, pts)
 		run += len
 
@@ -485,10 +499,14 @@ func streaming(a: Vector2, b: Vector2, top: float, long: float, n: Vector2, seed
 			o.u.append(kind + Vector2(4.0, 0.0))
 			o.c.append(Color(col.r, col.g, col.b, v))
 	var w := m + 1
+	var other := d.y * n.x - d.x * n.y > 0.0         # (which way round the cloth goes, seen from the side it blows to)
 	for j in ROWS:
 		for i in m:
 			var c := k + j * w + i
-			o.i.append_array(PackedInt32Array([c, c + 1, c + w, c + 1, c + w + 1, c + w]))
+			if other:
+				o.i.append_array(PackedInt32Array([c, c + w, c + 1, c + 1, c + w, c + w + 1]))
+			else:
+				o.i.append_array(PackedInt32Array([c, c + 1, c + w, c + 1, c + w + 1, c + w]))
 
 # A leaf: a blade from `root` going `way`, `len` long and `w` across, falling
 # over by `droop`; `split` cuts it into fingers (a palm's), 0 a whole one.

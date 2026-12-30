@@ -8,6 +8,7 @@ extends SceneTree
 #   flip20 flip40 flip60 plunge   the leap in the air (u 0.2, 0.4, 0.6, 0.85)
 #   plunged      the opening where it came down
 #   bound        the leaping cut at the top of its arc
+#   hop hoprush  going over something low, from a walk and in a lunge
 # VIEW side (default) or three or front. Each to out/wyn_<pose>_<view>.png.
 var _t0 := 0
 var _m: Node
@@ -72,6 +73,13 @@ func _pose(name: String) -> void:
 		"plunged":
 			w.set("_state", "recover")
 			w.set("_plunged", true)
+		"hop", "hoprush":
+			w.set("_state", "rush" if _poses[_i] == "hoprush" else "stalk")
+			w.set("_hop", true)
+			w.set("_air", true)
+			w.set("_fly_time", 0.5)
+			w.set("_fly_t", 0.25)
+			lift = 1.2
 		"bound":
 			w.set("_state", "swing")
 			w.set("_bound", true)

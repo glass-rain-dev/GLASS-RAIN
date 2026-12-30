@@ -32,6 +32,14 @@ void fragment() {
 		glow = paint * on * (0.55 + 0.45 * nv);
 		col = vec3(0.04);
 		rough = 0.2;
+	} else if (k == 1 && own.y < 0.02) {
+		// out: only glass. Dark, what is behind it coming through a little, its edges catching what there is
+		vec3 w = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
+		float cloud = texture(relief, UV * 1.3 + fract(v_world.x * 0.37 + v_world.z * 0.71)).a;
+		glow = round_about(v_world, -w).rgb * paint * (0.05 + 0.16 * nv) * (0.6 + 0.8 * cloud)
+			+ round_about(v_world, w).rgb * 0.30 * pow(1.0 - nv, 3.0);
+		col = paint * 0.055;
+		rough = 0.08;
 	} else if (k == 1) {
 		// brighter where you look straight through to the bulb, darker at its edge
 		float cloud = texture(relief, UV * 1.3 + own.y).a;
@@ -90,7 +98,7 @@ void fragment() {
 	vec4 amb = round_about(v_world, wn);
 	ALBEDO = col;
 	ROUGHNESS = rough;
-	SPECULAR = 0.4;
+	SPECULAR = rough < 0.1 ? 0.95 : 0.4;
 	METALLIC = 0.0;
 	EMISSION = glow;
 	NORMAL = n;

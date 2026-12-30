@@ -67,7 +67,12 @@ func _process(_d: float) -> bool:
 			var fwd := Vector3(-sin(yaw), 0.0, -cos(yaw))
 			q.shape = ramp
 			q.transform = Transform3D(Basis(Vector3.UP, yaw), at + fwd * 5.5 + Vector3(0, 0.8, 0))
-			ramp_hits = space.intersect_shape(q, 8).size()
+			var on := space.intersect_shape(q, 8)
+			ramp_hits = on.size()
+			for h in on:
+				var ro: CollisionObject3D = h["collider"]
+				var rn: Node3D = ro.shape_owner_get_owner(ro.shape_find_owner(int(h["shape"])))
+				print("    the ramp meets %s, a shape at %s" % [ro.name, rn.global_position])
 		var open := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 7.0, 0), at + Vector3(0, 400.0, 0), 0xFFFFFFFF, [p.get_rid()])).is_empty()
 		var path := NavigationServer3D.map_get_path(map, start, NavigationServer3D.map_get_closest_point(map, at + Vector3(0, 0.5, 0)), true)
 		var reach := not path.is_empty() and Vector2(path[path.size() - 1].x - at.x, path[path.size() - 1].z - at.z).length() < 3.0

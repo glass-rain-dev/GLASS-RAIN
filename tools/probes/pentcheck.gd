@@ -27,7 +27,7 @@ func _process(_d: float) -> bool:
 		return false
 	_done = true
 	for leg in [["corridor -> pantry -> kitchen", Vector3(-28.75, 0.2, 0.0), Vector3(-36.0, 0.2, -8.0), Vector3(-29.0, 0.2, -7.0)],
-			["gallery -> dressing room -> bedroom", Vector3(5.4, 0.2, -31.0), Vector3(14.0, 0.2, -23.0), Vector3(7.6, 0.2, -23.6)],
+			["gallery -> dressing room -> bedroom", Vector3(5.4, 0.2, -31.0), Vector3(14.0, 0.2, -23.0), Vector3(9.4, 0.2, -21.8)],
 			["foyer -> bar -> media room", Vector3(47.0, 0.2, 30.0), Vector3(40.0, 0.2, 19.0), Vector3(46.5, 0.2, 22.6)]]:
 		var a: Vector3 = leg[1]
 		var b: Vector3 = leg[2]

@@ -550,14 +550,22 @@ func _hide_spot() -> Vector3:
 				continue
 			if not _spot_ok(p, ppos, map):
 				continue   # unreachable, or a cubbyhole no one would find
-			return p + Vector3(0.0, 0.15, 0.0)
+			return _stood(p)
 	# none found: stay where he is, unless that is the void (thrown in by the kill
 	# floor, he stayed there falling for good: main _boss_watch), then the floor nearest you
 	if global_position.y < Main.OOB_Y:
 		var near := NavigationServer3D.map_get_closest_point(map, ppos)
 		if near.length_squared() > 0.01:
-			return near + Vector3(0.0, 0.15, 0.0)
+			return _stood(near)
 	return global_position
+
+# A place on the navmesh, and his feet on the floor there: the mesh lies up to
+# half a metre over it, and he waited hanging in the air (2026-12-29).
+func _stood(p: Vector3) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3(0.0, 0.5, 0.0), p - Vector3(0.0, 1.5, 0.0), 1)
+	q.exclude = [get_rid(), _hitbox.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return (p if hit.is_empty() else hit.position as Vector3) + Vector3(0.0, 0.06, 0.0)
 
 # Full audit of a relocation point: it must be genuinely walkable-to from the
 # player (no spots behind sealed walls or on disconnected roofs), and not
@@ -1073,7 +1081,7 @@ func _blink_spot(ppos: Vector3) -> Vector3:
 			continue
 		if not _spot_ok(p, ppos, map):
 			continue
-		return p + Vector3(0.0, 0.15, 0.0)
+		return _stood(p)
 	return global_position
 
 # You ignored him for too long. A toll sounds, the mask burns brighter, and he

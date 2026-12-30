@@ -11,6 +11,8 @@ extends SceneTree
 # the screen, how much of it, and what is solid there), the same place once, and
 # tiles a crop of each, in the order they are listed, left to right, COLS (4) to
 # a row, on out/flick_<TAG>.png: as it is, and with what flipped in yellow.
+# BARE=1 takes the screen's reflections and the bloom away first: on a map full
+# of polished things they hop about by themselves, and what is left is faces.
 var _ms: Script
 var _p: Node3D
 var _cam: Camera3D
@@ -48,6 +50,14 @@ func _begin() -> bool:
 	var map := _p.get_world_3d().navigation_map
 	if NavigationServer3D.map_get_iteration_id(map) == 0:
 		return false
+	# (the Penthouse's reflections are taken in its first few hundred frames: until they are, its polished things change by themselves)
+	var su: Variant = current_scene.get("_suite")
+	if su != null and is_instance_valid(su.life) and su.life._eye != null:
+		return false
+	if su != null and is_instance_valid(su):
+		su._seen = PackedInt32Array()          # (and every room of it is drawn: paused, it would go on drawing what is seen from where you came in)
+		for n: Node3D in su.homes:
+			n.visible = true
 	for g in ["bots", "weather"]:
 		for n in get_nodes_in_group(g):
 			n.queue_free()
@@ -92,6 +102,10 @@ func _begin() -> bool:
 		(c as Camera3D).current = false
 	_cam.make_current()
 	_p.visible = false
+	var we: Variant = current_scene.get("_world_env")
+	if _env("BARE", "") == "1" and we is WorldEnvironment:
+		(we as WorldEnvironment).environment.ssr_enabled = false
+		(we as WorldEnvironment).environment.glow_enabled = false
 	paused = true
 	Engine.time_scale = 0.0
 	print("FLICKER L%s: %d spots, %d looks each" % [_env("LVL", "2"), _spots.size(), _heads.size()])
@@ -150,8 +164,9 @@ func _judge(now: Image) -> void:
 		if hits[q] < BLOCK * BLOCK / 6:
 			continue
 		var px := Vector2(float(q % bw) + 0.5, float(q / bw) + 0.5) * float(BLOCK)
-		var from := _cam.project_ray_origin(px)
-		var dir := _cam.project_ray_normal(px)
+		var real := get_root().get_visible_rect().size / Vector2(w, h)         # (the camera reckons in the window's own measure, not the picture's dots)
+		var from := _cam.project_ray_origin(px * real)
+		var dir := _cam.project_ray_normal(px * real)
 		var ray := PhysicsRayQueryParameters3D.create(from, from + dir * 300.0)
 		var hit := _cam.get_world_3d().direct_space_state.intersect_ray(ray)
 		var where: Vector3 = hit.position if not hit.is_empty() else from + dir * 300.0
