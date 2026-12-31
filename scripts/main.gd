@@ -748,12 +748,9 @@ var _nav_baking := false
 var _bots_alive := 0
 var _pools := {}                  # kind -> where this map lets him stand (_pool), for the muster
 var _muster_plan := {}            # what this wave rolled (theme, mood, spread, budget, who)
-var _reserve: Array = []          # kinds held back to come in later (_reserve_tick)
-var _reserve_t := 0.0             # seconds until they come regardless
-var _reserve_at: Array = []        # [walkers' spots, fliers' spots] picked when they came (empty: not yet)
-var _capped: Array = []            # kinds over this map's ALIVE_CAP, each coming in as one of the field falls (_capped_tick)
-var _capped_at: Array = []         # [walkers' spots, fliers' spots] out of your sight, for them
-var _capped_t := 0.0               # seconds until those spots are looked for again
+var _reserve: Array = []          # kinds held back to be called later (_reserve_tick)
+var _reserve_t := 0.0             # seconds until they are called regardless
+var _capped: Array = []            # kinds waiting for a drop shell: over this map's ALIVE_CAP, called from the reserve, or sent for by a boss (_shells_tick)
 var _first_n := 0                 # how many met you
 var _start_at := Vector3.ZERO     # where you stood as the wave mustered
 var _field_blocked := 0            # field spots this load left no room in
@@ -989,6 +986,10 @@ func _rehearse_fx() -> void:
 	root.add_child(shocked)
 	shocked.global_position = at + Vector3(3.0, 0.5, 2.0)
 	load("res://scripts/bot.gd").shock_overlay(shocked, true)
+	var lit: RefCounted = load("res://scripts/burning.gd").new(shocked.duplicate(), 0.0, 1.0, null)   # (and DRAGON'S BREATH's fire)
+	root.add_child(lit.get("_root"))
+	(lit.get("_root") as Node3D).global_position = at + Vector3(4.2, 0.5, 2.0)
+	lit.call("tick", 1.0, 5.0, Vector3.ZERO)
 	for i in REHEARSE_FRAMES:
 		await get_tree().process_frame
 	if is_instance_valid(root):
@@ -2544,6 +2545,7 @@ func on_boss_killed() -> void:
 	if not _boss_alive:
 		return
 	_boss_alive = false
+	_shells_dismiss()
 	RunStats.kill(foe_name(_boss_node) if is_instance_valid(_boss_node) else "BOSS", _src if _src != "" else _dealt_src)   # (RUN HISTORY)
 	if _storm < 4:
 		_storm += 1
@@ -2560,6 +2562,7 @@ func on_boss_killed() -> void:
 # every man he brought breaks and runs, and one who gets away from you is gone
 # (bot.gd THE ROUT).
 func rout_garrison() -> void:
+	_shells_dismiss()                # (and nobody else is coming)
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b.has_method("rout"):
 			b.call("rout")
@@ -3200,6 +3203,8 @@ func _break_hole(at: Vector3) -> void:
 			continue
 		var c := Vector3(rect.get_center().x, float(h["y"]), rect.get_center().y)
 		(h["node"] as Node).queue_free()
+		if is_instance_valid(h.get("after")):
+			h["after"].visible = true      # (what is over it, seen now: the Catacombs' shafts)
 		for k in 7:
 			var p := c + Vector3(randf_range(-0.4, 0.4) * rect.size.x, randf_range(0.0, 1.5), randf_range(-0.4, 0.4) * rect.size.y)
 			Fx.rubble(self, p, randf_range(1.2, 2.0), Color(0.55, 0.53, 0.5))
@@ -5827,6 +5832,8 @@ func _build_catacombs_level() -> void:
 	if _typhoon:
 		for pit: Array in CT_PITS:
 			_hole_begin(pit[0], float(pit[1]) - 0.1, true)   # (the typhoon: the ground come down through the vault, _catacombs_typhoon)
+	for v: Array in CATA_SHELLS:
+		_hole_begin(Rect2((v[0] as Vector3).x - 3.5, (v[0] as Vector3).z - 3.5, 7.0, 7.0), float(v[1]) - 0.1)   # (where the garrison's shells come through: _cata_shell_shafts)
 	# one continuous flagstone floor under the whole warren
 	_add_box(Vector3(200.0, 1.0, 402.0), Vector3(0.0, -0.5, -77.0), _cm_floor, 0.0)   # (z 124 to -278: to -341 until the far end was cut)
 	# outer boundary wall + roof around the whole footprint — a hard backstop so a
@@ -5852,6 +5859,7 @@ func _build_catacombs_level() -> void:
 	if _typhoon:
 		_catacombs_typhoon()
 	_cata_oculus()
+	_cata_shell_shafts()
 	_fk.commit(self)
 	_fk = null
 	_place_ornaments.call_deferred()
@@ -7263,6 +7271,38 @@ func _ct_shaft(kit: FortKit, r: Rect2, y0: float, earth: StandardMaterial3D, roo
 		var tilt := rng.randf_range(25.0, 55.0) * out
 		var rot := Vector3(-tilt, rng.randf_range(-12.0, 12.0), 0.0) if along_x else Vector3(0.0, rng.randf_range(-12.0, 12.0), tilt)
 		kit.box(Vector3(rng.randf_range(1.0, 2.0), 0.5, 1.2) if along_x else Vector3(1.2, 0.5, rng.randf_range(1.0, 2.0)), _euler_xf(rot, pos), _cm_stone, false, -1.0, true)
+
+# Where the garrison's drop shells come down into the warren (2026-12-31; only
+# the oculus and the drowned yard are open to the sky, 250 m apart): four vaults
+# thin enough for one to come through, [the floor under it, the vault's
+# underside]: the gallery's middle, the great crypt, the chambers east and west.
+# Each looks as whole as the rest until the first breaks it (_break_hole); then
+# the shaft it drove through the earth is there, and the sky's light down it.
+const CATA_SHELLS := [[Vector3(0.0, 0.0, -8.0), 8.0], [Vector3(15.0, 0.0, -65.0), 16.0], [Vector3(-60.0, 0.0, -116.0), 10.0], [Vector3(69.0, 0.0, -116.0), 10.0]]
+
+func _cata_shell_shafts() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3112
+	var earth := _surf(Color(0.25, 0.2, 0.15), 0.9, 0.0, 0.4)
+	var root := _surf(Color(0.09, 0.07, 0.055), 0.9, 0.0, 0.3)
+	for h in _holes:
+		for v: Array in CATA_SHELLS:
+			var c: Vector3 = v[0]
+			var r: Rect2 = h["rect"]
+			if r.get_center().distance_to(Vector2(c.x, c.z)) > 0.1:
+				continue
+			var shaft := Node3D.new()
+			shaft.visible = false
+			add_child(shaft)
+			var kit := FortKit.new(shaft)
+			_ct_shaft(kit, r, float(v[1]), earth, root, rng)
+			kit.commit(shaft)
+			var moon := SpotLight3D.new()
+			Build.props(moon, {transform = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), Vector3(c.x, CT_SURFACE + 20.0, c.z)),
+				light_color = Color(0.58, 0.66, 0.9), light_energy = 16.0, spot_range = 60.0, spot_angle = rad_to_deg(atan(2.7 / 20.0)),
+				spot_attenuation = 0.5, light_volumetric_fog_energy = 0.8})
+			shaft.add_child(moon)
+			h["after"] = shaft
 
 # What came down a sinkhole: earth and the vault's stone heaped highest under
 # the middle of the hole, three slabs of the vault down on its flanks (their high
@@ -9360,7 +9400,7 @@ func _process(delta: float) -> void:
 	if not _reserve.is_empty():
 		_reserve_tick(delta)
 	if not _capped.is_empty():
-		_capped_tick(delta)
+		_shells_tick(delta)
 	if _level == MAP_SHOP:
 		_shop_process(delta)
 	if _typhoon:
@@ -9687,18 +9727,18 @@ const MUSTER_THEMES := [
 ]
 const RESERVE_FROM := 6          # the first wave that may hold men back (4 until 2026-11-29)
 const RESERVE_CHANCE := 0.8      # ...and how often one does: most (0.35 until 2026-11-29)
-const RESERVE_POD_MEN := 6       # the men a reserve's drop pod brings down
-const RESERVE_PODS := 4          # ...and the most pods one reserve comes in
+const RESERVE_POD_MEN := 6       # the men a drop shell brings down
+const RESERVE_PODS := 4          # ...and the most shells in one volley
 const RESERVE_POD_DIST := Vector2(22.0, 70.0)   # how far from you they come down
 const RESERVE_SHARE := Vector2(0.2, 0.35)   # how much of its budget
 const RESERVE_AT := 0.4          # they come when the first of the garrison is down to this share,
 const RESERVE_WAIT := Vector2(60.0, 95.0)   # ...or after this long regardless
-const RESERVE_DIST := 45.0       # from about this far off, out of your sight
+const RESERVE_DIST := 45.0       # a stray is set back about this far off, out of your sight (_out_of_sight)
 # The most a map has on the field at once (level -> men; a map not here has no
 # cap). Asked for 2026-11-20: the Mire's wave 14 stood 110 to 145 men at once,
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
-# cap wait (_capped) and come in out of your sight as the field thins.
+# cap wait (_capped) and come down in drop shells as the field thins.
 const ALIVE_CAP := {4: 90, 10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60, 19: 64}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
@@ -9879,7 +9919,6 @@ func _muster() -> void:
 		count["rifle"] = 1             # (never an empty map)
 	var infected := _infected_take(count, wave)   # THE INFECTED, waves 16 to 19
 	# held back, on some waves: walkers and fliers, a share of the bill
-	_reserve_at = []
 	_reserve = []
 	if wave >= RESERVE_FROM and randf() < RESERVE_CHANCE:
 		var mobile := []
@@ -9895,14 +9934,12 @@ func _muster() -> void:
 			count[k] -= 1
 			want -= float(MUSTER_COST[k])
 	_reserve_t = randf_range(RESERVE_WAIT.x, RESERVE_WAIT.y)
-	if not _reserve.is_empty():
-		DropShell._mat("case")     # (its meshes and plating made now, at the load, not as the first one is fired)
-		DropShell._parts()
+	DropShell._mat("case")         # (its meshes and plating made now, at the load, not as the first one is fired)
+	DropShell._parts()
 	# no more on the field at once than the map's ALIVE_CAP: the rest (walkers
-	# and fliers only: the posts keep their posts) wait, and one comes in as each
-	# of the field falls
+	# and fliers only: the posts keep their posts) wait, and come down in drop
+	# shells as the field thins (_shells_tick)
 	_capped = []
-	_capped_at = []
 	var cap_n: int = ALIVE_CAP.get(_level, 0)
 	if cap_n > 0 and _sum(count) + infected.size() > cap_n:
 		var mobile := []
@@ -10072,132 +10109,189 @@ func _sum(d: Dictionary) -> int:
 		n += int(d[k])
 	return n
 
-# The held-back men come when the garrison that met you is down to RESERVE_AT
-# of itself, or after RESERVE_WAIT regardless: from the spots about
-# RESERVE_DIST off that you can't see from where you stand, a few a frame (so
-# their coming is no hitch), with a far horn from the way they come. (They
-# know where you are, as every man here does.)
+# ---- THE DROP SHELLS: the garrison's only way in once you are down ----
+# (2026-12-31, asked for: "make sure EVERY map only spawns in enemies via the pod
+# deployments. eliminate non-pod reindorcements entirely"; until then a reserve
+# under a roof walked in, its drones flew in, the men over ALIVE_CAP and the Bad
+# Man's and THE HOST's were simply set down out of your sight.) Whoever is not
+# on the map as you land waits in `_capped` and comes down in a drop shell
+# (dropshell.gd): the wave's reserve (_reserve_tick), those held back by
+# ALIVE_CAP as the field thins, and the men a boss calls for (reinforce).
+# _shells_tick sends them, a volley at a time. Nothing else may set a man of the
+# garrison down in play: a new map needs ground a shell can reach from wherever
+# you may stand (tools/probes/podcover.gd says), a hole in its roof if it has one
+# (_hole_begin). What a boss makes is his own: the Behemoth's drones off its
+# hull, THE RAIN's drowned, THE HOST's dead.
+const SHELL_LOT := 10             # none are sent for fewer than this while more wait behind the cap
+const SHELL_MOST := 10            # the most aboard one (its rack is made for RESERVE_POD_MEN)
+const SHELL_GAP := 7.0            # between one volley and the next
+const SHELL_FEW := 4             # in a boss's fight, not for fewer than this...
+const SHELL_WAIT := 9.0          # ...unless they have waited this long past it
+const SHELL_SEARCH := 2.0         # no ground for one: looked for again this much later...
+const SHELL_LOST := 60.0          # ...and after this long with none, whoever waits never comes (or the wave would never end)
+const SHELL_NEAR := 14.0          # the nearest to you one ever comes down
+const SHELLS_LEFT := 10           # the empty casings left standing about
+const SHELL_TIGHT := 8.5          # ...unless there is nowhere else
+const SHELL_SITES := {1: CATA_SHELLS,   # ground that is theirs and not your pod's: [where, ...]
+	19: [[Vector3(0.0, 0.0, 32.4)], [Vector3(-28.0, 0.0, 32.4)], [Vector3(28.0, 0.0, 2.0)]]}   # (the slums' street and scrapyard, under water in the typhoon: they wade out)
+var _shell_t := 0.0
+var _shell_lost := 0.0
+var _shell_roofed := {}           # a spot -> whether there is a roof over it (the map does not change)
+
+# The held-back men are called when the garrison that met you is down to
+# RESERVE_AT of itself, or after RESERVE_WAIT regardless. (They know where you
+# are, as every man here does.)
 func _reserve_tick(delta: float) -> void:
 	if enemies_held() or _cleared or _ending:
+		return
+	_reserve_t -= delta
+	if _reserve_t > 0.0 and _on_field() > ceili(float(_first_n) * RESERVE_AT):
+		return
+	_capped.append_array(_reserve)
+	_capped.shuffle()
+	_reserve = []
+	_shell_t = 0.0
+
+# A man a boss sends for (the Bad Man's, THE HOST's): he is counted now, and
+# comes down with whoever else is waiting.
+func reinforce(kind: String) -> void:
+	if _ending or _cleared:
+		return
+	_capped.append(kind)
+	_bots_alive += 1
+	_update_enemy_label()
+
+# How many are on their way: waiting, or in a shell that is not empty yet.
+func coming() -> int:
+	var n := _capped.size() + _reserve.size()
+	for s in get_tree().get_nodes_in_group("drop_shell"):
+		n += (s.get("cargo") as Array).size()
+	return n
+
+# Nobody else is coming (the boss who sent for them is dead).
+func _shells_dismiss() -> void:
+	_bots_alive = maxi(0, _bots_alive - _capped.size() - _reserve.size())
+	_capped.clear()
+	_reserve.clear()
+	_update_enemy_label()
+
+func _shells_tick(delta: float) -> void:
+	if enemies_held() or _cleared or _ending:
+		return
+	_shell_t -= delta
+	if _shell_t > 0.0:
 		return
 	var pl := get_tree().get_first_node_in_group("player") as Node3D
 	if pl == null:
 		return
-	if _reserve_at.is_empty():
-		_reserve_t -= delta
-		if _reserve_t > 0.0 and _on_field() > ceili(float(_first_n) * RESERVE_AT):
-			return
-		var ground := []
-		for k: String in MUSTER_GROUND:
-			ground.append_array(_pools.get(k, []))
-		ground.append_array(_pools.get("field", []))
-		var air: Array = _pools.get("gargoyle", [])
-		_reserve_at = [_out_of_sight(ground, pl), _out_of_sight(air if not air.is_empty() else ground, pl)]
-		# (since 2026-11-29) the walkers come down in drop pods wherever the sky
-		# is open; under a roof, or where no pod will fit, on foot as they did
-		if not _reserve_pods(pl, ground):
-			var near := Vector3.ZERO
-			var first: Array = _reserve_at[0]
-			for i in mini(6, first.size()):
-				near += first[i] / float(mini(6, first.size()))
-			if not first.is_empty():
-				Sfx.play_3d(self, near, "fortress_horn", 6.0, 1.7)   # a far, higher horn: the way they come
-	for i in mini(3, _reserve.size()):
-		var k: String = _reserve.pop_back()
-		if _at_cap():
-			_capped.append(k)         # (the field is full: he waits his turn behind the cap)
-			continue
-		var spots: Array = _reserve_at[1] if k == "gargoyle" else _reserve_at[0]
-		if not spots.is_empty():
-			_spawn_kind(k, spots[randi() % mini(6, spots.size())])
-		else:
-			_bots_alive -= 1          # (nowhere to stand: he never comes)
-	_update_enemy_label()
-	if _bots_alive <= 0 and not _boss_alive:
-		_level_complete()
-
-# The reserve by drop pod (2026-11-29, asked for: "they should arrive in pods
-# proper, with similar noise and impact to my own pod"): the walkers in it
-# (every kind but the drones, which still fly in) are split into pods of
-# RESERVE_POD_MEN, up to RESERVE_PODS, each fired in a beat after the last
-# onto open ground RESERVE_POD_DIST from you, its gap turned toward you. Since
-# 2026-12-07 (asked for: "their own pods instead of reusing mine") a pod is a
-# drop shell (dropshell.gd): in on a slant down the line _open_pod_sites found
-# for it, it slams in with your pod's boom, opens, and lets the men out in
-# front of it (_pod_unload). False if no pod would fit anywhere (a roof over
-# the whole map, or no clear ground): then they come on foot.
-func _reserve_pods(pl: Node3D, ground: Array) -> bool:
-	var walkers: Array = []
-	var keep: Array = []
-	for k: String in _reserve:
-		if k == "gargoyle":
-			keep.append(k)
-		else:
-			walkers.append(k)
-	if walkers.is_empty():
-		return false
-	var n := clampi(ceili(float(walkers.size()) / float(RESERVE_POD_MEN)), 1, RESERVE_PODS)
-	var sites := _open_pod_sites(pl, ground, n)
+	var cap_n: int = ALIVE_CAP.get(_level, 0)
+	if _boss_alive and _capped.size() < SHELL_FEW and _shell_t > -SHELL_WAIT:
+		return                     # (a boss's men are sent for by ones and twos: they come together)
+	var room := _capped.size() if cap_n <= 0 else mini(_capped.size(), cap_n - _on_field())
+	if room < mini(SHELL_LOT, _capped.size()):
+		_shell_t = 0.5
+		return
+	var sites := _open_pod_sites(pl, clampi(ceili(float(room) / float(RESERVE_POD_MEN)), 1, RESERVE_PODS))
 	if sites.is_empty():
-		return false
-	_reserve = keep
-	walkers.shuffle()
+		_shell_t = SHELL_SEARCH
+		_shell_lost += SHELL_SEARCH
+		if _shell_lost >= SHELL_LOST:
+			_runlog("shells: nowhere for one in %.0f s with you at %s: %d men given up" % [SHELL_LOST, str(pl.global_position.round()), _capped.size()])
+			_shells_dismiss()
+			if _bots_alive <= 0 and not _boss_alive:
+				_level_complete()
+		return
+	_shell_t = SHELL_GAP
+	_shell_lost = 0.0
+	_shells_thin(pl)
 	var loads: Array = []
 	for i in sites.size():
 		loads.append([])
-	for i in walkers.size():
-		(loads[i % sites.size()] as Array).append(walkers[i])
+	for i in mini(room, sites.size() * SHELL_MOST):
+		(loads[i % sites.size()] as Array).append(_capped.pop_back())
 	# (on the Emplacement it is its own gun that throws them up: they come down as it does)
 	var lead: float = _em_gun.lob(sites.size()) if _em_gun != null else 0.0
 	for i in sites.size():
-		var at: Vector3 = sites[i][0]
+		var shell := DropShell.new()       # (made now, fired when its turn comes: its men are counted aboard, its ground is spoken for)
+		shell.main = self
+		shell.cargo = loads[i]
+		add_child(shell)
+		shell.book(sites[i][0])
+		var wait: float = lead + _em_gun.LOB_GAP * float(i) if lead > 0.0 else randf_range(0.8, 2.2) * float(i)
 		var axis: Vector3 = sites[i][1]
-		var cargo: Array = loads[i]
 		var fire := func() -> void:
-			if not is_inside_tree() or _cleared or _ending:
-				_bots_alive -= cargo.size()
-				_update_enemy_label()
+			if not is_instance_valid(shell):
 				return
-			var shell := DropShell.new()
-			shell.main = self
-			shell.cargo = cargo
-			add_child(shell)
 			var me := get_tree().get_first_node_in_group("player") as Node3D
-			var d := (me.global_position - at) if me != null else Vector3.FORWARD
-			shell.drop(at, d, axis)
-		if lead > 0.0:
-			get_tree().create_timer(lead + _em_gun.LOB_GAP * float(i), false).timeout.connect(fire)
-		elif i == 0:
+			shell.drop(shell.site, (me.global_position - shell.site) if me != null else Vector3.FORWARD, axis)
+		if wait <= 0.0:
 			fire.call()
 		else:
-			get_tree().create_timer(randf_range(0.8, 2.2) * float(i), false).timeout.connect(fire)
-	return true
+			get_tree().create_timer(wait, false).timeout.connect(fire)
+	_update_enemy_label()
 
-# Where a reserve's pods can come down: open ground (the map's own landing sites
-# first, then its spawn spots) RESERVE_POD_DIST from you, room for the casing
-# and its petals (DropShell.CLEAR round, 6 m high), a line in clear for its
-# whole flight (DropShell.line_in), and 14 m between them; up to `n`, each
-# [where, its line in].
-func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
-	var space := get_world_3d().direct_space_state
+# No more than SHELLS_LEFT empty casings about: the oldest out of your sight go.
+func _shells_thin(pl: Node3D) -> void:
+	var old: Array = get_tree().get_nodes_in_group("drop_shell").filter(func(s: Node) -> bool: return s.call("spent"))
+	var over := old.size() - SHELLS_LEFT
+	var cam := get_viewport().get_camera_3d()
+	for s: Node3D in old:
+		if over > 0 and s.global_position.distance_to(pl.global_position) > 30.0 and (cam == null or not cam.is_position_in_frustum(s.global_position + Vector3.UP * 2.0)):
+			s.queue_free()
+			over -= 1
+
+# Where shells can come down: up to `n` places, each [where, its line in]. The
+# map's own landing sites first, then its spawn spots: RESERVE_POD_DIST from you
+# on clear ground, then there on the ground of an emptied casing (it is smashed
+# as the new one comes down on it: _smash_casings); and if there is nothing in
+# that reach, the nearest to you anywhere past SHELL_NEAR, then past SHELL_TIGHT. A place needs room for
+# the casing and its petals (DropShell.CLEAR round, 6 m high), a line in clear
+# for its whole flight (DropShell.line_in; straight down through a roof's hole),
+# and 14 m between it and any other coming down.
+func _open_pod_sites(pl: Node3D, n: int) -> Array:
 	var cands: Array = []
 	for s: Array in POD_SITES.get(_level, []):
-		if not bool(s[1]) or _hole_top(s[0]) >= 0.0:
-			cands.append(s[0])           # (a roofed one only where the roof is a hole your pod breaks: the shell comes straight down and breaks it too, the Cathedral's way in)
-	var rest := ground.duplicate()
-	rest.shuffle()
-	cands.append_array(rest.slice(0, 60))
-	var cyl := CylinderShape3D.new()
-	Build.props(cyl, {radius = DropShell.CLEAR, height = 6.0})
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = cyl
-	q.collision_mask = 1
+		cands.append(s[0])
+	for v: Array in SHELL_SITES.get(_level, []):
+		cands.append(v[0])
+	if POD_ARRIVE.has(_level):
+		cands.append(POD_ARRIVE[_level][0])
+	cands.shuffle()
+	var ground := []
+	for k: String in MUSTER_GROUND:
+		ground.append_array(_pools.get(k, []))
+	ground.append_array(_pools.get("field", []))
+	ground.shuffle()
+	var me := pl.global_position
+	var near: Array = (cands + ground).filter(func(p: Vector3) -> bool:
+		var d := p.distance_to(me)
+		return d >= RESERVE_POD_DIST.x and d <= RESERVE_POD_DIST.y)
+	var out: Array = []
+	_sites_among(near.slice(0, 80), pl, n, false, out)
+	if out.is_empty():
+		_sites_among(near, pl, n, true, out)
+	if out.is_empty():
+		var all: Array = (cands + ground).filter(func(p: Vector3) -> bool: return p.distance_to(me) >= SHELL_NEAR)
+		all.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_squared_to(me) < b.distance_squared_to(me))
+		_sites_among(all, pl, n, true, out)
+		if out.is_empty():
+			_sites_among((cands + ground).filter(func(p: Vector3) -> bool: return p.distance_to(me) >= SHELL_TIGHT), pl, 1, true, out)
+	return out
+
+func _sites_among(cands: Array, pl: Node3D, n: int, over: bool, out: Array) -> void:
+	var space := get_world_3d().direct_space_state
 	var ex: Array[RID] = []
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b is CollisionObject3D:
 			ex.append((b as CollisionObject3D).get_rid())
 	if pl is CollisionObject3D:
 		ex.append((pl as CollisionObject3D).get_rid())
+	var taken: Array = out.map(func(o: Array) -> Vector3: return o[0])
+	for s in get_tree().get_nodes_in_group("drop_shell"):
+		if not s.call("spent"):
+			taken.append(s.get("site"))
+		elif over:
+			ex.append_array(s.call("_self_rid"))
 	# (nor a hole's own piece of roof, which goes as the shell comes through it:
 	# the Penthouse's club has a ceiling low enough to be in the casing's way)
 	var plugs := ex.duplicate()
@@ -10205,24 +10299,25 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 		if is_instance_valid(h["node"]):
 			for b: Node in (h["node"] as Node).find_children("*", "CollisionObject3D", true, false):
 				plugs.append((b as CollisionObject3D).get_rid())
-	q.exclude = plugs
-	var out: Array = []
+	var cyl := CylinderShape3D.new()
+	Build.props(cyl, {radius = DropShell.CLEAR, height = 6.0})
+	var q := PhysicsShapeQueryParameters3D.new()
+	Build.props(q, {shape = cyl, collision_mask = 1, exclude = plugs})
 	for c: Vector3 in cands:
 		if out.size() >= n:
-			break
-		var d := Vector2(c.x - pl.global_position.x, c.z - pl.global_position.z).length()
-		if d < RESERVE_POD_DIST.x or d > RESERVE_POD_DIST.y:
+			return
+		if taken.any(func(o: Vector3) -> bool: return o.distance_to(c) < 14.0):
 			continue
-		var near := false
-		for o: Array in out:
-			if (o[0] as Vector3).distance_to(c) < 14.0:
-				near = true
-				break
-		if near:
-			continue
+		var holed := _hole_for_shell(c)
+		if not holed:
+			if not _shell_roofed.has(c):       # (a ray up, once a spot: most of a roofed map goes no further)
+				var up := PhysicsRayQueryParameters3D.create(c + Vector3(0.0, 1.5, 0.0), c + Vector3(0.0, DropShell.FLY * 0.9, 0.0), 1)
+				up.exclude = ex
+				_shell_roofed[c] = not space.intersect_ray(up).is_empty()
+			if _shell_roofed[c]:
+				continue
 		# the ground under it
-		var down := PhysicsRayQueryParameters3D.create(c + Vector3(0.0, 1.5, 0.0), c + Vector3(0.0, -4.0, 0.0))
-		down.collision_mask = 1
+		var down := PhysicsRayQueryParameters3D.create(c + Vector3(0.0, 1.5, 0.0), c + Vector3(0.0, -4.0, 0.0), 1)
 		down.exclude = ex
 		var g := space.intersect_ray(down)
 		if g.is_empty() or (g.normal as Vector3).y < 0.85:
@@ -10232,12 +10327,27 @@ func _open_pod_sites(pl: Node3D, ground: Array, n: int) -> Array:
 		q.transform = Transform3D(Basis.IDENTITY, at + Vector3(0.0, 3.3, 0.0))
 		if not space.intersect_shape(q, 1).is_empty() or _tree_near(at, DropShell.CLEAR):
 			continue
-		# its line in, clear (through a roof's hole, straight down)
-		var axis := Vector3.UP if _hole_top(at) >= 0.0 else DropShell.line_in(space, at, pl.global_position - at, ex)
+		var axis := Vector3.UP if holed else DropShell.line_in(space, at, pl.global_position - at, ex)
 		if axis == Vector3.ZERO:
 			continue
 		out.append([at, axis])
-	return out
+		taken.append(at)
+
+# Is `p` under a roof's hole, far enough in from its edge for the casing to pass?
+# (Broken already or not: the first through it breaks it.)
+func _hole_for_shell(p: Vector3) -> bool:
+	for h in _holes:
+		if (h["rect"] as Rect2).grow(-DropShell.R - 0.5).has_point(Vector2(p.x, p.z)) and not bool(h.get("gone", false)):
+			return true
+	return false
+
+# A shell has come down on the ground of an emptied one: that goes to pieces.
+func _smash_casings(shell: Node3D) -> void:
+	for s: Node3D in get_tree().get_nodes_in_group("drop_shell"):
+		if s != shell and s.call("spent") and s.global_position.distance_to(shell.global_position) < DropShell.CLEAR + 2.0:
+			Fx.rubble(self, s.global_position + Vector3(0.0, 1.6, 0.0), 2.4, Color(0.24, 0.25, 0.17))
+			Fx.rubble(self, s.global_position + Vector3(0.0, 3.2, 0.0), 1.6, Color(0.16, 0.16, 0.14))
+			s.queue_free()
 
 # The trees a pod must not come down on: where each stands and how far its
 # boughs reach, in POD_TREE_CELL cells. Their trunks may collide; their boughs,
@@ -10274,53 +10384,16 @@ func _pod_ground(q: Vector2, r: float) -> bool:
 		return q.distance_squared_to(Vector2(p.x, p.z)) < r * r
 	return false
 
-# One man out of a reserve's pod, at the foot of its ramp (droppod.gd). At the
-# field's cap he waits his turn behind it instead (and comes in on foot).
+# One man out of a drop shell, at its foot (dropshell.gd); a drone, over it.
 func _pod_unload(kind: String, at: Vector3) -> void:
 	if _cleared or _ending:
 		_bots_alive = maxi(0, _bots_alive - 1)
 		return
-	if _at_cap():
-		_capped.append(kind)
-		_update_enemy_label()
-		return
-	_spawn_kind(kind, at)
+	_spawn_kind(kind, at + (Vector3.UP * 3.0 if kind == "gargoyle" else Vector3.ZERO))
 
-# The men on the field now: alive, not waiting in the reserve or behind the cap.
+# The men on the field now: alive or in a shell, not waiting for one.
 func _on_field() -> int:
 	return _bots_alive - _reserve.size() - _capped.size()
-
-func _at_cap() -> bool:
-	var cap_n: int = ALIVE_CAP.get(_level, 0)
-	return cap_n > 0 and _on_field() >= cap_n
-
-# One of those waiting behind the cap comes in whenever the field is under it,
-# a man a frame, at a spot out of your sight about RESERVE_DIST off (looked for
-# again at most every 3 s, as they are needed).
-func _capped_tick(delta: float) -> void:
-	_capped_t -= delta
-	if enemies_held() or _cleared or _ending or _at_cap():
-		return
-	var pl := get_tree().get_first_node_in_group("player") as Node3D
-	if pl == null:
-		return
-	if _capped_at.is_empty() or _capped_t <= 0.0:
-		_capped_t = 3.0
-		var ground := []
-		for k: String in MUSTER_GROUND:
-			ground.append_array(_pools.get(k, []))
-		ground.append_array(_pools.get("field", []))
-		var air: Array = _pools.get("gargoyle", [])
-		_capped_at = [_out_of_sight(ground, pl), _out_of_sight(air if not air.is_empty() else ground, pl)]
-	var k: String = _capped.pop_back()
-	var spots: Array = _capped_at[1] if k == "gargoyle" else _capped_at[0]
-	if not spots.is_empty():
-		_spawn_kind(k, spots[randi() % mini(8, spots.size())])
-	else:
-		_bots_alive -= 1              # (nowhere to stand: he never comes)
-	_update_enemy_label()
-	if _bots_alive <= 0 and not _boss_alive:
-		_level_complete()
 
 # Spots out of the player's sight and at least 25 m off, nearest RESERVE_DIST
 # first (all of them, nearest first, when none is hidden).
@@ -19755,7 +19828,7 @@ func _build_dam_level() -> void:
 # north to the plain.
 #   When the gun fires, anyone above ground and in sight of it is hurt and
 # thrown; below the lip nobody is (siegegun.gd `_blast`). The map's reserve comes
-# out of it: `_reserve_pods` has it stand up and lob their shells (`lob`).
+# out of it: `_shells_tick` has it stand up and lob their shells (`lob`).
 const EmplacementArt = preload("res://scripts/emplacement_art.gd")
 const TrenchKit = preload("res://scripts/trenchkit.gd")
 const EM_DEEP := 2.8              # the trenches', the pit's and the dugouts' floor, under the ground

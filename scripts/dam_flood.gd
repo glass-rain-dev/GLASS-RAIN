@@ -330,9 +330,10 @@ func _collapse() -> void:
 	for kind in game._pools:
 		if kind != "gargoyle":
 			game._pools[kind] = game._pools[kind].filter(_still_standing)
-	game._capped_at.clear()
-	if not game._reserve_at.is_empty():
-		game._reserve_at[0] = game._reserve_at[0].filter(_still_standing)
+	for shell in get_tree().get_nodes_in_group("drop_shell"):   # (a casing on what went goes with it, and whoever was still in it)
+		if not _still_standing(shell.site):
+			game._bots_alive -= shell.cargo.size()
+			shell.queue_free()
 	if not region.is_baking():
 		region.bake_navigation_mesh(true)
 

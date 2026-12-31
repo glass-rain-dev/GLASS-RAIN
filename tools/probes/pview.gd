@@ -2,6 +2,8 @@ extends SceneTree
 # One or more views of a level: env LVL, VIEWS="name:x,y,z:tx,ty,tz;..." (bots removed).
 # MEN=kind:x,y,z;... stands men there (rifle, brute, runner...), held still as they first pose.
 # LOOT=x,y,z drops an ammo can and a medkit side by side there, to look at.
+# MARK=x,y,z,r;... lays a strike's mark (boss_fx.gd zone) r across its middle on the
+# ground under each, half its time gone.
 # TWEAK=a,b,... takes things out to see past them: fog, ssr, glow, ssil, ssao,
 # refl, storm (the sun), omni (the lamps), matte, noemit, rain (every particle:
 # the weather's rain and snow, gusts), bright (the exposure x2.2, for a storm's dark).
@@ -96,6 +98,13 @@ func _process(_d: float) -> bool:
 				a.set_script(load(e[0]))
 				current_scene.add_child(a)
 				a.global_position = lp + Vector3(float(e[1]), 0.0, 0.0)
+		for e in OS.get_environment("MARK").split(";", false):
+			var p := e.split(",")
+			var from := Vector3(float(p[0]), float(p[1]) + 1.5, float(p[2]))
+			var down := (current_scene as Node3D).get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, 1))
+			if not down.is_empty():
+				var mk: MeshInstance3D = load("res://scripts/boss_fx.gd").zone(current_scene, down.position, float(p[3]))
+				mk.mesh.surface_get_material(0).set_shader_parameter("left", 0.5)
 		if OS.get_environment("MEN") != "":
 			for e in OS.get_environment("MEN").split(";"):
 				var p := e.split(":")

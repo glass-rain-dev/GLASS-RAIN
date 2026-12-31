@@ -33,7 +33,8 @@ const Ragdoll = preload("res://scripts/ragdoll.gd")   # the body going limp as h
 const Fx = preload("res://scripts/fx.gd")             # blood, gibs, blasts
 const Build = preload("res://scripts/build.gd")
 const Hitbox = preload("res://scripts/hitbox.gd")
-const Drowned = preload("res://scripts/drowned.gd")   # the water on ACT II's drowned
+const Drowned = preload("res://scripts/drowned.gd")
+const Burning = preload("res://scripts/burning.gd")   # the water on ACT II's drowned
 
 const DROP_CHANCE := 0.27          # chance to drop an ammo pickup on death
 const WILDFIRE_REACH := 6.0        # WILDFIRE: a burning man's death sets alight everyone this near
@@ -611,6 +612,7 @@ var _swing_t := 0.0
 var _jump_cd := 0.0
 var _burn_t := 0.0            # DRAGON'S BREATH: remaining burn time
 var _burn_tick := 0.0
+var _fire: Burning = null    # ...and the film of flame on him while it lasts
 var _vis_cd := 0.0           # throttle: seconds until the next LOS re-check
 # combat personality: per-bot variance so the garrison never moves in lockstep
 var _spd_var := 1.0           # stride/speed multiplier
@@ -2244,6 +2246,18 @@ func ignite(t: float) -> void:
 	if _dead:
 		return
 	_burn_t = maxf(_burn_t, t)
+	if _fire == null and _rig != null:
+		_fire = Burning.new(_rig, 0.0 if is_gargoyle else 2.0 * _scale, 1.6 if is_erilim else (1.25 if is_brute else 1.0), _worn(), _bare())
+
+# What lies over all of him, under any fire: SHELLSHOCK's static, the drowned's water.
+func _worn() -> Material:
+	if _dead:
+		return null
+	return shock_film() if _shock_t > 0.0 else _film
+
+# ...and what of him never wears any of it: his lights.
+func _bare() -> Array:
+	return [_glint, _gleam, _flash, _g_orb, _g_halo, _gn_strobe] + _er_plumes
 
 # POINT BLANK (the SMG's first upgrade): a round from close up jolts him off his
 # aim, every time, where the ordinary stagger needs a heavy blow and then rests.
@@ -2313,7 +2327,7 @@ func shellshock(secs: float) -> void:
 	if _sniper_aiming:
 		_sniper_cancel_aim()
 	_dipv += 1.0
-	_shock_fx(true)
+	_shock_fx()
 
 # The tell (asked for the same day: "a faint indicator ... a light grey static
 # texture over them to represent disorientation"): SHOCK_SHADER laid over every
@@ -2338,25 +2352,25 @@ void fragment() {
 }"
 static var _shock_mat: ShaderMaterial
 
-func _shock_fx(on: bool) -> void:
-	if _rig != null:
-		shock_overlay(_rig, on, [_glint, _flash, _g_orb, _g_halo], _film if not _dead else null)
+func _shock_fx() -> void:
+	if _fire != null:
+		_fire.wear(_worn())
+	elif _rig != null:
+		Burning.lay(_rig, _worn(), _bare())
+
+static func shock_film() -> ShaderMaterial:
+	if _shock_mat == null:
+		var sh := Shader.new()
+		sh.code = SHOCK_SHADER
+		_shock_mat = ShaderMaterial.new()
+		_shock_mat.shader = sh
+	return _shock_mat
 
 # The static laid over (or taken off) every mesh under `root` but `skip`: the
 # Mangler's too (mangler.gd).
 # Off, what was under it is put back (`rest`: the drowned's water).
 static func shock_overlay(root: Node, on: bool, skip: Array = [], rest: Material = null) -> void:
-	if on and _shock_mat == null:
-		var sh := Shader.new()
-		sh.code = SHOCK_SHADER
-		_shock_mat = ShaderMaterial.new()
-		_shock_mat.shader = sh
-	var todo: Array[Node] = [root]
-	while not todo.is_empty():
-		var n: Node = todo.pop_back()
-		todo.append_array(n.get_children())
-		if n is MeshInstance3D and not n in skip:
-			(n as MeshInstance3D).material_overlay = _shock_mat if on else rest
+	Burning.lay(root, shock_film() if on else rest, skip)
 
 # What his slide is scaled by: SHOCK_SLOW while shellshocked, but not in a leap
 # or lunge he was already in (it was solved to land where it lands).
@@ -2585,11 +2599,14 @@ func _die() -> void:
 		_kit_fx.release()
 	if _shock_t > 0.0:
 		_shock_t = 0.0
-		_shock_fx(false)
+		_shock_fx()
 	if drowned and _film != null and not is_gargoyle:
 		Drowned.lay(_sk, null)           # (ACT II: the water lets go of him)
 		Drowned.let_go(get_tree().current_scene, global_position + Vector3(0.0, 1.1 * _scale, 0.0), 0.8 if is_brute else 0.45)
 		Sfx.play_3d(self, global_position + Vector3(0.0, 1.0, 0.0), "drown_drop", -5.0, randf_range(1.15, 1.35))
+	if _fire != null:
+		_fire.wear(null)
+		_fire.out(self)                  # (it burns down over him where he falls)
 	if infested:
 		# THE HOST's: its creep spreads from under it. It lies where it fell (it
 		# melted away until 2026-12-09, QUEEN OF CORPSES: the second form raises
@@ -2724,7 +2741,7 @@ func _physics_process(delta: float) -> void:
 		_shock_t -= delta
 		if _shock_t <= 0.0:
 			_shock_t = 0.0
-			_shock_fx(false)
+			_shock_fx()
 	_hit_acc = maxf(0.0, _hit_acc - delta * 160.0)   # blows within a tenth of a second add up
 	if _glint != null and not infested:
 		_glint_tick(delta)
@@ -2742,25 +2759,26 @@ func _physics_process(delta: float) -> void:
 	# Signalman buff: a throbbing war-fury red while the aura holds us (and it settles
 	# back to base once the call fades — e.g. the moment the signalman dies)
 	_buff_t = maxf(0.0, _buff_t - delta)
-	if _flash_hit <= 0.0 and _burn_t <= 0.0:
+	if _flash_hit <= 0.0:
 		if _buff_t > 0.0:
 			_tint(_base_col.lerp(Color(0.95, 0.13, 0.08), 0.26 + 0.16 * sin(_breath_t * 9.0)))
 			_tinted = true
 		elif _tinted:
 			_tinted = false
 			_tint(_base_col)   # only when something actually tinted it
-	# DRAGON'S BREATH burn: ticking damage with an ember-orange body glow
+	# DRAGON'S BREATH burn: ticking damage, and the film of fire on him (burning.gd)
+	if _fire != null:
+		_fire.tick(delta, _burn_t, velocity)
+		if _burn_t <= 0.0:
+			_fire.off(_worn())
+			_fire = null
 	if _burn_t > 0.0:
 		_burn_t -= delta
 		_burn_tick -= delta
-		_tint(_body_mat.albedo_color.lerp(Color(1.0, 0.45, 0.12), 0.45))
-		_tinted = true
 		if _burn_tick <= 0.0:
 			_burn_tick = 0.5
 			Main.dealt(5.0 * Main.mark_mult(self), _hp, "burning")
 			_hp -= 5.0 * Main.mark_mult(self)   # DRAGON'S BREATH: a little stronger (and SUNDER's mark)
-			if is_gargoyle:
-				_flash_hit = maxf(_flash_hit, 0.06)
 			if _hp <= 0.0:
 				_die()
 				return
@@ -6797,7 +6815,25 @@ func _fly_engage(delta: float) -> void:
 			_burst_t = 0.0
 	elif _fire_t <= GARGOYLE_GATHER and _can_see and dist < GARGOYLE_FIRE_RANGE:
 		_g_gather = 0.001
-		Sfx.play_3d(self, _muzzle.global_position, "drone_lock", -5.0, randf_range(0.95, 1.05))
+		_g_alarm()
+
+# The lock it sounds as it finds you (2026-12-31, asked for: "make it so that the
+# drones arent constantly doing that mini alarm sound effect, its spammy": it
+# went before every burst of every drone). Now once as one picks you up, again
+# only if it has had no line to you for ALARM_LOST, and never two of them within
+# ALARM_GAP of one another. Before each burst its ember still gathers.
+const ALARM_LOST := 12000        # ms
+const ALARM_GAP := 9000
+static var _alarm_at := -100000
+var _g_had := -100000            # when it last laid a burst on you
+
+func _g_alarm() -> void:
+	var now := Time.get_ticks_msec()
+	var fresh := now - _g_had > ALARM_LOST
+	_g_had = now
+	if fresh and now - _alarm_at > ALARM_GAP:
+		_alarm_at = now
+		Sfx.play_3d(self, _muzzle.global_position, "drone_lock", -7.0, randf_range(0.95, 1.05))
 
 # Drones keep off one another by steering (2026-12-22). Until then they collided,
 # and two set down into one another were each shoved clear of where the other had

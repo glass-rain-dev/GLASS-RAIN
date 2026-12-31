@@ -47,7 +47,7 @@ func _process(_d: float) -> bool:
 		for k: String in _m.get("MUSTER_GROUND"):
 			ground.append_array(pools.get(k, []))
 		ground.append_array(pools.get("field", []))
-		var sites: Array = _m.call("_open_pod_sites", pl, ground, 1)
+		var sites: Array = _m.call("_open_pod_sites", pl, 1)
 		if sites.is_empty():
 			print("SHELLSHOT no site")
 			quit()

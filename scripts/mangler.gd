@@ -13,7 +13,7 @@ extends "res://scripts/giant.gd"
 # (MAX_HP); a round into the knot in its chest hurts it most (CORE), its head
 # takes headshots. Get within reach and it rakes one arm through most of a
 # circle in front of it (SWEEP: a long reach, a short warning); further off and
-# it rears up both arms, marks the ground round where you stand, and brings
+# it rears up both arms over where you stand, and brings
 # them down into it (SLAM: a ground-pound wide enough that the answer is to get
 # out of there, not to step aside or jump). Either throws you. Where the way is low (a door, a
 # crypt) it folds itself down to fit.
@@ -97,7 +97,6 @@ var _did := false
 var _cd := 2.0
 var _side := 0                     # the arm that sweeps
 var _slam_at := Vector3.ZERO
-var _slam_mark: MeshInstance3D
 var _gait := 0.0
 var _spd := 0.0
 var _stoop := 0.0
@@ -109,6 +108,7 @@ var _twitch := Vector3.ZERO
 var _twitch_t := 1.0
 var _burn_t := 0.0
 var _burn_tick := 0.0
+var _fire: Bot.Burning = null     # the film of flame on it (burning.gd)
 var _die_t := 0.0
 var _hit_flash := 0.0
 # the model
@@ -642,7 +642,7 @@ func _physics_process(delta: float) -> void:
 		_shock_t -= delta
 		if _shock_t <= 0.0:
 			_shock_t = 0.0
-			Bot.shock_overlay(_root, false, [], _film)
+			_wear()
 	_cd -= delta
 	_st += delta
 	_headroom(delta)
@@ -669,7 +669,7 @@ func _physics_process(delta: float) -> void:
 						Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_screech", 2.0, _rng.randf_range(0.9, 1.05))
 					elif dist > SLAM_MIN and dist < SLAM_MAX and ahead < 0.7:
 						_go("wind_slam")
-						_mark_slam(_player.global_position)
+						_aim_slam(_player.global_position)
 						Sfx.play_3d(self, global_position + Vector3(0.0, 4.0, 0.0), "mangler_screech", 4.0, _rng.randf_range(0.7, 0.8))
 			"wind_sweep":
 				_face(to, 3.5, delta)
@@ -776,9 +776,6 @@ func _sweep_hit() -> void:
 	_strike_player(SWEEP_DMG, to)
 
 func _slam_hit() -> void:
-	if _slam_mark != null and is_instance_valid(_slam_mark):
-		_slam_mark.queue_free()
-	_slam_mark = null
 	var scene := get_tree().current_scene
 	Fx.impact(scene, _slam_at + Vector3(0.0, 0.1, 0.0), Vector3.UP, Color(0.45, 0.4, 0.35), 3.6)
 	Fx.impact(scene, _slam_at + Vector3(0.0, 0.2, 0.0), Vector3.UP, Color(0.6, 0.12, 0.1), 2.2)
@@ -820,28 +817,16 @@ func _strike_player(dmg: float, away: Vector3) -> void:
 		_player.call("launch", Vector3(push.x, THROW * 0.55, push.z))
 	Sfx.play_3d(self, _player.global_position, "flesh", 2.0, 0.7)
 
-func _mark_slam(at: Vector3) -> void:
+# Where the slam will come down: the floor where you stand as it rears. Nothing
+# is drawn there (2026-12-31, asked for: a green disc lay under it until then):
+# both arms going up, and its screech, are the warning.
+func _aim_slam(at: Vector3) -> void:
 	_slam_at = at
 	var q := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 2.0, 0.0), at + Vector3(0.0, -6.0, 0.0))
 	q.exclude = [get_rid(), _hitbox.get_rid()]
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
 	if not h.is_empty():
 		_slam_at = h.position
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.72, 1.0, 0.3, 0.25),
-	})
-	var cm := CylinderMesh.new()
-	Build.props(cm, {
-		top_radius = SLAM_RADIUS, bottom_radius = SLAM_RADIUS, height = 0.05, radial_segments = 28,
-		material = mm,
-	})
-	_slam_mark = MeshInstance3D.new()
-	_slam_mark.mesh = cm
-	_slam_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	get_tree().current_scene.add_child(_slam_mark)
-	_slam_mark.global_position = _slam_at + Vector3(0.0, 0.08, 0.0)
-	_slam_mark.create_tween().tween_property(mm, "albedo_color:a", 0.55, SLAM_WIND)
 
 # ---- the pose ----
 func _animate(delta: float) -> void:
@@ -975,7 +960,15 @@ func shellshock(secs: float) -> void:
 	if _dead:
 		return
 	_shock_t = maxf(_shock_t, secs)
-	Bot.shock_overlay(_root, true)
+	_wear()
+
+# What lies over all of it: SHELLSHOCK's static or the drowned's water, and any fire over that.
+func _wear() -> void:
+	var under: Material = null if _dead else (Bot.shock_film() if _shock_t > 0.0 else _film)
+	if _fire != null:
+		_fire.wear(under)
+	else:
+		Bot.Burning.lay(_root, under)
 
 func take_damage(amount: float, point: Vector3) -> void:
 	if _dead or (_rise > RISE * 0.5 and amount < 99999.0):   # (what takes everything takes it rising too: the void, and the queen as she dies; let off, it was gone but never counted, and the wave could not end)
@@ -1004,8 +997,16 @@ func ignite(t: float) -> void:
 	if _dead:
 		return
 	_burn_t = maxf(_burn_t, t)
+	if _fire == null and _root != null:
+		_fire = Bot.Burning.new(_root, 0.0, 1.8, null)
+		_wear()
 
 func _burn(delta: float) -> void:
+	if _fire != null:
+		_fire.tick(delta, _burn_t, velocity)
+		if _burn_t <= 0.0:
+			_fire = null
+			_wear()
 	if _burn_t <= 0.0:
 		return
 	_burn_t -= delta
@@ -1023,7 +1024,7 @@ func _die() -> void:
 	_dead = true
 	if _shock_t > 0.0:
 		_shock_t = 0.0
-		Bot.shock_overlay(_root, false)
+		_wear()
 	if drowned:
 		Drowned.lay(_root, null)
 		for h: float in [1.2, 3.4]:
@@ -1031,9 +1032,10 @@ func _die() -> void:
 		Sfx.play_3d(self, global_position + Vector3(0.0, 3.0, 0.0), "drown_drop", 4.0, 0.7)
 		if not (_last_src in ["host", "garrison", "storm", "infected"]):
 			get_tree().call_group("remembrance", "on_drowned")        # (what fills REMEMBRANCE: yours only, as bot.gd's)
+	if _fire != null:
+		_fire.wear(null)
+		_fire.out(self)
 	_die_t = 0.0
-	if _slam_mark != null and is_instance_valid(_slam_mark):
-		_slam_mark.queue_free()
 	for cs: CollisionShape3D in [_legs_shape, _torso_shape, _head_shape]:
 		cs.set_deferred("disabled", true)
 	get_tree().call_group("game", "on_bot_killed")

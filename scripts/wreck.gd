@@ -91,7 +91,7 @@ func drop(a: Vector3, b: Vector3, secs: float) -> void:
 	_spin = Vector3(randf_range(-1.0, 1.0), randf_range(-0.5, 0.5), randf_range(-1.0, 1.0)).normalized()
 	_mark = Strike.zone(hos, b + Vector3(0.0, float(hos.get("level")), 0.0), LAND_R, RIM, CORE)
 	var tw := _mark.create_tween()
-	tw.tween_method(func(k: float) -> void: ((_mark.mesh as PlaneMesh).material as ShaderMaterial).set_shader_parameter("left", k), 1.0, 0.0, secs)
+	tw.tween_method(func(k: float) -> void: ((_mark.mesh as PrimitiveMesh).material as ShaderMaterial).set_shader_parameter("left", k), 1.0, 0.0, secs)
 
 func _unmark() -> void:
 	if _mark != null and is_instance_valid(_mark):

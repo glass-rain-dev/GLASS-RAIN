@@ -279,13 +279,13 @@ func _physics_process(delta: float) -> void:
 
 	# ---- input: reload, then the trigger (held briefly if it came in early) ----
 	if _reloading:
-		_reload_t += delta
+		_reload_t += _work(delta)
 		_reload_events()
 		if _reload_t >= _reload_time:
 			_finish_reload()
-	if Input.is_action_just_pressed("reload"):
+	if _tap("reload"):
 		_start_reload()
-	if Input.is_action_just_pressed("fire"):
+	if _tap("fire"):
 		_buffer = BUFFER
 	if _buffer > 0.0 and _cooldown <= 0.0 and not _reloading and _draw_t >= DRAW_READY:
 		_buffer = 0.0
@@ -297,7 +297,7 @@ func _physics_process(delta: float) -> void:
 			_start_reload()
 
 	# ---- aim ----
-	var want_aim := Input.is_action_pressed("aim") and not _reloading and _draw_t >= DRAW_READY
+	var want_aim := _down("aim") and not _reloading and _draw_t >= DRAW_READY
 	_aim_toward(want_aim, delta)
 
 	_animate(delta)

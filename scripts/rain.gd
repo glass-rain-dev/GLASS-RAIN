@@ -1372,24 +1372,8 @@ func _shell(t: Vector3, warn: float) -> void:
 	var scene := get_tree().current_scene
 	if scene == null or _game == null:
 		return
-	var mm := Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_color = Color(0.5, 0.75, 1.0, 0.3),
-	})
-	var mark := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	Build.props(cm, {
-		top_radius = SHELL_REACH, bottom_radius = SHELL_REACH, height = 0.05, radial_segments = 32,
-		material = mm,
-	})
-	mark.mesh = cm
-	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scene.add_child(mark)
-	mark.global_position = t + Vector3(0.0, 0.1, 0.0)
-	mark.scale = Vector3(0.3, 1.0, 0.3)
-	var mt := mark.create_tween()
-	mt.tween_property(mark, "scale", Vector3.ONE, minf(0.3, warn * 0.3))
-	mt.tween_property(mm, "albedo_color:a", 0.62, warn * 0.7)
+	var mark := Strike.zone(scene, t, SHELL_REACH, Color(0.35, 0.62, 1.0), Color(0.8, 0.93, 1.0))
+	mark.create_tween().tween_property(mark.mesh.surface_get_material(0), "shader_parameter/left", 0.0, warn)
 	var shard := MeshInstance3D.new()
 	var sm := CylinderMesh.new()
 	Build.props(sm, {

@@ -509,7 +509,7 @@ func _physics_process(delta: float) -> void:
 		if _burst >= 3:
 			_smoke.restart()              # the burst's breath hangs at the muzzle
 	_barrel_heat = maxf(0.0, _barrel_heat - delta * (0.22 if _since_shot > 0.3 else 0.05))
-	var want_aim := Input.is_action_pressed("aim") and not _reloading and _draw_t >= DRAW_READY
+	var want_aim := _down("aim") and not _reloading and _draw_t >= DRAW_READY
 	_aim_toward(want_aim, delta)
 	# DUG IN: crouched and still, the bipod comes down: the gun is at full spin
 	# from the first round and stays there, and it barely moves when it fires
@@ -524,7 +524,7 @@ func _physics_process(delta: float) -> void:
 		leg.rotation = Vector3(deg_to_rad(-82.0) * _plant_k, 0.0, deg_to_rad(16.0) * _plant_k * (-1.0 if i == 0 else 1.0))
 	# spin: winds up while the trigger is down with rounds to feed, bleeds off
 	# when it is not (and planted, it is simply full)
-	var held := Input.is_action_pressed("fire")
+	var held := _down("fire")
 	var trigger := held and not _reloading and _mag > 0 and _draw_t >= DRAW_READY
 	if _planted:
 		_spin = 1.0
@@ -533,22 +533,22 @@ func _physics_process(delta: float) -> void:
 	else:
 		_spin = maxf(0.0, _spin - delta / SPIN_DOWN)
 	if _reloading:
-		_reload_t += delta
+		_reload_t += _work(delta)
 		_reload_events()
 		if _reload_t >= _reload_time:
 			_finish_reload()
 	elif _dry_t >= 0.0:
-		_dry_t += delta
+		_dry_t += _work(delta)
 		if _dry_t >= AUTO_RELOAD:
 			_dry_t = -1.0
 			_start_reload()
-	if Input.is_action_just_pressed("reload"):
+	if _tap("reload"):
 		_start_reload()
 	if trigger and _cooldown <= 0.0:
 		_fire()
 	if not trigger and _cooldown < 0.0:
 		_cooldown = 0.0                   # let go: no owed time carries into the next burst
-	if Input.is_action_just_pressed("fire") and not _reloading and _mag == 0 and _draw_t >= DRAW_READY:
+	if _tap("fire") and not _reloading and _mag == 0 and _draw_t >= DRAW_READY:
 		Sfx.play_2d(self, "dry_fire", -4.0, randf_range(0.8, 0.86))
 		if _reserve > 0:
 			_start_reload()

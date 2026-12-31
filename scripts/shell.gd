@@ -12,11 +12,13 @@ const Fx = preload("res://scripts/fx.gd")
 const Build = preload("res://scripts/build.gd")
 const Projectile = preload("res://scripts/projectile.gd")   # (CALLED_*: a signalman's call)
 const Main = preload("res://scripts/main.gd")
+const Strike = preload("res://scripts/boss_fx.gd")
 
 const GRAVITY := 26.0
 const MAX_SPEED := 64.0        # past this the shot is refused, not fired flat as a railgun
 const LIFETIME := 9.0
 const RADIUS := 0.42
+const REACH := 5.2             # how far its burst hurts: the ring's edge
 
 var _vel := Vector3.ZERO
 var _life := LIFETIME
@@ -29,10 +31,8 @@ var _mark: MeshInstance3D
 var _body: Node3D             # the bomb, turned nose-first along its flight
 var _trail: CPUParticles3D
 var _impact_at := Vector3.ZERO
-var _mark_mat: StandardMaterial3D
-var _fill: MeshInstance3D
-var _fill_mat: StandardMaterial3D
-var _pulse := 0.0
+var _mark_mat: ShaderMaterial
+var _fly_t := -1.0             # its whole flight, once known (the ring closes over it)
 var _whistled := false
 var _arm := 0.0                # a high round's climb out of the tube: it passes through anything this long (a deck over the gunner's shoulder, a branch)
 
@@ -154,39 +154,14 @@ func _part(mat: Material, r0: float, r1: float, h: float, z: float) -> void:
 
 # The impact ring: this is the whole contract with the player - the shell is
 # slow and the ground is painted before it lands, so a hit is a positioning
-# mistake. The ring pulses quicker as the shell comes down, and a disc inside
-# it fills in to the rim at the moment it lands.
+# mistake. The mark every boss's strike has (boss_fx.gd zone): its edge is how
+# far the burst reaches, and a ring in it closes on the middle as it lands.
 func _ground_marker(pos: Vector3) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
 		return
-	_mark_mat = Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_texture = Fx._tex("ring"), albedo_color = Color(1.0, 0.3, 0.12, 0.9),
-		cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	_mark = MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(8.6, 8.6)
-	pm.material = _mark_mat
-	_mark.mesh = pm
-	_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	scene.add_child(_mark)
-	_mark.global_position = pos + Vector3(0.0, 0.08, 0.0)
-	_fill_mat = Build.mat({
-		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
-		albedo_texture = Fx._glow_tex(), albedo_color = Color(1.0, 0.25, 0.08, 0.35),
-		cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	_fill = MeshInstance3D.new()
-	var fm := PlaneMesh.new()
-	fm.size = Vector2(9.0, 9.0)
-	fm.material = _fill_mat
-	_fill.mesh = fm
-	_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_mark.add_child(_fill)
-	_fill.position = Vector3(0.0, 0.01, 0.0)
-	_fill.scale = Vector3.ONE * 0.05
+	_mark = Strike.zone(scene, pos, REACH)
+	_mark_mat = _mark.mesh.surface_get_material(0)
 
 # Seconds until it comes down to the height of its impact point.
 func _time_to_impact() -> float:
@@ -231,15 +206,15 @@ func _physics_process(delta: float) -> void:
 		add_child(w)
 		w.play()
 	if _mark != null and is_instance_valid(_mark):
-		_pulse += delta * lerpf(3.0, 16.0, clampf(1.0 - tti / 3.0, 0.0, 1.0))
-		_mark_mat.albedo_color.a = 0.55 + 0.4 * (0.5 + 0.5 * sin(_pulse))
-		_fill.scale = Vector3.ONE * lerpf(0.05, 0.96, clampf(1.0 - tti / 2.5, 0.0, 1.0))
+		if _fly_t < 0.0:
+			_fly_t = maxf(tti, 0.1)
+		_mark_mat.set_shader_parameter("left", clampf(tti / minf(_fly_t, 2.5), 0.0, 1.0))
 
 func _burst(pos: Vector3) -> void:
 	var game := get_tree().get_first_node_in_group("game")
 	if game != null and game.has_method("artillery_impact"):
 		Main._hurt_by = Main.foe_name(_shooter)   # (RUN HISTORY: whose shell)
-		game.artillery_impact(pos, 0.78, 5.2, _tint, _hurt)   # a common gunner hits softer than the Behemoth
+		game.artillery_impact(pos, 0.78, REACH, _tint, _hurt)   # a common gunner hits softer than the Behemoth
 		Main._hurt_by = ""
 	else:
 		Sfx.play_3d(self, pos, "explosion", 2.0, 1.0)

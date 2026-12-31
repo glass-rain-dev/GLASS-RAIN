@@ -6,7 +6,7 @@ extends SceneTree
 # and shoots VIEWS (three, front, side, rside, back, hands, rhands, low, top, face, rface;
 # farNN: from his front NN metres off at the game's own field of view, e.g. far25).
 # KIND=rifle photographs a plain rifleman (the mainline soldier) as the subject.
-# AWAY sets how far out from the player they stand (default 30 m); INFESTED=1
+# BURN=1 sets them alight (DRAGON'S BREATH's film, well taken). AWAY sets how far out from the player they stand (default 30 m); INFESTED=1
 # spawns them as THE HOST's raised dead; KIND=signalman (elite, artillery, sniper, subop with DROWNED=1 the drowned one, runner: POSES also run, charge, swing, cut, lunge) stands him in
 # the brute's place; KIND=brute ELITE=1 the elite brute, a plain brute beside him. Env TAG
 # names the set. Files: tools/probes/out/brute_<tag>_<pose>_<view>.png.
@@ -82,6 +82,10 @@ func _grab() -> void:
 		else:
 			_r = b
 	for b: Node3D in [_b, _r]:
+		if OS.get_environment("BURN") == "1":
+			b.call("ignite", 60.0)
+			for k in 30:
+				(b.get("_fire") as RefCounted).call("tick", 0.05, 60.0, Vector3.ZERO)
 		b.set_physics_process(false)
 		b.set_process(false)
 		b.set("_player", null)

@@ -8,7 +8,7 @@ extends Node3D
 # petals onto the ground about it, round a rack of six cradles lit ember red,
 # and the men come out of the gap on your side one at a time (main
 # _pod_unload). The empty casing stays where it came down, cover for the rest
-# of the map. main _reserve_pods fires it at ground _open_pod_sites found, with
+# of the map. main _shells_tick fires it at ground _open_pod_sites found, with
 # the line in `line_in` found clear for its flight.
 #
 # Its frame: the node stands on the ground where the casing went in, -Z toward
@@ -94,6 +94,16 @@ static func line_in(space: PhysicsDirectSpaceState3D, at: Vector3, toward: Vecto
 			if space.intersect_ray(q).is_empty():
 				return ax
 	return Vector3.ZERO
+
+# Its ground spoken for, before it is fired (main _shells_tick).
+func book(at: Vector3) -> void:
+	site = at
+	position = at
+	add_to_group("drop_shell")              # (main _drop_pod keeps yours off it, _sites_among the next one)
+
+# Down, open and empty: only a casing now, and the next may come down on it.
+func spent() -> bool:
+	return _emptied >= 0.0
 
 # Fired: in along `axis` (a world direction, up its line) onto `at`, its gap
 # turned toward `toward`.
@@ -201,6 +211,7 @@ func _impact() -> void:
 	if p != null and p.has_method("add_shake"):
 		p.call("add_shake", clampf(1.4 - p.global_position.distance_to(global_position) / 45.0, 0.15, 1.4))
 	if main != null and is_instance_valid(main):
+		main.call("_smash_casings", self)
 		main.call("_pod_crush", self)          # (first: what it throws up is the level's, and would go with the props)
 	_make_solid()
 	var space := get_world_3d().direct_space_state

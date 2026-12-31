@@ -333,28 +333,28 @@ func _physics_process(delta: float) -> void:
 		if _mag > 0 or _reserve > 0:
 			_dry_t = 0.0
 	if _reloading:
-		_reload_t += delta
+		_reload_t += _work(delta)
 		_reload_events()
 		if _reload_t >= _reload_time:
 			_finish_reload()
 	elif _rack_t >= 0.0:
-		_rack_t += delta
+		_rack_t += _work(delta)
 		_rack_events()
 		if _rack_t >= _rack_time:
 			_rack_t = -1.0
 			_open = false
 			_update_ammo()
 	elif _dry_t >= 0.0:
-		_dry_t += delta
+		_dry_t += _work(delta)
 		if _dry_t >= AUTO_RELOAD:
 			_dry_t = -1.0
 			if _mag > 0:
 				_start_rack()            # (a round left in it: the bolt is worked)
 			else:
 				_start_reload()
-	if Input.is_action_just_pressed("reload"):
+	if _tap("reload"):
 		_start_reload()
-	var pulled := Input.is_action_just_pressed("fire")
+	var pulled := _tap("fire")
 	if pulled:
 		_buffer = BUFFER
 	if _buffer > 0.0 and _cooldown <= 0.0 and not _reloading and _rack_t < 0.0 and _draw_t >= DRAW_READY:
@@ -366,7 +366,7 @@ func _physics_process(delta: float) -> void:
 		elif pulled:
 			Sfx.play_2d(self, "dry_fire", -4.0, randf_range(0.8, 0.86))
 			_start_reload()
-	var want_aim := Input.is_action_pressed("aim") and not _reloading and _rack_t < 0.0 and _draw_t >= DRAW_READY
+	var want_aim := _down("aim") and not _reloading and _rack_t < 0.0 and _draw_t >= DRAW_READY
 	_aim_toward(want_aim, delta)
 	_animate(delta)
 	_update_flash(delta)
@@ -437,7 +437,7 @@ func _animate(delta: float, _held := false) -> void:
 		var u := _rack_t/_rack_time
 		release = _reach(u,0.0,RK_GRAB) + _reach(u,RK_LOCK,1.0)
 	_relax_hand(release)
-	var trig := _since_shot < 0.08 or Input.is_action_pressed("fire") and _mag > 0 and not _reloading
+	var trig := _since_shot < 0.08 or _down("fire") and _mag > 0 and not _reloading
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 	_press(_index_links,_trigger,_grip_thumb)
 

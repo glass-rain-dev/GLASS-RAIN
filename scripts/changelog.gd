@@ -10,6 +10,17 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
+	["31 DEC 2026", "DROP PODS, MEDKITS, FIRE", [
+		"Every enemy reinforcement now comes by drop pod, drones included, on every map. Nobody walks in or appears out of your sight any more. This goes for the men the Bad Man and THE HOST call in too.",
+		"Drop pods can land on an empty pod's casing, which breaks it up. At most about ten casings stay on the map.",
+		"The Catacombs: enemy drop pods can break in through the vaults of the gallery, the great crypt and the east and west chambers.",
+		"The Slums, typhoon: enemy drop pods can land in the flooded street and the scrapyard.",
+		"Medkits: using one takes half a second. You inject yourself, and can't shoot, aim, reload, melee or use C4 until it is done. The health arrives 0.2 seconds in.",
+		"DRAGON'S BREATH: burning enemies wear a light film of fire that licks up off them, in place of a solid orange colour. Manglers show it too.",
+		"Drones: the alarm sounds when one first spots you, not before every burst.",
+		"Manglers: the green circle under them before a slam is gone.",
+		"The circles that mark where a shell, beam or slam will land now lie on the ground, over rubble and slopes. The rings of a blast do too.",
+	]],
 	["30 DEC 2026", "THE STRONGHOLD, THE HOMESTEAD, FIXES", [
 		"The Stronghold: the whole map is redrawn, now just after sunrise. It is an old Lavonese castle that Redoubt took a few hours ago and is turning into a forward base, with lorries, tents, sandbags, gun positions, floodlights and a command post among the old walls. The layout is mostly the same.",
 		"The Stronghold: a field bridge joins the tops of the outer and middle walls, over the yard between them.",

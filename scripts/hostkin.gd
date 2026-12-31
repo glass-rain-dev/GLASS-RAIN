@@ -166,8 +166,9 @@ func _hit_men(at: Vector3, reach: float, dir: Vector3, arc: float, dmg: float) -
 		b.call("take_damage", dmg, (b as Node3D).global_position + Vector3(0.0, 1.2, 0.0))
 		Main._src = ""
 
-# The garrison keeps coming while it lives: a man or two every ADD_CD while
-# fewer than CROWD stand, set down 25 to 60 m from you.
+# The garrison keeps coming while it lives: a man or two sent for every ADD_CD
+# while fewer than CROWD stand or are on their way, down in drop shells (main
+# reinforce).
 func _garrison(delta: float) -> void:
 	_add_t -= delta
 	if _add_t > 0.0:
@@ -177,19 +178,12 @@ func _garrison(delta: float) -> void:
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b != self and b.get("_dead") != true:
 			alive += 1
-	var room := mini(2, CROWD - alive)
-	var map := get_world_3d().navigation_map
-	if room <= 0 or NavigationServer3D.map_get_iteration_id(map) == 0:
+	var main := get_tree().get_first_node_in_group("game")
+	if main == null:
 		return
-	for i in room:
-		for t in 20:
-			var p := NavigationServer3D.map_get_random_point(map, 1, false)
-			var d := p.distance_to(_player.global_position)
-			if p == Vector3.ZERO or d < 25.0 or d > 60.0:
-				continue
-			var r := _rng.randf()
-			get_tree().call_group("game", "spawn_add", p + Vector3(0.0, 0.3, 0.0), "brute" if r < 0.1 else ("runner" if r < 0.4 else "rifle"))
-			break
+	for i in mini(2, CROWD - alive - int(main.call("coming"))):
+		var r := _rng.randf()
+		main.call("reinforce", "brute" if r < 0.1 else ("runner" if r < 0.4 else "rifle"))
 
 # The boss bar's INFESTED / GARRISON line.
 func _send_tally() -> void:

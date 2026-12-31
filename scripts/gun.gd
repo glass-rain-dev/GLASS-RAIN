@@ -234,6 +234,21 @@ func _build_fx() -> void:
 func _build_hud() -> void:
 	pass
 
+# What you ask of the gun, and the time it gets for its reload: nothing while
+# both your hands are at something else (player.gd THE MEDKIT). Every gun reads
+# the trigger, the sights and the reload key through these.
+func _hands_full() -> bool:
+	return _player != null and _player.has_method("hands_full") and _player.hands_full()
+
+func _tap(action: StringName) -> bool:
+	return Input.is_action_just_pressed(action) and not _hands_full()
+
+func _down(action: StringName) -> bool:
+	return Input.is_action_pressed(action) and not _hands_full()
+
+func _work(delta: float) -> float:
+	return 0.0 if _hands_full() else delta
+
 # The gun's surfaces by kind, made once a session (each gun keeps its own set).
 func _textures() -> Dictionary:
 	return {}

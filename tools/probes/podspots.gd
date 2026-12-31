@@ -57,10 +57,7 @@ func _process(d: float) -> bool:
 	for s in (at.split(";") if at != "" else PackedStringArray(["%f,%f,%f" % [pl.global_position.x, pl.global_position.y, pl.global_position.z]])):
 		var p := s.split(",")
 		pl.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
-		var ground: Array = []
-		for k in ["rifle", "runner", "field"]:
-			ground.append_array((_m.get("_pools") as Dictionary).get(k, []))
-		var got: Array = _m.call("_open_pod_sites", pl, ground, 4)
+		var got: Array = _m.call("_open_pod_sites", pl, 4)
 		print("PODSPOTS you at %s: %d sites %s" % [s, got.size(), str(got.map(func(g: Array) -> Vector3: return (g[0] as Vector3).round()))])
 	quit()
 	return true

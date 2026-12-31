@@ -181,6 +181,67 @@ static func _ground(scene: Node, pos: Vector3, reach: float, exclude: Array[RID]
 	q.exclude = exclude
 	return w.direct_space_state.intersect_ray(q)
 
+# ---- what is marked on the ground (floor_mark.gdshaderinc) ----
+
+# The lie of the ground round `pos` out to `radius`: where its middle is and the
+# way it leans, taken from seven places of it, so a mark on a slope or a stair
+# lies along it. What is far over or under the middle (a wall's top, a drop) is
+# left out of it, and anything that walks is looked past.
+static func floor_frame(scene: Node, pos: Vector3, radius: float) -> Transform3D:
+	var w := (scene as Node3D).get_world_3d() if scene is Node3D else null
+	if w == null:
+		return Transform3D(Basis.IDENTITY, pos)
+	var skip: Array[RID] = []
+	for b in scene.get_tree().get_nodes_in_group("bots") + scene.get_tree().get_nodes_in_group("player"):
+		if b is CollisionObject3D and (b as Node3D).global_position.distance_squared_to(pos) < (radius + 2.0) * (radius + 2.0):
+			skip.append((b as CollisionObject3D).get_rid())
+	var at: Array[Vector3] = []
+	var most := radius * 0.62 * 0.9 + 0.3        # (a lean of about forty degrees)
+	for i in 7:
+		var off := Vector3.ZERO if i == 0 else Vector3(cos(TAU * i / 6.0), 0.0, sin(TAU * i / 6.0)) * radius * 0.62
+		var q := PhysicsRayQueryParameters3D.create(pos + off + Vector3.UP * (0.6 if i == 0 else most + 0.6), pos + off + Vector3.DOWN * (most + 0.6), 1, skip)
+		var hit := w.direct_space_state.intersect_ray(q)
+		if hit.is_empty():
+			if i == 0:
+				at.append(pos)
+			continue
+		if i == 0 or absf((hit.position as Vector3).y - at[0].y) < most:
+			at.append(hit.position)
+	if at.size() < 4:
+		return Transform3D(Basis.IDENTITY, at[0])
+	# the plane that fits them best (y over x and z, by least squares)
+	var c := Vector3.ZERO
+	for p in at:
+		c += p / float(at.size())
+	var xx := 0.0
+	var xz := 0.0
+	var zz := 0.0
+	var xy := 0.0
+	var zy := 0.0
+	for p in at:
+		var d := p - c
+		xx += d.x * d.x
+		xz += d.x * d.z
+		zz += d.z * d.z
+		xy += d.x * d.y
+		zy += d.z * d.y
+	var det := xx * zz - xz * xz
+	if det < 0.001:
+		return Transform3D(Basis.IDENTITY, at[0])
+	var n := Vector3(-(xy * zz - zy * xz) / det, 1.0, -(zy * xx - xy * xz) / det).normalized()
+	return Transform3D(_onto(n), c + (pos - c) - n * (pos - c).dot(n))
+
+# The box a mark is drawn in: `half` across, and as far up and down as the
+# ground may come and go in it. `mat` includes floor_mark.gdshaderinc.
+static func floor_box(half: float, mat: ShaderMaterial) -> MeshInstance3D:
+	var h := Vector3(half, minf(1.2 + half * 0.26, 2.6), half)
+	mat.set_shader_parameter("floor_half", h)
+	var box := BoxMesh.new()
+	Build.props(box, {size = h * 2.0, material = mat})
+	var m := MeshInstance3D.new()
+	Build.props(m, {mesh = box, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF})
+	return m
+
 # A basis whose Y is `n` (a decal projects along -Y) and whose X runs along
 # `along` where it can, else is turned to `spin`.
 static func _onto(n: Vector3, along := Vector3.ZERO, spin := 0.0) -> Basis:
@@ -540,15 +601,15 @@ static func blast_dome(scene: Node, pos: Vector3, radius: float, tint := Color(1
 	rm.shader = _ring_shader()
 	rm.set_shader_parameter("tint", col)
 	rm.set_shader_parameter("edge_hit", edge)
+	rm.set_shader_parameter("floor_half", Vector3(1.0, 0.45, 1.0))
 	var ring := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(2.0, 2.0)
+	var bx := BoxMesh.new()
+	bx.size = Vector3(2.0, 0.9, 2.0)
 	Build.props(ring, {
-		mesh = pm, material_override = rm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		mesh = bx, material_override = rm, cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
 	})
 	scene.add_child(ring)
-	var gn: Vector3 = g.normal
-	ring.global_transform = Transform3D(_onto(gn), (g.position as Vector3) + gn * 0.06)
+	ring.global_transform = floor_frame(scene, g.position, radius)
 	ring.scale = Vector3.ONE * radius * 0.12
 	var rt := ring.create_tween()
 	rt.tween_property(ring, "scale", Vector3.ONE * radius, DOME_GROW).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
@@ -608,7 +669,8 @@ static func _ring_shader() -> Shader:
 		_ring_sh = Shader.new()
 		_ring_sh.code = """
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, blend_add, shadows_disabled;
+render_mode unshaded, cull_front, depth_test_disabled, depth_draw_never, blend_add, shadows_disabled;
+#include "res://scripts/floor_mark.gdshaderinc"
 uniform vec4 tint : source_color = vec4(1.0, 0.6, 0.3, 1.0);
 uniform float fade = 1.0;
 uniform float edge_hit = 0.2;          // the damage at the rim, as a share of the heart's
@@ -619,11 +681,12 @@ float band(float d, float at, float w) {
 	return smoothstep(at - th - w, at - th * 0.45, d) * (1.0 - smoothstep(at - 0.005 - w, at, d)) * (0.7 + 0.7 * k);
 }
 void fragment() {
-	float d = length(UV * 2.0 - 1.0);
-	float w = fwidth(d) * 1.5;
+	vec3 on = floor_mark(SCREEN_UV, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, MODEL_MATRIX, CAMERA_POSITION_WORLD);
+	float d = length(on.xy);
+	float w = min(fwidth(d) * 1.5, 0.08);
 	float rings = band(d, 1.0, w) + band(d, 2.0 / 3.0, w) + band(d, 1.0 / 3.0, w);
 	float fill = (1.0 - smoothstep(1.0 - w, 1.0, d)) * (0.03 + 0.14 * mix(1.0, edge_hit, clamp(d, 0.0, 1.0)));
-	ALBEDO = tint.rgb * (rings * 1.4 + fill) * fade;
+	ALBEDO = tint.rgb * (rings * 1.4 + fill) * fade * on.z;
 }
 """
 	return _ring_sh

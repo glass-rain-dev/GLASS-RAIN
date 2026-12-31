@@ -708,7 +708,7 @@ func _update_c4() -> void:
 # G: a tap throws a charge (one in hand, fewer than C4.cap() down); held for
 # C4_HOLD, every charge down goes off, a beat apart, nearest you last.
 func _c4_update(delta: float) -> void:
-	if unarmed:
+	if unarmed or hands_full():
 		return
 	if Input.is_action_just_pressed("c4") and not _dying:
 		_c4_hold = 0.0
@@ -844,6 +844,73 @@ func _c4_anim_update(delta: float) -> void:
 		if _melee_t < 0.0:
 			_hand.position = Vector3.ZERO
 			_hand.rotation = Vector3.ZERO
+
+# ---- THE MEDKIT (2026-12-31, asked for: it "should take about half a second,
+# involve you injecting yourself, and block you from attacking while doing it.
+# this should make heals less effortlessly spammable") ----
+# The key starts it if you have a kit and want for health: the gun goes down out
+# of the way, your left forearm comes up and you put an injector into it
+# (injector.gd). The kit is spent and the health is yours as the needle goes in
+# (Injector.JAB), so one cut short costs nothing. Until it is over both your hands
+# are full (`hands_full`): no shot, aim or reload (gun.gd `_tap`, `_down`; one
+# under way waits where it is, `_work`), no blow, no charge thrown or set off. A
+# swing or a throw already begun is finished first, and a press in the last
+# INJ_HOLD of anything is kept.
+const Injector = preload("res://scripts/injector.gd")
+const INJ_HOLD := 0.35
+const INJ_DIP_P := Vector3(0.12, -0.5, 0.14)
+const INJ_DIP_R := Vector3(-0.75, 0.25, 0.3)
+var _inj_t := -1.0                     # time into it (-1: none)
+var _inj_did := false
+var _inj_want := 0.0
+var _inj_vm: Injector
+
+func hands_full() -> bool:
+	return _inj_t >= 0.0
+
+func _inject_update(delta: float) -> void:
+	_inj_want = maxf(0.0, _inj_want - delta)
+	if Input.is_action_just_pressed("heal"):
+		_inj_want = INJ_HOLD
+	if _inj_t < 0.0:
+		if _inj_want <= 0.0 or _medkits <= 0 or _hp >= _hp_max - 0.1 or _dying or unarmed or _melee_t >= 0.0 or _c4_anim >= 0.0:
+			return
+		_inj_want = 0.0
+		_inj_t = 0.0
+		_inj_did = false
+		_c4_hold = -1.0
+		if _inj_vm == null:
+			_inj_vm = Injector.new()
+			_view.add_child(_inj_vm)
+		_inj_vm.visible = true
+		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))    # (its cap, and its jab at Injector.JAB)
+	_inj_t += delta
+	var t := minf(_inj_t, Injector.TIME)
+	_inj_vm.pose(t)
+	var w := smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(Injector.OFF, Injector.TIME, t))
+	_hand.position = INJ_DIP_P * w
+	_hand.rotation = INJ_DIP_R * w
+	if not _inj_did and t >= Injector.JAB:
+		_inj_did = true
+		add_shake(0.03)
+		_medkits -= 1
+		Main._saved_kits = _medkits   # keep the run state authoritative at all times
+		var was := _hp
+		add_health(KIT_HEAL)
+		Main.RunStats.kit_used(_hp - was)   # (RUN HISTORY: what it healed)
+		_adren_n = 0         # ADRENALINE: a medkit spends every stack (2026-12-15, asked for)
+		_adren_t = 0.0
+		_update_kits()
+	if _inj_t >= Injector.TIME or _dying:
+		_inject_stop()
+
+func _inject_stop() -> void:
+	if _inj_t < 0.0:
+		return
+	_inj_t = -1.0
+	_inj_vm.visible = false
+	_hand.position = Vector3.ZERO
+	_hand.rotation = Vector3.ZERO
 
 # On the two exposed maps return to the arrival pad, even on a debug
 # deploy. A little clearance above the pad also clears a landed pod deck.
@@ -1001,7 +1068,7 @@ func _melee_update(delta: float) -> void:
 		return
 	_melee_cd = maxf(0.0, _melee_cd - delta)
 	var rav := Main.tier("ravaging") >= 1     # RAVAGING STRIKES: a longer charge, a quicker swing
-	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and _melee_t < 0.0 and not _dying:
+	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and _melee_t < 0.0 and not _dying and not hands_full():
 		_melee_cd = RAV_CD if rav else MELEE_CD
 		_melee_t = 0.0
 		_melee_hit = false
@@ -1135,7 +1202,7 @@ func _sword_update(delta: float) -> void:
 		_sword_build()
 	_melee_cd = maxf(0.0, _melee_cd - delta)
 	var rav := Main.tier("ravaging") >= 1
-	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and (_melee_t < 0.0 or _melee_hit) and not _dying:
+	if Input.is_action_just_pressed("melee") and _melee_cd <= 0.0 and (_melee_t < 0.0 or _melee_hit) and not _dying and not hands_full():
 		_melee_cd = SWORD_RAV_CD if rav else SWORD_CD
 		_sword_cut = 1 - _sword_cut if _sword_out > 0.5 else 0
 		_sword_from = _sword.transform
@@ -1150,7 +1217,7 @@ func _sword_update(delta: float) -> void:
 	if not on:
 		# kept up a moment for another, unless you want your hands for something
 		_sword_stay = maxf(_sword_stay - delta, 0.0)
-		if _c4_anim >= 0.0 or Input.is_action_pressed("fire") or Input.is_action_pressed("aim") or Input.is_action_pressed("reload"):
+		if _c4_anim >= 0.0 or hands_full() or Input.is_action_pressed("fire") or Input.is_action_pressed("aim") or Input.is_action_pressed("reload"):
 			_sword_stay = 0.0
 	_sword_out = move_toward(_sword_out, 1.0 if on or _sword_stay > 0.0 else 0.0, delta / (0.035 if on else 0.16))
 	_sword_dip = move_toward(_sword_dip, 1.0 if on or _sword_stay > 0.0 else 0.0, delta / (0.07 if on else 0.15))
@@ -1186,7 +1253,7 @@ func _sword_update(delta: float) -> void:
 		_sword.transform = _sword_lay(SWORD_LOW[0], SWORD_LOW[1], Vector3.RIGHT).interpolate_with(g, smoothstep(0.0, 1.0, _sword_out))
 	_sword_arm.call("slide", smoothstep(0.0, 0.8, _sword_out), 1.0 + 1.6 * _sword_flash)
 	_sword_streak(u, band)
-	if on or _c4_anim < 0.0:
+	if on or (_c4_anim < 0.0 and not hands_full()):
 		var d := smoothstep(0.0, 1.0, _sword_dip)
 		_hand.position = SWORD_DIP_P * d
 		_hand.rotation = SWORD_DIP_R * d
@@ -1874,6 +1941,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	if puppet:
+		_inject_stop()
 		_puppet_tick(delta)
 		return
 	delta *= Main.mine                 # (REMEMBRANCE: the world slowed, and not you)
@@ -1897,16 +1965,7 @@ func _physics_process(delta: float) -> void:
 	_c4_update(delta)
 	_c4_anim_update(delta)
 	_lift_tick(delta)
-	if Input.is_action_just_pressed("heal") and _medkits > 0 and _hp < _hp_max - 0.1:
-		_medkits -= 1
-		Main._saved_kits = _medkits   # keep the run state authoritative at all times
-		var was := _hp
-		add_health(KIT_HEAL)
-		Main.RunStats.kit_used(_hp - was)   # (RUN HISTORY: what it healed)
-		_adren_n = 0         # ADRENALINE: a medkit spends every stack (2026-12-15, asked for)
-		_adren_t = 0.0
-		_update_kits()
-		Sfx.play_2d(self, "heal", -2.0, randf_range(0.97, 1.03))
+	_inject_update(delta)
 	if Input.is_action_just_pressed("torch"):
 		_torch_toggle()
 	_torch_tick(delta)
@@ -1916,7 +1975,7 @@ func _physics_process(delta: float) -> void:
 	_capsule.height = h
 	_shape.position.y = h * 0.5
 	_cam.position.y = lerpf(STAND_EYE, CROUCH_EYE, _crouch_t)
-	_aim_amt = lerpf(_aim_amt, 1.0 if Input.is_action_pressed("aim") else 0.0, 1.0 - exp(-14.0 * delta))
+	_aim_amt = lerpf(_aim_amt, 1.0 if Input.is_action_pressed("aim") and not hands_full() else 0.0, 1.0 - exp(-14.0 * delta))
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_fwd", "move_back")
 	var wish := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
@@ -2331,6 +2390,7 @@ func look_toward(at: Vector3, rate: float, delta: float) -> void:
 # with them, and none of them can be drawn again.
 func disarm() -> void:
 	unarmed = true
+	_inject_stop()
 	for w in _weapons:
 		if is_instance_valid(w):
 			w.set_active(false)
@@ -2438,7 +2498,7 @@ func _lift_tick(delta: float) -> void:
 	_lift_wait = maxf(0.0, _lift_wait - delta)
 	if gun != null and not puppet and not unarmed and not _dying:
 		var firing := Input.is_action_pressed("fire") or Input.is_action_pressed("altfire")
-		if firing or Input.is_action_pressed("aim") or bool(gun.get("_reloading")) or float(gun.get("_rack_t") if gun.get("_rack_t") != null else -1.0) >= 0.0 or _melee_t >= 0.0 or _c4_anim >= 0.0 \
+		if firing or Input.is_action_pressed("aim") or bool(gun.get("_reloading")) or float(gun.get("_rack_t") if gun.get("_rack_t") != null else -1.0) >= 0.0 or _melee_t >= 0.0 or _c4_anim >= 0.0 or hands_full() \
 				or float(gun.get("_since_shot")) < LIFT_REST:
 			_lift_wait = maxf(_lift_wait, 0.25)
 			if firing:

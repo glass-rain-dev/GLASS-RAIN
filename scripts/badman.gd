@@ -51,8 +51,8 @@ const HIDE_MIN := 24.0         # new hiding spots land this far from you...
 const HIDE_MAX := 46.0         # ...to this far
 const CHARGE_TIMEOUT := 4.0    # missed you for this long -> gives up, vanishes
 const CALM_LIMIT := 25.0       # ignore him this long and he comes to you, enraged (30 until 2026-11-05)
-const ADD_CD := 3.9            # the garrison trickle — relentless during the fight (4.5 until 2026-11-14: 15% quicker)
-const ADD_WAVE := 2            # bodies per trickle
+const ADD_CD := 11.7           # the garrison he calls for: relentless during the fight (two every 3.9 until 2026-12-31, when they began to come by the shell)
+const ADD_WAVE := 6            # bodies per call: a shell's load
 const ADD_CAP := 11
 const GRAVITY := 26.0
 const HUSH := 11               # his music track (music.gd)
@@ -1141,19 +1141,18 @@ func _vanish() -> void:
 	_charge_mult = 1.0
 	_white.emission_energy_multiplier = 2.6
 
-# The garrison keeps trickling in while he plays.
+# The garrison keeps coming while he plays: a shell of them at a time, in
+# through the roof (main reinforce).
 func _trickle() -> void:
-	var alive := 0
+	var main := get_tree().get_first_node_in_group("game")
+	if main == null:
+		return
+	var alive := int(main.call("coming"))
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b != self and not bool(b.get("_dead")):
 			alive += 1
-	var room := ADD_CAP - alive
-	if room <= 0:
-		return
-	# a wave of bodies each trickle, from spots ringing the player — no safe corner
-	for i in mini(ADD_WAVE, room):
-		var pos := _hide_spot()
-		get_tree().call_group("game", "spawn_add", pos, "runner" if randf() < 0.5 else "rifle")
+	for i in mini(ADD_WAVE, ADD_CAP - alive):
+		main.call("reinforce", "runner" if randf() < 0.5 else "rifle")
 
 # The swat: a melee that lands on him (melee_struck, a direct hit) mid-charge
 # or mid-flurry breaks it — the charge collapses and he is stunned (_stun), then

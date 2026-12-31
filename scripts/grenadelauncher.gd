@@ -465,18 +465,18 @@ func _physics_process(delta: float) -> void:
 	if not _reloading:
 		_sync_chambers()
 	if _reloading:
-		_reload_t += delta
+		_reload_t += _work(delta)
 		_reload_events()
 		if _reload_t >= _reload_time:
 			_finish_reload()
-	if Input.is_action_just_pressed("reload"):
+	if _tap("reload"):
 		_start_reload()
 	var can_fire := not _reloading and _draw_t >= DRAW_READY
 	# the salvo: middle-click dumps the whole cylinder in one spread-blast
-	if Input.is_action_just_pressed("altfire") and _cooldown <= 0.0 and can_fire and _mag > 0:
+	if _tap("altfire") and _cooldown <= 0.0 and can_fire and _mag > 0:
 		_salvo()
 	else:
-		if Input.is_action_just_pressed("fire"):
+		if _tap("fire"):
 			_buffer = BUFFER
 		if _buffer > 0.0 and _cooldown <= 0.0 and can_fire:
 			_buffer = 0.0
@@ -486,7 +486,7 @@ func _physics_process(delta: float) -> void:
 				Sfx.play_2d(self, "dry_fire", -3.0, randf_range(0.7, 0.76))
 				if _reserve > 0:
 					_start_reload()
-	var want_aim := Input.is_action_pressed("aim") and not _reloading and _draw_t >= DRAW_READY
+	var want_aim := _down("aim") and not _reloading and _draw_t >= DRAW_READY
 	_aim_toward(want_aim, delta)
 	_animate(delta)
 	_update_ammo()
@@ -550,7 +550,7 @@ func _animate(delta: float) -> void:
 		+ Vector3(-0.12, 0.07, -0.03) * load_k + CYL - tb * CYL)
 	_rig.transform = carry * load
 	_aim_forearm(hand, clampf(side_k + tip_k + load_k, 0.0, 1.0))
-	var trig := Input.is_action_pressed("fire") and not _reloading or _since_shot < 0.08
+	var trig := _down("fire") and not _reloading or _since_shot < 0.08
 	_trigger.rotation.x = lerpf(_trigger.rotation.x, -0.3 if trig else 0.0, 1.0 - exp(-40.0 * delta))
 	_press(_index_links,_trigger,_grip_thumb)
 

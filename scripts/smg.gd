@@ -470,21 +470,21 @@ func _physics_process(delta: float) -> void:
 	# ---- input: reload, then the trigger (held for full auto; an early tap is
 	#      kept briefly; a pull on empty clicks and reloads) ----
 	if _reloading:
-		_reload_t += delta
+		_reload_t += _work(delta)
 		_reload_events()
 		if _reload_t >= _reload_time:
 			_finish_reload()
 	elif _dry_t >= 0.0:
-		_dry_t += delta
+		_dry_t += _work(delta)
 		if _dry_t >= AUTO_RELOAD:
 			_dry_t = -1.0
 			_start_reload()
-	if Input.is_action_just_pressed("reload"):
+	if _tap("reload"):
 		_start_reload()
-	var pulled := Input.is_action_just_pressed("fire")
+	var pulled := _tap("fire")
 	if pulled:
 		_buffer = BUFFER
-	var held := Input.is_action_pressed("fire")
+	var held := _down("fire")
 	if (held or _buffer > 0.0) and _cooldown <= 0.0 and not _reloading and _draw_t >= DRAW_READY:
 		_buffer = 0.0
 		if _mag > 0:
@@ -497,7 +497,7 @@ func _physics_process(delta: float) -> void:
 
 	# ---- aim ----
 	# (AKIMBO: a gun in each hand, and no way to sight down either)
-	var want_aim := Input.is_action_pressed("aim") and not _reloading and _draw_t >= DRAW_READY and not _dual
+	var want_aim := _down("aim") and not _reloading and _draw_t >= DRAW_READY and not _dual
 	_aim_toward(want_aim, delta)
 
 	_animate(delta, held)

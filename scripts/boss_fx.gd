@@ -38,20 +38,16 @@ static func spray(scene: Node, at: Vector3, normal: Vector3, tint: Color, size: 
 	p.restart()
 
 # Keep the outside line at the actual hit radius. Only the clock inside shrinks.
+# It is laid on whatever is there (floor_mark.gdshaderinc).
 static func zone(scene: Node, at: Vector3, radius: float, rim := Color(1.0, 0.23, 0.08), centre := Color(1.0, 0.67, 0.38)) -> MeshInstance3D:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://scripts/strike_zone.gdshader")
 	mat.set_shader_parameter("rim", rim)
 	mat.set_shader_parameter("centre", centre)
 	mat.set_shader_parameter("left", 1.0)
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * (2.0 * radius / 0.972)
-	plane.material = mat
-	var mark := MeshInstance3D.new()
-	mark.mesh = plane
-	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mark := Fx.floor_box(radius / 0.972, mat)
 	scene.add_child(mark)
-	mark.global_position = at + Vector3.UP * 0.1
+	mark.global_transform = Fx.floor_frame(scene, at, radius)
 	return mark
 
 static func ground(scene: Node, at: Vector3, tint: Color, size := 1.0) -> void:

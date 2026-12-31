@@ -49,7 +49,6 @@ func _process(_d: float) -> bool:
 		for i in int(OS.get_environment("DRONES")) if OS.get_environment("DRONES") != "" else 2:
 			res.append("gargoyle")
 		_m.set("_reserve", res)
-		_m.set("_reserve_at", [])
 		_m.set("_reserve_t", 0.0)
 		_m.set("_bots_alive", res.size())
 		_go = now

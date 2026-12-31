@@ -69,7 +69,7 @@ func _process(_d: float) -> bool:
 	for i in tries:
 		var at: Vector3 = ground[(i * 7919) % ground.size()]
 		pl.global_position = at + Vector3.UP * 0.2
-		for site: Array in _m.call("_open_pod_sites", pl, ground, 4):
+		for site: Array in _m.call("_open_pod_sites", pl, 4):
 			var s: Vector3 = site[0]
 			var key := Vector3i(roundi(s.x), roundi(s.y), roundi(s.z))
 			if seen.has(key):

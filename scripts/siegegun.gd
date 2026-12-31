@@ -13,7 +13,7 @@ extends Node3D
 # behind something is hurt and thrown (you or the garrison: _blast). Down in a
 # trench or the pit it passes over you. Then the breech swings open, the shell
 # waiting on the rail runs up into it, and the next comes up out of the
-# magazine behind. When this map's own reserve is called (main _reserve_pods)
+# magazine behind. When this map's own men are sent for (main _shells_tick)
 # it stands up to LOB and throws their shells up over itself (lob).
 #
 # Its frame: x across, -Z the way it points, y up from the ground round the

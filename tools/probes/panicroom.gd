@@ -66,7 +66,7 @@ func _physics_process(d: float) -> bool:
 			_st = 5
 			_t = 0.0
 		5:
-			if _t > 0.2:
+			if _t > 0.6:                      # (the injection: the health comes 0.2 s in)
 				print("a medkit at 40 HP: %.0f HP of %.0f" % [p.get("_hp"), p.get("_hp_max")])
 				return true
 	return false
