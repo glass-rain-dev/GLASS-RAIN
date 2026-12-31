@@ -313,6 +313,7 @@ func apply_upgrades() -> void:
 		_kits_ui.most = Main.kit_cap()
 		_kits_ui.queue_redraw()
 		_c4_ui.position.x = float(Main.kit_cap()) * 19.0 + 45.0
+		_update_c4()
 		_update_hp()
 	_update_perk_list()
 
@@ -703,6 +704,7 @@ func _c4_down() -> Array:
 
 func _update_c4() -> void:
 	if _c4_ui != null:
+		_c4_ui.most = C4.cap()        # (DEMOLITIONIST's two places, the moment it is taken)
 		_c4_ui.set_count(_c4, _c4_down().size(), _c4_fill)
 
 # G: a tap throws a charge (one in hand, fewer than C4.cap() down); held for
@@ -847,7 +849,8 @@ func _c4_anim_update(delta: float) -> void:
 
 # ---- THE MEDKIT (2026-12-31, asked for: it "should take about half a second,
 # involve you injecting yourself, and block you from attacking while doing it.
-# this should make heals less effortlessly spammable") ----
+# this should make heals less effortlessly spammable"; twice as long since that
+# evening, asked for: "too fast and convenient") ----
 # The key starts it if you have a kit and want for health: the gun goes down out
 # of the way, your left forearm comes up and you put an injector into it
 # (injector.gd). The kit is spent and the health is yours as the needle goes in
@@ -887,7 +890,7 @@ func _inject_update(delta: float) -> void:
 	_inj_t += delta
 	var t := minf(_inj_t, Injector.TIME)
 	_inj_vm.pose(t)
-	var w := smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(Injector.OFF, Injector.TIME, t))
+	var w := smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(Injector.OFF, Injector.TIME, t))
 	_hand.position = INJ_DIP_P * w
 	_hand.rotation = INJ_DIP_R * w
 	if not _inj_did and t >= Injector.JAB:

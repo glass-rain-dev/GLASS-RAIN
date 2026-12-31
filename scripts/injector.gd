@@ -1,7 +1,8 @@
 extends Node3D
 # A medkit used, seen (2026-12-31, asked for: "add an animation for using a
 # healthpack. it should take about half a second, involve you injecting yourself,
-# and block you from attacking while doing it"). Daybreak's left forearm comes up
+# and block you from attacking while doing it"; twice as long since that evening,
+# asked for: it was "too fast and convenient"). Daybreak's left forearm comes up
 # across you, the inside of it to your eye, where a port is let into the plate;
 # the right hand comes over with an auto-injector in its fist and drives it home;
 # the dose runs out of its window, the port's ring goes from red to green, and
@@ -13,10 +14,11 @@ extends Node3D
 const Build = preload("res://scripts/build.gd")
 const Hands = preload("res://scripts/hands.gd")
 
-const TIME := 0.52         # the whole of it
-const JAB := 0.2           # when the needle goes in (and the health comes)
-const UP := 0.13           # both arms up by here
-const OFF := 0.35          # ...and leaving from here
+const TIME := 1.04         # the whole of it
+const JAB := 0.4           # when the needle goes in (and the health comes)
+const UP := 0.24           # both arms up by here
+const DOSE := 0.3          # the dose running out, after it
+const OFF := 0.76          # ...and the arms leaving from here
 # the left arm, up and away: where its fist is, and its elbow
 const FIST := [Vector3(0.115, -0.115, -0.5), Vector3(-0.24, -0.62, -0.4)]
 const ELBOW := [Vector3(-0.34, -0.33, -0.27), Vector3(-0.5, -0.86, -0.2)]
@@ -113,14 +115,14 @@ func pose(t: float) -> void:
 	# the needle over the port, then in it
 	var port := _left.transform * PORT
 	var axis := (-y + Vector3(0.95, 0.1, -0.15)).normalized()
-	var over := ABOVE * (1.0 + 0.35 * smoothstep(UP * 0.6, JAB - 0.05, t)) * (1.0 - smoothstep(JAB - 0.045, JAB, t))
-	over += 0.09 * smoothstep(OFF - 0.02, OFF + 0.06, t)
+	var over := ABOVE * (1.0 + 0.35 * smoothstep(UP * 0.6, JAB - 0.06, t)) * (1.0 - smoothstep(JAB - 0.055, JAB, t))
+	over += 0.09 * smoothstep(OFF - 0.03, OFF + 0.09, t)
 	var side := Vector3(0.75, -0.62, 0.62)
 	var hz := (side - axis * side.dot(axis)).normalized()
-	var away := maxf(1.0 - up, smoothstep(OFF + 0.03, TIME, t))
+	var away := maxf(1.0 - up, smoothstep(OFF + 0.05, TIME, t))
 	_right.transform = Transform3D(Basis(axis.cross(hz), axis, hz), port + axis * (TIP + over) + FROM * away)
 	# the button down, the dose run out of the window, the ring turned
-	var k := smoothstep(JAB, JAB + 0.11, t)
+	var k := smoothstep(JAB, JAB + DOSE, t)
 	_button.position.y = 0.066 - 0.009 * k
 	_dose.scale.y = maxf(1.0 - k, 0.02)
 	_dose.position.y = -0.083 - 0.023 * k

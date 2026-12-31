@@ -35,7 +35,7 @@ func _init() -> void:
 		for s in OS.get_environment("AT").split(",", false):
 			_ts.append(float(s))
 	else:
-		_ts = [0.04, 0.09, 0.14, 0.19, 0.22, 0.3, 0.4, 0.46]
+		_ts = [0.06, 0.14, 0.24, 0.36, 0.42, 0.55, 0.74, 0.88]
 	var m: Node = load("res://main.tscn").instantiate()
 	get_root().add_child(m); current_scene = m
 	_t0 = Time.get_ticks_msec()

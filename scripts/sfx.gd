@@ -5039,12 +5039,12 @@ static func _make_pickup() -> AudioStreamWAV:
 # injector's click and its gas.
 static func _make_heal() -> AudioStreamWAV:
 	var buf := PackedFloat32Array()
-	buf.resize(_at(0.55))
+	buf.resize(_at(0.95))
 	_knock(buf, 0, 3300.0, 0.32, 95.0, 0.45)
-	_rustle(buf, _at(0.03), 0.12, 0.3)
-	_knock(buf, _at(0.2), 2100.0, 0.48, 70.0, 0.5)
-	_knock(buf, _at(0.201), 4400.0, 0.18, 130.0, 0.4)
-	_puff(buf, _at(0.205), 0.26, 0.3, 0.75)
+	_rustle(buf, _at(0.05), 0.26, 0.3)
+	_knock(buf, _at(0.4), 2100.0, 0.48, 70.0, 0.5)         # (injector.gd JAB)
+	_knock(buf, _at(0.401), 4400.0, 0.18, 130.0, 0.4)
+	_puff(buf, _at(0.405), 0.42, 0.3, 0.75)
 	return _soft(buf)
 
 # AEGIS: a blow glancing off you, as a round glances off steel: the strike,

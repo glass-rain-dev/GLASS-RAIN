@@ -86,7 +86,14 @@ const HUSH_HOT := 23               # his music from the turn on (music.gd: the l
 const PHASE2_RUSHES := 3
 const PHASE2_CALM := 0.5
 const RISE := 0.65             # everything over his legs stands this much higher than it was built: his legs are a man's legs and more
-const DARK_FOG := 0.17         # the shroud's fog at the end of his twenty-five seconds (0.075 at their start)
+# his dark, as his twenty-five seconds start and at the end of them. Eased a little
+# 2026-12-31 (asked for: "now too dark ... improving visibility juuuust a bit"):
+# 0.075 to 0.17, 0.07 to 2.4 times it, 0.28 to 0.03, 0.6 to 0.22 and 1 to 0.65 before.
+const DARK_FOG := [0.062, 0.13]     # the fog
+const DARK_AIR := [0.058, 2.1]      # the volumetric fog, and how many times that at the end
+const DARK_FILL := [0.34, 0.08]     # what is left of the map's fill light
+const DARK_LIT := [0.68, 0.34]      # ...of a place lit by its own shaders (main.gd `shroud`)
+const DARK_EYE := 0.78              # ...and of the exposure, at the end
 const MASK_PX := 0.016         # a face-pixel on a soldier's mask (his own are 0.038, on a bigger head)
 const BODY_H := 1.5            # the capsule he moves with, before his 1.18 scale: 1.77 m, the navmesh agent's height (the hitbox is all of him)
 const HITBOX_LAYER := 1 << 9   # rounds' rays find it; nothing's movement does
@@ -465,10 +472,10 @@ func _shroud() -> void:
 		"fs": _env.fog_sky_affect, "vs": _env.volumetric_fog_sky_affect,
 	}
 	_env.fog_enabled = true
-	_env.fog_density = 0.075
+	_env.fog_density = DARK_FOG[0]
 	_env.fog_light_color = Color(0.005, 0.005, 0.008)
-	_env.ambient_light_energy = _env.ambient_light_energy * 0.28
-	_env.volumetric_fog_density = maxf(_env.volumetric_fog_density, 0.07)
+	_env.ambient_light_energy = _env.ambient_light_energy * float(DARK_FILL[0])
+	_env.volumetric_fog_density = maxf(_env.volumetric_fog_density, float(DARK_AIR[0]))
 	_vf0 = _env.volumetric_fog_density
 	# (his dark takes light, it never gives any back: lit by the lamps in it, it
 	# hung in the Penthouse as a bright haze with clear windows, 2026-12-30)
@@ -482,7 +489,7 @@ func _shroud() -> void:
 # A place lit by its own shaders is told how dark he has it (main.gd `shroud`):
 # how much of its light is left, and how thick his dark lies.
 func _tell_shroud(k: float) -> void:
-	get_tree().call_group("game", "shroud", lerpf(0.60, 0.22, k), _env.fog_density + _env.volumetric_fog_density)
+	get_tree().call_group("game", "shroud", lerpf(DARK_LIT[0], DARK_LIT[1], k), _env.fog_density + _env.volumetric_fog_density)
 
 func _unshroud() -> void:
 	if _env == null or _env_store.is_empty():
@@ -1333,10 +1340,10 @@ func _deepen(delta: float) -> void:
 	_dark_k = move_toward(_dark_k, want, delta * (2.0 if want < _dark_k else 1.0))
 	if _env != null and not _env_store.is_empty():
 		var k := _dark_k * (0.4 + 0.6 * _dark_k)
-		_env.fog_density = lerpf(0.075, DARK_FOG, k)
-		_env.ambient_light_energy = float(_env_store["amb"]) * lerpf(0.28, 0.03, k)
-		_env.volumetric_fog_density = lerpf(_vf0, _vf0 * 2.4, k)
-		_env.tonemap_exposure = float(_env_store["exp"]) * lerpf(1.0, 0.65, k)
+		_env.fog_density = lerpf(DARK_FOG[0], DARK_FOG[1], k)
+		_env.ambient_light_energy = float(_env_store["amb"]) * lerpf(DARK_FILL[0], DARK_FILL[1], k)
+		_env.volumetric_fog_density = lerpf(_vf0, _vf0 * float(DARK_AIR[1]), k)
+		_env.tonemap_exposure = float(_env_store["exp"]) * lerpf(1.0, DARK_EYE, k)
 		_tell_shroud(k)
 
 func _dark_reset() -> void:
