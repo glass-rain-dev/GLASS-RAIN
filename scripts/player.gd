@@ -2154,7 +2154,8 @@ func _move_and_step(delta: float) -> bool:
 		velocity.y = maxf(velocity.y, 0.0)
 	var motion := Vector3(velocity.x, 0.0, velocity.z) * delta
 	var was_floor := is_on_floor() or _step_hold > 0.0
-	if was_floor and motion.length() > 0.002 and _ledge_ahead(motion):
+	var ledge := _ledge_ahead(motion) if was_floor and motion.length() > 0.002 else 0
+	if ledge > 0:
 		var up := Vector3.UP * STEP_HEIGHT
 		if not test_move(global_transform, up):
 			var raised := global_transform.translated(up)
@@ -2166,7 +2167,7 @@ func _move_and_step(delta: float) -> bool:
 				var res := PhysicsTestMotionResult3D.new()
 				if PhysicsServer3D.body_test_motion(get_rid(), params, res) and res.get_collision_normal().y >= 0.7:
 					var rise := STEP_HEIGHT + res.get_travel().y
-					if rise > 0.02:
+					if rise > 0.02 and (ledge == 1 or (rise < 0.2 and res.get_collision_normal().y > 0.95)):
 						global_position += Vector3(motion.x, rise, motion.z)
 						velocity.y = 0.0
 						_step_hold = STEP_HOLD
@@ -2213,14 +2214,22 @@ func _settle_down(motion: Vector3) -> bool:
 # Is this frame's move blocked by something steep (a riser, a kerb, a wall)?
 # Tested from a few centimetres up, so the floor underfoot doesn't count; every
 # contact is looked at, so a riser behind a scrape of floor still does.
-func _ledge_ahead(motion: Vector3) -> bool:
+# 0 nothing, 1 a riser, 2 perhaps a low one: met those centimetres up, the edge
+# of a thing 12 to 17 cm high leans no more than a slope you can walk, though
+# from the floor it stops you dead (a door lying flat did, 2026-12-30). That one
+# is stepped onto only if what is on top of it is level.
+func _ledge_ahead(motion: Vector3) -> int:
 	var hit := KinematicCollision3D.new()
 	if not test_move(global_transform.translated(Vector3.UP * 0.05), motion, hit, 0.001, false, 4):
-		return false
+		return 0
+	var got := 0
 	for c in hit.get_collision_count():
-		if hit.get_normal(c).y < 0.7:
-			return true
-	return false
+		var lean := hit.get_normal(c).y
+		if lean < 0.7:
+			return 1
+		if lean < 0.7 + 0.05 / RADIUS + 0.02:
+			got = 2
+	return got
 
 # Your footfall: one of four takes of a boot coming down (never the same one
 # twice running), harder the faster you go and soft crouched; in the Host's

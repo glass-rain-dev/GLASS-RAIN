@@ -62,5 +62,5 @@ void fragment() {
 	EMISSION = col * (1.0 - fres);
 	IRRADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
 	v_soft = vec3(0.0, 0.0, 1.0);
-	ALPHA = 1.0;
+	ALPHA = comes(length(VERTEX));      // (in his dark, only what is behind it, which has gone dark already)
 }

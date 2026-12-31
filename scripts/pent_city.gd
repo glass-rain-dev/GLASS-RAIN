@@ -130,10 +130,12 @@ func _towers() -> void:
 		lm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0.0, 0.0))
 	var li := MultiMeshInstance3D.new()
 	var red := ShaderMaterial.new()
+	told.append(red)
 	red.shader = Shader.new()
 	red.shader.code = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, fog_disabled;
+#include "res://scripts/pent_murk.gdshaderinc"
 varying flat float on;
 void vertex() {
 	float t = fract(TIME * (0.32 + 0.1 * INSTANCE_CUSTOM.y) + INSTANCE_CUSTOM.x);
@@ -141,7 +143,7 @@ void vertex() {
 	vec4 c = VIEW_MATRIX * MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
 	float s = 5.0 + 0.012 * length(c.xyz);
 	POSITION = PROJECTION_MATRIX * (c + vec4(VERTEX.xy * s, 0.0, 0.0));
-	on *= exp(-length(c.xyz) / 1100.0);
+	on *= exp(-length(c.xyz) / 1100.0) * out_there((MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz, CAMERA_POSITION_WORLD);
 }
 void fragment() {
 	float r = length(UV - 0.5) * 2.0;
@@ -185,6 +187,10 @@ func weather(storm: float, much: float, slant: float, fast: float) -> void:
 		m.set_shader_parameter("fast", fast)
 	for q in _falling.size():
 		_falling[q].visible = much > 0.001 and not (q == 0 and art.title)     # (the title looks in from past the nearest)
+
+func shroud(thick: float) -> void:
+	for m in told:
+		m.set_shader_parameter("murk", thick)
 
 func flash(v: float, way: Vector3) -> void:
 	for m in told:

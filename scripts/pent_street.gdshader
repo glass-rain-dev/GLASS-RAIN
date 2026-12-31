@@ -9,6 +9,7 @@ uniform vec2 block = vec2(88.0, 72.0);
 uniform vec2 wide = vec2(22.0, 15.0);
 uniform float flash = 0.0;
 uniform float storm = 0.0;
+#include "pent_murk.gdshaderinc"
 varying vec3 world;
 float h11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 
@@ -48,5 +49,5 @@ void fragment() {
 	c *= 0.75 + 0.5 * texture(relief, world.xz * 0.004).a;
 	float air = 1.0 - exp(-far * 0.0029 * mix(1.0, 2.2, storm));
 	c = mix(c, vec3(0.120, 0.066, 0.034) * mix(1.0, 0.72, storm) + vec3(0.42, 0.52, 0.86) * flash * 0.08, air);
-	ALBEDO = c;
+	ALBEDO = c * out_there(world, CAMERA_POSITION_WORLD);
 }

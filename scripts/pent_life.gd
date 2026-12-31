@@ -52,12 +52,12 @@ func _process(delta: float) -> void:
 		var s: float = g[4]
 		match int(g[3]):
 			1:
-				l.light_energy = float(g[1]) * (0.88 + 0.10 * sin(_t * 9.0 + s) * sin(_t * 5.3 + s * 2.0) + 0.06 * sin(_t * 17.0 + s))
+				l.light_energy = art.left * float(g[1]) * (0.88 + 0.10 * sin(_t * 9.0 + s) * sin(_t * 5.3 + s * 2.0) + 0.06 * sin(_t * 17.0 + s))
 			2:
 				var k := fposmod(sin(floor(_t * 11.0) * 12.9 + s) * 4375.5, 1.0)
-				l.light_energy = float(g[1]) * (0.12 if k < 0.3 else (1.0 if k < 0.9 else 0.5)) * (1.0 if fposmod(_t * 0.17 + s, 1.0) < 0.45 else 0.0)
+				l.light_energy = art.left * float(g[1]) * (0.12 if k < 0.3 else (1.0 if k < 0.9 else 0.5)) * (1.0 if fposmod(_t * 0.17 + s, 1.0) < 0.45 else 0.0)
 			3:
-				l.light_energy = float(g[1]) * (0.55 + 0.45 * fposmod(sin(floor(_t * 1.7 + s) * 7.7) * 437.5, 1.0)) * (0.92 + 0.08 * fposmod(sin(floor(_t * 18.0)) * 917.3, 1.0))
+				l.light_energy = art.left * float(g[1]) * (0.55 + 0.45 * fposmod(sin(floor(_t * 1.7 + s) * 7.7) * 437.5, 1.0)) * (0.92 + 0.08 * fposmod(sin(floor(_t * 18.0)) * 917.3, 1.0))
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -69,4 +69,4 @@ func _process(delta: float) -> void:
 		_amb = _amb.lerp(got, 1.0 - exp(-4.0 * delta))
 		var e := maxf(_amb.x, maxf(_amb.y, _amb.z))
 		env.ambient_light_color = Color(_amb.x / e, _amb.y / e, _amb.z / e).linear_to_srgb()
-		env.ambient_light_energy = e
+		env.ambient_light_energy = e * art.left

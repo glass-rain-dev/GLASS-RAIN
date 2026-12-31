@@ -9,6 +9,7 @@ uniform sampler2D relief : repeat_enable, filter_linear_mipmap;
 uniform float flash = 0.0;
 uniform vec3 bolt = vec3(0.5, 0.35, -0.7);
 uniform float storm = 0.0;
+#include "pent_murk.gdshaderinc"
 varying flat vec4 own;
 varying flat vec3 size;
 varying flat vec3 nrm;
@@ -96,5 +97,5 @@ void fragment() {
 	float air = 1.0 - exp(-max(far - 30.0, 0.0) * thick);
 	vec3 haze = mix(vec3(0.026, 0.021, 0.022), vec3(0.120, 0.066, 0.034), low * low) * mix(1.0, 0.72, storm);
 	haze += vec3(0.42, 0.52, 0.86) * flash * 0.10;
-	ALBEDO = mix(col, haze, air);
+	ALBEDO = mix(col, haze, air) * out_there(world, CAMERA_POSITION_WORLD);
 }

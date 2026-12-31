@@ -3,12 +3,15 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 // Flames in the Penthouse, each a card turned to you about its upright. Custom
 // data: its own number; 0 a candle's, 1 the hearth's.
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+#include "pent_murk.gdshaderinc"
 varying flat vec2 own;
+varying flat float dim;
 
 void vertex() {
 	own = INSTANCE_CUSTOM.xy;
 	vec3 o = MODEL_MATRIX[3].xyz;
 	vec3 to = CAMERA_POSITION_WORLD - o;
+	dim = comes(length(to));
 	to.y = 0.0;
 	to = normalize(to + vec3(1e-4, 0.0, 0.0));
 	vec3 side = vec3(to.z, 0.0, -to.x);
@@ -42,5 +45,5 @@ void fragment() {
 		in_ *= smoothstep(0.0, 0.10, u.y) * smoothstep(u.y - 0.10, u.y + 0.16, lick * 1.55 - 0.18);
 		c = mix(vec3(1.0, 0.20, 0.03), vec3(1.0, 0.66, 0.24), in_ * (1.0 - u.y * 0.7)) * in_ * 1.7;
 	}
-	ALBEDO = c;
+	ALBEDO = c * dim;
 }

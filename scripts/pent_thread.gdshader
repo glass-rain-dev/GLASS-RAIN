@@ -6,6 +6,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 uniform float sway = 0.012;
 uniform float gust = 0.0;
 uniform float flash = 0.0;
+uniform float left = 1.0;                // what the Bad Man has left of the light
 varying float keep;
 
 void vertex() {
@@ -28,5 +29,6 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = vec3(0.34, 0.33, 0.31) * 0.42 + vec3(0.5, 0.65, 1.0) * flash;
+	ALBEDO *= left;
 	ALPHA = keep * 0.62;
 }

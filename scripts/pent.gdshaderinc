@@ -6,12 +6,14 @@
 // the light off the sky comes in through the wet glass, so the water running
 // down the panes runs down the floors and the walls as well (`through`).
 #include "causeway.gdshaderinc"
+#include "pent_murk.gdshaderinc"
 
 uniform sampler3D lamp_map : filter_linear, repeat_disable;     // the lamps' light, round every corner
 uniform sampler3D way_map : filter_linear, repeat_disable;      // which way most of it comes from; how open the place is
 uniform sampler3D pane_map : filter_linear, repeat_disable;     // what comes in at the glass: off the sky, off the streets, and the way across it comes
 uniform vec3 map_at = vec3(-52.0, -1.75, -37.0);
 uniform vec3 map_size = vec3(104.0, 13.5, 74.0);
+uniform float left = 1.0;                                        // what the Bad Man has left of all of it
 uniform float power = 1.0;                                       // the lamps', 0 to 1
 uniform vec3 sky_col = vec3(0.30, 0.40, 0.62);                   // the storm's light at the glass
 uniform vec3 street_col = vec3(0.95, 0.50, 0.20);                // the city's, from under
@@ -89,7 +91,7 @@ vec4 round_about(vec3 w, vec3 n) {
 	float cool = pane.x * pane.x * leaning(vec3(pd.x, 0.30, pd.y) * 0.85, n);
 	float warm = pane.y * pane.y * leaning(vec3(pd.x, -0.42, pd.y) * 0.85, n);
 	c += sky_col * cool * (1.0 + flash * 9.0) + street_col * warm;
-	return vec4(c * seen + base_light * (0.30 + 0.70 * way.a) * (0.72 + 0.28 * n.y) + thrown(w, n), mix(1.0, way.a, seen));
+	return vec4((c * seen + base_light * (0.30 + 0.70 * way.a) * (0.72 + 0.28 * n.y) + thrown(w, n)) * left, mix(1.0, way.a, seen));
 }
 
 // The storm's light through the glass: what the water on it does to it by the

@@ -10,7 +10,7 @@ const Hud = preload("res://scripts/hud.gd")
 const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
-	["30 DEC 2026", "THE STRONGHOLD, THE HOMESTEAD", [
+	["30 DEC 2026", "THE STRONGHOLD, THE HOMESTEAD, FIXES", [
 		"The Stronghold: the whole map is redrawn, now just after sunrise. It is an old Lavonese castle that Redoubt took a few hours ago and is turning into a forward base, with lorries, tents, sandbags, gun positions, floodlights and a command post among the old walls. The layout is mostly the same.",
 		"The Stronghold: a field bridge joins the tops of the outer and middle walls, over the yard between them.",
 		"The Stronghold, typhoon: redrawn to match. The middle wall is broken open, the ditch and the valleys are flooded, and the bridge is down.",
@@ -18,6 +18,8 @@ const NOTES := [
 		"The Homestead: Redoubt troops have stopped for the night in the house, with campfires, bedrolls and a radio. You now arrive south of the road, across from it.",
 		"The Homestead: at most 90 enemies are on the map at once; the rest come in as others fall.",
 		"The Homestead, typhoon: redrawn to match, and darker.",
+		"The Bad Man: his darkness really darkens the Penthouse again. Its lamps lit his fog up as a bright haze, and the windows stayed clear through it. Now the lamps, the windows and the city all go dark with him.",
+		"Movement: low ledges 13 to 17 cm high no longer stop you dead, such as the fallen gate doors at the Stronghold.",
 	]],
 	["29 DEC 2026", "THE PENTHOUSE, THE ROOFTOPS, HEALTH", [
 		"The Penthouse: every room is redrawn, with new lighting, a new city outside the glass and a pool you can wade in. The floor plan and the doors are the same.",

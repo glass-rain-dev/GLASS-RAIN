@@ -8010,6 +8010,13 @@ func _lightning() -> void:
 		if _level == 6:
 			Sfx.play_3d(self, Vector3(0.0, 6.0, 0.0), "glass_rain", -9.0 + (_thunder_db + 10.0) * 0.5, randf_range(0.92, 1.08)))
 
+# The Bad Man's dark (badman.gd): how much light is left in the place, and how
+# thick it lies. The Penthouse is lit by its own shaders, and its windows and
+# all that is past them take no fog, so it is told; anywhere else the fog does it.
+func shroud(left: float, thick: float) -> void:
+	if _suite != null:
+		_suite.shroud(left, thick)
+
 func _pent_flash(v: float) -> void:
 	if _pent_sky != null:
 		_pent_sky.set_shader_parameter("flash", v)

@@ -129,3 +129,6 @@ func flash(v: float) -> void:
 func blow(k: float) -> void:
 	for m: ShaderMaterial in [_drops, _threads]:
 		m.set_shader_parameter("gust", k)
+
+func shroud(much: float) -> void:
+	_threads.set_shader_parameter("left", much)      # (the drops are told with everything else)

@@ -126,5 +126,5 @@ void fragment() {
 	EMISSION = beyond * tint * shade * (1.0 - fres) + sky_col * flash * 0.5 * clamp(length(bump.xy), 0.0, 1.0) * float(k == 0);
 	IRRADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
 	v_soft = vec3(0.0, 0.0, 1.0);
-	ALPHA = 1.0;
+	ALPHA = comes(length(VERTEX));      // (in his dark, only what is behind it, which has gone dark already)
 }

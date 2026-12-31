@@ -461,6 +461,8 @@ func _shroud() -> void:
 	_env_store = {
 		"fe": _env.fog_enabled, "fd": _env.fog_density, "fc": _env.fog_light_color,
 		"amb": _env.ambient_light_energy, "vf": _env.volumetric_fog_density, "exp": _env.tonemap_exposure,
+		"va": _env.volumetric_fog_albedo, "vi": _env.volumetric_fog_ambient_inject, "vem": _env.volumetric_fog_emission_energy,
+		"fs": _env.fog_sky_affect, "vs": _env.volumetric_fog_sky_affect,
 	}
 	_env.fog_enabled = true
 	_env.fog_density = 0.075
@@ -468,6 +470,19 @@ func _shroud() -> void:
 	_env.ambient_light_energy = _env.ambient_light_energy * 0.28
 	_env.volumetric_fog_density = maxf(_env.volumetric_fog_density, 0.07)
 	_vf0 = _env.volumetric_fog_density
+	# (his dark takes light, it never gives any back: lit by the lamps in it, it
+	# hung in the Penthouse as a bright haze with clear windows, 2026-12-30)
+	_env.volumetric_fog_albedo = Color(0.012, 0.012, 0.014)
+	_env.volumetric_fog_ambient_inject = 0.0
+	_env.volumetric_fog_emission_energy = 0.0
+	_env.fog_sky_affect = 1.0
+	_env.volumetric_fog_sky_affect = 1.0
+	_tell_shroud(0.0)
+
+# A place lit by its own shaders is told how dark he has it (main.gd `shroud`):
+# how much of its light is left, and how thick his dark lies.
+func _tell_shroud(k: float) -> void:
+	get_tree().call_group("game", "shroud", lerpf(0.60, 0.22, k), _env.fog_density + _env.volumetric_fog_density)
 
 func _unshroud() -> void:
 	if _env == null or _env_store.is_empty():
@@ -478,6 +493,13 @@ func _unshroud() -> void:
 	_env.ambient_light_energy = _env_store["amb"]
 	_env.volumetric_fog_density = _env_store["vf"]
 	_env.tonemap_exposure = _env_store["exp"]
+	_env.volumetric_fog_albedo = _env_store["va"]
+	_env.volumetric_fog_ambient_inject = _env_store["vi"]
+	_env.volumetric_fog_emission_energy = _env_store["vem"]
+	_env.fog_sky_affect = _env_store["fs"]
+	_env.volumetric_fog_sky_affect = _env_store["vs"]
+	if is_inside_tree():
+		get_tree().call_group("game", "shroud", 1.0, 0.0)
 	for m in _masks:
 		if is_instance_valid(m):
 			(m as Node).queue_free()        # the faces come off when he goes
@@ -1316,6 +1338,7 @@ func _deepen(delta: float) -> void:
 		_env.ambient_light_energy = float(_env_store["amb"]) * lerpf(0.28, 0.03, k)
 		_env.volumetric_fog_density = lerpf(_vf0, _vf0 * 2.4, k)
 		_env.tonemap_exposure = float(_env_store["exp"]) * lerpf(1.0, 0.65, k)
+		_tell_shroud(k)
 
 func _dark_reset() -> void:
 	_dark_t = 0.0

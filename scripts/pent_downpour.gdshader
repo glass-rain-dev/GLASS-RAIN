@@ -8,6 +8,7 @@ uniform float slant = 0.0;
 uniform float fast = 24.0;
 uniform float size = 1.0;
 uniform float flash = 0.0;
+#include "pent_murk.gdshaderinc"
 varying float edge;
 
 void vertex() { edge = COLOR.a; }
@@ -29,5 +30,5 @@ void fragment() {
 		v += line_ * step(r, 0.42) * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.55, 1.0, f));
 	}
 	float veil = texture(grain, vec2(p.x * 0.011, p.y * 0.006 - TIME * fast * 0.004)).r;
-	ALBEDO = vec3(0.34, 0.40, 0.52) * (v * 0.085 + veil * 0.004) * much * (1.0 + flash * 9.0) * edge;
+	ALBEDO = vec3(0.34, 0.40, 0.52) * (v * 0.085 + veil * 0.004) * much * (1.0 + flash * 9.0) * edge * comes(length(VERTEX));
 }

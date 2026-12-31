@@ -565,6 +565,8 @@ func place() -> void:
 func flame(at: Vector3, tall: float) -> void:
 	flames.append([at, tall, kit.room])
 
+var _flame: ShaderMaterial
+
 func _burn() -> void:
 	var by := {}
 	for f: Array in flames:
@@ -572,6 +574,7 @@ func _burn() -> void:
 			by[f[2]] = []
 		(by[f[2]] as Array).append(f)
 	var look := shaded("res://scripts/pent_flame.gdshader", {grain = Tex.masonry_grain()})
+	_flame = look
 	for room: int in by:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -673,12 +676,32 @@ func flash(v: float) -> void:
 	rain.flash(v)
 	if _storm == null or not _struck:
 		return
-	_storm.light_energy = BOLT * v
+	_storm.light_energy = BOLT * v * left
 	if v <= 0.0:
 		_struck = false
 		_storm.rotation = Vector3(deg_to_rad(SUN_TURN.x), deg_to_rad(SUN_TURN.y), 0.0)
 		_back = life.create_tween()
-		_back.tween_property(_storm, "light_energy", _rest, 1.1).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+		_back.tween_property(_storm, "light_energy", _rest * left, 1.1).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
+
+# The Bad Man's dark (main.gd `shroud`): what is left of the light here, 1 all of
+# it, and how thick his fog lies. Lamps, what they throw round corners, the light
+# at the glass and the storm's own go down together, and the glass, the city, the
+# rain and the flames, which take no fog, fade in it as the rooms do.
+var left := 1.0
+
+func shroud(much: float, thick: float) -> void:
+	left = much
+	tell("left", much)
+	tell("murk", thick)
+	city.shroud(thick)
+	rain.shroud(much)
+	if _flame != null:
+		_flame.set_shader_parameter("murk", thick)
+	for g: Array in glows:
+		if is_instance_valid(g[0]):
+			(g[0] as Light3D).light_energy = float(g[1]) * much
+	if _storm != null and not _struck:
+		_storm.light_energy = _rest * much
 
 # How high water stands at a place (main.gd `_wet_fn`): -INF where it is dry.
 const POOL_AT := Rect2(32.0, -19.5, 14.0, 8.0)
