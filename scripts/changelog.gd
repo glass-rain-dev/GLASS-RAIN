@@ -23,6 +23,7 @@ const NOTES := [
 		"The Bad Man: the dark in his fight is a little lighter.",
 		"The Bad Man: his men still trickle in two at a time without drop pods, but never within about 20 m of you, and out of your sight.",
 		"DEMOLITIONIST: the C4 counter shows the two extra places as soon as you take it.",
+		"The City: the fire and smoke on top of the big rubble heap, where a sentry stands, are gone.",
 	]],
 	["30 DEC 2026", "THE STRONGHOLD, THE HOMESTEAD, FIXES", [
 		"The Stronghold: the whole map is redrawn, now just after sunrise. It is an old Lavonese castle that Redoubt took a few hours ago and is turning into a forward base, with lorries, tents, sandbags, gun positions, floodlights and a command post among the old walls. The layout is mostly the same.",

@@ -14750,7 +14750,7 @@ func _city_streets() -> void:
 	for c: Array in [[Vector3(-3.0, 0.0, -2.0), 3.4], [Vector3(4.0, 0.0, -60.0), 2.8], [Vector3(-56.0, 0.0, -24.0), 2.5], [Vector3(57.0, 0.0, 16.0), 3.0],
 			[Vector3(-70.0, 0.0, 38.0), 2.6], [Vector3(36.0, 0.0, 38.5), 2.4], [Vector3(-2.0, 0.0, 30.0), 2.0], [Vector3(66.0, 0.0, -38.0), 2.8]]:
 		_city_crater(c[0], c[1], int(c[0].x * 3.0 + c[0].z))
-	for p: Vector3 in [Vector3(-58.5, 0.9, -58.0), Vector3(58.5, 0.9, -17.0), Vector3(-4.5, 0.9, 47.0), Vector3(32.0, 5.6, -19.5)]:
+	for p: Vector3 in [Vector3(-58.5, 0.9, -58.0), Vector3(58.5, 0.9, -17.0), Vector3(-4.5, 0.9, 47.0)]:
 		_city_fire(p, 1.0)
 
 # A car, burnt out to the metal on its rims (`over`: on its roof).
@@ -14877,8 +14877,8 @@ func _city_crater(p: Vector3, r: float, sd: int) -> void:
 
 # A fire: flames licking up, a light that flickers with them (_city_tick).
 func _city_fire(p: Vector3, sc: float) -> void:
-	if _typhoon and p.y < 3.0:
-		return                                  # (the typhoon: the wrecks' fires are under the flood; the one up on the fallen block burns on)
+	if _typhoon:
+		return                                  # (the wrecks' fires are under the flood)
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
 		shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
@@ -15509,7 +15509,7 @@ func _city_wire(a: Vector3, bpt: Vector3, sag: float) -> void:
 # the same city, built by its own builders, which ask `_typhoon` where the
 # gale has been at it: the trees down the boulevard half snapped off low, their
 # tops down in the water (CITY_TY_SNAPPED, _city_tree), the fires in the
-# street drowned (_city_fire: only the one up on the fallen block burns), the
+# street drowned (_city_fire), the
 # smoke torn flat along the gale (_city_smoke, _gale_dir), no ash (the rain has
 # it). What it adds (_city_typhoon): the streets flooded, one sheet of the
 # flood's water at FLOOD_Y over the whole city and past it, dusty brown (the
@@ -15597,7 +15597,8 @@ func _city_far(far: FortKit) -> void:
 			far.box(Vector3(bw, rng.randf_range(4.0, 10.0), d * 0.9), Transform3D(Basis(Vector3.BACK, rng.randf_range(-0.5, 0.5)),
 				p + Vector3(rng.randf_range(-0.3, 0.3) * w, h + 1.5, 0.0)), m, false, 0.0, false)
 
-# Smoke going up from the city round, and from a fire in the fallen block.
+# Smoke going up from the city round. (None off the fallen block's great heap, nor
+# the fire it came from: a sentry stands there, and he stood in the flames.)
 func _city_smoke() -> void:
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
@@ -15614,7 +15615,7 @@ func _city_smoke() -> void:
 	curve.add_point(Vector2(0.0, 0.25))
 	curve.add_point(Vector2(1.0, 1.0))
 	for e: Array in [[Vector3(-130.0, 0.0, -150.0), 1.0], [Vector3(150.0, 0.0, -60.0), 1.3], [Vector3(90.0, 0.0, 170.0), 1.1],
-			[Vector3(-160.0, 0.0, 90.0), 0.9], [Vector3(40.0, 0.0, -190.0), 1.4], [Vector3(32.0, 5.0, -19.5), 0.45]]:
+			[Vector3(-160.0, 0.0, 90.0), 0.9], [Vector3(40.0, 0.0, -190.0), 1.4]]:
 		var s: float = e[1]
 		var pp := CPUParticles3D.new()
 		add_child(pp)
