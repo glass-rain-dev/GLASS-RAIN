@@ -11,7 +11,7 @@ const Build = preload("res://scripts/build.gd")
 
 const NOTES := [
 	["31 DEC 2026", "DROP PODS, MEDKITS, FIRE", [
-		"Every enemy reinforcement now comes by drop pod, drones included, on every map. Nobody walks in or appears out of your sight any more. This goes for the men the Bad Man and THE HOST call in too.",
+		"Every enemy reinforcement now comes by drop pod, drones included, on every map. Nobody walks in or appears out of your sight any more. The one exception is the Bad Man's fight.",
 		"Drop pods can land on an empty pod's casing, which breaks it up. At most about ten casings stay on the map.",
 		"The Catacombs: enemy drop pods can break in through the vaults of the gallery, the great crypt and the east and west chambers.",
 		"The Slums, typhoon: enemy drop pods can land in the flooded street and the scrapyard.",
@@ -21,6 +21,7 @@ const NOTES := [
 		"Manglers: the green circle under them before a slam is gone.",
 		"The circles that mark where a shell, beam or slam will land now lie on the ground, over rubble and slopes. The rings of a blast do too.",
 		"The Bad Man: the dark in his fight is a little lighter.",
+		"The Bad Man: his men still trickle in two at a time without drop pods, but never within about 20 m of you, and out of your sight.",
 		"DEMOLITIONIST: the C4 counter shows the two extra places as soon as you take it.",
 	]],
 	["30 DEC 2026", "THE STRONGHOLD, THE HOMESTEAD, FIXES", [

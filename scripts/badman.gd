@@ -51,9 +51,12 @@ const HIDE_MIN := 24.0         # new hiding spots land this far from you...
 const HIDE_MAX := 46.0         # ...to this far
 const CHARGE_TIMEOUT := 4.0    # missed you for this long -> gives up, vanishes
 const CALM_LIMIT := 25.0       # ignore him this long and he comes to you, enraged (30 until 2026-11-05)
-const ADD_CD := 11.7           # the garrison he calls for: relentless during the fight (two every 3.9 until 2026-12-31, when they began to come by the shell)
-const ADD_WAVE := 6            # bodies per call: a shell's load
+const ADD_CD := 3.9            # the garrison's trickle: relentless during the fight (4.5 until 2026-11-14: 15% quicker)
+const ADD_WAVE := 2            # bodies per trickle
 const ADD_CAP := 11
+const ADD_NEAR := 24.0         # none is ever set down nearer you than this (the crowd's own nudge, main.gd _free_spawn, takes under 5 of it)...
+const ADD_FAR := 50.0          # ...nor looked for further off
+const ADD_AGAIN := 1.5         # nowhere to put one: tried again this much later
 const GRAVITY := 26.0
 const HUSH := 11               # his music track (music.gd)
 # The grin, pixel by pixel: [column, row, threshold] in face-pixels from the
@@ -1148,18 +1151,69 @@ func _vanish() -> void:
 	_charge_mult = 1.0
 	_white.emission_energy_multiplier = 2.6
 
-# The garrison keeps coming while he plays: a shell of them at a time, in
-# through the roof (main reinforce).
+# The garrison keeps trickling in while he plays, by twos, out of his dark. His is
+# the one fight whose men do not come by drop shell (2026-12-31, asked for:
+# "exactly one exception ... keep the slow spawn trickle sans canisters, just make
+# sure ppl never spawn too close to the player"): see main.gd THE DROP SHELLS.
 func _trickle() -> void:
-	var main := get_tree().get_first_node_in_group("game")
-	if main == null:
-		return
-	var alive := int(main.call("coming"))
+	var alive := 0
 	for b in get_tree().get_nodes_in_group("bots"):
 		if b != self and not bool(b.get("_dead")):
 			alive += 1
 	for i in mini(ADD_WAVE, ADD_CAP - alive):
-		main.call("reinforce", "runner" if randf() < 0.5 else "rifle")
+		var at := _add_spot()
+		if at == Vector3.INF:
+			_add_t = ADD_AGAIN
+			return
+		get_tree().call_group("game", "spawn_add", at, "runner" if randf() < 0.5 else "rifle")
+
+# Where one of them comes in: floor with a road to you, ADD_NEAR or more from you,
+# and nothing of him to be seen from your eye; on ground too open for that,
+# behind your back. INF if there is no such place this moment: he waits, he is
+# never set down nearer. (Until then they took _hide_spot, 14 m off and in sight
+# or not, which with nowhere to go gives back where the Bad Man himself stands.)
+func _add_spot() -> Vector3:
+	var map := get_world_3d().navigation_map
+	var ppos := _player.global_position
+	var cam := get_viewport().get_camera_3d()
+	for i in 40:
+		var a := randf() * TAU
+		var r := randf_range(ADD_NEAR, ADD_FAR)
+		var want := ppos + Vector3(cos(a) * r, 0.5, sin(a) * r)
+		var p := NavigationServer3D.map_get_closest_point(map, want)
+		if p.length_squared() < 0.01 or p.distance_to(ppos) < ADD_NEAR or absf(p.y - ppos.y) > 5.0:
+			continue
+		if i < 20 and Vector2(p.x - want.x, p.z - want.z).length() > 4.0:
+			continue               # (off the floor, and snapped to its edge: only if nothing better turns up)
+		if _in_sight(p) and (i < 26 or cam == null or cam.is_position_in_frustum(p + Vector3.UP * 1.2)):
+			continue
+		var path := NavigationServer3D.map_get_path(map, ppos, p, true)
+		if path.is_empty() or path[path.size() - 1].distance_to(p) > 1.5:
+			continue
+		return _stood(p)
+	return Vector3.INF
+
+# Whether any of a man stood at `p` could be seen from your eye (his knees, his
+# chest, the top of him), looking past whatever walks.
+func _in_sight(p: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var eye := _player.global_position + Vector3(0.0, 1.7, 0.0)
+	for h: float in [0.5, 1.4, 2.4]:
+		var past: Array[RID] = [get_rid(), _hitbox.get_rid(), (_player as CollisionObject3D).get_rid()]
+		var open := true
+		for k in 6:
+			var q := PhysicsRayQueryParameters3D.create(eye, p + Vector3(0.0, h, 0.0), 1)
+			q.exclude = past
+			var hit := space.intersect_ray(q)
+			if hit.is_empty():
+				break
+			if not hit.collider is CharacterBody3D:
+				open = false
+				break
+			past.append(hit.rid)
+		if open:
+			return true
+	return false
 
 # The swat: a melee that lands on him (melee_struck, a direct hit) mid-charge
 # or mid-flurry breaks it — the charge collapses and he is stunned (_stun), then

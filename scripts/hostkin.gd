@@ -10,6 +10,7 @@ const Build = preload("res://scripts/build.gd")
 const HostSpine = preload("res://scripts/hostspine.gd")
 const COL_GLOW := Color(0.72, 1.0, 0.3)   # her light
 const CROWD := 20                  # the garrison keeps coming while fewer stand (its own count among them)
+const ON_THE_WAY := 18             # ...and this many more in shells or waiting for one: they have the yard to cross, and set down out of sight they had not
 const ADD_CD := 2.5
 
 var raised := 0                    # bodies raised (probes count them; the second form carries the first's on)
@@ -166,9 +167,10 @@ func _hit_men(at: Vector3, reach: float, dir: Vector3, arc: float, dmg: float) -
 		b.call("take_damage", dmg, (b as Node3D).global_position + Vector3(0.0, 1.2, 0.0))
 		Main._src = ""
 
-# The garrison keeps coming while it lives: a man or two sent for every ADD_CD
-# while fewer than CROWD stand or are on their way, down in drop shells (main
-# reinforce).
+# The Redoubt keeps flooding in while it lives, down in drop shells (main
+# reinforce): up to three more every ADD_CD while fewer than CROWD stand and
+# ON_THE_WAY are coming. They are not its men: near it they turn on it (bot.gd
+# _fight_host), and dead they are what it raises.
 func _garrison(delta: float) -> void:
 	_add_t -= delta
 	if _add_t > 0.0:
@@ -181,7 +183,7 @@ func _garrison(delta: float) -> void:
 	var main := get_tree().get_first_node_in_group("game")
 	if main == null:
 		return
-	for i in mini(2, CROWD - alive - int(main.call("coming"))):
+	for i in mini(3, mini(CROWD - alive, ON_THE_WAY - int(main.call("coming")))):
 		var r := _rng.randf()
 		main.call("reinforce", "brute" if r < 0.1 else ("runner" if r < 0.4 else "rifle"))
 

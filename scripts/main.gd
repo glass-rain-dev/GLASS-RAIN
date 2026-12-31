@@ -750,7 +750,7 @@ var _pools := {}                  # kind -> where this map lets him stand (_pool
 var _muster_plan := {}            # what this wave rolled (theme, mood, spread, budget, who)
 var _reserve: Array = []          # kinds held back to be called later (_reserve_tick)
 var _reserve_t := 0.0             # seconds until they are called regardless
-var _capped: Array = []            # kinds waiting for a drop shell: over this map's ALIVE_CAP, called from the reserve, or sent for by a boss (_shells_tick)
+var _capped: Array = []            # kinds waiting for a drop shell: over this map's ALIVE_CAP, called from the reserve, or flooding into THE HOST's fight (_shells_tick)
 var _first_n := 0                 # how many met you
 var _start_at := Vector3.ZERO     # where you stood as the wave mustered
 var _field_blocked := 0            # field spots this load left no room in
@@ -10112,16 +10112,20 @@ func _sum(d: Dictionary) -> int:
 # ---- THE DROP SHELLS: the garrison's only way in once you are down ----
 # (2026-12-31, asked for: "make sure EVERY map only spawns in enemies via the pod
 # deployments. eliminate non-pod reindorcements entirely"; until then a reserve
-# under a roof walked in, its drones flew in, the men over ALIVE_CAP and the Bad
-# Man's and THE HOST's were simply set down out of your sight.) Whoever is not
+# under a roof walked in, its drones flew in, the men over ALIVE_CAP and THE
+# HOST's were simply set down out of your sight.) Whoever is not
 # on the map as you land waits in `_capped` and comes down in a drop shell
 # (dropshell.gd): the wave's reserve (_reserve_tick), those held back by
-# ALIVE_CAP as the field thins, and the men a boss calls for (reinforce).
+# ALIVE_CAP as the field thins, and the Redoubt's men who flood in on THE HOST
+# (reinforce: they are its enemies as much as yours, and its dead to be).
 # _shells_tick sends them, a volley at a time. Nothing else may set a man of the
 # garrison down in play: a new map needs ground a shell can reach from wherever
 # you may stand (tools/probes/podcover.gd says), a hole in its roof if it has one
 # (_hole_begin). What a boss makes is his own: the Behemoth's drones off its
 # hull, THE RAIN's drowned, THE HOST's dead.
+# There is exactly one exception, and it is the user's (the same day): the Bad
+# Man's fight, whose men trickle in by twos out of his dark (badman.gd _trickle),
+# never near you. Don't add another, and don't put his in shells.
 const SHELL_LOT := 10             # none are sent for fewer than this while more wait behind the cap
 const SHELL_MOST := 10            # the most aboard one (its rack is made for RESERVE_POD_MEN)
 const SHELL_GAP := 7.0            # between one volley and the next
@@ -10152,8 +10156,9 @@ func _reserve_tick(delta: float) -> void:
 	_reserve = []
 	_shell_t = 0.0
 
-# A man a boss sends for (the Bad Man's, THE HOST's): he is counted now, and
-# comes down with whoever else is waiting.
+# One more of the Redoubt's men into a boss's fight (THE HOST's: nobody of its
+# own, they come to put it down, and it raises them): he is counted now, and comes
+# down with whoever else is waiting.
 func reinforce(kind: String) -> void:
 	if _ending or _cleared:
 		return
@@ -10168,7 +10173,7 @@ func coming() -> int:
 		n += (s.get("cargo") as Array).size()
 	return n
 
-# Nobody else is coming (the boss who sent for them is dead).
+# Nobody else is coming (the boss they were coming for is dead).
 func _shells_dismiss() -> void:
 	_bots_alive = maxi(0, _bots_alive - _capped.size() - _reserve.size())
 	_capped.clear()
@@ -10186,7 +10191,7 @@ func _shells_tick(delta: float) -> void:
 		return
 	var cap_n: int = ALIVE_CAP.get(_level, 0)
 	if _boss_alive and _capped.size() < SHELL_FEW and _shell_t > -SHELL_WAIT:
-		return                     # (a boss's men are sent for by ones and twos: they come together)
+		return                     # (those for a boss's fight are asked for by ones and twos: they come together)
 	var room := _capped.size() if cap_n <= 0 else mini(_capped.size(), cap_n - _on_field())
 	if room < mini(SHELL_LOT, _capped.size()):
 		_shell_t = 0.5
