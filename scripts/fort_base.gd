@@ -93,7 +93,7 @@ func crate(xf: Transform3D, size: Vector3, wood := false, tint := 1.0) -> void:
 		steel(PAINT, c, 0.22 + 0.25 * rng.randf())
 	var mat: int = M if wood else S
 	k.box(mat, size - Vector3(0.05, 0.05, 0.05), o, 0.012)
-	k.col = Color(c.r * 0.82, c.g * 0.82, c.b * 0.82, 1.0)
+	k.col = Color(c.r * 0.82, c.g * 0.82, c.b * 0.82, k.col.a)
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			k.box(mat, Vector3(0.09, size.y, 0.03), o.translated_local(Vector3(sx * (h.x - 0.045), 0.0, sz * (h.z - 0.01))), 0.006)
@@ -499,10 +499,24 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 	var f0 := k.frame
 	k.frame = f0 * xf
 	cars._body = Cars.BURNT if burnt else Cars.PAINT
-	var skin := func(c: Color, chance := 0.28, open := 1.0) -> void: steel(BURNT if burnt else PAINT, c, 0.5 if burnt else chance, open)
+	_running(burnt)
+	_bed(down, burnt)
+	_hoops(tilt, burnt)
+	_cab(burnt, lit)
+	k.frame = f0
+	cars._body = Cars.PAINT
+	solid(Vector3(2.4, 1.9, 4.45), xf.translated_local(Vector3(0.0, 1.0, -1.5)))
+	solid(Vector3(2.2, 1.05, 4.2), xf.translated_local(Vector3(0.0, 2.45, -1.6)), "wood" if not burnt else "steel")
+	solid(Vector3(2.1, 2.55, 1.35), xf.translated_local(Vector3(0.0, 1.38, 1.40)))
+	solid(Vector3(2.1, 1.6, 1.5), xf.translated_local(Vector3(0.0, 0.9, 2.75)))
+
+func _skin(burnt: bool, c: Color, chance := 0.28, open := 1.0) -> void:
+	steel(BURNT if burnt else PAINT, c, 0.5 if burnt else chance, open)
+
+func _running(burnt: bool) -> void:
 	var drop := -0.12 if burnt else 0.0
 	# its rails, axles, wheels
-	skin.call(Color(0.09, 0.09, 0.09), 0.5, 0.6)
+	_skin(burnt, Color(0.09, 0.09, 0.09), 0.5, 0.6)
 	for x: float in [-0.42, 0.42]:
 		k.box(S, Vector3(0.10, 0.22, 6.5), Transform3D(Basis.IDENTITY, Vector3(x, 0.92 + drop, -0.1)), 0.01)
 	for z: float in [2.05, -1.35, -2.55]:
@@ -512,30 +526,35 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 		for z: float in [-1.35, -2.55]:
 			_wheel(Vector3(s * 1.02, 0.52, z), s, 0.52, 0.28, 0.0, true, burnt)
 			_wheel(Vector3(s * 0.71, 0.52, z), s, 0.52, 0.26, 0.0, true, burnt)
+
+func _bed(down: bool, burnt: bool) -> void:
+	var drop := -0.12 if burnt else 0.0
 	# the bed: floor, sides of boards on steel posts
-	skin.call(OLIVE * 0.8)
+	_skin(burnt, OLIVE * 0.8)
 	k.box(S, Vector3(2.36, 0.10, 4.3), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.16 + drop, -1.55)), 0.01)
 	for s: float in [-1.0, 1.0]:
 		for q in 3:
-			skin.call(OLIVE * rng.randf_range(0.85, 1.08), 0.3 + 0.2 * rng.randf())
+			_skin(burnt, OLIVE * rng.randf_range(0.85, 1.08), 0.3 + 0.2 * rng.randf())
 			k.box(S, Vector3(0.05, 0.20, 4.28), Transform3D(Basis.IDENTITY, Vector3(s * 1.18, 1.32 + 0.215 * float(q) + drop, -1.55)), 0.01)
 		for q in 5:
-			skin.call(OLIVE * 0.7)
+			_skin(burnt, OLIVE * 0.7)
 			k.box(S, Vector3(0.07, 0.72, 0.07), Transform3D(Basis.IDENTITY, Vector3(s * 1.22, 1.52 + drop, -3.66 + 1.05 * float(q))), 0.008)
 		k.box(S, Vector3(0.34, 0.03, 2.9), Transform3D(Basis.IDENTITY, Vector3(s * 1.0, 1.10 + drop, -1.95)), 0.0)
-	skin.call(OLIVE * 0.95)
+	_skin(burnt, OLIVE * 0.95)
 	k.box(S, Vector3(2.3, 0.66, 0.05), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.52 + drop, 0.60)), 0.01)
 	if down:
 		k.box(S, Vector3(2.3, 0.05, 0.64), Transform3D(Basis(Vector3.RIGHT, 1.32), Vector3(0.0, 0.86, -3.80)), 0.01)
 	else:
 		k.box(S, Vector3(2.3, 0.64, 0.05), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.52 + drop, -3.70)), 0.01)
+
+func _hoops(tilt: bool, burnt: bool) -> void:
 	# hoops, and the canvas on them sagging between
 	const HOOPS := 5
 	for q in HOOPS:
 		var z := -3.62 + 4.14 * float(q) / float(HOOPS - 1)
 		if burnt and q == 3:
 			continue
-		skin.call(OLIVE * 0.55, 0.2)
+		_skin(burnt, OLIVE * 0.55, 0.2)
 		var sag := (0.22 * sin(float(q) * 2.1)) if burnt else 0.0
 		k.tube(S, PackedVector3Array([Vector3(-1.16, 1.85, z), Vector3(-1.15, 2.55, z + sag), Vector3(-0.95, 2.86, z + sag), Vector3(0.0, 2.98 - absf(sag), z + sag * 1.4), Vector3(0.95, 2.86, z + sag), Vector3(1.15, 2.55, z + sag), Vector3(1.16, 1.85, z)]), 0.022, -1.0, 6)
 	if tilt and not burnt:
@@ -554,8 +573,11 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 		k.quad(C, Vector3(-1.18, 2.55, 0.60), Vector3(-0.95, 2.88, 0.60), Vector3(0.95, 2.88, 0.60), Vector3(1.18, 2.55, 0.60), Vector2(0, 0.3), Vector2(0.2, 0), Vector2(2.2, 0), Vector2(2.4, 0.3))
 		steel(TRIM, Color(0.01, 0.01, 0.01), 0.5, 0.1)
 		k.quad(S, Vector3(1.1, 1.85, -3.3), Vector3(-1.1, 1.85, -3.3), Vector3(-1.1, 2.8, -3.3), Vector3(1.1, 2.8, -3.3))
+
+func _cab(burnt: bool, lit: bool) -> void:
+	var drop := -0.12 if burnt else 0.0
 	# the cab: a bonnet out before it, guards over its front wheels
-	skin.call(OLIVE, 0.26)
+	_skin(burnt, OLIVE, 0.26)
 	k.box(S, Vector3(1.16, 0.62, 1.3), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.36 + drop, 2.75)), 0.08)
 	k.box(S, Vector3(1.24, 0.05, 1.34), Transform3D(Basis(Vector3.RIGHT, 0.05 if not burnt else -0.5), Vector3(0.0, 1.70 + (0.3 if burnt else 0.0), 2.74)), 0.02)
 	k.box(S, Vector3(2.16, 0.95, 1.22), Transform3D(Basis.IDENTITY, Vector3(0.0, 1.50 + drop, 1.40)), 0.05)
@@ -571,9 +593,9 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 		steel(LENS if not burnt else BURNT, Color(1.0, 0.92, 0.75), 0.9 if lit else 0.03)
 		k.cyl(S, 0.10, 0.10, 0.05, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * 0.84, 1.36 + drop, 3.10)), 12)
 		k.small = false
-		skin.call(OLIVE * 0.9)
+		_skin(burnt, OLIVE * 0.9)
 		k.cyl(S, 0.12, 0.12, 0.16, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(s * 0.84, 1.36 + drop, 3.0)), 12)
-	skin.call(OLIVE * 0.92, 0.35)
+	_skin(burnt, OLIVE * 0.92, 0.35)
 	k.box(S, Vector3(2.12, 0.07, 1.08), Transform3D(Basis.IDENTITY, Vector3(0.0, 2.62 + drop, 1.33)), 0.03)
 	k.box(S, Vector3(2.06, 0.62, 0.05), Transform3D(Basis.IDENTITY, Vector3(0.0, 2.26 + drop, 0.84)), 0.01)
 	k.box(S, Vector3(2.2, 0.22, 0.14), Transform3D(Basis.IDENTITY, Vector3(0.0, 0.88 + drop, 3.44)), 0.03)
@@ -581,7 +603,7 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 		steel(GLASS, Color.WHITE, 0.12)
 		for s: float in [-1.0, 1.0]:
 			k.quad(S, Vector3(s * 0.5 - 0.47, 1.99, 1.985), Vector3(s * 0.5 + 0.47, 1.99, 1.985), Vector3(s * 0.5 + 0.45, 2.56, 1.82), Vector3(s * 0.5 - 0.45, 2.56, 1.82), Vector2(0, 0.6), Vector2(0.9, 0.6), Vector2(0.9, 0), Vector2.ZERO)
-		skin.call(OLIVE * 0.8)
+		_skin(burnt, OLIVE * 0.8)
 		k.beam(S, Vector3(0.0, 1.96, 2.0), Vector3(0.0, 2.58, 1.83), 0.05, 0.05, 0.0)
 		for s: float in [-1.0, 1.0]:
 			lozenge(Transform3D(Basis(Vector3.UP, s * PI * 0.5), Vector3(s * 1.082, 1.52, 1.40)), 0.24)
@@ -590,12 +612,6 @@ func lorry(xf: Transform3D, tilt := true, down := false, burnt := false, lit := 
 	for q in 9:
 		k.box(S, Vector3(0.05, 0.46, 0.03), Transform3D(Basis.IDENTITY, Vector3(-0.44 + 0.11 * float(q), 1.36 + drop, 3.41)), 0.0)
 	k.small = false
-	k.frame = f0
-	cars._body = Cars.PAINT
-	solid(Vector3(2.4, 1.9, 4.45), xf.translated_local(Vector3(0.0, 1.0, -1.5)))
-	solid(Vector3(2.2, 1.05, 4.2), xf.translated_local(Vector3(0.0, 2.45, -1.6)), "wood" if not burnt else "steel")
-	solid(Vector3(2.1, 2.55, 1.35), xf.translated_local(Vector3(0.0, 1.38, 1.40)))
-	solid(Vector3(2.1, 1.6, 1.5), xf.translated_local(Vector3(0.0, 0.9, 2.75)))
 
 # ------------------------------------------------------------------ tents ----
 

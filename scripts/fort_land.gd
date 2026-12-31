@@ -15,7 +15,6 @@ extends RefCounted
 const Build = preload("res://scripts/build.gd")
 const FortKit = preload("res://scripts/fortkit.gd")
 const Kit = preload("res://scripts/fort_kit.gd")
-const Homestead = preload("res://scripts/homestead_art.gd")
 const Surfaces = preload("res://scripts/surfaces.gd")
 const BERM := 103.5
 const SOLID := Rect2(-166.0, -110.0, 332.0, 296.0)      # (x, z) what is stood on; the map is walled at its edge
@@ -390,6 +389,59 @@ func _crag(p: Vector3, size: Vector3, turn: Basis, rng: RandomNumberGenerator) -
 
 # ---- the wood ----
 
+# Eight generations of snow-loaded branches around a tapering trunk.
+# Each fork has a white ridge, drooping green tips and a dark underside.
+# Keep the original trunk radii, crown clearance, instancing and mesh LODs.
+static func spruce(sd: int, h: float, bark: Material, needles: Material) -> ArrayMesh:
+	var shape := RandomNumberGenerator.new()
+	shape.seed = sd
+	var wood := SurfaceTool.new()
+	wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+	FortKit._frustum(wood, 0.035 * h, 0.005 * h, h * 0.97, 10, Transform3D(Basis.IDENTITY, Vector3.UP * h * 0.485), false, false)
+	for k in 7:
+		var side := Vector3.RIGHT.rotated(Vector3.UP, k * TAU / 7.0)
+		var start := side * h * 0.063 - Vector3.UP * 0.14
+		var delta := Vector3.UP * shape.randf_range(0.44, 1.15) - start
+		FortKit._frustum(wood, 0.014 * h, 0.008 * h, delta.length(), 5, Transform3D(Basis(Quaternion(Vector3.UP, delta.normalized())), start + delta * 0.5), true, false)
+	for k in 11:
+		var side := Vector3.RIGHT.rotated(Vector3.UP, k * 2.4)
+		var start := Vector3.UP * h * shape.randf_range(0.055, 0.38)
+		var delta := side * h * shape.randf_range(0.039, 0.081) + Vector3.UP * shape.randf_range(-0.27, 0.23)
+		FortKit._frustum(wood, 0.076, 0.021, delta.length(), 5, Transform3D(Basis(Quaternion(Vector3.UP, delta.normalized())), start + delta * 0.5), false, true)
+	var leaf := SurfaceTool.new()
+	leaf.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 60:
+		var t := k / 59.0
+		var radius := h * lerpf(0.284, 0.041, t) * shape.randf_range(0.74, 1.09)
+		var p := Vector3.UP * h * lerpf(0.433, 0.956, t)
+		var d := Vector3.RIGHT.rotated(Vector3.UP, k * 2.4 + shape.randf_range(-0.16, 0.16))
+		var droop := lerpf(-0.35, 0.58, t * t) * radius
+		var side := d.cross(Vector3.UP)
+		var up := (Vector3.UP + d * 0.42).normalized()
+		leaf.set_color(Color(0.82, 0.82, 0.82) * (0.76 + 0.24 * t))
+		for s: float in [-1.0, 1.0]:
+			var n := (up + side * s * 0.55).normalized()
+			var outer := (side * s - Vector3.UP * 0.63).normalized()
+			for j in 4:
+				var u := float(j) / 4.0
+				var a := p + d * u * radius + Vector3.UP * droop * u * u
+				var v := u + 0.25
+				var b := p + d * v * radius + Vector3.UP * droop * v * v
+				var width := radius * (0.32 - u * 0.215) * shape.randf_range(0.81, 1.27)
+				var tip := b + d * width * 0.4 + outer * width
+				var lip := a + outer * width * 0.79
+				FortKit._tri(leaf, a, b, tip, up, up, outer, Vector3.UP)
+				FortKit._tri(leaf, a, tip, lip, up, outer, n, Vector3.UP)
+				FortKit._tri(leaf, a, tip, b, Vector3.DOWN, outer, Vector3.DOWN, Vector3.DOWN)
+				FortKit._tri(leaf, a, lip, tip, Vector3.DOWN, outer, outer, Vector3.DOWN)
+	var im := ImporterMesh.new()
+	for st: SurfaceTool in [wood, leaf]:
+		st.index()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, st.commit_to_arrays(), [], {}, bark if st == wood else needles)
+	if OS.get_environment("NOLOD") != "1":
+		im.generate_lods(25.0, 60.0, [])
+	return im.get_mesh()
+
 func _wood() -> void:
 	var bark := Build.mat({albedo_color = Color(0.115, 0.088, 0.070), roughness = 0.95})
 	var needles := ShaderMaterial.new()
@@ -399,7 +451,7 @@ func _wood() -> void:
 		needles.set_shader_parameter("gale", 1.0)
 	var kinds: Array = []
 	for i in 3:
-		kinds.append(Homestead.spruce(311 + i * 7, PINE_H[i], bark, needles))
+		kinds.append(spruce(311 + i * 7, PINE_H[i], bark, needles))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4401
 	var body := StaticBody3D.new()

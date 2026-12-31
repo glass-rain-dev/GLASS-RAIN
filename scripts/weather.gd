@@ -223,8 +223,11 @@ func _ready() -> void:
 				w.queue_free()
 		_ground_y = _p.global_position.y if _p != null else 0.0
 		for curtain in get_tree().get_nodes_in_group("aurora"):
-			var am := ((curtain as MeshInstance3D).mesh as QuadMesh).material as StandardMaterial3D
-			am.albedo_color.a *= float(AURORA[state])
+			var am := (curtain as MeshInstance3D).mesh.surface_get_material(0)
+			if am is ShaderMaterial:
+				(am as ShaderMaterial).set_shader_parameter("much", float(AURORA[state]))
+			elif (curtain as MeshInstance3D).mesh is QuadMesh:
+				(((curtain as MeshInstance3D).mesh as QuadMesh).material as StandardMaterial3D).albedo_color.a *= float(AURORA[state])
 			(curtain as Node3D).visible = float(AURORA[state]) > 0.0
 		_apply_snow_sky()
 	else:
@@ -671,10 +674,11 @@ func _apply_snow_sky() -> void:
 	var light := float(w["light"])
 	var white := float(w["white"])
 	# (on the Emplacement the day is all but gone: its white is a dark blue one,
-	# and it keeps most of its colour, or the red lamps in its trenches go out of it)
-	var dusk := Main._level == 16
-	var pale := Color(0.25, 0.36, 0.56) if dusk else Color(0.8, 0.84, 0.9)
-	var sat := lerpf(1.0, float(w["sat"]), 0.2 if dusk else 1.0)
+	# and it keeps most of its colour, or the red lamps in its trenches go out of it.
+	# At the Homestead it is night, and the heavier the snow the less of the moon)
+	var night := 1.0 if Main._level == 16 else (float(state) * 0.19 if Main._level == 4 else 0.0)
+	var pale := Color(0.8, 0.84, 0.9).lerp(Color(0.25, 0.36, 0.56), night)
+	var sat := lerpf(1.0, float(w["sat"]), lerpf(1.0, 0.2, night))
 	if _env != null:
 		var air := _env.fog_light_color.lerp(pale, white) * lerpf(1.0, light, 0.5)
 		_sat_in = _env.adjustment_saturation if _env.adjustment_enabled else 1.0
@@ -689,7 +693,7 @@ func _apply_snow_sky() -> void:
 		})
 		if _env.volumetric_fog_enabled:
 			_env.volumetric_fog_density *= float([1.0, 1.1, 1.25, 1.5, 3.4][state])    # (with the fog's own: the treeline ghosts at SNOWSTORM, gone at WHITEOUT)
-			_env.volumetric_fog_albedo = _env.volumetric_fog_albedo.lerp(Color(0.62, 0.75, 0.97) if dusk else Color(0.88, 0.91, 0.96), white)
+			_env.volumetric_fog_albedo = _env.volumetric_fog_albedo.lerp(Color(0.88, 0.91, 0.96).lerp(Color(0.62, 0.75, 0.97), night), white)
 		if _env.sky != null and _env.sky.sky_material is ProceduralSkyMaterial:
 			var sm := _env.sky.sky_material as ProceduralSkyMaterial
 			for key in ["sky_top_color", "sky_horizon_color", "ground_bottom_color", "ground_horizon_color"]:
@@ -705,8 +709,9 @@ func _apply_snow_sky() -> void:
 		_fog0 = _env.fog_density
 	if _sun != null:
 		_sun.light_energy *= light * float(w["sun"])
-		_sun.light_color = _sun.light_color.lerp(Color(0.62, 0.74, 1.0) if dusk else Color(0.86, 0.89, 0.94), white * 0.8)
-		_sun.shadow_blur = maxf(_sun.shadow_blur, 1.0 + 3.0 * white)
+		_sun.light_color = _sun.light_color.lerp(Color(0.86, 0.89, 0.94).lerp(Color(0.62, 0.74, 1.0), night), white * 0.8)
+		if not _sun.has_meta("dappled"):             # (through leaves, a wide blur comes out in dots on STANDARD)
+			_sun.shadow_blur = maxf(_sun.shadow_blur, 1.0 + 3.0 * white)
 	for f in _fills:
 		(f[0] as DirectionalLight3D).light_energy = float(f[1]) * lerpf(1.0, light, 0.5)
 		f[1] = (f[0] as DirectionalLight3D).light_energy

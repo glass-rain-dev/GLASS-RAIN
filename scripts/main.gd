@@ -44,7 +44,7 @@ const LEVEL_TRACK := {5: 12, 12: 21, 13: 22, 14: 24, 15: 19, 16: 26, 17: 27, 18:
 const MAP_SHOP := 3
 const SKY_MAPS := [0, 2, 4, 8, 10, 16, 17]   # open sky over the fight: the fort, rooftops, homestead, beach, mire (the Behemoth's)
 const HOST_MAPS := [0, 4, 8, 10]   # open ground for THE HOST to spread over: the fort, homestead, beach, mire
-const GROUND_BOSS_AT := {4: Vector3(-22.0, 2.0, 44.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0), 18: Vector3(0.0, 0.6, 5.4), 19: Vector3(4.5, 9.2, -33.6)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: its forecourt; its centre is the wood) (the Auditorium's, mid-stage)
+const GROUND_BOSS_AT := {4: Vector3(-26.0, 1.5, 24.0), 15: Vector3(-22.0, 0.5, -22.0), 5: Vector3(0.0, 2.6, -18.5), 12: Vector3(0.0, 61.0, 30.0), 16: Vector3(-20.0, 1.2, 3.0), 17: Vector3(-2.0, 1.2, -2.0), 18: Vector3(0.0, 0.6, 5.4), 19: Vector3(4.5, 9.2, -33.6)}   # where Wynard and the Bad Man start when the map's centre won't do (the Homestead's: before the house; its centre is the wood) (the Auditorium's, mid-stage)
 const GROUND_BOSS_YAW := {5: PI}   # ...and which way they face there (the Auditorium's: out over the house)
 const BOSS_ADD_RATE := 0.4         # every boss but Wynard (he fights alone) calls its men in this often of the pace it was built with (60% fewer: it was unsurvivable)
 var _used_spawns: Array[Vector3] = []   # occupied spawn points, to keep bots from stacking
@@ -127,8 +127,7 @@ static var _storm := 0           # bosses beaten this run, the storm's stage (0.
 # TYPHOON_MAPS is once the Behemoth is down (TYPHOON_ODDS of the time);
 # everything it changes is under `if _typhoon` in that map's own builders and
 # its own typhoon function (`_cathedral_typhoon`, `_catacombs_typhoon`,
-# roof_storm.gd, fort_storm.gd, `_homestead_typhoon`,
-# `_mire_typhoon`, `_city_typhoon`, `_breach_typhoon`, pent_storm.gd,
+# roof_storm.gd, fort_storm.gd, home_storm.gd, `_mire_typhoon`, `_city_typhoon`, `_breach_typhoon`, pent_storm.gd,
 # `_shoreline_typhoon`, `_fallback_typhoon`, `_emplacement_typhoon`), so
 # whatever is done to the map is done to both.
 static var _typhoon := false
@@ -205,7 +204,7 @@ const MAP_NAMES := {
 static var POD_SITES := {     # (static, not const: the slums' typhoon has grounds of its own, SLUM_PODS)
 	0: [[Vector3(-43.0, -7.5, 169.0), false], [Vector3(-151.0, -23.4, 170.0), false], [Vector3(153.0, -25.2, 166.0), false]],   # (the lorry park, FortLand.CAMP_Y; the grounds in the valleys, FortLand.PODS)
 	1: [[Vector3(0.0, 0.95, 58.0), false], [Vector3(-17.0, 0.0, -196.0), false], [Vector3(17.0, 0.0, -222.0), false]],   # the rotunda's dais, down its oculus (_cata_oculus); the drowned yard
-	4: [[Vector3(-16.0, 0.0, 40.0), false], [Vector3(40.0, 0.0, -8.0), false], [Vector3(30.0, 0.0, 52.0), false]],   # the forecourt, two clearings in the wood
+	4: [[Vector3(-20.0, 0.0, 58.0), false], [Vector3(41.0, 0.0, -10.0), false], [Vector3(36.0, 0.0, 60.0), false]],   # where you came in, two clearings in the wood (HomeLand.PODS)
 	8: [[Vector3(-8.0, 0.96, 15.0), false], [Vector3(20.0, 0.49, -6.0), false], [Vector3(-22.0, 13.32, 62.0), false]],
 	10: [[Vector3(-6.38, 8.0, 156.49), false], [Vector3(-27.68, 0.35, 155.19), false], [Vector3(-20.07, 0.35, 171.1), false]],   # (on the last span's deck, s 350, and in the marsh beside it, s 340 and 357, on its wide side)
 	2: [[Vector3(3.0, 14.0, -2.0), false], [Vector3(18.0, 14.0, -2.0), false], [Vector3(-45.0, 18.0, 10.0), false], [Vector3(-30.0, 11.0, 44.0), false], [Vector3(74.0, 13.5, 22.0), false]],   # (the last the round tower's landing pad)
@@ -231,7 +230,7 @@ static var POD_SITES := {     # (static, not const: the slums' typhoon has groun
 static var POD_ARRIVE := {
 	0: [Vector3(-5.0, -7.5, 162.0), 0.0, false],              # (the lorry park, FortLand.CAMP_Y)
 	1: [Vector3(0.0, 0.95, 58.0), 0.0, false],                 # the rotunda's dais, down its oculus, hatch on into the warren (2026-12-17, asked for: _cata_oculus; that day the drowned yard first, and the antechamber under its vault before)
-	4: [Vector3(-24.0, 0.0, 34.0), 0.0, false],                   # the forecourt, hatch to the house
+	4: [Vector3(-24.0, 0.0, 55.0), 0.0, false],                   # in the wood's edge, hatch to the road and the house over it
 	8: [Vector3(0.0, 0.2, -14.0), PI, false],
 	10: [Vector3(5.56, 8.0, -158.68), -2.95, false],               # (on the highway's deck at the south end, s 10, facing up it)
 	2: [Vector3(-30.0, 11.0, 50.0), -PI * 0.5, false],        # the spawn roof, hatch square on to the bridge off it (straight at the towers is its edge)
@@ -1488,7 +1487,7 @@ const GRADE := {
 	1: [Color(0.95, 1.0, 1.05), Color(1.04, 1.0, 0.94), 1.08, 1.0],      # the Catacombs: torchlight on cold stone
 	2: [Color(0.96, 0.98, 1.06), Color(1.05, 0.985, 0.995), 1.05, 1.0],   # the Rooftops: an hour before sunrise, rose in the light
 	3: [Color(0.98, 1.0, 1.03), Color(1.0, 1.0, 1.0), 1.04, 1.0],        # the shop
-	4: [Color(0.95, 0.99, 1.06), Color(1.02, 1.0, 0.97), 1.04, 0.98],    # the Homestead: blue snow, the burnt house
+	4: [Color(0.95, 0.99, 1.06), Color(0.935, 0.985, 1.05), 1.04, 0.98],   # the Homestead: a night of moon and snow, its firelight
 	5: [Color(0.95, 0.98, 1.06), Color(1.04, 1.0, 0.95), 1.06, 1.0],     # the Auditorium: moon and fires
 	6: [Color(0.94, 0.985, 1.06), Color(1.01, 1.0, 0.985), 1.05, 0.93],  # the Penthouse: lamplight, and the storm's blue behind it
 	8: [Color(0.93, 0.98, 1.07), Color(0.99, 1.0, 1.02), 1.07, 0.9],     # the Shoreline: a cold storm coast (sun and sea, warm, until 2026-12-17)
@@ -1508,7 +1507,7 @@ const GRADE_NONE := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), 1.04, 1.0]
 func _grade(env: Environment) -> void:
 	if env.tonemap_mode == Environment.TONE_MAPPER_LINEAR or _hf("GRADE", "1") != "1":
 		return
-	var g: Array = GRADE.get(6 if _suite != null else _level, GRADE_NONE)   # (the title's library is the Penthouse's)
+	var g: Array = GRADE.get(6 if _suite != null else (4 if _menu_scene == "homestead" else _level), GRADE_NONE)   # (the title's library is the Penthouse's)
 	Build.props(env, {
 		tonemap_mode = Environment.TONE_MAPPER_AGX,
 		tonemap_exposure = env.tonemap_exposure * float(_hf("AGX_EXP", str(AGX_EXPOSURE))) * (g[4] if g.size() > 4 else 1.0),
@@ -3782,8 +3781,8 @@ func _menu_item(text: String, size: int, font: Font) -> Button:
 # more "with soldiers waiting in them, like the current penthouse one").
 #   penthouse    the penthouse in the storm, seen from out in the rain through
 #                the library's glass; lightning flares now and then
-#   homestead    a burnt room on the estate's first floor, looking out through
-#                its windows into the snowbound wood
+#   homestead    the ruined estate's balcony on a clear night, over the column
+#                jammed on the road before it, a fire and the snowbound wood
 #   auditorium   Wynard knelt mid-stage, switched off (wynard.gd `still`), his
 #                handlers stood round him with their eyes on him (bot.gd
 #                `amb_watch`), as if waiting to turn him on
@@ -3883,34 +3882,21 @@ func _menu_penthouse() -> void:
 	_menu_eye = Vector3(-53.4, 2.4, 15.8)
 	_menu_look = Vector3(-36.0, 2.0, 12.5)
 
-# The Homestead: the estate and its wood as the map builds them (no storm, its
-# own light snow), seen from inside a burnt room on the first floor, south side,
-# out through its windows into the trees; the room's watch about it.
+# The Homestead: the map as it is played (no storm, a light snow), seen from the
+# first floor's balcony at night: the column jammed on the road under it, a fire
+# beside it, and the wood; its watch along the rail and round the fire.
 func _menu_homestead() -> void:
 	_build_materials()
-	_snow_materials()
-	_build_snow_env()
-	_fk = FortKit.new(_navregion)
-	_estate_art = HomesteadArt.new(_fk, 27931)     # (the map's own dressing: without it the windows and furniture failed)
-	_estate_art.setup(_typhoon, _mat_snow)
-	_estate()
-	_estate_art.front()
-	_estate_art.interior()
-	_build_snow_forest()
-	_snow_floor()
+	_snow_lay()
 	_snowfall()
-	_aurora()
-	_snow_hills()
-	_fk.commit(self, _estate_finishes())
-	_estate_art = null
-	_fk = null
-	_bake_nav()
-	_menu_eye = Vector3(-38.6, 6.2, 9.8)
-	_menu_look = Vector3(-14.0, 3.2, 50.0)
-	_menu_sway = 0.35
-	_menu_watch([[Vector3(-36.0, 5.5, 13.4), PI, 0], [Vector3(-33.0, 5.5, 13.0), PI * 0.9, 2],
-			[Vector3(-38.4, 5.5, 13.6), PI * 1.1, 5], [Vector3(-27.0, 1.4, 27.0), PI * 0.15, 1],
-			[Vector3(-30.0, 1.4, 27.0), PI * 0.15, 0], [Vector3(-24.0, 1.4, 31.0), -PI * 0.3, 6]])
+	for l in get_children():
+		if l is DirectionalLight3D:
+			(l as DirectionalLight3D).light_energy *= 0.62       # (there is no weather here to take the edge off the moon)
+	_menu_eye = Vector3(-44.2, 6.5, 16.6)
+	_menu_look = Vector3(-62.0, 1.5, 29.0)
+	_menu_sway = 0.25
+	_menu_watch([[Vector3(-49.4, 5.5, 17.0), PI * 0.95, 0], [Vector3(-55.2, 5.5, 16.7), PI * 0.75, 2], [Vector3(-52.4, 5.5, 15.8), -PI * 0.36, 5],
+			[Vector3(-57.3, 1.0, 25.5), -PI * 0.36, 1], [Vector3(-53.5, 1.0, 25.4), PI * 0.4, 6], [Vector3(-55.0, 1.0, 22.5), PI * 0.97, 0]])
 
 # The Auditorium: Wynard knelt mid-stage where his fight starts, switched off,
 # his handlers on the stage round him and two more in the house, every one of
@@ -5677,1430 +5663,66 @@ func _spawn_roof_bots() -> void:
 	_muster()
 
 # ============================ LEVEL 4: THE HOMESTEAD ============================
-# The estate (redone 2026-11-26, asked for: "instead of being a single tiny
-# cabin, make it a map thats half indoors, half outdoors": the burnt ruin of a
-# "2-3 story midcentury building, now abandoned", an estate house, with
-# "multiple floors, increasingly charred to a crisp as you near the half thats
-# outright collapsed", that half opening "onto the same homestead forest, but
-# thicker, and more intensely forested"; "choosing between the forest and the
-# ruins, each with its own advantages"; "this should all look old, like the fire
-# happened a decade or two ago"). The house stands west of the middle, long
-# east to west, three storeys under a flat roof with deep eaves. The fire took it
-# from the east: its west end is whole and only smoked, the rooms go black
-# toward the middle, floors and roof give way, and its east third is down,
-# rubble round a chimney still standing, saplings up through it, open to the
-# wood. The pines stand close all round it and closest east of it. The ruin is
-# cover, height and shelter (under its roof no snow, no frost, no wind); the
-# wood is room to move, to flank and to be lost in. Until 2026-11-26 the map was
-# a log cabin in a clearing, with two wooden outposts, a frozen pond and log
-# barricades.
-
-const HomesteadArt = preload("res://scripts/homestead_art.gd")
-var _estate_art: HomesteadArt
+# An estate house of the middle of the last century, burnt from its east end some
+# twenty years ago and left, the spruce come up close round it on every side
+# (2026-11-26, asked for: "half indoors, half outdoors", "multiple floors,
+# increasingly charred to a crisp as you near the half thats outright collapsed",
+# "choosing between the forest and the ruins, each with its own advantages"). All
+# of it was drawn again on 2026-12-30, with a dirt road through the wood from one
+# side of the map to the other, a Redoubt column jammed nose to tail along it, and
+# its men stopped for the night in the few dry rooms (asked for: "less a base and
+# more a temporary stop"). The house is cover, height and shelter; the wood is room
+# to move and to be lost in; the road between them is slow to get across.
+# What stands where is home_art.gd's, and it makes the rest (home_*.gd). Here are
+# the navmesh, the map's edge and the garrison.
+const HomeArt = preload("res://scripts/home_art.gd")
+const HomeLand = preload("res://scripts/home_land.gd")
 
 func _build_snow_level() -> void:
 	_setup_input()
 	_build_materials()
-	_snow_materials()   # before the env: the ground slab is built in there
-	_build_snow_env()
-	_fk = FortKit.new(_navregion)
-	_estate_art = HomesteadArt.new(_fk, 27931)
-	_estate_art.setup(_typhoon, _mat_snow)
-	_estate()
-	_estate_art.front()
-	_estate_art.interior()
-	_build_snow_forest()
-	_snow_floor()
-	_snowfall()
-	_aurora()
-	_snow_hills()
-	if _typhoon:
-		_homestead_typhoon()
-	_fk.commit(self, _estate_finishes())
-	_estate_art = null
-	_fk = null
-	_bake_nav()
-	_spawn_player(Vector3(-24.0, 1.4, 34.0), 0.0)   # the forecourt, facing the house
-	_spawn_snow_bots()
+	var field := _snow_lay()
+	_spawn_player(Vector3(HomeLand.PODS[0].x, 1.4, HomeLand.PODS[0].y), 0.0)      # across the road from the house, facing it
+	_spawn_snow_bots(field)
 	_build_hud()
 	_start_music()
 
-# What the estate's plain materials are drawn with (the map's and the title's).
-func _estate_finishes() -> Dictionary:
-	var plaster := HomesteadArt.coat(0, _typhoon)
-	# (one floor through the house, the snow on it by what is open over it: until
-	# 2026-12-19 the cells open to the sky were another floor, cut off square)
-	var tile := HomesteadArt.coat(1, _typhoon)
-	var open := HomesteadArt.coat(2, _typhoon)
-	var sky := _est_sky()
-	tile.set_shader_parameter("sky", sky)
-	open.set_shader_parameter("sky", sky)
-	return {
-		_cab["wall0"]: plaster, _cab["wall1"]: plaster, _cab["wall2"]: plaster,
-		_cab["floor0"]: tile, _cab["floor1"]: tile, _cab["floor2"]: tile,
-		_cab["open_floor"]: open,
-		_mat_snow: HomesteadArt.coat(3, _typhoon),
-		_cab["open_rust"]: HomesteadArt.coat(5, _typhoon),
-		_cab["char"]: HomesteadArt.coat(6, _typhoon)
-	}
-
-func _build_snow_env() -> void:
-	# cold winter pre-dawn: pale low sun, blue shadow fill, milky fog
-	var sun := DirectionalLight3D.new()
-	Build.props(sun, {
-		rotation = Vector3(deg_to_rad(-10.0), deg_to_rad(110.0), 0.0), light_color = Color(0.95, 0.88, 0.78),
-		light_energy = 0.6, light_angular_distance = 1.5, shadow_enabled = true,
-		directional_shadow_max_distance = 220.0,
-	})
-	add_child(sun)
-	var fill := DirectionalLight3D.new()
-	Build.props(fill, {
-		rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(-115.0), 0.0), light_color = Color(0.62, 0.70, 0.88),
-		light_energy = 0.75, shadow_enabled = false,
-	})
-	add_child(fill)
-	var sky_mat := ProceduralSkyMaterial.new()
-	Build.props(sky_mat, {
-		sky_top_color = Color(0.32, 0.38, 0.50), sky_horizon_color = Color(0.66, 0.62, 0.62),
-		ground_bottom_color = Color(0.55, 0.58, 0.64), ground_horizon_color = Color(0.62, 0.60, 0.62),
-		sky_energy_multiplier = 0.9,
-	})
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	var env := Environment.new()
-	Build.props(env, {
-		background_mode = Environment.BG_SKY, sky = sky, ambient_light_source = Environment.AMBIENT_SOURCE_SKY,
-		ambient_light_energy = 1.1, reflected_light_source = Environment.REFLECTION_SOURCE_SKY,
-		tonemap_mode = Environment.TONE_MAPPER_ACES, tonemap_exposure = 1.35, tonemap_white = 6.0,
-		ssao_enabled = true, ssao_radius = 1.2, ssao_intensity = 0.8, glow_enabled = true, glow_intensity = 0.4,
-		glow_strength = 1.0, glow_bloom = 0.12, glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT,
-		fog_enabled = true, fog_light_color = Color(0.62, 0.66, 0.74), fog_density = 0.0015,
-		fog_sky_affect = 0.5, fog_aerial_perspective = 0.7, volumetric_fog_enabled = true,
-		volumetric_fog_density = 0.014, volumetric_fog_albedo = Color(0.72, 0.75, 0.82),
-		volumetric_fog_length = 120.0, volumetric_fog_ambient_inject = 0.55,
-	})
-	_add_env(env)
-	# (out to the walls' inner face, up the hills at the edge: baked out to 96, past
-	# the walls, it ran on outside them, and a man out there was on the navmesh)
-	_new_navregion(AABB(Vector3(-SNOW_EDGE + 2.0, -5.0, -SNOW_EDGE + 2.0), Vector3(SNOW_EDGE * 2.0 - 4.0, 40.0, SNOW_EDGE * 2.0 - 4.0)))
-	_snow_ground()
-	var be := SNOW_EDGE - 1.0
-	var bh := 40.0
+# All of it but you, the men and the HUD (the title's scene of it too): [open ground to stand men on].
+func _snow_lay() -> Array:
+	# (out to the walls' inner face: baked on past them, a man out there was on the navmesh)
+	_new_navregion(AABB(Vector3(-HomeLand.EDGE + 2.0, -5.0, -HomeLand.EDGE + 2.0), Vector3(HomeLand.EDGE * 2.0 - 4.0, 40.0, HomeLand.EDGE * 2.0 - 4.0)))
+	# (nor on the pieces nobody can walk to: shut in between two lorries, along a carrier's back)
+	_navregion.navigation_mesh.region_min_size = 20.0
+	_fk = FortKit.new(_navregion)
+	var art := HomeArt.new(self, _navregion, _fk, _typhoon)
+	_add_env(art.air())
+	var be := HomeLand.EDGE - 1.0
 	_play_rect = Rect2(-be + 1.0, -be + 1.0, 2.0 * be - 2.0, 2.0 * be - 2.0)
-	_add_barrier(Vector3(2.0 * be, bh, 2.0), Vector3(0.0, bh * 0.5, be))
-	_add_barrier(Vector3(2.0 * be, bh, 2.0), Vector3(0.0, bh * 0.5, -be))
-	_add_barrier(Vector3(2.0, bh, 2.0 * be), Vector3(be, bh * 0.5, 0.0))
-	_add_barrier(Vector3(2.0, bh, 2.0 * be), Vector3(-be, bh * 0.5, 0.0))
-
-# The Homestead's materials: the estate's and the wood's. Built once a level
-# build; the shared handles are overwritten too, as every map's are.
-var _cab := {}
-
-func _snow_materials() -> void:
-	_mat_snow = _tex_surf(Tex.snowfield(55, Color(0.90, 0.92, 0.96), Color(0.70, 0.78, 0.90)), 0.11, 0.0, 0.9)
-	_mat_stone = _tex_surf(Tex.fieldstone(44, Color(0.46, 0.45, 0.44), Color(0.30, 0.29, 0.28), 5), 0.42)
-	_mat_wood = _tex_surf(Tex.planks(212, Color(0.34, 0.25, 0.17), Color(0.09, 0.07, 0.05), 13, 2), 0.40)   # weathered boards
-	_mat_metal = _tex_surf(Tex.ribbed(318, Color(0.13, 0.13, 0.14), 12, Color(0.30, 0.16, 0.08), 0.22), 0.7, 0.55, 0.8)
-	_cab = {
-		"bark": _tex_surf(Tex.bark(66, Color(0.24, 0.17, 0.12), 7), 1.1),
-		# the house's plaster: smoked, burnt, burnt black (by how near the fire's worst)
-		"wall0": _tex_surf(Tex.plaster(71, Color(0.66, 0.63, 0.57), 0.28), 0.55, 0.0, 1.0),
-		"wall1": _tex_surf(Tex.plaster(72, Color(0.6, 0.57, 0.52), 0.6), 0.55, 0.0, 1.0),
-		"wall2": _tex_surf(Tex.plaster(73, Color(0.5, 0.47, 0.43), 0.9), 0.55, 0.0, 1.1),
-		"char": _tex_surf(Tex.charwood(74), 0.8, 0.0, 1.5),
-		# its terrazzo, dusty, then sooted, then burnt
-		"floor0": _tex_surf(Tex.blocks(75, Color(0.56, 0.54, 0.5), Color(0.46, 0.44, 0.41), 3, 3, 0.06, 0.02, 0.35, 0.0), 0.4),
-		"floor1": _tex_surf(Tex.blocks(76, Color(0.32, 0.3, 0.28), Color(0.2, 0.19, 0.18), 3, 3, 0.08, 0.02, 0.7, 0.0), 0.4),
-		"floor2": _tex_surf(Tex.plaster(77, Color(0.34, 0.32, 0.3), 0.92), 0.3),
-		"stone": _mat_stone,
-		"soot_stone": _tex_surf(Tex.fieldstone(45, Color(0.3, 0.29, 0.28), Color(0.15, 0.14, 0.13), 5), 0.42),
-		"concrete": _tex_surf(Tex.panels(78, Color(0.52, 0.51, 0.49), 3, 2, 0.7), 0.18),
-		"steel": _surf(Color(0.22, 0.12, 0.07), 0.78, 0.45, 1.0),     # rust
-		"dark": _surf(Color(0.02, 0.02, 0.02), 1.0, 0.0, 1.0),
-		# what lies open to the sky: snow settled on whatever faces up
-		"open_floor": _snowy("est_floor", Color(0.07, 0.065, 0.06), Color(0.16, 0.15, 0.14), 1.04, 0.95),
-		"open_char": _snowy("est_char", Color(0.05, 0.045, 0.04), Color(0.1, 0.09, 0.08), 0.6, 0.95),
-		"rubble": _snowy("est_rubble", Color(0.16, 0.15, 0.14), Color(0.34, 0.32, 0.29), 0.5, 0.95),
-		"roof": _snowy("est_roof", Color(0.14, 0.13, 0.12), Color(0.24, 0.23, 0.22), 0.55, 0.9),
-		"open_rust": _snowy("est_rust", Color(0.18, 0.09, 0.05), Color(0.3, 0.16, 0.08), 0.6, 0.85),
-	}
-	Surfaces.tag(_cab["open_floor"], "snow")
-	Surfaces.tag(_cab["roof"], "snow")
-
-# ---- the estate ----
-# Its plan: x east, z south. Walls at x EST_W (the west end) and z EST_N / EST_S;
-# it ran to x -6, the last 18 m of it now rubble. Every floor is laid in 3 m
-# cells (EST_CELL) and is solid where it still stands: as far east as its row
-# reaches (EST_REACH, broken ragged except on EST_FIRM's rows, which the fallen
-# slabs rest on) and wherever it is not holed (EST_HOLES: the stairs' wells, and
-# where the fire burnt through). A storey is 4.2 m, 3.9 m clear under the slab
-# over it; every door is 3.2 m high or more (the garrison's tallest stand 2.76).
-const EST_W := -66.0
-const EST_N := -15.0
-const EST_S := 15.0
-const EST_CELL := 3.0
-const EST_TOP := [0.3, 4.5, 8.7, 12.9]           # the ground floor's top, the first's, the second's, the roof's
-const EST_REACH := [-6.0, -24.0, -36.0, -45.0]   # how far east each still stands (the ground floor's past -24 under rubble)
-const EST_HOLES := [
-	[],
-	[[-51.0, -39.0, -3.0, 0.0], [-36.0, -33.0, -12.0, -6.0], [-30.0, -27.0, 9.0, 15.0]],
-	[[-63.0, -51.0, 0.0, 3.0], [-42.0, -39.0, -9.0, -3.0]],
-	[[-51.0, -45.0, 3.0, 9.0]],
-]
-const EST_WELLS := 1                             # (each floor's first hole is a stairwell: railed, not burnt)
-const EST_FIRM := [[], [2, 3, 6, 7], [6, 7], []]
-var _est_rng := RandomNumberGenerator.new()
-var _est_rows: Array = []                        # [level][row]: how far east that row still runs
-var _est_sapling: Mesh = null
-
-func _estate() -> void:
-	_est_rng.seed = 2611
-	_est_rows = []
-	for lv in 4:
-		var row: Array = []
-		for j in 10:
-			var r: float = _est_reach0(lv)
-			if lv > 0 and not (j in EST_FIRM[lv]):
-				r += float(_est_rng.randi_range(-1, 1)) * EST_CELL
-			row.append(r)
-		_est_rows.append(row)
-	for lv in 4:
-		_est_slab(lv)
-	_est_shell()
-	_est_stairs()
-	_est_rooms()
-	_est_rubble()
-	_est_grounds()
-
-# How far the fire had the house at x: 0 smoked (the west rooms), 1 burnt out (by x -16).
-func _est_burn(x: float) -> float:
-	return clampf((x + 60.0) / 44.0, 0.0, 1.0)
-
-func _est_wallmat(x: float) -> Material:
-	var b := _est_burn(x)
-	return _cab["wall0"] if b < 0.3 else (_cab["wall1"] if b < 0.62 else _cab["wall2"])
-
-func _est_hole(lv: int, x: float, z: float) -> bool:
-	for h: Array in _est_holes(lv):
-		if x > float(h[0]) and x < float(h[1]) and z > float(h[2]) and z < float(h[3]):
-			return true
-	return false
-
-func _est_reach(lv: int, z: float) -> float:
-	return _est_rows[lv][clampi(int(floor((z - EST_N) / EST_CELL)), 0, 9)]
-
-# Whether a floor at (x, z) has a floor or the roof over it, or lies open to the sky.
-func _est_covered(lv: int, x: float, z: float) -> bool:
-	if lv >= 3:
-		return false
-	return x < _est_reach(lv + 1, z) and not _est_hole(lv + 1, x, z)
-
-# Where each storey lies open, for its floor's snow (homestead.gdshader `sky`): a
-# channel a storey, a cell a texel, smoothed so no cell's edge is left in it.
-func _est_sky() -> ImageTexture:
-	var im := Image.create(20, 10, false, Image.FORMAT_RGB8)
-	for j in 10:
-		for i in 20:
-			var x := EST_W + (float(i) + 0.5) * EST_CELL
-			var z := EST_N + (float(j) + 0.5) * EST_CELL
-			im.set_pixel(i, j, Color(0.0 if _est_covered(0, x, z) else 1.0, 0.0 if _est_covered(1, x, z) else 1.0, 0.0 if _est_covered(2, x, z) else 1.0))
-	im.resize(160, 80, Image.INTERPOLATE_CUBIC)
-	return ImageTexture.create_from_image(im)
-
-func _est_floormat(lv: int, x: float, z: float) -> Material:
-	if lv == 3:
-		return _cab["roof"]
-	if not _est_covered(lv, x, z):
-		return _cab["open_floor"]
-	var b := _est_burn(x)
-	return _cab["floor0"] if b < 0.35 else (_cab["floor1"] if b < 0.65 else _cab["floor2"])
-
-func _est_box(size: Vector3, pos: Vector3, mat: Material, rot := Vector3.ZERO, collide := true) -> void:
-	_box_at(size, _euler_xf(rot, pos), mat, collide)
-
-# A floor (or the roof) in its cells, laid in runs along each row and broken
-# where the fire broke it: its holes (charred joists still across the burnt
-# ones) and its east edge, a slab's end hanging off it and joists out past it.
-func _est_slab(lv: int) -> void:
-	var top: float = EST_TOP[lv]
-	var th := 0.6 if lv == 0 else (0.36 if lv == 3 else 0.3)
-	for j in 10:
-		var zc := EST_N + (float(j) + 0.5) * EST_CELL
-		var reach: float = _est_rows[lv][j]
-		var nx := int(round((reach - EST_W) / EST_CELL))
-		var run0 := -1
-		var run_mat: Material = null
-		for i in nx + 1:
-			var xc := EST_W + (float(i) + 0.5) * EST_CELL
-			var solid := i < nx and not _est_hole(lv, xc, zc)
-			var m: Material = _est_floormat(lv, xc, zc) if solid else null
-			if run0 >= 0 and (not solid or m != run_mat):
-				var xa := EST_W + float(run0) * EST_CELL
-				var xb := EST_W + float(i) * EST_CELL
-				# (square-edged, so one run meets the next flush: chamfered, every join was a lip)
-				_fk.box(Vector3(xb - xa, th, EST_CELL), Transform3D(Basis.IDENTITY, Vector3((xa + xb) * 0.5, top - th * 0.5, zc)), run_mat, true, 0.0)
-				run0 = -1
-			if solid and run0 < 0:
-				run0 = i
-				run_mat = m
-		if lv == 0:
-			continue
-		if _est_rng.randf() < 0.55:
-			var droop := _est_rng.randf_range(14.0, 34.0)
-			_est_box(Vector3(_est_rng.randf_range(1.2, 2.2), th, EST_CELL * _est_rng.randf_range(0.5, 0.9)),
-				Vector3(reach + 0.5, top - th * 0.5 - 0.3, zc + _est_rng.randf_range(-0.4, 0.4)), _cab["open_char"], Vector3(0, 0, -droop), false)
-		for k in 2:
-			_est_box(Vector3(_est_rng.randf_range(0.7, 2.4), 0.26, 0.14), Vector3(reach + 0.6, top - th - 0.13, zc - 0.7 + float(k) * 1.4),
-				_cab["char"], Vector3(0, 0, -_est_rng.randf_range(0.0, 16.0)), false)
-	var hs: Array = _est_holes(lv)
-	for hi in range(EST_WELLS if lv < 3 else 0, hs.size()):
-		var h: Array = hs[hi]
-		for k in 2:
-			var zj := lerpf(float(h[2]), float(h[3]), 0.3 + 0.4 * float(k))
-			var at := Vector3((float(h[0]) + float(h[1])) * 0.5, top - th - 0.12, zj)
-			# (the typhoon's holes take their joists' lie from the place, not the
-			# estate's draws: everything laid after stays where it lies without it)
-			var droop := _est_rng.randf_range(-7.0, 7.0) if hi < (EST_HOLES[lv] as Array).size() else _ty_hash(at) * 14.0 - 7.0
-			if float(h[1]) > _est_reach(lv, zj) + 0.3:
-				continue                                 # (the hole runs out past where the floor still stands: nothing to hang its joists from)
-			_est_box(Vector3(float(h[1]) - float(h[0]) + 0.4, 0.24, 0.14), at, _cab["char"], Vector3(0, 0, droop), false)
-
-# One storey of wall from a to b along x at z (along_z false) or along z at x,
-# on the floor at y, h tall, opened for its windows and doors (gaps: [from, to,
-# sill, head], in order along it). Where the fire was worst it stands in short
-# lengths, each snapped off at its own height, some gone (_est_piece).
-func _est_wall(along_z: bool, at: float, a: float, b: float, y: float, h: float, gaps: Array, thick := 0.3, mat: Material = null) -> void:
-	var cur := a
-	for g: Array in gaps:
-		if float(g[0]) < cur or float(g[1]) > b:
-			continue
-		_est_piece(along_z, at, cur, g[0], y, 0.0, h, thick, mat)
-		if float(g[2]) > 0.0:
-			_est_piece(along_z, at, g[0], g[1], y, 0.0, g[2], thick, mat)
-			if not along_z and absf(at) > 14.0:                    # (an outside sill: snow lies on it)
-				_est_box(Vector3(float(g[1]) - float(g[0]), 0.05, thick + 0.06), Vector3((float(g[0]) + float(g[1])) * 0.5, y + float(g[2]) + 0.025, at), _mat_snow, Vector3.ZERO, false)
-		if float(g[3]) < h:
-			_est_piece(along_z, at, g[0], g[1], y, g[3], h, thick, mat)
-		cur = g[1]
-	_est_piece(along_z, at, cur, b, y, 0.0, h, thick, mat)
-
-func _est_piece(along_z: bool, at: float, a: float, b: float, y: float, lo: float, hi: float, thick: float, mat: Material) -> void:
-	if b - a < 0.05 or hi - lo < 0.05:
-		return
-	var n := 1
-	if (at if along_z else (a + b) * 0.5) > -36.0 and b - a > 2.6:
-		n = int(ceil((b - a) / 2.0))
-	var cuts: Array[float] = [a]
-	for k in range(1, n):
-		cuts.append(lerpf(a, b, (float(k) + _est_rng.randf_range(-0.35, 0.35)) / float(n)))   # (uneven lengths: even, they read as battlements)
-	cuts.append(b)
-	for k in n:
-		var s0: float = cuts[k]
-		var s1: float = cuts[k + 1]
-		var xk := at if along_z else (s0 + s1) * 0.5
-		var bk := _est_burn(xk)
-		var top := hi
-		if bk > 0.62 and hi - lo > 0.9 and _est_rng.randf() < (bk - 0.5) * 1.5:
-			if bk > 0.85 and _est_rng.randf() < 0.3:
-				continue
-			top = lo + (hi - lo) * _est_rng.randf_range(0.2, 0.85)
-		var m: Material = mat if mat != null else _est_wallmat(xk)
-		var c := (s0 + s1) * 0.5
-		var cy := y + (lo + top) * 0.5
-		if along_z:
-			_est_box(Vector3(thick, top - lo, s1 - s0), Vector3(at, cy, c), m)
-		else:
-			_est_box(Vector3(s1 - s0, top - lo, thick), Vector3(c, cy, at), m)
-		if top < hi - 0.05 and s1 - s0 > 0.5:
-			_estate_art.splinters(Vector3(xk, y + top, c if along_z else at), along_z, s1 - s0)
-			# the break: a slanted shard on the stump, so its top is torn, not square
-			var tilt := _est_rng.randf_range(22.0, 48.0) * (1.0 if _est_rng.randf() < 0.5 else -1.0)
-			var sw := (s1 - s0) * _est_rng.randf_range(0.5, 0.9)
-			if along_z:
-				_est_box(Vector3(thick * 0.96, 0.7, sw), Vector3(at, y + top, c), m, Vector3(tilt, 0, 0), false)
-			else:
-				_est_box(Vector3(sw, 0.7, thick * 0.96), Vector3(c, y + top, at), m, Vector3(0, 0, tilt), false)
-
-# The steel of a window: two mullions and a transom, rusted; gone where it burnt worst.
-func _est_mullions(along_z: bool, at: float, a: float, b: float, y0: float, y1: float, n: int) -> void:
-	if _est_burn(at if along_z else (a + b) * 0.5) > 0.6:
-		return
-	if not along_z:
-		_estate_art.window(at, a, b, y0, y1, n)
-	var steel: Material = _cab["steel"]
-	for k in range(1, n + 1):
-		var s := lerpf(a, b, float(k) / float(n + 1))
-		var tilt := _est_rng.randf_range(-4.0, 4.0) if _est_rng.randf() < 0.25 else 0.0
-		if along_z:
-			_est_box(Vector3(0.07, y1 - y0, 0.07), Vector3(at, (y0 + y1) * 0.5, s), steel, Vector3(tilt, 0, 0), false)
-		else:
-			_est_box(Vector3(0.07, y1 - y0, 0.07), Vector3(s, (y0 + y1) * 0.5, at), steel, Vector3(0, 0, tilt), false)
-	var ym := y0 + (y1 - y0) * 0.72
-	if along_z:
-		_est_box(Vector3(0.06, 0.06, b - a), Vector3(at, ym, (a + b) * 0.5), steel, Vector3.ZERO, false)
-	else:
-		_est_box(Vector3(b - a, 0.06, 0.06), Vector3((a + b) * 0.5, ym, at), steel, Vector3.ZERO, false)
-
-# The shell: each storey's outer walls where its floor stands (the ground
-# floor's on over the rubble, mostly down), mid-century fronts (ribbon windows
-# to the south, a door under a canopy, glass doors onto the first floor's
-# balcony, small windows north, a fieldstone end wall), the walls inside (a
-# corridor down the middle, rooms either side), the roof's eaves, the chimneys.
-func _est_shell() -> void:
-	for f in 3:
-		var y: float = EST_TOP[f]
-		var rs: float = _est_rows[f][9] if f > 0 else EST_REACH[0]
-		var rn: float = _est_rows[f][0] if f > 0 else EST_REACH[0]
-		# south front
-		var gs: Array = []
-		var x0 := EST_W
-		while x0 + 5.0 <= rs:
-			var bay := int(round((x0 - EST_W) / 6.0))
-			if f == 0 and bay == 4:
-				gs.append([x0 + 1.5, x0 + 4.5, 0.0, 3.4])                  # the front door
-			elif f == 1 and bay >= 1 and bay <= 3:
-				gs.append([x0 + 1.4, x0 + 4.6, 0.0, 3.3])                  # glass doors onto the balcony
-			else:
-				gs.append([x0 + 1.0, x0 + 5.0, 1.0, 3.3])                  # a ribbon window
-				_est_mullions(false, EST_S - 0.15, x0 + 1.0, x0 + 5.0, y + 1.0, y + 3.3, 2)
-			x0 += 6.0
-		_est_wall(false, EST_S - 0.15, EST_W, rs, y, 4.2, gs)
-		# north front
-		var gn: Array = []
-		x0 = EST_W
-		while x0 + 4.4 <= rn:
-			var bay := int(round((x0 - EST_W) / 6.0))
-			if f == 0 and bay == 2:
-				gn.append([x0 + 2.0, x0 + 4.4, 0.0, 3.4])                  # the back door
-			else:
-				gn.append([x0 + 2.0, x0 + 4.0, 1.2, 3.0])
-				_est_mullions(false, EST_N + 0.15, x0 + 2.0, x0 + 4.0, y + 1.2, y + 3.0, 1)
-			x0 += 6.0
-		_est_wall(false, EST_N + 0.15, EST_W, rn, y, 4.2, gn)
-		# the west end: fieldstone, a slit window either side of the chimney
-		_est_wall(true, EST_W + 0.2, EST_N, EST_S, y, 4.2, [[-12.0, -10.6, 1.2, 3.0], [10.6, 12.0, 1.2, 3.0]], 0.4, _cab["stone"])
-		# inside: the corridor's walls, doors into the rooms either side
-		var ri: float = -24.0 if f == 0 else float(EST_REACH[f]) - 3.0
-		for side in [-1.0, 1.0]:
-			var gaps: Array = []
-			for c: float in [-60.0, -48.0, -36.0, -27.0]:
-				if f == 0 and side > 0.0 and c == -36.0:
-					gaps.append([-41.0, -31.0, 0.0, 3.4])                  # the living room: open to the hall
-				elif c + 1.2 < ri:
-					gaps.append([c - 1.2, c + 1.2, 0.0, 3.2])
-			_est_wall(false, side * 4.0, EST_W + 0.4, ri, y, 4.2, gaps, 0.2)
-		# and the cross walls between the rooms, a door through each
-		for cx: float in [-54.0, -42.0, -30.0]:
-			if cx >= ri:
-				continue
-			_est_wall(true, cx, EST_N + 0.3, -4.0, y, 4.2, [[-10.6, -8.4, 0.0, 3.2]], 0.2)
-			var gsouth: Array = [[6.0, 12.0, 0.0, 3.4]] if (f == 0 and cx == -42.0) else [[8.4, 10.6, 0.0, 3.2]]
-			var s0 := 4.0
-			if f == 1 and cx == -30.0:
-				# the second floor's slab came down through this one (_est_ramp, z 3.3
-				# to 8.7): it stood across the slab, and stopped you halfway up it
-				s0 = 9.0
-				gsouth = []
-			_est_wall(true, cx, s0, EST_S - 0.3, y, 4.2, gsouth, 0.2)
-	# the ground floor's east end, where the wall stood (stubs, the burn has it)
-	_est_wall(true, EST_REACH[0] - 0.2, EST_N, EST_S, EST_TOP[0], 4.2, [], 0.3)
-	# the roof's deep eaves over the west end, a charred fascia round them
-	var rr := _est_reach0(3)
-	var ew := rr - EST_W + 1.8
-	var ex := (EST_W - 1.8 + rr) * 0.5
-	_est_box(Vector3(ew, 0.24, 1.8), Vector3(ex, 12.78, EST_S + 0.9), _cab["roof"], Vector3.ZERO, false)
-	_est_box(Vector3(ew, 0.24, 1.6), Vector3(ex, 12.78, EST_N - 0.8), _cab["roof"], Vector3.ZERO, false)
-	_est_box(Vector3(1.8, 0.24, EST_S - EST_N), Vector3(EST_W - 0.9, 12.78, 0.0), _cab["roof"], Vector3.ZERO, false)
-	_est_box(Vector3(ew, 0.3, 0.1), Vector3(ex, 12.72, EST_S + 1.8), _cab["char"], Vector3.ZERO, false)
-	_est_box(Vector3(ew, 0.3, 0.1), Vector3(ex, 12.72, EST_N - 1.6), _cab["char"], Vector3.ZERO, false)
-	_est_box(Vector3(0.1, 0.3, EST_S - EST_N + 3.4), Vector3(EST_W - 1.8, 12.72, 0.1), _cab["char"], Vector3.ZERO, false)
-	# the west chimney up the outside of the end wall, the hearth in it on the two lower floors
-	_est_box(Vector3(1.8, 14.6, 3.4), Vector3(EST_W - 0.9, 7.3, 4.0), _cab["stone"])
-	_est_box(Vector3(2.0, 0.35, 3.6), Vector3(EST_W - 0.9, 14.75, 4.0), _cab["roof"], Vector3.ZERO, false)
-	for f in 2:
-		var y: float = EST_TOP[f]
-		_est_box(Vector3(0.9, 3.1, 3.4), Vector3(EST_W + 0.85, y + 1.55, 4.0), _cab["soot_stone"])
-		_est_box(Vector3(0.3, 1.1, 1.6), Vector3(EST_W + 1.16, y + 0.55, 4.0), _cab["dark"], Vector3.ZERO, false)
-		_est_box(Vector3(1.4, 0.16, 3.8), Vector3(EST_W + 1.0, y + 1.5, 4.0), _cab["char"], Vector3.ZERO, false)
-	# the balcony along the first floor's south front, its rail rusted through in a place
-	_est_box(Vector3(18.0, 0.3, 2.6), Vector3(-51.0, 4.35, EST_S + 1.3), _cab["open_floor"])
-	_est_rail(Vector3(-60.0, 4.5, EST_S + 2.5), Vector3(-50.5, 4.5, EST_S + 2.5))
-	_est_rail(Vector3(-48.5, 4.5, EST_S + 2.5), Vector3(-42.0, 4.5, EST_S + 2.5))
-	_est_rail(Vector3(-60.0, 4.5, EST_S), Vector3(-60.0, 4.5, EST_S + 2.5))
-	_est_rail(Vector3(-42.0, 4.5, EST_S), Vector3(-42.0, 4.5, EST_S + 2.5))
-	_est_box(Vector3(2.0, 0.06, 0.06), Vector3(-49.5, 4.9, EST_S + 2.9), _cab["steel"], Vector3(0, 30, 40), false)   # the rail that went
-	# the canopy over the front door, on two steel posts
+	for s: float in [-1.0, 1.0]:
+		_add_barrier(Vector3(2.0 * be, 60.0, 2.0), Vector3(0.0, 20.0, be * s))
+		_add_barrier(Vector3(2.0, 60.0, 2.0 * be), Vector3(be * s, 20.0, 0.0))
+	for kind: String in SNOW_POSTS:
+		if kind != "gargoyle":
+			for p: Vector3 in SNOW_POSTS[kind]:
+				art.posts.append(Vector2(p.x, p.z))
+	art.land()
+	art.building()
+	art.convoy()
+	art.stop()
+	art.trees()
 	if _typhoon:
-		# (the typhoon: torn off its posts and thrown down the front, the east post bent over)
-		_cyl_at(0.08, 0.08, 3.85, Transform3D(Basis.IDENTITY, Vector3(-42.0, 1.92, EST_S + 5.8)), _cab["steel"], true, 8)
-		_cyl_at(0.08, 0.08, 1.6, Transform3D(Basis.IDENTITY, Vector3(-36.0, 0.8, EST_S + 5.8)), _cab["steel"], true, 8)
-		var bend := Basis(Vector3.BACK, 1.2)              # (over to the west, down the gale)
-		_cyl_at(0.08, 0.08, 2.3, Transform3D(bend, Vector3(-36.0, 1.6, EST_S + 5.8) + bend.y * 1.15), _cab["steel"], false, 8)
-		_est_box(Vector3(3.4, 0.2, 2.9), Vector3(-46.6, 0.12, EST_S + 2.3), _cab["roof"], Vector3(2, 14, -3), false)
-		_est_box(Vector3(2.3, 0.2, 1.8), Vector3(-51.4, 0.1, EST_S + 2.0), _cab["roof"], Vector3(-3, -32, 2), false)
-		_est_box(Vector3(4.0, 0.3, 0.1), Vector3(-47.4, 0.06, EST_S + 3.6), _cab["char"], Vector3(88, 9, 0), false)
-	else:
-		_est_box(Vector3(7.0, 0.22, 6.2), Vector3(-39.0, 3.95, EST_S + 3.1), _cab["roof"], Vector3.ZERO, false)
-		_est_box(Vector3(7.0, 0.3, 0.1), Vector3(-39.0, 3.9, EST_S + 6.2), _cab["char"], Vector3.ZERO, false)
-		for px: float in [-42.0, -36.0]:
-			_cyl_at(0.08, 0.08, 3.85, Transform3D(Basis.IDENTITY, Vector3(px, 1.92, EST_S + 5.8)), _cab["steel"], true, 8)
-	# the chimney that stands in the rubble: the room it warmed is gone round it
-	if _typhoon:
-		# (the typhoon: snapped off at 4 m, the rest of it down across the rubble west of it)
-		_est_box(Vector3(2.4, 4.2, 2.4), Vector3(-17.0, 2.4, -12.0), _cab["soot_stone"])
-		_est_box(Vector3(2.6, 0.45, 2.6), Vector3(-17.1, 4.55, -12.0), _cab["rubble"], Vector3(9, 0, -12), false)
-		_est_box(Vector3(3.4, 2.3, 2.3), Vector3(-20.3, 1.45, -12.4), _cab["soot_stone"], Vector3(6, 8, -4))
-		_est_box(Vector3(3.2, 2.3, 2.3), Vector3(-23.9, 1.4, -13.0), _cab["soot_stone"], Vector3(-5, -11, 7))
-	else:
-		_est_box(Vector3(2.4, 11.0, 2.4), Vector3(-17.0, 5.8, -12.0), _cab["soot_stone"])
-		_est_box(Vector3(2.6, 0.3, 2.6), Vector3(-17.0, 11.45, -12.0), _cab["rubble"], Vector3(0, 0, 4), false)
-	_est_box(Vector3(0.3, 1.0, 1.3), Vector3(-15.78, 0.85, -12.0), _cab["dark"], Vector3.ZERO, false)
+		art.storm()
+	flights.append_array(art.flights)
+	art.snowed(storm_state(4) if _level == 4 else 0)
+	art.done()
+	var field := art.field()
+	art.let_go()
+	_fk = null
+	_bake_nav()
+	return field
 
-# A rail on a floor from a to b: posts and a top bar, rusted, and solid to the hip.
-func _est_rail(a: Vector3, b: Vector3) -> void:
-	var d := b - a
-	var len := d.length()
-	var yaw := atan2(d.x, d.z)
-	var mid := (a + b) * 0.5
-	_box_at(Vector3(0.06, 0.06, len), Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 1.0, 0.0)), _cab["steel"], false)
-	_fk.collide_box(Vector3(0.1, 1.05, len), Transform3D(Basis(Vector3.UP, yaw), mid + Vector3(0.0, 0.52, 0.0)))
-	var n := maxi(1, int(ceil(len / 1.2)))
-	for k in n + 1:
-		_box_at(Vector3(0.05, 1.0, 0.05), Transform3D(Basis.IDENTITY, a.lerp(b, float(k) / float(n)) + Vector3(0.0, 0.5, 0.0)), _cab["steel"], false)
-
-# A floor's slab fallen in, its far end resting on the floor below, the near
-# still up at the edge it broke from: the way up from the rubble. The floor it
-# was is heaped under it (nothing walks in under the low end of it).
-func _est_ramp(foot: Vector3, top: Vector3, width: float) -> void:
-	flights.append([foot, top, width, "est_ramp"])
-	var d := top - foot
-	var horiz := Vector2(d.x, d.z).length()
-	var rot := Vector3(rad_to_deg(-atan2(d.y, horiz)), rad_to_deg(atan2(d.x, d.z)), 0.0)
-	_est_box(Vector3(width, 0.32, d.length() + 0.4), foot + d * 0.5 - Vector3(0.0, 0.16, 0.0), _cab["open_floor"], rot)
-	_stair_base(foot, top, width - 0.3, _cab["wall2"])
-	var b := Basis.from_euler(rot * (PI / 180.0))
-	for k in 3:
-		var s := (float(k) - 1.0) * width * 0.3
-		_est_box(Vector3(0.08, 0.08, _est_rng.randf_range(0.6, 1.4)), top + b * Vector3(s, -0.1, 0.5), _cab["steel"],
-			rot + Vector3(_est_rng.randf_range(10.0, 40.0), _est_rng.randf_range(-20.0, 20.0), 0.0), false)   # rebar
-
-# The stairs up the corridor, each on solid fill, and rails round their wells.
-func _est_stairs() -> void:
-	_stair(Vector3(-39.6, 0.3, -1.5), Vector3(-51.0, 4.5, -1.5), 2.8, _cab["floor1"], _cab["steel"])
-	_stair_base(Vector3(-39.6, 0.3, -1.5), Vector3(-51.0, 4.5, -1.5), 2.8, _cab["wall1"])
-	_stair(Vector3(-50.6, 4.5, 1.5), Vector3(-63.0, 8.7, 1.5), 2.8, _cab["floor0"], _cab["steel"])
-	_stair_base(Vector3(-50.6, 4.5, 1.5), Vector3(-63.0, 8.7, 1.5), 2.8, _cab["wall0"])
-	_est_rail(Vector3(-51.0, 4.5, 0.06), Vector3(-39.0, 4.5, 0.06))
-	_est_rail(Vector3(-51.0, 4.5, -3.06), Vector3(-39.0, 4.5, -3.06))
-	_est_rail(Vector3(-38.94, 4.5, -3.0), Vector3(-38.94, 4.5, 0.0))
-	_est_rail(Vector3(-63.0, 8.7, -0.06), Vector3(-51.0, 8.7, -0.06))
-	_est_rail(Vector3(-63.0, 8.7, 3.06), Vector3(-51.0, 8.7, 3.06))
-	_est_rail(Vector3(-50.94, 8.7, 0.0), Vector3(-50.94, 8.7, 3.0))
-	# the slabs fallen in at the east end: the first floor's onto the ground, the second's onto the first
-	_est_ramp(Vector3(-10.5, 0.3, -6.0), Vector3(-24.0, 4.5, -6.0), 5.6)
-	_est_ramp(Vector3(-26.0, 4.5, 6.0), Vector3(-36.0, 8.7, 6.0), 5.4)
-
-# What is left in the rooms, ten and twenty years on: iron bed frames, a tub,
-# the kitchen's counters, the dining table, a burnt piano, sofas down to their
-# frames, shelves fallen with their books, a desk, trunks in the store; the
-# garrison's fires where they camp in it; plaster and charred boards over every
-# floor, more of them the worse it burnt; snow come in wherever the sky has.
-func _est_rooms() -> void:
-	var g0: float = EST_TOP[0]
-	var g1: float = EST_TOP[1]
-	var g2: float = EST_TOP[2]
-	# ground floor
-	_est_block(Vector3(10.0, 0.92, 0.7), Vector3(-60.0, g0, -14.1), "wall1", "char")          # the kitchen's counters
-	_est_block(Vector3(4.0, 0.92, 1.2), Vector3(-60.0, g0, -8.5), "wall1", "char")            # ...its island
-	_est_box(Vector3(0.8, 1.75, 0.75), Vector3(-55.2, g0 + 0.87, -13.9), _cab["steel"], Vector3(0, 0, 3))   # the icebox, rusted
-	_est_table(Vector3(-48.0, g0, -9.5), 0.1)
-	_est_sputnik(Vector3(-46.6, g0, -7.6))
-	_est_shelves(Vector3(-41.7, g0, -10.0), PI * 0.5, false)
-	_est_shelves(Vector3(-34.0, g0, -13.8), 0.0, true)
-	_est_sofa(Vector3(-60.0, g0, 8.0), PI * 0.5)
-	_est_sofa(Vector3(-56.0, g0, 12.0), PI)
-	_est_piano(Vector3(-48.0, g0, 10.0), 0.4)
-	_est_block(Vector3(5.0, 0.7, 0.9), Vector3(-33.5, g0, 12.6), "char", "char")              # the living room's long built-in seat, under the window east of the door (2026-12-02: 8 m long it lay across the inside of the front door, the garrison was sent over it, 0.7 m high, and stood against it)
-	_brazier(Vector3(-35.5, g0, 8.5), 1.1)                                                     # the garrison's fire, in the hearth's place
-	_est_sputnik(Vector3(-37.0, g0, 6.0))
-	# first floor
-	_est_bed(Vector3(-60.0, g1, -10.5), 0.0)
-	_est_tub(Vector3(-48.0, g1, -12.6), PI * 0.5)
-	_est_bed(Vector3(-38.0, g1, -12.0), 0.3)
-	_est_bed(Vector3(-60.0, g1, 10.5), PI)
-	_est_sofa(Vector3(-48.5, g1, 8.0), 0.0)
-	_est_sofa(Vector3(-46.0, g1, 11.5), -0.6)
-	_brazier(Vector3(-58.0, g1, -1.8), 0.9)
-	# second floor, under what is left of the roof
-	_est_shelves(Vector3(-65.4, g2, -9.0), PI * 0.5, false)
-	_est_shelves(Vector3(-54.6, g2, -9.5), -PI * 0.5, false)
-	_est_block(Vector3(1.8, 0.78, 0.9), Vector3(-60.0, g2, -7.0), "char", "char")             # a desk
-	for k in 4:
-		_est_block(Vector3(1.0, 0.7, 0.6), Vector3(-50.5 + float(k) * 1.3, g2, -13.8 + float(k % 2) * 0.9), "char", "steel")   # trunks in the store
-	_est_bed(Vector3(-48.0, g2, 10.5), PI)
-	_est_block(Vector3(1.6, 0.9, 0.9), Vector3(-60.0, g2, 11.5), "char", "char")              # a drafting table
-	# the litter on every floor, by how hard it burnt (more and blacker to the east)
-	for f in 3:
-		var y: float = EST_TOP[f]
-		var to: float = -24.0 if f == 0 else float(EST_REACH[f])
-		var x := EST_W + 1.0
-		while x < to:
-			var n := 2 + int(_est_burn(x) * 7.0)
-			for k in n:
-				var p := Vector3(x + _est_rng.randf_range(0.0, 3.0), y, _est_rng.randf_range(EST_N + 0.6, EST_S - 0.6))
-				if _est_hole(f, p.x, p.z) or p.x > _est_reach(f, p.z) - 0.4:
-					continue
-				var mat: Material = _cab["char"] if _est_rng.randf() < 0.35 + _est_burn(x) * 0.5 else _est_wallmat(p.x)
-				var s := Vector3(_est_rng.randf_range(0.15, 0.9), _est_rng.randf_range(0.04, 0.14), _est_rng.randf_range(0.1, 0.6))
-				_est_box(s, p + Vector3(0.0, s.y * 0.5, 0.0), mat, Vector3(_est_rng.randf_range(-8, 8), _est_rng.randf() * 360.0, 0), false)
-			x += 3.0
-	# snow come in under the holes and over the open floors
-	for q: Vector3 in [Vector3(-34.5, g0, -9.0), Vector3(-28.5, g0, 12.0), Vector3(-40.5, g1, -6.0), Vector3(-30.0, g1, 0.0),
-			Vector3(-27.0, g1, -12.0), Vector3(-40.0, g2, 12.0), Vector3(-48.0, g2, 6.0)]:
-		_est_snow(q, Vector3(_est_rng.randf_range(2.0, 3.4), _est_rng.randf_range(0.3, 0.55), _est_rng.randf_range(1.6, 2.6)))
-
-# A low solid block standing on the floor at p (a counter, a seat, a desk), its
-# top in another material.
-func _est_block(size: Vector3, p: Vector3, body: String, top: String) -> void:
-	_est_box(Vector3(size.x, size.y - 0.06, size.z), p + Vector3(0.0, (size.y - 0.06) * 0.5, 0.0), _cab[body])
-	_est_box(Vector3(size.x + 0.06, 0.06, size.z + 0.06), p + Vector3(0.0, size.y - 0.03, 0.0), _cab[top], Vector3.ZERO, false)
-
-# Snow drifted in over a floor: a flat soft heap, nothing to climb.
-func _est_snow(p: Vector3, size: Vector3) -> void:
-	var mound := FortKit.rock(int(p.x * 13.0 + p.z * 7.0) & 1023, Vector3.ONE).surface_get_arrays(0)
-	_fk.arrays(mound, Transform3D(Basis(Vector3.UP, _est_rng.randf() * TAU).scaled(size), p + Vector3(0.0, size.y * 0.12, 0.0)), _mat_snow, false)
-
-func _est_bed(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	var steel: Material = _cab["steel"]
-	for e: float in [-1.0, 1.0]:
-		var hh := 1.0 if e < 0.0 else 0.65
-		for s: float in [-1.0, 1.0]:
-			_box_at(Vector3(0.05, hh, 0.05), Transform3D(b, p + b * Vector3(s * 0.72, hh * 0.5, e * 1.02)), steel, false)
-		_box_at(Vector3(1.44, 0.05, 0.05), Transform3D(b, p + b * Vector3(0.0, hh - 0.03, e * 1.02)), steel, false)
-		_box_at(Vector3(1.44, 0.04, 0.04), Transform3D(b, p + b * Vector3(0.0, hh * 0.55, e * 1.02)), steel, false)
-	for s: float in [-1.0, 1.0]:
-		_box_at(Vector3(0.05, 0.08, 2.04), Transform3D(b, p + b * Vector3(s * 0.72, 0.4, 0.0)), steel, false)
-	_box_at(Vector3(1.38, 0.03, 1.96), Transform3D(b * Basis(Vector3.RIGHT, 0.05), p + b * Vector3(0.0, 0.3, 0.0)), _cab["dark"], false)   # the springs, sagging
-	_fk.collide_box(Vector3(1.5, 0.7, 2.1), Transform3D(b, p + Vector3(0.0, 0.35, 0.0)))
-
-func _est_tub(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_box_at(Vector3(0.82, 0.56, 1.72), Transform3D(b, p + Vector3(0.0, 0.36, 0.0)), _cab["concrete"], true)
-	_box_at(Vector3(0.62, 0.05, 1.5), Transform3D(b, p + Vector3(0.0, 0.62, 0.0)), _cab["dark"], false)
-	for s: float in [-1.0, 1.0]:
-		for e: float in [-1.0, 1.0]:
-			_box_at(Vector3(0.1, 0.1, 0.1), Transform3D(b, p + b * Vector3(s * 0.32, 0.05, e * 0.7)), _cab["steel"], false)
-
-func _est_table(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_box_at(Vector3(1.1, 0.07, 2.6), Transform3D(b * Basis(Vector3.FORWARD, 0.06), p + Vector3(0.0, 0.74, 0.0)), _cab["char"], true)
-	for s: float in [-1.0, 1.0]:
-		for e: float in [-1.0, 1.0]:
-			_box_at(Vector3(0.07, 0.72, 0.07), Transform3D(b, p + b * Vector3(s * 0.45, 0.36, e * 1.1)), _cab["char"], false)
-	for k in 5:
-		var q := p + b * Vector3(_est_rng.randf_range(-1.4, 1.4), 0.0, _est_rng.randf_range(-1.8, 1.8))
-		var lay := _est_rng.randf() < 0.5
-		_box_at(Vector3(0.5, 0.06, 0.5), Transform3D(Basis(Vector3.UP, _est_rng.randf() * TAU) * Basis(Vector3.RIGHT, 1.3 if lay else 0.0),
-			q + Vector3(0.0, 0.25 if lay else 0.45, 0.0)), _cab["char"], false)          # a chair's seat, or what is left of it
-
-# A sputnik light fallen from its ceiling: a ball, its rods bent.
-func _est_sputnik(p: Vector3) -> void:
-	_cyl_at(0.16, 0.16, 0.3, Transform3D(Basis.IDENTITY, p + Vector3(0.0, 0.16, 0.0)), _cab["steel"], false, 10)
-	for k in 9:
-		var d := Vector3(_est_rng.randf_range(-1, 1), _est_rng.randf_range(-0.2, 0.9), _est_rng.randf_range(-1, 1)).normalized()
-		_box_at(Vector3(0.03, 0.7, 0.03), Transform3D(_basis_along(d), p + Vector3(0.0, 0.18, 0.0) + d * 0.38), _cab["steel"], false)
-
-func _est_shelves(p: Vector3, yaw: float, fallen: bool) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	if not fallen:
-		_estate_art.bookcase(p, b)
-	if fallen:
-		b = b * Basis(Vector3.RIGHT, -1.25)
-		_box_at(Vector3(2.4, 2.2, 0.42), Transform3D(b, p + Vector3(0.0, 0.55, 0.0)), _cab["char"], true)
-	else:
-		_box_at(Vector3(2.4, 2.4, 0.42), Transform3D(b, p + Vector3(0.0, 1.2, 0.0)), _cab["char"], true)
-	for k in 10:
-		var q := p + Basis(Vector3.UP, yaw) * Vector3(_est_rng.randf_range(-1.6, 1.6), 0.0, _est_rng.randf_range(0.4, 1.8))
-		_box_at(Vector3(0.22, 0.05, 0.3), Transform3D(Basis(Vector3.UP, _est_rng.randf() * TAU), q + Vector3(0.0, 0.03, 0.0)), _cab["dark"], false)   # the books
-
-func _est_sofa(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_estate_art.cushions(p, b)
-	_box_at(Vector3(2.3, 0.42, 0.9), Transform3D(b, p + Vector3(0.0, 0.3, 0.0)), _cab["char"], true)
-	_box_at(Vector3(2.3, 0.5, 0.16), Transform3D(b, p + b * Vector3(0.0, 0.6, 0.38)), _cab["char"], false)
-	for s: float in [-1.0, 1.0]:
-		_box_at(Vector3(0.14, 0.32, 0.86), Transform3D(b, p + b * Vector3(s * 1.08, 0.58, 0.0)), _cab["char"], false)
-	for k in 4:
-		_box_at(Vector3(0.04, 0.12, 0.04), Transform3D(b, p + b * Vector3(-0.9 + float(k) * 0.6, 0.04, 0.0)), _cab["steel"], false)   # its springs
-
-# A grand piano, burnt: the case on its legs, the lid gone, the harp's iron
-# frame showing black inside; you can crouch behind it.
-func _est_piano(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_estate_art.piano(p, b)
-	_box_at(Vector3(1.5, 0.34, 1.9), Transform3D(b, p + Vector3(0.0, 0.85, 0.0)), _cab["char"], false)
-	_box_at(Vector3(1.0, 0.34, 0.6), Transform3D(b * Basis(Vector3.UP, 0.5), p + b * Vector3(0.25, 0.85, -1.05)), _cab["char"], false)
-	_box_at(Vector3(1.3, 0.05, 1.7), Transform3D(b, p + Vector3(0.0, 1.0, 0.0)), _cab["dark"], false)
-	for q: Vector3 in [Vector3(-0.6, 0.0, 0.8), Vector3(0.6, 0.0, 0.8), Vector3(0.2, 0.0, -1.1)]:
-		_box_at(Vector3(0.12, 0.7, 0.12), Transform3D(b, p + b * q + Vector3(0.0, 0.35, 0.0)), _cab["char"], false)
-	_fk.collide_box(Vector3(1.5, 1.05, 2.2), Transform3D(b, p + Vector3(0.0, 0.52, 0.0)))
-
-# The rubble where the east third of the house came down: heaps of it on the
-# ground floor's slab, charred beams across them, a steel beam twisted by the
-# heat, wall stubs (the shell's), snow in drifts and saplings come up through it
-# all since. Kept clear: the fallen slab's lane up to the first floor
-# (_est_stairs) and the corridor's mouth into the house.
-func _est_rubble() -> void:
-	var y: float = EST_TOP[0]
-	var heaps := [[Vector2(-20.5, 4.5), 5.0, 1.6], [Vector2(-12.0, 9.5), 6.0, 1.9], [Vector2(-9.0, -12.0), 4.6, 1.4],
-		[Vector2(-22.5, 11.5), 4.0, 1.2], [Vector2(-14.5, 1.2), 3.4, 1.0], [Vector2(-7.5, 3.0), 3.0, 0.9],
-		[Vector2(-27.0, -12.6), 3.0, 1.1], [Vector2(-20.0, -12.6), 2.6, 0.8]]
-	for k in heaps.size():
-		var hp: Array = heaps[k]
-		var c: Vector2 = hp[0]
-		var w: float = hp[1]
-		var h: float = hp[2]
-		var yaw := _est_rng.randf() * TAU
-		_fk.arrays(FortKit.rock(930 + k, Vector3.ONE).surface_get_arrays(0),
-			Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(w, h, w * 0.8)), Vector3(c.x, y + h * 0.3, c.y)), _cab["rubble"])
-		_fk.collide_box(Vector3(w * 0.66, h * 0.72, w * 0.5), Transform3D(Basis(Vector3.UP, yaw), Vector3(c.x, y + h * 0.36, c.y)))
-		for b in 2:                                                    # charred beams across it
-			var a := Vector3(c.x + _est_rng.randf_range(-w, w) * 0.4, y + h * 0.7, c.y + _est_rng.randf_range(-w, w) * 0.3)
-			var d := Vector3(_est_rng.randf_range(-1, 1), -_est_rng.randf_range(0.15, 0.5), _est_rng.randf_range(-1, 1)).normalized()
-			var ln := _est_rng.randf_range(3.0, 6.0)
-			_box_at(Vector3(0.24, ln, 0.3), Transform3D(_basis_along(d), a + d * ln * 0.3), _cab["char"], false)
-	# a steel beam the heat bent, in two lengths
-	var s0 := Vector3(-15.5, y + 0.4, 6.5)
-	_box_at(Vector3(0.3, 5.0, 0.18), Transform3D(_basis_along(Vector3(1.0, 0.25, 0.3).normalized()), s0), _cab["open_rust"], false)
-	_box_at(Vector3(0.3, 4.0, 0.18), Transform3D(_basis_along(Vector3(0.4, 0.9, -0.2).normalized()), s0 + Vector3(2.0, 1.6, 0.6)), _cab["open_rust"], false)
-	# drifts
-	for q: Vector2 in [Vector2(-17.5, 13.0), Vector2(-9.5, -5.5), Vector2(-25.0, -1.0), Vector2(-11.5, 13.5)]:
-		_snow_drift(Vector3(q.x, y, q.y), Vector3(_est_rng.randf_range(2.6, 4.0), _est_rng.randf_range(0.5, 0.8), _est_rng.randf_range(1.8, 2.8)), _est_rng.randf() * TAU, 900 + int(q.x * 3.0))
-	# the saplings, come up through the rubble and the burnt rooms in the years since
-	var trees: Array = []
-	for q: Vector2 in [Vector2(-18.0, 8.0), Vector2(-10.0, -1.5), Vector2(-23.0, -9.0), Vector2(-7.5, 11.0), Vector2(-13.0, -13.5),
-			Vector2(-21.0, 13.5), Vector2(-27.5, 5.0), Vector2(-29.0, -10.5), Vector2(-5.5, -8.5), Vector2(-16.0, 14.0)]:
-		trees.append([Vector3(q.x, y - 0.2, q.y), _est_rng.randf_range(0.55, 1.15)])
-	for q: Vector2 in [Vector2(-31.0, 1.0), Vector2(-33.5, -9.0)]:                    # (up through the first floor's open boards)
-		trees.append([Vector3(q.x, EST_TOP[1] - 0.2, q.y), _est_rng.randf_range(0.4, 0.7)])
-	_est_saplings(trees)
-
-# Young pines, each [where it stands, its size]: one MultiMesh.
-func _est_saplings(trees: Array) -> void:
-	if _est_sapling == null:
-		_est_sapling = FortKit.pine(870, 5.0, _cab["bark"], _snowy("pine", Color(0.05, 0.12, 0.09), Color(0.11, 0.19, 0.14), 0.62, 0.9))
-	var mm := MultiMesh.new()
-	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = _est_sapling, instance_count = trees.size()})
-	for i in trees.size():
-		var s: float = trees[i][1]
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, _est_rng.randf() * TAU).scaled(Vector3(s, s, s)), trees[i][0]))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	add_child(mmi)
-
-# The grounds: the forecourt before the front, its low terrace wall and a car
-# burnt out where it stood; the pool terrace, the pool sunk in it empty and
-# drifted; behind the house the garden gone to the wood, a pergola's posts and
-# its beams down, the garden wall in lengths; saplings and dead trees in it all.
-func _est_grounds() -> void:
-	for seg: Array in [[-66.0, -58.0], [-56.0, -43.0], [-35.0, -27.0]]:
-		_est_box(Vector3(float(seg[1]) - float(seg[0]), 0.9, 0.45), Vector3((float(seg[0]) + float(seg[1])) * 0.5, 0.45, 19.2), _cab["soot_stone"])
-	_est_car(Vector3(-30.0, 0.0, 27.5), 0.42)
-	_brazier(Vector3(-17.0, 0.0, 25.0), 1.1)
-	# the pool terrace: a deck 1.5 m up round a pool sunk to the ground
-	var pd := 1.5
-	_est_box(Vector3(20.0, pd, 4.0), Vector3(-54.0, pd * 0.5, 27.0), _cab["concrete"])
-	_est_box(Vector3(20.0, pd, 4.0), Vector3(-54.0, pd * 0.5, 43.0), _cab["concrete"])
-	_est_box(Vector3(4.0, pd, 12.0), Vector3(-62.0, pd * 0.5, 35.0), _cab["concrete"])
-	_est_box(Vector3(4.0, pd, 12.0), Vector3(-46.0, pd * 0.5, 35.0), _cab["concrete"])
-	_est_box(Vector3(12.0, 0.1, 12.0), Vector3(-54.0, 0.05, 35.0), _cab["open_floor"])
-	for e: Array in [[Vector3(12.4, 0.12, 0.4), Vector3(-54.0, pd + 0.06, 29.0)], [Vector3(12.4, 0.12, 0.4), Vector3(-54.0, pd + 0.06, 41.0)],
-			[Vector3(0.4, 0.12, 12.0), Vector3(-60.0, pd + 0.06, 35.0)], [Vector3(0.4, 0.12, 12.0), Vector3(-48.0, pd + 0.06, 35.0)]]:
-		_est_box(e[0], e[1], _cab["roof"], Vector3.ZERO, false)       # its coping, snow on it
-	_stair(Vector3(-39.4, 0.0, 35.0), Vector3(-44.0, pd, 35.0), 3.0, _cab["concrete"], _cab["steel"])
-	_stair(Vector3(-51.6, 0.1, 35.0), Vector3(-48.0, pd, 35.0), 2.6, _cab["concrete"], _cab["steel"])
-	_est_box(Vector3(0.6, 0.12, 2.4), Vector3(-58.8, pd + 0.3, 38.5), _cab["open_char"], Vector3(0, 0, -4), false)   # the board, burnt to a stub
-	_snow_drift(Vector3(-57.5, 0.1, 31.5), Vector3(3.2, 0.8, 2.4), 0.4, 880)
-	_snow_drift(Vector3(-52.0, 0.1, 39.0), Vector3(2.4, 0.6, 2.0), 1.7, 881)
-	# behind the house: the pergola, the garden wall, gone to the wood
-	for k in 4:
-		for zz: float in [-22.0, -27.0]:
-			var x := -52.0 + float(k) * 6.0
-			if _typhoon and (k + (1 if zz < -24.0 else 0)) % 2 == 1:
-				_est_box(Vector3(0.22, 3.3, 0.22), Vector3(x - 1.5, 0.16, zz - 0.5), _cab["open_char"], Vector3(0, 40, 86), false)   # (the typhoon: down)
-				continue
-			_est_box(Vector3(0.22, 3.3, 0.22), Vector3(x, 1.65, zz), _cab["char"])
-	if _typhoon:
-		# (the typhoon: its beams all down in the snow)
-		_est_box(Vector3(18.6, 0.2, 0.26), Vector3(-43.5, 0.14, -21.2), _cab["open_char"], Vector3(0, 4, 0), false)
-		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-53.4, 0.12, -24.0), _cab["open_char"], Vector3(0, 30, 0), false)
-		_est_box(Vector3(9.0, 0.2, 0.26), Vector3(-37.0, 0.16, -28.2), _cab["open_char"], Vector3(0, -7, 3), false)
-	else:
-		_est_box(Vector3(18.6, 0.2, 0.26), Vector3(-43.0, 3.4, -22.0), _cab["open_char"], Vector3.ZERO, false)
-		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-52.0, 3.4, -24.5), _cab["open_char"], Vector3.ZERO, false)
-		_est_box(Vector3(0.24, 0.2, 5.6), Vector3(-46.0, 1.8, -24.5), _cab["open_char"], Vector3(36, 0, 0), false)
-		_est_box(Vector3(9.0, 0.2, 0.26), Vector3(-37.5, 1.6, -27.0), _cab["open_char"], Vector3(0, 0, 21), false)
-	for seg: Array in [[-66.0, -59.0], [-55.0, -44.0], [-40.0, -31.0], [-27.0, -20.0]]:
-		var h := _est_rng.randf_range(0.8, 1.6)
-		_est_box(Vector3(float(seg[1]) - float(seg[0]), h, 0.5), Vector3((float(seg[0]) + float(seg[1])) * 0.5, h * 0.5, -40.0), _cab["soot_stone"])
-	var trees: Array = []
-	for k in 26:
-		var q := Vector2(_est_rng.randf_range(-72.0, -6.0), _est_rng.randf_range(-44.0, 48.0))
-		if q.x > -68.5 and q.x < -3.5 and q.y > -17.5 and q.y < 21.0:
-			continue                                                     # (not in the house, nor under its walls)
-		if q.x > -65.0 and q.x < -37.0 and q.y > 23.0 and q.y < 46.0:
-			continue                                                     # (nor on the pool terrace)
-		if q.distance_to(Vector2(-30.0, 27.5)) < 4.5 or q.distance_to(Vector2(-24.0, 34.0)) < 7.0 or q.distance_to(Vector2(-16.0, 40.0)) < 7.0:
-			continue                                                     # (nor on the car, the pod's ground)
-		trees.append([Vector3(q.x, _snow_h(q.x, q.y) - 0.2, q.y), _est_rng.randf_range(0.5, 1.2)])
-	_est_saplings(trees)
-	var bark: Material = _cab["bark"]
-	for q: Vector2 in [Vector2(-70.0, -26.0), Vector2(-8.0, -30.0), Vector2(-70.0, 30.0), Vector2(-2.0, 30.0)]:
-		var at := Vector3(q.x, _snow_h(q.x, q.y) - 0.1, q.y)
-		var sn := MeshInstance3D.new()
-		sn.mesh = MireKit.snag(960 + int(q.x), _est_rng.randf_range(6.0, 8.5), bark)
-		sn.transform = Transform3D(Basis(Vector3.UP, _est_rng.randf() * TAU), at)
-		add_child(sn)
-		_fk.collide_cyl(0.3, 5.0, Transform3D(Basis.IDENTITY, at + Vector3(0.0, 2.5, 0.0)))
-
-# A car burnt out in the drive where it stood the night of the fire: a long low
-# sixties saloon, rust through the paint, the glass gone, down on its rims.
-func _est_car(p: Vector3, yaw: float) -> void:
-	var b := Basis(Vector3.UP, yaw)
-	_estate_art.saloon(p, b)
-	_box_at(Vector3(1.95, 0.6, 5.3), Transform3D(b, p + Vector3(0.0, 0.56, 0.0)), _cab["open_rust"], true)
-	_box_at(Vector3(1.75, 0.08, 2.4), Transform3D(b, p + b * Vector3(0.0, 1.3, 0.25)), _cab["open_rust"], false)            # the roof
-	for s: float in [-1.0, 1.0]:
-		for e: float in [-1.0, 1.0]:
-			_box_at(Vector3(0.07, 0.46, 0.07), Transform3D(b * Basis(Vector3.RIGHT, e * 0.35), p + b * Vector3(s * 0.84, 1.06, 0.25 + e * 1.12)), _cab["open_rust"], false)   # the pillars
-	_box_at(Vector3(1.72, 0.16, 2.3), Transform3D(b, p + b * Vector3(0.0, 0.93, 0.25)), _cab["dark"], false)                # inside, burnt out
-	for s: float in [-1.0, 1.0]:
-		_box_at(Vector3(0.3, 0.16, 0.9), Transform3D(b, p + b * Vector3(s * 0.82, 0.92, 2.3)), _cab["open_rust"], false)    # the fins
-		for e: float in [-1.0, 1.0]:
-			_cyl_at(0.3, 0.3, 0.16, Transform3D(b * Basis(Vector3.BACK, PI * 0.5), p + b * Vector3(s * 0.9, 0.26, e * 1.7)), _cab["dark"], false, 10)
-	for e: float in [-1.0, 1.0]:
-		_box_at(Vector3(2.0, 0.12, 0.1), Transform3D(b, p + b * Vector3(0.0, 0.42, e * 2.68)), _cab["steel"], false)          # the bumpers
-
-# ---- THE HOMESTEAD'S TYPHOON (2026-12-02, asked for: "typhoon variants for
-# fortress and homestead"; a blizzard, chosen over an ice storm or rain and
-# flood: the snow kept, at gale force, and no flood). The estate with
-# `_typhoon` set (TYPHOON_MAPS): the run's storm at its worst over it (weather.gd
-# WHITEOUT), and what the gale has done. The roof is torn back two cells further
-# (EST_TY_ROOF, through `_est_reach0`) and holed in two places more
-# (EST_TY_HOLES, through `_est_holes`), so the second floor's middle rooms lie
-# open and the snow comes in; the chimney in the rubble is snapped off and down
-# across it, the canopy over the front door is torn off its posts, the
-# pergola's beams and half its posts are down (`_est_shell`, `_est_grounds`); a
-# share of the wood inside the walls is down in patches (`_snow_windthrow`,
-# `_lay_fallen`: trunks, crowns and root plates, cover the navmesh goes round);
-# most of the fires are out (`_brazier`, GALE_COLD). What it adds is here:
-# snow drifted in under the openings and the south windows (seen only), banked
-# against the house's lee and the car, the pool drifted full, and the snow
-# blown in through the roof and the windows (`_est_ty_gusts`).
-const EST_TY_ROOF := -51.0       # how far east the roof still runs (-45 before the gale)
-const EST_TY_HOLES := [[-63.0, -57.0, -12.0, -6.0], [-57.0, -51.0, 6.0, 12.0]]   # ...and where it is torn through west of that
-const SNOW_FELL := 0.6           # in a patch the gale went through, the share of the wood inside the walls down...
-const SNOW_FELL_PATCH := 0.45    # ...and the share of the wood's 22 m patches it went through
-const SNOW_PINE_H := [11.0, 13.0, 15.5, 18.0]    # (the wood's four pines, _build_snow_forest)
-
-# How far east a floor still runs (the roof's torn back in the typhoon).
-func _est_reach0(lv: int) -> float:
-	return EST_TY_ROOF if (_typhoon and lv == 3) else float(EST_REACH[lv])
-
-# A floor's holes (the roof's, in the typhoon, torn in two places more).
-func _est_holes(lv: int) -> Array:
-	return (EST_HOLES[lv] as Array) + (EST_TY_HOLES if (_typhoon and lv == 3) else [])
-
-# The gale through the wood inside the walls: in its patches, each tree that
-# can fall clear (of the trees still standing and those already down, the
-# grounds, the pods' ground, the posts and the drive), turned down the wind and
-# tried twice more either side of it, is down; its trunk goes out of the wood's
-# register where it stood and into it along where it lies (so the floor's logs
-# and young pines, and the field's spawns, keep off it).
-func _snow_windthrow(stood: Array, keep: Array, drive: Array, fallen: Array) -> void:
-	var w := _gale_dir()
-	for t: Array in stood:
-		if not bool(t[4]):
-			continue                                   # (the wood past the walls stands: seen, never walked among)
-		var p2: Vector2 = t[0]
-		var s: float = t[1]
-		var kind := int((t[2] as Array)[0])
-		var patch := _ty_hash(Vector3(floorf(p2.x / 22.0) * 7.31, 0.0, floorf(p2.y / 22.0) * 5.17))
-		if patch > SNOW_FELL_PATCH or _ty_hash(Vector3(p2.x, 0.0, p2.y)) > SNOW_FELL:
-			continue
-		var h: float = float(SNOW_PINE_H[kind]) * s
-		var gc: Vector2i = t[5]
-		(_snow_trunks[gc] as Array).erase(p2)
-		var lie := Vector2.ZERO
-		var slope := 0.0
-		var foot := Vector3(p2.x, _snow_h(p2.x, p2.y), p2.y)
-		for k in 3:
-			var a := atan2(w.z, w.x) + (_ty_hash(Vector3(p2.x + 3.1 + float(k) * 11.0, 0.0, p2.y + 7.7)) - 0.5) * 1.4
-			var d := Vector2(cos(a), sin(a))
-			if _snow_fall_clear(p2, d, h, keep, drive):
-				slope = _fell_slope(foot, Vector3(d.x, 0.0, d.y), h, s, Callable(self, "_snow_h"))
-				if not is_nan(slope):
-					lie = d
-					break
-		if lie == Vector2.ZERO:
-			(_snow_trunks[gc] as Array).append(p2)    # (nowhere to fall clear: snapped off where it stands, its crown gone)
-			t.append(false)
-			continue
-		t.append(true)
-		# (in the register along its axis, and either side of it across the crown's
-		# breadth and the root plate's: the field's spawns and the floor's logs and
-		# young pines keep off all of it, not only off its axis)
-		var side := Vector2(-lie.y, lie.x)
-		var q := 0.0
-		while q < h * 0.95:
-			var at := p2 + lie * q
-			var pts: Array = [at]
-			if q < 0.5 or q > 0.43 * h:
-				pts.append_array([at + side * 1.4 * s, at - side * 1.4 * s])
-			for e: Vector2 in pts:
-				var c := Vector2i(floori(e.x / SNOW_WOOD_CELL), floori(e.y / SNOW_WOOD_CELL))
-				if not _snow_trunks.has(c):
-					_snow_trunks[c] = []
-				(_snow_trunks[c] as Array).append(e)
-			q += 1.6
-		fallen.append([foot, kind, s, Vector3(lie.x, slope - 0.03, lie.y).normalized()])
-
-# A pine the gale snapped off: the stump, 2 to 5 m of it, splintered at the
-# top, a trunk's collision as it had.
-func _snow_snapped(at: Vector3, s: float, body: StaticBody3D) -> void:
-	var h := (2.2 + 3.0 * _ty_hash(at + Vector3(1.7, 0.0, 4.3))) * s
-	var bark: Material = _cab["bark"]
-	_fk.cyl(0.34 * s, 0.27 * s, h, Transform3D(Basis.IDENTITY, at + Vector3(0.0, h * 0.5, 0.0)), bark, false, 9)
-	for k in 3:
-		var a := TAU * float(k) / 3.0 + _ty_hash(at) * TAU
-		var tilt := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, 0.18 + 0.12 * float(k))
-		var ln := (0.6 + 0.35 * float(k)) * s
-		_fk.box(Vector3(0.12 * s, ln, 0.07 * s), Transform3D(tilt, at + Vector3(cos(a) * 0.14 * s, h + ln * 0.42, sin(a) * 0.14 * s)), bark, false, 0.0)
-	var cs := CollisionShape3D.new()
-	var shape := CylinderShape3D.new()
-	shape.radius = 0.4 * s
-	shape.height = h
-	cs.shape = shape
-	cs.position = at + Vector3(0.0, h * 0.5, 0.0)
-	body.add_child(cs)
-
-func _snow_fall_clear(p2: Vector2, d: Vector2, h: float, keep: Array, drive: Array) -> bool:
-	# (sampled every 0.7 m: clear by 1.2 m of anything along the bare trunk, by
-	# 0.9 along the crown, whose boughs stand among the trunks it fell between)
-	var t := 1.6
-	while t < h * 0.95:
-		var q := p2 + d * t
-		if _snow_trunk_near(q, 1.2 if t < 0.43 * h else 0.9) or EST_GROUNDS.grow(1.5).has_point(q) or _pod_ground(q, 8.0) or maxf(absf(q.x), absf(q.y)) > SNOW_EDGE - 2.5:
-			return false
-		for e: Array in keep:
-			if q.distance_to(e[0]) < float(e[1]):
-				return false
-		for i in range(1, drive.size()):
-			if Geometry2D.get_closest_point_to_segment(q, drive[i - 1], drive[i]).distance_to(q) < 4.5:
-				return false
-		t += 0.7
-	return true
-
-func _homestead_typhoon() -> void:
-	var y2: float = EST_TOP[2]
-	# drifted in on the second floor, under where the roof is gone (seen only: a
-	# drift on a floor a man walks is snow he wades, not a step)
-	for d: Array in [[Vector3(-48.5, y2, -10.6), Vector3(3.8, 0.5, 2.6)], [Vector3(-45.5, y2, -7.2), Vector3(2.6, 0.35, 2.0)],
-			[Vector3(-44.2, y2, 10.8), Vector3(2.6, 0.45, 2.4)], [Vector3(-40.5, y2, 1.5), Vector3(2.4, 0.4, 2.4)],
-			[Vector3(-60.0, y2, -9.0), Vector3(3.6, 0.45, 3.0)], [Vector3(-56.5, y2, 9.0), Vector3(2.6, 0.4, 2.6)]]:
-		_est_ty_drift(d[0], d[1], _ty_hash(d[0]) * TAU, 1300 + int(absf((d[0] as Vector3).x)))
-	# ...and in at the south windows on the windward front, the ground floor's west rooms and the first floor's two windows
-	for x: float in [-63.0, -57.0, -51.0, -45.0]:
-		_est_ty_drift(Vector3(x, EST_TOP[0], EST_S - 1.5), Vector3(3.4, 0.3, 1.5), 0.05 * x, 1340 + int(-x))
-	for x: float in [-63.0, -39.0]:
-		_est_ty_drift(Vector3(x, EST_TOP[1], EST_S - 1.5), Vector3(3.2, 0.3, 1.4), 0.05 * x, 1360 + int(-x))
-	# banked against the house's lee (the gale is out of the south-east), the car's, and filling the pool
-	_snow_drift(Vector3(-60.0, 0.0, EST_N - 1.6), Vector3(5.0, 1.1, 2.2), 0.0, 1380)
-	_snow_drift(Vector3(-45.0, 0.0, EST_N - 1.7), Vector3(4.0, 0.9, 2.0), 0.1, 1381)
-	_snow_drift(Vector3(-31.0, 0.0, EST_N - 1.6), Vector3(4.4, 1.0, 2.2), -0.1, 1382)
-	_snow_drift(Vector3(EST_W - 2.0, 0.0, -6.5), Vector3(2.2, 1.2, 5.0), 0.0, 1383)
-	_snow_drift(Vector3(-31.6, 0.0, 25.8), Vector3(2.6, 0.9, 4.8), 0.42, 1384)
-	_est_ty_drift(Vector3(-55.0, 0.1, 34.5), Vector3(9.0, 1.3, 7.5), 0.3, 1385)
-	_est_ty_gusts()
-
-# A drift that is only seen (on the house's floors, in the pool).
-func _est_ty_drift(p: Vector3, size: Vector3, yaw: float, sd: int) -> void:
-	_fk.arrays(FortKit.rock(sd, Vector3.ONE).surface_get_arrays(0), Transform3D(Basis(Vector3.UP, yaw).scaled(size * Vector3(1.15, 1.0, 1.15)), p + Vector3(0.0, size.y * 0.08, 0.0)), _mat_snow)
-
-# The snow the gale drives into the house: down through the torn roof onto the
-# second floor, and in at the windward front's top-floor windows.
-func _est_ty_gusts() -> void:
-	var flake := QuadMesh.new()
-	flake.size = Vector2(0.09, 0.09)
-	flake.material = Build.mat({shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED, albedo_color = Color(0.95, 0.97, 1.0, 0.95), albedo_texture = Fx.soft_dot(),
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES})
-	var w := _gale_dir()
-	var at: Array = []
-	# (each dies before it reaches the second floor: a CPU particle goes through
-	# whatever is under it, and every floor below is roofed. The torn strip's
-	# emitter is over x -48 to -45 only: the roof's rows still run to -48 in places)
-	var torn := Rect2(-48.0, EST_N + 1.0, float(EST_REACH[3]) + 48.0, EST_S - EST_N - 2.0)
-	for r: Rect2 in [torn, Rect2(-63.0, -12.0, 6.0, 6.0), Rect2(-57.0, 6.0, 6.0, 6.0)]:
-		at.append([Vector3(r.get_center().x, EST_TOP[3], r.get_center().y), Vector3(r.size.x * 0.5, 0.2, r.size.y * 0.5),
-			Vector3(w.x * 0.7, -1.0, w.z * 0.7), 2.5, 4.5, 150, 0.8])
-	for x: float in [-63.0, -57.0, -51.0]:
-		at.append([Vector3(x, EST_TOP[2] + 2.2, EST_S + 0.6), Vector3(1.8, 0.9, 0.2), Vector3(w.x * 0.4, -0.12, -1.0), 8.0, 12.0, 80, 0.5])
-	for g: Array in at:
-		var p := CPUParticles3D.new()
-		Build.props(p, {
-			mesh = flake, amount = int(g[5]), lifetime = float(g[6]), position = g[0], emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX,
-			emission_box_extents = g[1], direction = (g[2] as Vector3).normalized(), spread = 18.0, initial_velocity_min = float(g[3]),
-			initial_velocity_max = float(g[4]), gravity = Vector3(0.0, -3.0, 0.0), scale_amount_min = 0.6, scale_amount_max = 1.4,
-		})
-		add_child(p)
-		p.emitting = true                             # (only once it is in the tree)
-
-# Faint aurora curtains high over the treeline (soft emissive quads).
-func _aurora() -> void:
-	var cols := [Color(0.2, 0.95, 0.55), Color(0.55, 0.3, 0.95), Color(0.3, 0.85, 0.75)]
-	var curtains := []
-	for k in 3:
-		curtains.append(Tex.aurora(700 + k * 37, cols[k]))
-	for i in 6:
-		var a := TAU * float(i) / 6.0 + 0.4
-		var mat := StandardMaterial3D.new()
-		Build.props(mat, {
-			shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED,
-			transparency = BaseMaterial3D.TRANSPARENCY_ALPHA, albedo_texture = curtains[i % 3],
-			albedo_color = Color(1.0, 1.0, 1.0, 0.75),
-			blend_mode = BaseMaterial3D.BLEND_MODE_ADD,   # light added to the sky, not a pane over it
-			cull_mode = BaseMaterial3D.CULL_DISABLED,
-		})
-		var m := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(90.0, 50.0)
-		qm.material = mat
-		Build.props(m, {
-			mesh = qm, position = Vector3(cos(a) * 150.0, 64.0, sin(a) * 150.0),
-			rotation = Vector3(deg_to_rad(-12.0), a + PI * 0.5, deg_to_rad(_rng.randf_range(-8.0, 8.0))),
-		})
-		m.add_to_group("aurora")           # (the storm dims it, and at SNOWSTORM puts it out: weather.gd)
-		add_child(m)
-
-# ---- the lie of the land (since 2026-11-03) ----
-# The ground is never quite flat and does not end at a wall: the snow rolls a
-# little underfoot, rises into wooded hills at the walls, and beyond them the
-# country climbs into snow mountains. It is kept dead flat under the estate
-# (the house, the forecourt and the pool terrace, the garden behind) and the
-# pod's two landing grounds in the wood (SNOW_FLAT: [centre, radius]).
-const SNOW_FLAT := [[Vector2(-36, 0), 34.0], [Vector2(-40, 34), 24.0], [Vector2(-34, -32), 16.0],
-	[Vector2(40, -8), 7.0], [Vector2(30, 52), 7.0], [Vector2(-16, 40), 6.0]]
-const SNOW_EDGE := 95.0           # (the unseen walls stand at 94: brought in from 120, 2026-11-15, with the hills
-								  # and the mountains, so there is less country to run off into)
-var _snow_nz: FastNoiseLite
-
-func _snow_h(x: float, z: float) -> float:
-	if _snow_nz == null:
-		_snow_nz = FastNoiseLite.new()
-		Build.props(_snow_nz, {seed = 404, frequency = 0.03, fractal_octaves = 3})
-	var q := Vector2(x, z)
-	var r := q.length()
-	var e := maxf(absf(x), absf(z))
-	var flat := 1.0
-	if r < 90.0:
-		for f in SNOW_FLAT:
-			flat = minf(flat, smoothstep(float(f[1]), float(f[1]) + 7.0, q.distance_to(f[0])))
-	var roll := _snow_nz.get_noise_2d(x, z) * 0.5 * flat * smoothstep(0.0, 1.0, r / 30.0)
-	var rise := smoothstep(66.0, 97.0, e) * (4.0 + 5.0 * (0.5 + 0.5 * _snow_nz.get_noise_2d(x * 0.6 + 70.0, z * 0.6)))
-	var far := smoothstep(97.0, 270.0, r) * (26.0 + 38.0 * (0.5 + 0.5 * _snow_nz.get_noise_2d(x * 0.15, z * 0.15)))
-	var ridge := 1.0 - absf(_snow_nz.get_noise_2d(x * 0.05 + 11.0, z * 0.05))
-	var peaks := smoothstep(220.0, 580.0, r) * (90.0 + 180.0 * ridge * ridge)
-	return roll + rise + far + peaks
-
-# The ground: one sheet to 165 m out (the snowfield's own texture), with the
-# walkable part inside the walls as its collision.
-func _snow_ground() -> void:
-	const HALF := 165.0
-	var g := _height_grid(Rect2(-HALF, -HALF, HALF * 2.0, HALF * 2.0), 2.5, _snow_h)
-	var v: PackedVector3Array = g["v"]
-	var nx: int = g["nx"]
-	var idx := PackedInt32Array()
-	var faces := PackedVector3Array()
-	for j in int(g["nz"]) - 1:
-		for i in nx - 1:
-			var a := j * nx + i
-			var d := a + nx + 1
-			var mid := (v[a] + v[d]) * 0.5
-			if Vector2(mid.x, mid.z).length() > HALF:
-				continue
-			idx.append_array([a, a + 1, a + nx, a + 1, d, a + nx])
-			if maxf(absf(mid.x), absf(mid.z)) < SNOW_EDGE + 6.0:
-				faces.append_array([v[a], v[a + 1], v[a + nx], v[a + 1], v[d], v[a + nx]])
-	_height_sheet(g, [[idx, HomesteadArt.coat(3, _typhoon)]], faces, false, "snow")
-
-# The country beyond: rings out from the ground's edge to the far mountains,
-# snow over all of it, the hills' lower slopes dark with forest and rock
-# showing wherever it is too steep to hold the snow.
-func _snow_hills() -> void:
-	const SEG := 144
-	var radii := [158.0, 195.0, 245.0, 310.0, 390.0, 490.0, 620.0, 780.0, 950.0, 1150.0]
-	var rows: Array = []
-	for ri in radii.size():
-		var row: Array = []
-		for s in SEG + 1:
-			var a := TAU * float(s % SEG) / float(SEG)
-			var r: float = radii[ri]
-			var x := cos(a) * r
-			var z := sin(a) * r
-			row.append(Vector3(x, _snow_h(x, z) - (0.5 if ri == 0 else 0.0), z))
-		rows.append(row)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ri in radii.size() - 1:
-		for s in SEG:
-			var a: Vector3 = rows[ri][s]
-			var b: Vector3 = rows[ri][s + 1]
-			var c: Vector3 = rows[ri + 1][s]
-			var d: Vector3 = rows[ri + 1][s + 1]
-			for tri in [[a, c, b], [b, c, d]]:
-				var nrm := ((tri[1] as Vector3) - (tri[0] as Vector3)).cross((tri[2] as Vector3) - (tri[0] as Vector3)).normalized()
-				if nrm.y < 0.0:
-					nrm = -nrm
-				for p: Vector3 in tri:
-					var col := Color(0.86, 0.89, 0.95)                                        # snow
-					var wood := clampf(1.0 - absf(p.y - 40.0) / 45.0, 0.0, 1.0) * (0.55 + 0.45 * _snow_nz.get_noise_2d(p.x * 0.4, p.z * 0.4))
-					col = col.lerp(Color(0.13, 0.17, 0.16), clampf(wood * 1.4, 0.0, 0.85))     # the forest on the lower slopes
-					col = col.lerp(Color(0.36, 0.38, 0.42), clampf((1.0 - nrm.y) * 2.2 - 0.5, 0.0, 1.0))   # rock where it is steep
-					st.set_color(col)
-					st.set_normal(nrm)
-					st.add_vertex(p)
-	var am := st.commit()
-	var m := Build.mat({
-		vertex_color_use_as_albedo = true, roughness = 0.95, cull_mode = BaseMaterial3D.CULL_DISABLED,
-	})
-	am.surface_set_material(0, m)
-	var mi := MeshInstance3D.new()
-	mi.mesh = am
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
-
-# A surface the snow has settled on: its own colours `a` and `b` mottled by
-# noise, white wherever it faces up enough to hold the snow (`hold`).
-static var _snowy_sh: Shader
-var _snowy_mats := {}
-func _snowy(key: String, a: Color, b: Color, hold := 0.55, rough := 0.88) -> ShaderMaterial:
-	if _snowy_mats.has(key):
-		return _snowy_mats[key]
-	if _snowy_sh == null:
-		_snowy_sh = Shader.new()
-		_snowy_sh.code = """
-shader_type spatial;
-uniform vec3 col_a : source_color = vec3(0.3);
-uniform vec3 col_b : source_color = vec3(0.4);
-uniform float hold = 0.55;
-uniform float rough = 0.88;
-varying vec3 wn;
-varying vec3 wp;
-float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float vn(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-void vertex() {
-	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	float n = vn(wp.xz * 1.7 + wp.y * 0.9) * 0.6 + vn(wp.xy * 4.1 + wp.z * 1.3) * 0.4;
-	float snow = smoothstep(hold - 0.12, hold + 0.12, wn.y + (n - 0.5) * 0.35);
-	ALBEDO = mix(mix(col_a, col_b, n), vec3(0.88, 0.9, 0.96), snow);
-	ALBEDO *= mix(COLOR.rgb, vec3(1.0), snow * 0.5);   // (a pine's light in its vertex colour, dark at the trunk: white on anything without)
-	ROUGHNESS = mix(rough, 0.7, snow);
-}
-"""
-	var m := ShaderMaterial.new()
-	m.shader = _snowy_sh
-	m.set_shader_parameter("col_a", a)
-	m.set_shader_parameter("col_b", b)
-	m.set_shader_parameter("hold", hold)
-	m.set_shader_parameter("rough", rough)
-	_snowy_mats[key] = m
-	return m
-
-func _snow_rock_mat() -> ShaderMaterial:
-	return _snowy("rock", Color(0.25, 0.25, 0.27), Color(0.42, 0.41, 0.4), 0.5)
-
-# A boulder (`size` across) half sunk in the snow at `p`, snow on its top;
-# solid unless `solid` is false.
-func _snow_boulder(p: Vector3, size: Vector3, yaw: float, sd: int, solid := true) -> void:
-	var rock := FortKit.rock(sd, Vector3.ONE).surface_get_arrays(0)
-	var xf := Transform3D(Basis(Vector3.UP, yaw).scaled(size), p + Vector3(0.0, size.y * 0.32, 0.0))
-	_fk.arrays(rock, xf, _snow_rock_mat())
-	if solid:
-		_fk.collide_box(size * Vector3(0.78, 0.8, 0.78), Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0.0, size.y * 0.36, 0.0)))
-
-# A drift: snow heaped (on whatever it has buried) in a long soft mound.
-func _snow_drift(p: Vector3, size: Vector3, yaw: float, sd: int) -> void:
-	var mound := FortKit.rock(sd, Vector3.ONE).surface_get_arrays(0)
-	_fk.arrays(mound, Transform3D(Basis(Vector3.UP, yaw).scaled(size * Vector3(1.15, 1.0, 1.15)), p + Vector3(0.0, size.y * 0.18, 0.0)), _mat_snow)
-	_fk.collide_box(size * Vector3(0.8, 0.85, 0.8), Transform3D(Basis(Vector3.UP, yaw), p + Vector3(0.0, size.y * 0.42, 0.0)))
-
-# The forest: pines (FortKit's, tiered) from the clearing's edge up into the
-# hills, snow settled on their boughs, more of them the further out you go.
-func _build_snow_forest() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7711
-	var bark: Material = _cab["bark"]
-	var needles := _snowy("pine", Color(0.05, 0.12, 0.09), Color(0.11, 0.19, 0.14), 0.62, 0.9)
-	var kinds: Array = []
-	for k in 4:
-		kinds.append(FortKit.pine(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark, needles))
-	var per: Array = [[], [], [], []]
-	var trees_body := StaticBody3D.new()
-	_navregion.add_child(trees_body)
-	for i in 440:
-		var ang := rng.randf() * TAU
-		var rad := 66.0 + (215.0 - 66.0) * pow(rng.randf(), 1.6)
-		var p := Vector3(cos(ang) * rad, 0.0, sin(ang) * rad)
-		p.y = _snow_h(p.x, p.z) - 0.25
-		if EST_GROUNDS.has_point(Vector2(p.x, p.z)):
-			continue                                  # (the estate's grounds: only its saplings)
-		var s := rng.randf_range(0.8, 1.45)
-		(per[rng.randi() % 4] as Array).append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p))
-		if maxf(absf(p.x), absf(p.z)) < SNOW_EDGE:
-			var cs := CollisionShape3D.new()
-			var shape := CylinderShape3D.new()
-			shape.radius = 0.4 * s
-			shape.height = 5.0 * s
-			cs.shape = shape
-			cs.position = p + Vector3(0.0, 2.5 * s, 0.0)
-			trees_body.add_child(cs)
-	# the wood inside the walls is walked through: its pines bare to 0.36 of their height (with the
-	# boughs from 0.2 up, the smaller ones' were at eye height all through the close stand)
-	var near: Array = []
-	var bark_close := HomesteadArt.coat(4, _typhoon)
-	for k in 4:
-		near.append(HomesteadArt.spruce(810 + k, [11.0, 13.0, 15.5, 18.0][k], bark_close, needles))
-	_snow_wood(rng, near, trees_body)
-	_lay_chunks(kinds, per, 80.0)
-
-# The wood (thickened 2026-11-26, with the estate: "thicker, and more intensely
-# forested", thickest east of the house where its fallen half opens onto it).
-# Out to the walls the pines stand SNOW_WOOD_GAP apart, SNOW_WOOD_GAP_EAST east
-# of x 0; none in the estate's grounds (EST_GROUNDS: only the saplings come up
-# through the ruin and the garden), their edge ragged; past the walls, thinner,
-# to SNOW_WOOD_FAR (seen, never walked among). They keep off the pod's sites, the
-# drive and the garrison's posts outside (SNOW_POSTS). Laid in chunks so a chunk
-# off screen is not drawn (one MultiMesh across the map draws every tree every
-# frame); every trunk inside the walls is kept by its cell (_snow_trunk_at), so
-# the field's spawn points can keep off them.
-const EST_GROUNDS := Rect2(-74.0, -46.0, 72.0, 96.0)      # x -74..-2, z -46..50
-const SNOW_WOOD_GAP := 4.4
-const SNOW_WOOD_GAP_EAST := 3.2
-const SNOW_WOOD_GAP_FAR := 6.5
-const SNOW_WOOD_FAR := 125.0
-const SNOW_WOOD_CHUNK := 48.0
-const SNOW_WOOD_CELL := 3.2
-var _snow_trunks := {}                                     # cell -> the trunks in it (Vector2s)
-
-func _snow_trunk_near(p: Vector2, r: float) -> bool:
-	var gc := Vector2i(floori(p.x / SNOW_WOOD_CELL), floori(p.y / SNOW_WOOD_CELL))
-	var span := int(ceil(r / SNOW_WOOD_CELL))
-	for dx in range(-span, span + 1):
-		for dz in range(-span, span + 1):
-			for o: Vector2 in _snow_trunks.get(gc + Vector2i(dx, dz), []):
-				if o.distance_to(p) < r:
-					return true
-	return false
-
-func _snow_wood(rng: RandomNumberGenerator, kinds: Array, body: StaticBody3D) -> void:
-	var keep: Array = []
-	for s: Array in POD_SITES[4]:
-		keep.append([Vector2((s[0] as Vector3).x, (s[0] as Vector3).z), 7.5])
-	var arrive: Vector3 = POD_ARRIVE[4][0]
-	keep.append([Vector2(arrive.x, arrive.z), 7.5])
-	for kind in SNOW_POSTS:
-		for p: Vector3 in SNOW_POSTS[kind]:
-			keep.append([Vector2(p.x, p.z), 2.8])
-	var drive := [Vector2(-24.0, 100.0), Vector2(-26.0, 72.0), Vector2(-25.0, 50.0)]
-	_snow_trunks = {}
-	var chunks := {}                                                  # [kind, cx, cz] -> transforms
-	var placed := 0
-	var stood: Array = []                                             # [where, scale, its chunk key, transform, inside the walls, its cell]: planted once the wood is laid
-	var tries := 70000
-	while tries > 0:
-		tries -= 1
-		var p2 := Vector2(rng.randf_range(-SNOW_WOOD_FAR, SNOW_WOOD_FAR), rng.randf_range(-SNOW_WOOD_FAR, SNOW_WOOD_FAR))
-		if p2.length() > SNOW_WOOD_FAR or EST_GROUNDS.has_point(p2):
-			continue
-		# the edge round the grounds: ragged, thickening over 8 m
-		var dg := EST_GROUNDS.grow(8.0)
-		if dg.has_point(p2):
-			var dx := maxf(EST_GROUNDS.position.x - p2.x, p2.x - EST_GROUNDS.end.x)
-			var dz := maxf(EST_GROUNDS.position.y - p2.y, p2.y - EST_GROUNDS.end.y)
-			if rng.randf() > lerpf(0.2, 1.0, clampf(maxf(dx, dz) / 8.0, 0.0, 1.0)):
-				continue
-		var bad := false
-		for e: Array in keep:
-			if p2.distance_to(e[0]) < float(e[1]):
-				bad = true
-				break
-		if bad:
-			continue
-		for i in range(1, drive.size()):
-			if Geometry2D.get_closest_point_to_segment(p2, drive[i - 1], drive[i]).distance_to(p2) < 4.5:
-				bad = true
-				break
-		if bad:
-			continue
-		var inside := maxf(absf(p2.x), absf(p2.y)) < SNOW_EDGE - 1.5
-		var gap := SNOW_WOOD_GAP_FAR
-		if inside:
-			gap = SNOW_WOOD_GAP_EAST if p2.x > 0.0 else SNOW_WOOD_GAP
-		if _snow_trunk_near(p2, gap):
-			continue
-		var gc := Vector2i(floori(p2.x / SNOW_WOOD_CELL), floori(p2.y / SNOW_WOOD_CELL))
-		if not _snow_trunks.has(gc):
-			_snow_trunks[gc] = []
-		(_snow_trunks[gc] as Array).append(p2)
-		var s := rng.randf_range(0.9, 1.4) if inside else rng.randf_range(0.75, 1.4)
-		var p := Vector3(p2.x, _snow_h(p2.x, p2.y) - 0.25, p2.y)
-		var key := [rng.randi() % 4, floori(p2.x / SNOW_WOOD_CHUNK), floori(p2.y / SNOW_WOOD_CHUNK)]
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s, s)), p)
-		if _pod_ground(p2, 9.0):
-			continue                                  # (its boughs over where a pod comes down: drawn and spaced for, never planted, so the rest of the wood stands where it did)
-		_tree_at(Vector3(p2.x, 0.0, p2.y), 3.0 * s)
-		stood.append([p2, s, key, xf, inside, gc])
-	var fallen: Array = []
-	if _typhoon:
-		_snow_windthrow(stood, keep, drive, fallen)                   # (the typhoon: a share of it down, in patches)
-	for t: Array in stood:
-		var key: Array = t[2]
-		var s: float = t[1]
-		var xf: Transform3D = t[3]
-		if t.size() > 6:
-			if not bool(t[6]):
-				_snow_snapped(xf.origin, s, body)                     # (snapped off)
-			continue                                                  # (down)
-		if not chunks.has(key):
-			chunks[key] = []
-		(chunks[key] as Array).append(xf)
-		placed += 1
-		if bool(t[4]):
-			var cs := CollisionShape3D.new()
-			var shape := CylinderShape3D.new()
-			shape.radius = 0.4 * s
-			shape.height = 5.0 * s
-			cs.shape = shape
-			cs.position = xf.origin + Vector3(0.0, 2.5 * s, 0.0)
-			body.add_child(cs)
-	if not fallen.is_empty():
-		_lay_fallen(fallen, kinds, SNOW_PINE_H, body, _cab["rubble"])
-	for key: Array in chunks:
-		var xs: Array = chunks[key]
-		var mm := MultiMesh.new()
-		Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, mesh = kinds[int(key[0])], instance_count = xs.size()})
-		for i in xs.size():
-			mm.set_instance_transform(i, xs[i])
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		add_child(mmi)
-	print_verbose("snow wood: %d pines" % placed)
-
-# The wood's floor: dry grass standing up through the snow (thin in the
-# grounds), stones, fallen trunks to get down behind (kept off the standing
-# ones), and young pines under the old (east of the house most).
-func _snow_floor() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9124
-	var bark: Material = _cab["bark"]
-	var gm := StandardMaterial3D.new()
-	Build.props(gm, {
-		albedo_texture = Tex.blades(52, Color(0.36, 0.31, 0.2), Color(0.66, 0.58, 0.4)),
-		transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR, alpha_scissor_threshold = 0.45,
-		roughness = 0.95, vertex_color_use_as_albedo = true,
-		distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER, distance_fade_min_distance = 70.0,
-		distance_fade_max_distance = 50.0,
-	})
-	var tuft := FortKit.tuft_mesh(0.7, 0.5, gm)
-	var spots: Array = []
-	var tries := 0
-	while spots.size() < 2200 and tries < 12000:
-		tries += 1
-		var q := Vector2(rng.randf_range(-93.0, 93.0), rng.randf_range(-93.0, 93.0))
-		if q.x > -68.5 and q.x < -3.5 and q.y > -17.5 and q.y < 17.5:
-			continue                                  # (not on the house's floors)
-		if q.x > -64.5 and q.x < -43.5 and q.y > 24.5 and q.y < 45.5:
-			continue                                  # (nor the pool terrace)
-		if EST_GROUNDS.has_point(q) and rng.randf() < 0.6:
-			continue                                  # (thin in the grounds)
-		spots.append(Vector3(q.x, _snow_h(q.x, q.y) - 0.12, q.y))
-	var mm := MultiMesh.new()
-	Build.props(mm, {transform_format = MultiMesh.TRANSFORM_3D, use_colors = true, mesh = tuft, instance_count = spots.size()})
-	# Draw every random value before skipping a tuft, so the rocks, trunks
-	# and young pines that follow keep their original positions.
-	var count := 0
-	for pos: Vector3 in spots:
-		var s := rng.randf_range(0.6, 1.25)
-		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s, s * rng.randf_range(0.8, 1.4), s)), pos)
-		var g := rng.randf_range(0.75, 1.1)
-		var tint := Color(g, g * rng.randf_range(0.92, 1.0), g * rng.randf_range(0.8, 0.95))
-		if _near_pod(pos, POD_GRASS_CLEARANCE):
-			continue
-		mm.set_instance_transform(count, xf)
-		mm.set_instance_color(count, tint)
-		count += 1
-	mm.visible_instance_count = count
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
-	# stones poking up out of the snow
-	for k in 60:
-		var q := Vector2(rng.randf_range(-90.0, 90.0), rng.randf_range(-90.0, 90.0))
-		if EST_GROUNDS.has_point(q) or _snow_trunk_near(q, 1.2):
-			continue
-		var bs := rng.randf_range(0.35, 0.9)
-		var byaw := rng.randf() * TAU
-		if not _pod_ground(q, 7.5):
-			_snow_boulder(Vector3(q.x, _snow_h(q.x, q.y) - 0.1, q.y), Vector3.ONE * bs, byaw, 800 + k, false)
-	# fallen trunks: cover in the wood, kept off the standing ones
-	var logs := 0
-	for k in 400:
-		if logs >= 22:
-			break
-		var q := Vector2(rng.randf_range(-88.0, 88.0), rng.randf_range(-88.0, 88.0))
-		if EST_GROUNDS.grow(4.0).has_point(q):
-			continue
-		var yaw := rng.randf() * TAU
-		var ln := rng.randf_range(5.0, 9.0)
-		var along := Vector2(cos(yaw), -sin(yaw))
-		var clear := true
-		for t: float in [-0.5, -0.25, 0.0, 0.25, 0.5]:
-			if _snow_trunk_near(q + along * ln * t, 1.3) or _pod_ground(q + along * ln * t, 7.5):
-				clear = false
-				break
-		if not clear:
-			continue
-		var p := Vector3(q.x, _snow_h(q.x, q.y) + 0.32, q.y)
-		var lb := Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, PI * 0.5)
-		_fk.cyl(0.38, 0.24, ln, Transform3D(lb, p), bark, true, 10)
-		_snow_drift(p + Basis(Vector3.UP, yaw) * Vector3(ln * 0.3, -0.25, 0.4), Vector3(1.6, 0.55, 1.8), yaw, 860 + logs)
-		logs += 1
-	# young pines in the understorey (no trunk to stop a round: only a screen)
-	var young: Array = []
-	for k in 900:
-		if young.size() >= 380:
-			break
-		var q := Vector2(rng.randf_range(-92.0, 92.0), rng.randf_range(-92.0, 92.0))
-		if EST_GROUNDS.has_point(q) or _snow_trunk_near(q, 1.6):
-			continue
-		if q.x < 0.0 and rng.randf() < 0.55:
-			continue                                  # (fewer west of the house)
-		young.append([Vector3(q.x, _snow_h(q.x, q.y) - 0.2, q.y), rng.randf_range(0.35, 0.75)])
-	# (kept off where a pod comes down, and kept for a reserve's pod to miss)
-	young = young.filter(func(e: Array) -> bool: return not _pod_ground(Vector2((e[0] as Vector3).x, (e[0] as Vector3).z), 7.5))
-	for e: Array in young:
-		_tree_at(e[0], 1.6)
-	_est_saplings(young)
-
-# Gentle persistent snowfall over the whole clearing.
+# A gentle snowfall, for where no storm has come to bring its own: the title's
+# Homestead, and the Emplacement.
 func _snowfall() -> void:
 	var mat := StandardMaterial3D.new()
 	Build.props(mat, {
@@ -7131,56 +5753,45 @@ func _snowfall() -> void:
 	p.add_to_group("weather")   # (THE RAIN's downpour pauses the map's own weather)
 	add_child(p)
 
-# Where the garrison stands on the estate. Inside the house, by floor (EST_IN:
-# the rooms, the corridors, the windows the sentries hold, the top floor's ends
-# for the marksmen); outside (SNOW_POSTS: in the wood, most of it east, and the
-# grounds; the wood keeps its trees off them). The field is a grid over the map
-# off the house and the trees, and the house's rooms.
+# Where the garrison stands. In the house (EST_IN), by floor: the rooms they have
+# slept in, the windows and the balcony their sentries watch the road from, the top
+# floor's ends for the marksmen. Out of doors (SNOW_POSTS): at the gaps in the jam
+# and along it, round the house, and through the wood, most of it east; the wood
+# keeps its trees off them. The field is home_art.gd's, and the house's rooms.
 const EST_IN := {
-	"rifle": [Vector3(-60.0, 1.3, -9.5), Vector3(-48.0, 1.3, -11.0), Vector3(-36.0, 1.3, -9.5), Vector3(-60.0, 1.3, 11.5),
+	"rifle": [Vector3(-61.0, 1.3, -6.5), Vector3(-45.4, 1.3, -8.0), Vector3(-36.0, 1.3, -9.5), Vector3(-60.0, 1.3, 11.5),
 		Vector3(-52.0, 1.3, 7.5), Vector3(-60.0, 5.5, -8.0), Vector3(-48.0, 5.5, -9.0), Vector3(-56.0, 5.5, 9.5),
 		Vector3(-48.0, 5.5, 13.0), Vector3(-36.0, 5.5, 10.5), Vector3(-58.0, 9.7, -11.5), Vector3(-48.0, 9.7, -6.0),
 		Vector3(-56.0, 9.7, 9.5), Vector3(-44.0, 9.7, 10.5)],
-	"sentry": [Vector3(-57.0, 9.7, 13.6), Vector3(-45.0, 9.7, 13.6), Vector3(-54.0, 5.5, 16.6), Vector3(-51.0, 9.7, -13.6),
-		Vector3(-30.0, 5.5, -13.4)],
-	"sniper": [Vector3(-63.6, 9.7, 12.5), Vector3(-63.6, 9.7, -12.5), Vector3(-45.0, 9.7, -13.0)],
+	"sentry": [Vector3(-57.0, 9.7, 13.6), Vector3(-45.0, 9.7, 13.6), Vector3(-54.0, 5.5, 16.6), Vector3(-52.4, 9.7, -13.2),
+		Vector3(-28.0, 5.5, -13.0)],
+	"sniper": [Vector3(-63.6, 9.7, 12.5), Vector3(-63.6, 9.7, -12.5), Vector3(-43.6, 9.7, -12.6)],
 	"warden": [Vector3(-56.0, 1.3, 0.5), Vector3(-60.0, 5.5, -2.0)],
 	"signalman": [Vector3(-38.0, 1.3, 9.0)],
 	"runner": [Vector3(-27.0, 1.3, 0.0), Vector3(-44.0, 5.5, 2.0)],
 }
 const SNOW_POSTS := {
-	"rifle": [Vector3(14.0, 1.0, -38.0), Vector3(28.0, 1.0, 18.0), Vector3(46.0, 1.0, -14.0), Vector3(60.0, 1.0, 40.0),
-		Vector3(72.0, 1.0, -30.0), Vector3(16.0, 1.0, 62.0), Vector3(36.0, 1.0, -70.0), Vector3(-12.0, 1.0, 46.0),
-		Vector3(-50.0, 1.0, -30.0), Vector3(-80.0, 1.0, 6.0), Vector3(-30.0, 1.0, -60.0), Vector3(-60.0, 1.0, 64.0)],
-	"runner": [Vector3(8.0, 1.0, -14.0), Vector3(22.0, 1.0, 34.0), Vector3(40.0, 1.0, -46.0), Vector3(54.0, 1.0, 6.0),
-		Vector3(-40.0, 1.0, -34.0), Vector3(-4.0, 1.0, 12.0), Vector3(6.0, 1.0, 48.0), Vector3(26.0, 1.0, -62.0)],
-	"brute": [Vector3(-34.0, 1.0, 50.0), Vector3(-15.0, 1.0, 4.5), Vector3(50.0, 1.0, 52.0), Vector3(62.0, 1.0, -52.0)],
-	"signalman": [Vector3(46.0, 1.0, 26.0)],
-	"sniper": [Vector3(84.0, 1.0, -62.0), Vector3(84.0, 1.0, 62.0), Vector3(-84.0, 1.0, -70.0)],
+	"rifle": [Vector3(-36.0, 1.0, 25.0), Vector3(-7.0, 1.0, 24.0), Vector3(8.0, 1.0, 40.0), Vector3(28.0, 1.0, 16.0),
+		Vector3(62.0, 1.0, 50.0), Vector3(46.0, 1.0, -18.0), Vector3(72.0, 1.0, -30.0), Vector3(18.0, 1.0, 72.0),
+		Vector3(36.0, 1.0, -70.0), Vector3(-50.0, 1.0, -32.0), Vector3(-82.0, 1.0, 6.0), Vector3(-64.0, 1.0, 58.0)],
+	"runner": [Vector3(8.0, 1.0, -14.0), Vector3(24.0, 1.0, 36.0), Vector3(40.0, 1.0, -46.0), Vector3(58.0, 1.0, 4.0),
+		Vector3(-46.0, 1.0, -36.0), Vector3(-2.0, 1.0, 14.0), Vector3(4.0, 1.0, 58.0), Vector3(26.0, 1.0, -60.0)],
+	"brute": [Vector3(-33.0, 1.0, 22.5), Vector3(-15.0, 1.0, 4.5), Vector3(50.0, 1.0, 58.0), Vector3(62.0, 1.0, -52.0)],
+	"signalman": [Vector3(44.0, 1.0, 40.0)],
+	"sniper": [Vector3(84.0, 1.0, -62.0), Vector3(84.0, 1.0, 66.0), Vector3(-84.0, 1.0, -70.0)],
 	"gargoyle": [Vector3(30.0, 17.0, -30.0), Vector3(50.0, 20.0, 20.0), Vector3(20.0, 16.0, 50.0), Vector3(70.0, 19.0, -10.0),
 		Vector3(-20.0, 17.0, 0.0)],
 }
 
-func _spawn_snow_bots() -> void:
+func _spawn_snow_bots(field: Array) -> void:
 	if _boss_stage_setup(Vector3(0.0, 26.0, 0.0)):
 		return
-	for kind in EST_IN:
+	for kind: String in EST_IN:
 		_pool(kind, EST_IN[kind])
-	for kind in SNOW_POSTS:
+	for kind: String in SNOW_POSTS:
 		_pool(kind, SNOW_POSTS[kind])
-	var field: Array = []
-	for gz in range(-88, 89, 11):
-		for gx in range(-88, 89, 11):
-			var q := Vector2(float(gx) + (5.5 if (gz / 11) % 2 != 0 else 0.0), float(gz))
-			if q.x > -69.0 and q.x < -3.0 and q.y > -18.0 and q.y < 22.0:
-				continue                              # (the house: its rooms go in by hand, below)
-			if q.x > -65.0 and q.x < -37.0 and q.y > 23.0 and q.y < 46.0:
-				continue                              # (the pool terrace)
-			if maxf(absf(q.x), absf(q.y)) > 88.0 or _snow_trunk_near(q, 1.8):
-				continue
-			field.append(Vector3(q.x, 1.5, q.y))
-	field.append_array(EST_IN["rifle"])
 	_pool("field", field)
+	_pool("field", EST_IN["rifle"])
 	_muster()
 
 # ============================ LEVEL 1: THE CATACOMBS ===========================
@@ -11081,7 +9692,7 @@ const RESERVE_DIST := 45.0       # from about this far off, out of your sight
 # and its frame swung with the number (about 9 ms to over 17); the soldiers' own
 # LOD only trimmed a tenth off them. The wave is the same size: those over the
 # cap wait (_capped) and come in out of your sight as the field thins.
-const ALIVE_CAP := {10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60, 19: 64}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
+const ALIVE_CAP := {4: 90, 10: 100, 12: 90, 14: 104, 16: 80, 17: 52, 18: 60, 19: 64}   # (and Breachsite, 2026-11-21: down the shaft most of the field is in view at once; wave 14 stood 140 to 180 men there, at 15 to 25 ms a frame)
 
 static var _last_theme := ""     # (so a theme never comes twice running)
 static var _last_surge := false  # (nor a surge)
@@ -11107,7 +9718,7 @@ func _pool(kind: String, spots: Array) -> void:
 		spots = spots.filter(func(p: Vector3) -> bool: return not _mire_gap_at(p))   # (the Causeway: none in the air where the deck is gone or sags)
 	if _level == 4:
 		# (the homestead: every spot stood on its rolling ground)
-		spots = spots.map(func(p: Vector3) -> Vector3: return Vector3(p.x, p.y + _snow_h(p.x, p.z), p.z))
+		spots = spots.map(func(p: Vector3) -> Vector3: return Vector3(p.x, p.y + HomeLand.height(p.x, p.z), p.z))
 	elif _level == 0:
 		spots = spots.map(func(p: Vector3) -> Vector3: return Vector3(p.x, p.y + FortLand.height(p.x, p.z), p.z))   # (the Stronghold's field, below the castle)
 	var have: Array = _pools.get(kind, [])
@@ -21491,6 +20102,49 @@ func _em_top() -> void:
 			[-9.0, -18.5, 0.3, 3.8], [8.0, -19.0, -0.25, 3.6], [-24.2, -35.6, 0.4, 4.2], [13.5, -36.0, 0.1, 4.2], [25.2, -35.4, -0.5, 4.2], [-20.0, 0.8, 0.1, 3.6], [21.0, 6.8, 0.05, 2.6]]:
 		art.breastwork(_em_put(e[0], e[1]), e[2], e[3], bags)
 	art.lay_bags(bags)
+
+# A surface the snow has settled on: its own colours `a` and `b` mottled by
+# noise, white wherever it faces up enough to hold the snow (`hold`).
+static var _snowy_sh: Shader
+var _snowy_mats := {}
+func _snowy(key: String, a: Color, b: Color, hold := 0.55, rough := 0.88) -> ShaderMaterial:
+	if _snowy_mats.has(key):
+		return _snowy_mats[key]
+	if _snowy_sh == null:
+		_snowy_sh = Shader.new()
+		_snowy_sh.code = """
+shader_type spatial;
+uniform vec3 col_a : source_color = vec3(0.3);
+uniform vec3 col_b : source_color = vec3(0.4);
+uniform float hold = 0.55;
+uniform float rough = 0.88;
+varying vec3 wn;
+varying vec3 wp;
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vn(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+void fragment() {
+	float n = vn(wp.xz * 1.7 + wp.y * 0.9) * 0.6 + vn(wp.xy * 4.1 + wp.z * 1.3) * 0.4;
+	float snow = smoothstep(hold - 0.12, hold + 0.12, wn.y + (n - 0.5) * 0.35);
+	ALBEDO = mix(mix(col_a, col_b, n), vec3(0.88, 0.9, 0.96), snow);
+	ALBEDO *= mix(COLOR.rgb, vec3(1.0), snow * 0.5);   // (a pine's light in its vertex colour, dark at the trunk: white on anything without)
+	ROUGHNESS = mix(rough, 0.7, snow);
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = _snowy_sh
+	m.set_shader_parameter("col_a", a)
+	m.set_shader_parameter("col_b", b)
+	m.set_shader_parameter("hold", hold)
+	m.set_shader_parameter("rough", rough)
+	_snowy_mats[key] = m
+	return m
 
 # A light snow on the whole of it (the plain map's; the storm's own from the first state up).
 func _em_snowfall() -> void:
