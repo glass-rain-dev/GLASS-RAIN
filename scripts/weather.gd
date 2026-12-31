@@ -370,6 +370,7 @@ func _build() -> void:
 			transparency = BaseMaterial3D.TRANSPARENCY_ALPHA,
 			albedo_color = Color(0.72, 0.76, 0.82, 0.05 if state == 3 else 0.075) if not snow else Color(0.93, 0.96, 1.0, float(W[state]["sheet_a"])),
 			albedo_texture = _soft_tex(), billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED,
+			vertex_color_use_as_albedo = true,
 		})
 		var sq := QuadMesh.new()
 		sq.size = Vector2(14.0, 10.0)
@@ -378,6 +379,7 @@ func _build() -> void:
 		Build.props(_sheets_pm, {
 			emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX,
 			emission_box_extents = Vector3(42.0, 3.0, 42.0), spread = 8.0, gravity = Vector3.ZERO,
+			color_ramp = _life_ramp(),     # (it comes in from nothing: one born under cover stood there whole for a frame)
 			collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT,   # (a curtain blown in under a roof is gone)
 		})
 		_sheets = GPUParticles3D.new()

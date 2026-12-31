@@ -20,6 +20,7 @@ const NOTES := [
 		"The Homestead, typhoon: redrawn to match, and darker.",
 		"The Bad Man: his darkness really darkens the Penthouse again. Its lamps lit his fog up as a bright haze, and the windows stayed clear through it. Now the lamps, the windows and the city all go dark with him.",
 		"Movement: low ledges 13 to 17 cm high no longer stop you dead, such as the fallen gate doors at the Stronghold.",
+		"The Fallback: it no longer rains inside the cave.",
 	]],
 	["29 DEC 2026", "THE PENTHOUSE, THE ROOFTOPS, HEALTH", [
 		"The Penthouse: every room is redrawn, with new lighting, a new city outside the glass and a pool you can wade in. The floor plan and the doors are the same.",

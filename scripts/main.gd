@@ -16851,6 +16851,7 @@ const FB_PATH := [   # the cave's line: [x, floor y, z, floor width, roof over t
 	[-34.0, -11.5, 244.0, 18.0, 9.0, 4.5],
 	[-36.0, -11.5, 251.0, 4.0, 3.5, 3.0],    # 20 the end
 ]
+const FB_LID := 18.0              # over the cave's highest roof: where the storm's rain stops
 const FB_RING := 32               # points round a ring: the floor's 11, the right wall's 4, the roof's 13, the left wall's 4
 const FB_FLOOR := [-1.0, -0.75, -0.5, -0.3, -0.18, 0.0, 0.18, 0.3, 0.5, 0.75, 1.0]   # the floor's points across, shares of its half width
 const FB_WALL := [0.2, 0.45, 0.7, 1.0]       # the right wall's up, shares of its height (the left wall's are these the other way)
@@ -17173,6 +17174,17 @@ func _fb_cave() -> void:
 		if half == 1:
 			mi.layers = FB_DARK
 		add_child(mi)
+	# A slab over the whole hill, for the storm's cover alone (weather.gd `_cover`;
+	# it faces up, so nobody under it ever sees it). A drop goes a step after it
+	# meets cover, which any roof with a thickness hides; this rock has none, and
+	# the hill round it is hollow, so the rain came on through the roof and sides.
+	var over := PlaneMesh.new()
+	over.size = Vector2(260.0, 320.0)
+	var lid := MeshInstance3D.new()
+	Build.props(lid, {mesh = over, material_override = Build.mat({albedo_color = Color.BLACK}), layers = load("res://scripts/weather.gd").BUILT_LAYER,
+		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, gi_mode = GeometryInstance3D.GI_MODE_DISABLED,
+		position = Vector3(0.0, FB_LID, 160.5)})
+	add_child(lid)
 	var faces := PackedVector3Array()
 	for t in all:
 		faces.append(verts[t])
